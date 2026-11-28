@@ -1914,22 +1914,28 @@ def _key_cell(row) -> str:
 
 
 def _credit_cell(prefix, usage: dict) -> str:
-    """`spent $X of $10 at HH:MMZ`, or unknown with the last read's time.
+    """`spent $X of $10 at HH:MMZ`, or unknown with what is known.
 
     Each half is a nowrap span: the figure never splits from its limit and the
     read's time never splits inside `HH:MMZ`, so a narrow cell wraps between
     the two phrases rather than through either (BRAND.md §Typography, the
-    numbers bullet — the same rule the log's Time column carries).
+    numbers bullet — the same rule the log's Time column carries). With no
+    read at all the cell says `nothing read yet`: there is no time to name and
+    "never" is a claim about the future the page cannot make (Brand gate
+    round 2, should).
     """
     if not prefix:
         return "\u2014"
-    stamp = usage.get("last_read") or "never"
+    stamp = usage.get("last_read")
     entry = usage.get("keys", {}).get(str(prefix))
+    unknown = ("unknown <span class=\"when\">\u2014 last read %s</span>" % stamp
+               if stamp else
+               'unknown <span class="when">\u2014 nothing read yet</span>')
     if not usage.get("fresh") or entry is None:
-        return 'unknown <span class="when">\u2014 last read %s</span>' % stamp
+        return unknown
     spent = nano_usd(entry.get("spent_nano"))
     if spent is None:
-        return 'unknown <span class="when">\u2014 last read %s</span>' % stamp
+        return unknown
     limit = nano_usd(entry.get("spend_limit_nano"))
     if limit is None:
         return ('<span class="figure">spent %s</span>'
@@ -1940,7 +1946,7 @@ def _credit_cell(prefix, usage: dict) -> str:
 
 def _credit_note(usage: dict) -> str:
     """The source sentence and the org's remaining figure, once, above the table."""
-    stamp = usage.get("last_read") or "never"
+    stamp = usage.get("last_read")
     org = usage.get("org") or {}
     remaining = nano_usd(org.get("remaining_nano"))
     limit = nano_usd(org.get("spend_limit_nano"))
@@ -1951,9 +1957,12 @@ def _credit_note(usage: dict) -> str:
         else:
             held = "The organization holds %s remaining, read at %s." % (
                 remaining, stamp)
-    else:
+    elif stamp:
         held = ("The organization's remaining balance is unknown \u2014 "
                 "last read %s." % stamp)
+    else:
+        held = ("The organization's remaining balance is unknown \u2014 "
+                "nothing has been read yet.")
     return KEYS_USAGE_SOURCE + " " + held
 
 

@@ -451,8 +451,9 @@ class ConsoleCreditTests(AdminBase):
 
     A live snapshot names the label, the first six characters, the console
     that holds the key and the credit the key has used, with the read's time.
-    A missing or stale snapshot is `unknown — last read …`, never a zero. The
-    page is still admin-only: the refusal carries none of the new columns.
+    A missing snapshot is `unknown — nothing read yet`; a stale one is
+    `unknown — last read HH:MMZ`; neither is ever a zero. The page is still
+    admin-only: the refusal carries none of the new columns.
     """
 
     def setUp(self) -> None:
@@ -540,7 +541,12 @@ class ConsoleCreditTests(AdminBase):
 
         status, _headers, text = self.console()
         self.assertEqual(status, 200, text[:300])
-        self.assertIn("unknown — last read never", self.visible(text))
+        # No read has happened, so there is no time to name: "never" would be
+        # a claim about the future. The note says the same in words.
+        self.assertIn("unknown — nothing read yet", self.visible(text))
+        self.assertIn(
+            "The organization's remaining balance is unknown — "
+            "nothing has been read yet.", self.visible(text))
         self.assertIn("odile-odl-missing", text)
         self.assertIn("sk-f4d", text)
         self.assertIn('href="https://cloud.near.ai"', text)
@@ -993,6 +999,35 @@ class ConsoleSheetTests(unittest.TestCase):
         self.assertEqual(
             sorted(used - defined), [],
             "used but undefined in :root: %s" % sorted(used - defined))
+
+    def test_the_accounts_table_has_room_for_a_ten_character_slug(self):
+        """The fixed layout must hold the longest machine value it prints.
+
+        Brand gate round 2 measured a 10-character slug (`odl-dea353`, 90.19
+        px) painting 8.1 px onto `confirmed` at 960 px, because the MACHINE
+        column was 9 %. The fixed layout now gives it 12 % and starts only at
+        the 980 px breakpoint, where the auto layout it replaces is wide
+        enough for the header's own words and the credit's two phrases. The
+        action block is capped to the prose measure (66ch) so the field's
+        underline ends inside the page column (Brand gate round 2, must 1).
+        """
+        sheet = self.sheet()
+        widths = [float(value) for value in re.findall(
+            r"table\.accounts th:nth-child\(\d\)\{width:([\d.]+)%\}", sheet)]
+        self.assertEqual(len(widths), 6,
+                         "every accounts column needs its width")
+        self.assertAlmostEqual(sum(widths), 100.0)
+        self.assertGreaterEqual(
+            widths[1], 12.0,
+            "MACHINE is narrower than the 10-character slug it must hold")
+        self.assertRegex(
+            sheet,
+            r"@media \(max-width:980px\)\{table\.accounts\{table-layout:auto\}")
+        action = re.search(r"form\{([^}]*)\}", sheet)
+        self.assertIsNotNone(action, "the console has no form rule")
+        assert action is not None
+        self.assertIn("max-width:66ch", action.group(1),
+                      "the action block is not capped to the prose measure")
 
     def test_every_class_the_sheet_scopes_is_on_a_rendered_state(self):
         css = self.sheet()

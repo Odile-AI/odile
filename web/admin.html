@@ -24,11 +24,17 @@
 button::selection{background:var(--paper);color:var(--ink)}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 18px/1.6 var(--text);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
-/* The accounts table carries six columns (ODL-963): the page gives the data
-   the room an 860 px sheet allows while prose keeps its 66ch measure
-   (BRAND.md §Accessibility tokens — the measure is the text's, not the
-   column's). */
+/* `main` is the stage (BRAND.md §Containers and breakpoints: the stage max
+   1180 px) because the accounts table needs six columns. Everything that is
+   prose or action sits in the page column: one column, max 760 px. The form
+   keeps 66ch of its own 18 px text (755.83 px at 1440), so the field's
+   underline ends inside the page column instead of 460 px past the note;
+   the note is 66ch at 16 px (671.86 px). Only the accounts table takes the
+   stage; the log keeps the page column (its Time cell is 161.23 px there,
+   sized by the timestamp). */
 main{max-width:1180px;margin:0 auto;padding:32px 24px 64px}
+main > header,main > h1,main > .foot,main > div[role=status],
+main > section > h2{max-width:760px}
 .skip{position:absolute;left:-9999px;top:0}
 .skip:focus-visible{left:24px;top:12px;z-index:10;display:inline-block;min-height:44px;padding:12px 16px;
   background:var(--ink);color:var(--paper);text-decoration:none;
@@ -55,7 +61,7 @@ a:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
    table follows as the reference list (Brand gate round 1, must 4). */
 section{margin:48px 0 0;padding-top:24px;border-top:1px solid var(--line)}
 h2{margin:0 0 12px;font-size:1.34rem;line-height:1.2;font-weight:600;font-family:var(--serif)}
-form{display:flex;flex-direction:column;gap:16px;margin:24px 0 16px}
+form{display:flex;flex-direction:column;gap:16px;margin:24px 0 16px;max-width:66ch}
 label{font-weight:600;line-height:1.3}
 form > label{margin-bottom:-8px}
 .err{margin:-8px 0 0;font-size:16px;line-height:1.5;font-style:italic;color:var(--error)}
@@ -78,17 +84,26 @@ input[type=email][aria-invalid=true]{border-bottom-color:var(--error)}
    a 44 px target, not an inline prose link (BRAND.md §Accessibility tokens). */
 p.note a{display:inline-flex;align-items:center;min-height:44px}
 .scroll{overflow-x:auto}
+/* The log stays in the page column: at the stage width its Time cell was
+   271.67 px for a seven-character token, three times what the token needs
+   (Brand gate round 2, nit). The wrapper's 66ch is measured in the table's
+   own 16 px body text, so the column is the note's measure (671.86 px) and
+   the Time cell is 161.23 px, sized by the timestamp. */
+.scroll.column{max-width:66ch;font-size:16px}
 /* Fixed columns: the accounts table's widths must not joggle when one
-   row's credit text is longer than another's, and the address, the key and
-   the credit each fit one line at 1440 (measured in docs/evidence/a6-console/
-   measure.json). The credit column is the widest because "$0.011749728 of
-   $10 at HH:MMZ" is the longest fact the table carries. */
+   row's credit text is longer than another's. At 1440 the fixture's address,
+   key and the credit's two phrases each sit on one line; a legal
+   254-character address wraps inside its own cell. MACHINE is 12 % because a
+   ten-character slug measures 90.19 px and 9 % collided with the next cell
+   in the 901–1040 px band (Brand gate round 2, must 2). The credit column
+   is the widest because "$0.011749728 of $10 at HH:MMZ" is the longest fact
+   the table carries. */
 table.accounts{width:100%;min-width:560px;border-collapse:collapse;margin:6px 0 0;font-size:16px;line-height:1.5;table-layout:fixed}
-table.accounts th:nth-child(1){width:23%}
-table.accounts th:nth-child(2){width:9%}
-table.accounts th:nth-child(3){width:11%}
-table.accounts th:nth-child(4){width:22%}
-table.accounts th:nth-child(5){width:27%}
+table.accounts th:nth-child(1){width:20%}
+table.accounts th:nth-child(2){width:12%}
+table.accounts th:nth-child(3){width:12%}
+table.accounts th:nth-child(4){width:20%}
+table.accounts th:nth-child(5){width:28%}
 table.accounts th:nth-child(6){width:8%}
 table.accounts th{text-align:left;font-weight:600;font-size:.76rem;letter-spacing:.05em;text-transform:uppercase;color:var(--soft);padding:0 9px 7px 0;border-bottom:1px solid var(--line);vertical-align:bottom}
 table.accounts td{vertical-align:top;padding:6px 9px 6px 0;border-bottom:1px solid var(--line-soft);overflow-wrap:anywhere}
@@ -101,10 +116,12 @@ table.accounts td a{display:inline-flex;align-items:center;justify-content:cente
 /* The credit's two phrases are each unbreakable: the figure with its limit,
    and the read's time (BRAND.md §Typography, the numbers bullet). */
 table.accounts td .figure,table.accounts td .when{white-space:nowrap}
-/* Below the width the six columns need, the fixed percentages are narrower
-   than "$0.011749728 of $10"; letting the two phrases break keeps the table
-   inside its column instead of scrolling 19 px at 720 (measured). */
-@media (max-width:900px){table.accounts{table-layout:auto}table.accounts td .figure,table.accounts td .when{white-space:normal}}
+/* Below 980 the fixed percentages are narrower than the header's own
+   "confirmed" and the credit's two phrases; the auto layout (and letting the
+   phrases break) keeps the table inside its column instead of scrolling at
+   901–940 (5 px and 1 px, measured) and instead of painting the slug onto the
+   next cell. 980 is BRAND.md's two-column breakpoint, not a new one. */
+@media (max-width:980px){table.accounts{table-layout:auto}table.accounts td .figure,table.accounts td .when{white-space:normal}}
 @media (max-width:560px){
   table.accounts{min-width:0}
   table.accounts thead{position:absolute;left:-9999px}
@@ -193,7 +210,7 @@ table.log tr:last-child td{border-bottom:0}
   <section aria-labelledby="log">
     <h2 id="log">Log</h2>
     <p class="note">The last fifty console actions, newest first.</p>
-    <div class="scroll">
+    <div class="scroll column">
       <table class="log">
         <thead><tr><th scope="col">Time</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Account</th></tr></thead>
         <tbody>{{ADMIN_LOG}}</tbody>
