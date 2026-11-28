@@ -8,8 +8,8 @@
 #
 # What it installs:
 #   * an unprivileged OS user (default `tenant`; no sudo, own home);
-#   * Hermes Agent v0.23.0 (stable, commit 2bd378ed1b8d) as that user,
-#     Webapp bundle built;
+#   * Hermes Agent v0.23.3 (stable, commit e89b13c77b) from Odile's published
+#     fork (branch odile/main) as that user, Webapp bundle built;
 #   * the tenant config (Webapp on loopback 9130 behind the basic-auth gate)
 #     and the .env allowlist (username, scrypt hash, signing secret only);
 #   * one Hermes cron job, `bench-heartbeat`, every minute, no agent, no
@@ -53,11 +53,17 @@ export PATH
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 TENANT_USER=${ODILE_TENANT_USER:-tenant}
-EXPECTED_VERSION=${ODILE_HERMES_VERSION:-Hermes Agent v0.23.0}
+EXPECTED_VERSION=${ODILE_HERMES_VERSION:-Hermes Agent v0.23.3}
 # The stable channel moves; the bench and the demo host were verified against
 # this commit, and `--channel stable` alone would silently install a newer
 # patch (measured 2026-11-10: the tip was v0.23.1 and the shell check failed).
-HERMES_COMMIT=${ODILE_HERMES_COMMIT:-2bd378ed1b8d}
+# The commit is on Odile's own fork, on its own branch: the vendor repository
+# has no such object (GitHub answers 422) and install.sh refuses a pin that is
+# not an ancestor of the branch it cloned, so the three travel together
+# (t_d8979175).
+HERMES_REPO_URL=${ODILE_HERMES_REPO_URL:-https://github.com/Odile-AI/hermes-agent.git}
+HERMES_BRANCH=${ODILE_HERMES_BRANCH:-odile/main}
+HERMES_COMMIT=${ODILE_HERMES_COMMIT:-e89b13c77b}
 BENCH_PASSWORD=${ODILE_BENCH_PASSWORD:-odile-bench-not-a-secret}
 WEBAPP_HOST=${ODILE_WEBAPP_HOST:-127.0.0.1}
 WEBAPP_PORT=${ODILE_WEBAPP_PORT:-9130}
@@ -169,7 +175,7 @@ WEBAPP_INDEX=$INSTALL_DIR/apps/desktop/dist-webapp/index.html
 
 as_tenant() {
     runuser -u "$TENANT_USER" -- env HOME="$TENANT_HOME" \
-        HERMES_HOME="$HERMES_HOME" "$@"
+        HERMES_HOME="$HERMES_HOME" HERMES_REPO_URL="$HERMES_REPO_URL" "$@"
 }
 
 # --------------------------------------------------------------------------
@@ -197,7 +203,8 @@ else
     curl -fsSL --max-time 120 "$INSTALLER_URL" -o "$installer"
     chmod 0644 "$installer"
     say install "Hermes as $TENANT_USER into $HERMES_HOME (stable, browser and cua skipped)"
-    as_tenant bash "$installer" --channel stable --commit "$HERMES_COMMIT" \
+    as_tenant bash "$installer" --channel stable --branch "$HERMES_BRANCH" \
+        --commit "$HERMES_COMMIT" \
         --non-interactive --skip-browser --skip-computer-use
     VERSION_LINE=$(installed_version || true)
     [ -n "$VERSION_LINE" ] || { echo "install-stack: Hermes install produced no launcher" >&2; exit 1; }

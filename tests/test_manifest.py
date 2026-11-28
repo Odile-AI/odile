@@ -430,6 +430,92 @@ class ManifestBuildTests(unittest.TestCase):
         self.assertEqual(versions["source"], "probe")
 
 
+PNPM_LOCK = """lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+
+importers:
+
+  .:
+    dependencies:
+      js-yaml:
+        specifier: ^4
+        version: 4.3.2
+
+packages:
+
+  '@x/y@1.0.0':
+    resolution: {integrity: sha512-aaa}
+
+  js-yaml@4.3.2:
+    resolution: {integrity: sha512-bbb}
+
+snapshots:
+
+  '@x/y@1.0.0': {}
+  js-yaml@4.3.2: {}
+"""
+
+
+def make_pnpm_root(base: Path, name: str = "root-pnpm", lock_text: str = PNPM_LOCK,
+                   drop_uv: bool = False) -> Path:
+    """A root whose Hermes checkout carries pnpm-lock.yaml, not package-lock.json.
+
+    Hermes switched its JS workspaces from npm to pnpm upstream; a pin past that
+    commit has no package-lock.json at all (measured at e89b13c77b).
+    """
+    root = make_root(base, name)
+    checkout = root / "home/tester/.hermes/hermes-agent"
+    (checkout / "package-lock.json").unlink()
+    write(checkout / "pnpm-lock.yaml", lock_text.encode())
+    if drop_uv:
+        (checkout / "uv.lock").unlink()
+    return root
+
+
+class PnpmWorkspaceTests(unittest.TestCase):
+    """A Hermes checkout whose lockfile is pnpm's, whose packages are still recorded."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="odl-pnpm-"))
+        self.module = load_manifest_script()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def build(self, root: Path, **kwargs):
+        defaults = dict(installer=root / "bootstrap/odile_install.py",
+                        os_versions=dict(FIXED_VERSIONS), now=FIXED_NOW)
+        defaults.update(kwargs)
+        return self.module.build_manifest(root, **defaults)
+
+    def test_a_pnpm_workspace_records_its_lockfile_and_every_package(self):
+        root = make_pnpm_root(self.tmp)
+        manifest = self.build(root)
+        checkout = root / "home/tester/.hermes/hermes-agent"
+        self.assertEqual(manifest["hermes"]["lockfiles"], {
+            "pnpm-lock.yaml": sha256((checkout / "pnpm-lock.yaml").read_bytes()),
+            "uv.lock": sha256((checkout / "uv.lock").read_bytes()),
+        })
+        self.assertEqual(manifest["hermes"]["node_packages"],
+                         ["@x/y==1.0.0", "js-yaml==4.3.2"])
+
+    def test_a_package_key_this_reader_does_not_know_is_refused(self):
+        root = make_pnpm_root(self.tmp, "root-bad", PNPM_LOCK.replace(
+            "  js-yaml@4.3.2:\n", "  js-yaml:\n"))
+        with self.assertRaises(self.module.ManifestError) as raised:
+            self.build(root)
+        self.assertIn("pnpm-lock.yaml", str(raised.exception))
+        self.assertIn("name@version", str(raised.exception))
+
+    def test_a_checkout_with_no_node_lockfile_is_refused(self):
+        root = make_pnpm_root(self.tmp, "root-none", "lockfileVersion: '9.0'\n\npackages:\n")
+        with self.assertRaises(self.module.ManifestError) as raised:
+            self.build(root)
+        self.assertIn("records no package versions", str(raised.exception))
+
+
 class ShippedInstallerTests(unittest.TestCase):
     """The installer and the builder must name the same install script."""
 

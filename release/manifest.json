@@ -1,14 +1,14 @@
 {
   "audit_sha256": "6d3f7be0e7137613b5ef480cf70b44683a111423de61c39f563ea76029781c9d",
   "backup_sha256": "98e663e8b76fc1948fe92ee1a0b72cbd7ef544df4246ace9415729bb11da533d",
-  "generated_at": "2026-11-23T22:45:00Z",
+  "generated_at": "2026-11-28T09:45:00Z",
   "hermes": {
-    "commit": "2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19",
+    "commit": "e89b13c77b17e260204b900a4cbba8fd446d6565",
     "commit_source": "git",
     "install_script_sha256": "c73dad4dcf7c9ecadb98578e28cc763d23d7be3fa1b513545319038795493214",
     "lockfiles": {
-      "package-lock.json": "3f08a5521c64c615be1a12d36dfd01a109025f95f531f13dc9856b5d7e6e5827",
-      "uv.lock": "5057a8a3cbc6d2b1f2059d66e27ffa43f447021f89779599dca416056574c064"
+      "pnpm-lock.yaml": "3427f2e21b8e6f61fbdc5767a752326231924a9c30844e1a4e8a6dab4c722e4b",
+      "uv.lock": "3501084a326b186971ee09b03a202a6972019dff89dc127bf8506153d05c9b11"
     },
     "node_packages": [
       "@alcalzone/ansi-tokenize==0.1.3",
@@ -155,9 +155,6 @@
       "@hapi/pinpoint==2.0.1",
       "@hapi/tlds==1.1.7",
       "@hapi/topo==6.0.2",
-      "@hermes/bootstrap-installer==0.0.0",
-      "@hermes/ink==0.0.1",
-      "@hermes/shared==0.0.0",
       "@humanfs/core==0.19.2",
       "@humanfs/node==0.16.8",
       "@humanfs/types==0.15.0",
@@ -377,7 +374,6 @@
       "@types/katex==0.16.8",
       "@types/mdast==4.0.4",
       "@types/ms==2.1.0",
-      "@types/node==22.20.1",
       "@types/node==22.20.5",
       "@types/node==24.13.5",
       "@types/plist==3.0.5",
@@ -596,7 +592,7 @@
       "electron-to-chromium==1.5.452",
       "electron-updater==6.8.10",
       "electron-winstaller==5.4.0",
-      "electron==44.9.3",
+      "electron==44.10.2",
       "emoji-regex==10.6.0",
       "emoji-regex==8.0.0",
       "emoji-regex==9.2.2",
@@ -656,7 +652,7 @@
       "flat-cache==6.1.23",
       "flatted==3.4.4",
       "flru==1.0.2",
-      "follow-redirects==1.16.1",
+      "follow-redirects==1.16.2",
       "for-in==1.0.2",
       "foreground-child==3.3.1",
       "form-data==4.0.6",
@@ -710,8 +706,6 @@
       "hastscript==9.0.1",
       "hermes-estree==0.25.1",
       "hermes-parser==0.25.1",
-      "hermes-tui==0.0.1",
-      "hermes==0.0.0",
       "hoist-non-react-statics==3.3.2",
       "hookified==1.15.1",
       "hookified==2.2.0",
@@ -770,7 +764,7 @@
       "jackspeak==3.4.3",
       "jake==10.9.4",
       "jiti==2.7.0",
-      "joi==18.2.9",
+      "joi==18.3.1",
       "js-tokens==10.0.0",
       "js-tokens==4.0.0",
       "js-yaml==4.3.2",
@@ -1180,7 +1174,6 @@
       "wait-on==9.5.1",
       "web-haptics==0.0.6",
       "web-namespaces==2.0.1",
-      "web==0.0.0",
       "webcrypto-core==1.9.2",
       "webidl-conversions==3.0.1",
       "webidl-conversions==8.0.1",
@@ -1279,9 +1272,9 @@
       "mdurl==0.1.2",
       "multidict==6.9.1",
       "nemo-relay==0.11.0",
-      "oauthlib==4.0.0",
+      "oauthlib==4.0.1",
       "openai==2.54.0",
-      "opentelemetry-api==1.45.1",
+      "opentelemetry-api==1.45.2",
       "packaging==26.3",
       "pathspec==1.1.1",
       "pillow-heif==1.8.1",
@@ -1317,7 +1310,6 @@
       "socksio==1.0.0",
       "sse-starlette==3.5.0",
       "starlette==1.9.0",
-      "tenacity==9.2.1",
       "termcolor==3.3.0",
       "tomli-w==1.2.0",
       "tqdm==4.70.1",
@@ -1336,11 +1328,11 @@
     ],
     "webapp": {
       "node": "26.12.1",
-      "output_sha256": "a9fd70c59c30de37a4fb9fbc7077dc28f35df2d5c530df79cb45cf6197e25d16",
-      "source_sha256": "1faeb5281c0b84c0d235e64dcebf8709a497e48dcb573181b46b2e959f27b0ca"
+      "output_sha256": "22b4670e391806803823d7da608273259dc1d1fb143b4b1690c438b9128a9c86",
+      "source_sha256": "03efd94d420bfdd70ea477a985c14fc56574e265e6e1a0f6cf601a33d07ec8af"
     }
   },
-  "installer_sha256": "891eb7db1cdf1c6a900f286bf7c1c4181d008f4914b60648799c67a9502c0e76",
+  "installer_sha256": "e455be425a0c6bf51e7f4ef691455950e3f4d067255e02c84e9c8e5291fdac6d",
   "mode": "scratch",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated",
   "packages": {
@@ -1369,8 +1361,12 @@
         "version": "26.12.1"
       },
       "npm": {
-        "digest": "dd88d650b23a2decfae71bf8070f0201e428a2af17e14465fc4b56d0b32f115d",
-        "version": "12.0.2"
+        "digest": "b54459800011200a151b238676256b03989277f378dca6fc23c298c21f4e712c",
+        "version": "12.2.2"
+      },
+      "pnpm": {
+        "digest": "59f393f93f2dd0640d923ec2561524c2269d85d7fbc86b174e7603fed5f763ba",
+        "version": "12.15.0"
       },
       "python": {
         "digest": "7bbc7426f297f1a14c27d94514f92fab081b02896e9218c8666e6a6af497765a",
@@ -1392,17 +1388,17 @@
     "apple/apple-reminders": "d2891f2de7d2f82b325dc583c6cbb09db7f7e8cf5b7a2bd588a9cddc56448f40",
     "apple/findmy": "d2d6d3ee184434c84a5c60bd265e5581eb1c97538936a62a2f6631da5b9b83fb",
     "apple/imessage": "ba22213b81a9968d278b2b2cf53323cabaa3c5b8780e0fffca6c52b2505bc1a6",
-    "autonomous-ai-agents/claude-code": "6eaa1fffa0ade454e2cbc6037a4cb6fe9b0f78b12eefb1c769465aca421e6141",
+    "autonomous-ai-agents/claude-code": "6ff8bc13a6687d84fd5cb575d17bc0eb8f5d5d9e0ef4b75c8b0f55ea58e674de",
     "autonomous-ai-agents/codex": "6f52e285054aaf7e44fd1937aeedafb1c741185314a30d0b3525e14e0da643ac",
     "autonomous-ai-agents/computer-use": "3c2bd82d432c1731616ea2809b86006db9891bef20f4edf325916578045c9668",
-    "autonomous-ai-agents/hermes-agent": "7d38f27be74e72105888e56c4f4996b22fd269dee03aa81ae0688c7b39b106aa",
+    "autonomous-ai-agents/hermes-agent": "eeefcbc8b210c2938e580634bc68a9f58ad7e69bba20516dc59c6f49905875c3",
     "creative/architecture-diagram": "74981fc67a5dcb1d2ed4f3c7e6d8a4347ddb13bbfcd74cc732b21f23879bc244",
     "creative/ascii-video": "6768ee116c83d182a765c4c883e9d8e0cffa3a94e4548751a253a1524ae57638",
     "creative/baoyu-infographic": "ce259a0f4927edce388b9410c0cff8433030a7953cc872ea462c878bfd0ea577",
     "creative/claude-design": "79892de3f872684a6a75e270b0354ec103c4be3fb9b3edc2e183cd7794bd4c28",
     "creative/humanizer": "5c29cb2d4568e1c043770f4bcb6cbc4c05baeced6263d00f1bcbac91ef9af29f",
-    "creative/manim-video": "6630856483866ef043ef35f3fc607c72ea9944b3f3e2ec7ddf50e12792010792",
-    "creative/p5js": "91f460cc5e407a7e5d2f4c7a468ba78e6f11ddc6eec005d494a404195111a8a1",
+    "creative/manim-video": "5f9033d264d08ff81e200aa8e0d7fa38ff603233c69474f83a1313b5892bf72b",
+    "creative/p5js": "683edb7cb9878f8b76c895e291b1b8c17805be91e3f3a15ede46e98dea4be05a",
     "creative/popular-web-designs": "95da75eb4338cefe2d467f69c67ecf63d42f345f536f11e8b1ebf709f723d2a7",
     "creative/songwriting-and-ai-music": "d6239b918b69175828e8660751d38ed685c0d40387a47f9297db3955f41d8b57",
     "devops/sdlc-review": "da143fce8c6f055cdab723bb7872246a52d4b13af79056817ff7d1ac360065e8",
@@ -1415,7 +1411,7 @@
     "odile-home": "9b303aeb2f03934604f5800ac3fba089a51b5d106f91ed0eec26f9c78db12256",
     "odile-recipes": "042ee31bb66125f0ca6b167298d01841ea8e25be64dea4363910378b8e92e9c0",
     "productivity/document-to-action-items": "83d657838d8cea1bf919735e94ba5cfbcffed675a15ada2c9a804844bc646eaf",
-    "productivity/google-workspace": "27a0129dbb9fbf34db25b98b4de6477d8404d908db05f231deba95b8c8d297fe",
+    "productivity/google-workspace": "75a4034625d970687123de44d7ea9ee065905106c578fd356e1734005e36ba48",
     "productivity/maps": "84bb0816d6f399ccc2bc48ea624a054d98d9ab332bc3a7b47e6766a747a6ad4f",
     "productivity/meeting-action-items": "ad386e010cfa0b06728bbd32fd90c8d8074dbfe4680dd0ef808281c31d7342f1",
     "productivity/microsoft-office": "6f0eb75223e12af5c75ec03304a57c98d07dd2f33beae9159d51851e02bd4f5b",
@@ -1429,13 +1425,13 @@
     "social-media/xurl": "c67094ddf9ae3811dc47e8a347a1586fc51700541e37b5961c5b81efe9e0a7b4",
     "software-development/codebase-inspection": "af929fb7ba29bb624224d881ca17f5e9ceb223d142e24b628766ee89c3973547",
     "software-development/dogfood": "2f5b55fdd1cebd8d25a493b8173aaa6d87254d5f12b6364ab44778670e2d9c25",
-    "software-development/github": "5bc4e094d0d1ca3f540d9ebbceaa5741336aed36a0927dbb0eca931550daacc7",
+    "software-development/github": "9fd4c4b099b4cdfc4e808061e653e8281be2261174134d36df2801113a51a9cf",
     "software-development/requesting-code-review": "dd0088e913dd5901f148836cd297579adfa1af2b4f669e51b337befd1861a6b2",
-    "software-development/simplify-code": "c17603bdb75610359b94b922a4d2a11fc66d0561f3820d8c9d6143624bbd227c",
+    "software-development/simplify-code": "93695c28c0cba22ed03e25b392f87685c761c26d258fb2a1c5984f783e23d0f6",
     "software-development/spike": "47def402180013bffab79959d014fc59ca6f5bd0d50ecd747264787090e8a4b4",
     "software-development/systematic-debugging": "4dc4d38602fb23cf7ff95b357046a4b37abe73c41c85892ce7f1a1a740dc65e9",
     "software-development/test-driven-development": "2d3a9b9eb35406692ecdb32322a3cb1eb322e391e4c53fe8f1596ef6b718e52c",
     "web/blocked-page-recovery": "12181d7a400b059560936848800a502cd56048276509e917edd90aa3d172001b"
   },
-  "skills_bundle_sha256": "5bcfda72edda8406f637fa8c78cfec610ff6ffd61e46ccaf21617df1139c0c27"
+  "skills_bundle_sha256": "b9bb5d9a9e6d0cf698ac66411c1d658960c2a1c4544705e9876e00afdb031fe2"
 }
