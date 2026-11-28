@@ -396,6 +396,64 @@ def read_npm_lock(lock: Path) -> list[str]:
     return sorted(pins)
 
 
+def read_pnpm_lock(lock: Path) -> list[str]:
+    """Every resolved package version from a pnpm v9 lock file.
+
+    Hermes moved its JS workspaces from npm to pnpm (upstream 7062229090), so a
+    pin past that commit has no ``package-lock.json`` at all — measured at
+    ``e89b13c77b``: ``pnpm-lock.yaml`` 1,209 ``packages:`` entries, ``uv.lock``
+    and ``flake.lock`` beside it. pnpm's ``packages:`` block is a two-space
+    mapping whose keys are ``name@version`` (quoted when the name is scoped);
+    the entry bodies are four-space fields this reader never interprets. Every
+    key is checked, and a shape it does not know is refused rather than skipped:
+    a silent skip would record a shorter package list than the tree carries.
+    """
+    try:
+        lines = lock.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise ManifestError(f"cannot read {lock}: {exc}") from exc
+    try:
+        start = lines.index("packages:")
+    except ValueError:
+        raise ManifestError(f"{lock} has no packages: block") from None
+    pins = set()
+    for line in lines[start + 1:]:
+        if line and not line.startswith(" "):
+            break  # the next top-level section (snapshots:)
+        if not line.strip() or line.startswith("    "):
+            continue
+        key = line[2:]
+        if not key.endswith(":"):
+            raise ManifestError(f"{lock} carries a packages line this reader does not know: {line!r}")
+        key = key[:-1]
+        if len(key) >= 2 and key[0] == key[-1] and key[0] in "'\"":
+            key = key[1:-1]
+        name, separator, version = key.rpartition("@")
+        if not separator or not name or not re.fullmatch(r"\d[^()@\s]*", version):
+            raise ManifestError(f"{lock} package key is not name@version: {key!r}")
+        pins.add(f"{name}=={version}")
+    if not pins:
+        raise ManifestError(f"{lock} records no package versions")
+    return sorted(pins)
+
+
+def read_node_lockfile(install_dir: Path) -> Path:
+    """The JS workspace lock the checkout carries: npm's or pnpm's, never both."""
+    present = [install_dir / name for name in ("package-lock.json", "pnpm-lock.yaml")
+               if (install_dir / name).is_file()]
+    if not present:
+        raise ManifestError(f"no node lockfile (package-lock.json or pnpm-lock.yaml) in {install_dir}")
+    if len(present) > 1:
+        raise ManifestError(
+            f"{install_dir} carries two node lockfiles: {', '.join(p.name for p in present)}")
+    return present[0]
+
+
+def read_node_packages(install_dir: Path) -> list[str]:
+    lock = read_node_lockfile(install_dir)
+    return read_pnpm_lock(lock) if lock.name == "pnpm-lock.yaml" else read_npm_lock(lock)
+
+
 # --------------------------------------------------------------------------
 # the manifest
 
@@ -562,6 +620,7 @@ def build_manifest(root: str | Path, *, installer: str | Path | None = None,
         raise ManifestError("no Hermes commit: neither the checkout nor the bundle records one")
 
     bundle = layout["skills_root"] / ".bundled_manifest"
+    node_lock = read_node_lockfile(layout["install_dir"])
     return {
         "schema": SCHEMA,
         "generated_at": normalize_now(now),
@@ -575,10 +634,10 @@ def build_manifest(root: str | Path, *, installer: str | Path | None = None,
             "commit_source": "git" if head else "build-metadata",
             "install_script_sha256": installer_record[INSTALL_SCRIPT_FIELD],
             "lockfiles": {
-                "package-lock.json": hash_file(layout["install_dir"] / "package-lock.json"),
+                node_lock.name: hash_file(node_lock),
                 "uv.lock": hash_file(layout["install_dir"] / "uv.lock"),
             },
-            "node_packages": read_npm_lock(layout["install_dir"] / "package-lock.json"),
+            "node_packages": read_node_packages(layout["install_dir"]),
             "python_packages": installed_python_packages(layout["hermes_home"]),
             "webapp": build["webapp"],
         },

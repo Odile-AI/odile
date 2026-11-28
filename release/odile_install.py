@@ -62,9 +62,10 @@ The tenant flow
    leaves the machine;
 5. install the OS packages at exact Debian 13 pins from one dated snapshot
    (git, Caddy, Node, restic, tmux, curl, openssl, Python; Chromium best
-   effort); install the pinned Hermes commit (2bd378ed1b8d, v0.23.0) as
-   ``odile``; build the Webapp; write the Odile skin and link its brand
-   script; write the machine's own NEAR AI key to /etc/odile/key.env;
+   effort); install the pinned Hermes commit (e89b13c77b, v0.23.3, from the
+   published Odile fork named below) as ``odile``; build the Webapp; write the
+   Odile skin and link its brand script; write the machine's own NEAR AI key to
+   /etc/odile/key.env;
 6. write the five-block config, the three-key .env allowlist, the units, the
    per-slug Caddy site; lock root, disable password SSH, give ``odile``
    NOPASSWD sudo;
@@ -121,11 +122,19 @@ from pathlib import Path
 VERSION = "0.1.0"
 INSTALLER_PATH = Path(os.path.abspath(__file__))
 
-# The pinned Hermes release: v0.23.0, the tree the demo host, the Webapp gate
-# and the config schema were reviewed against. `--commit` makes install.sh
-# check out exactly this tree; the version prefix is the run-time assertion.
-HERMES_COMMIT = "2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19"
-HERMES_VERSION_PREFIX = "Hermes Agent v0.23.0"
+# The pinned Hermes release: Odile's published fork of v0.23.3, on branch
+# odile/main, at the tree HQ itself runs and the Webapp gate and config schema
+# are now reviewed against. The vendor repository has no such commit (GitHub
+# answers 422 for e89b13c77b: the lineage is four local kanban commits plus the
+# gateway fix on top of the published v0.23.3 tag) and install.sh refuses a pin
+# that is not an ancestor of the branch it clones, so the pin has to name the
+# fork and its branch as well as the commit — the three travel together.
+# `--commit` makes install.sh check out exactly this tree; the version prefix
+# stays the run-time assertion, and v0.23.3+7.ge89b13c77b starts with it.
+HERMES_REPO_URL = "https://github.com/Odile-AI/hermes-agent.git"
+HERMES_BRANCH = "odile/main"
+HERMES_COMMIT = "e89b13c77b17e260204b900a4cbba8fd446d6565"
+HERMES_VERSION_PREFIX = "Hermes Agent v0.23.3"
 INSTALLER_URL = "https://hermes-agent.nousresearch.com/install.sh"
 # The install script is the one third-party program this installer executes, and
 # it runs as the tenant before the pinned commit applies — so the pin has to
@@ -15186,8 +15195,9 @@ class Layout:
             unit_target=Path("/etc/systemd/system/odile-agent.service"),
             expected_version_prefix=HERMES_VERSION_PREFIX,
             installer_url=INSTALLER_URL,
-            installer_args=("--commit", commit, "--non-interactive",
-                            "--skip-browser", "--skip-computer-use"),
+            installer_args=("--branch", HERMES_BRANCH, "--commit", commit,
+                            "--non-interactive", "--skip-browser",
+                            "--skip-computer-use"),
             hermes_commit=commit,
             first_visit_port=first_visit_port,
             verify_port=verify_port,
@@ -15217,8 +15227,9 @@ class Layout:
             unit_target=base / "etc/systemd/system/odile-agent.service",
             expected_version_prefix=HERMES_VERSION_PREFIX,
             installer_url=INSTALLER_URL,
-            installer_args=("--commit", commit, "--non-interactive",
-                            "--skip-browser", "--skip-computer-use"),
+            installer_args=("--branch", HERMES_BRANCH, "--commit", commit,
+                            "--non-interactive", "--skip-browser",
+                            "--skip-computer-use"),
             hermes_commit=commit,
             first_visit_port=first_visit_port,
             verify_port=verify_port,
@@ -16932,7 +16943,8 @@ def ensure_install(layout: Layout, dry: bool) -> bool:
             handle.write(data)
         os.chmod(script, 0o644)
         result = as_user(layout, ["bash", script, *layout.installer_args],
-                         cwd=layout.home, timeout=3600)
+                         cwd=layout.home, timeout=3600,
+                         extra_env={"HERMES_REPO_URL": HERMES_REPO_URL})
         if result.returncode != 0:
             tail = ""
             log = layout.hermes_home / "logs/install.log"
@@ -18530,6 +18542,20 @@ def self_test() -> int:
         layout = Layout.scratch(root=root / "scratch", user="odiletest",
                                 webapp_port=9140,
                                 public_url="http://odile-sim.test:9140")
+        # the shipped Hermes pin (t_d8979175): the vendor repository has no
+        # e89b13c77b and install.sh refuses a commit that is not on the branch
+        # it cloned, so the fork, its branch and the commit are one pin. This
+        # is the fence for a later edit that moves one of the three and
+        # forgets the others: the tenant would install a tree the reviewed one
+        # is not, or stop at "commit … is not on branch".
+        check.ok("the Hermes pin names Odile's fork, its branch and the commit",
+                 layout.installer_args[:4]
+                 == ("--branch", HERMES_BRANCH, "--commit", HERMES_COMMIT)
+                 and HERMES_REPO_URL == "https://github.com/Odile-AI/hermes-agent.git"
+                 and HERMES_BRANCH == "odile/main"
+                 and re.fullmatch(r"[0-9a-f]{40}", HERMES_COMMIT) is not None
+                 and HERMES_VERSION_PREFIX == "Hermes Agent v0.23.3",
+                 " ".join(layout.installer_args[:4]))
         desired = render_tenant_config(layout, seed)
         _, blocks = split_blocks(desired)
         check.ok("the template carries every managed block",
@@ -20343,6 +20369,8 @@ def manifest() -> int:
         "verify_unlock_sha256": VERIFY_UNLOCK_SHA256,
         "audit_sha256": AUDIT_SCRIPT_SHA256,
         "hermes_commit": HERMES_COMMIT,
+        "hermes_repo_url": HERMES_REPO_URL,
+        "hermes_branch": HERMES_BRANCH,
         "hermes_install_sha256": HERMES_INSTALL_SHA256,
         "hermes_version": HERMES_VERSION_PREFIX,
         "managed_config_keys": list(MANAGED_KEYS),
