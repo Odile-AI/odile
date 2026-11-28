@@ -34,7 +34,9 @@ and a sibling card's worktree stay green; the first two read only tracked files:
   `failed` (what a stop during a wedged drain leaves) is startable — ADR-008 §4 state `S` — and a
   `deactivating` one is still refused. A fake `process_ownership` whose `reserve()` raises drives
   the reserve path's own 78 guard — the start that loses the lock after the browse-window wait used
-  to return `False` (exit 1, a `Scheduled restart job` every `RestartSec`);
+  to return `False` (exit 1, a `Scheduled restart job` every `RestartSec`). The driver's children
+  get the checkout's own dependency tree on `PYTHONPATH`, so neither `TMPDIR` nor a host-wide
+  `.pth` decides whether they can import it;
 * `ExitCodeDrillTests` (opt-in, `ODILE_GATEWAY_UNIT_DRILL=1`; no checkout needed) runs a throwaway
   systemd user unit per exit code and asserts what systemd does with it: 0 parks, 1 and 75
   relaunch, 78 parks.
@@ -125,6 +127,50 @@ def run_tool(*args: str, tool: Path = CHECK_TOOL) -> subprocess.CompletedProcess
     return subprocess.run(
         [str(tool), *args], capture_output=True, text=True, timeout=120, env=clean_env(),
     )
+
+
+# Asks a checkout which dependency environment its own launcher would select. Stdlib plus
+# `pm.environments` (which imports only hermes_constants), so /usr/bin/python3 can answer.
+SITE_SCRIPT = (
+    "import sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "from pathlib import Path\n"
+    "import pm.environments as envs\n"
+    "venv = envs.committed_venv(Path(sys.argv[1]))\n"
+    "print(envs.site_packages(venv) if venv else '')\n"
+)
+
+
+def checkout_site_packages() -> str:
+    """The checkout's committed dependency site-packages, or ``""`` when it has none.
+
+    The driver children import the checkout's real code, so they need the dependency tree its
+    launcher selects. ``hermes_bootstrap`` activates that tree from the process ``HERMES_HOME``,
+    and the driver redirects ``HERMES_HOME`` at a throwaway home: whether the tree is then found
+    depends on where the home sits — one under the Hermes root borrows the install's state, one
+    under ``/tmp`` does not, and ``gateway.run`` dies on ``import dotenv``. Measured 2026-11-28:
+    the four ``drive()`` tests errored with ``ModuleNotFoundError: No module named 'dotenv'``
+    only when ``TMPDIR`` was unset, which is exactly how ``make acceptance`` runs. Asking the
+    checkout and passing the answer makes the child's environment independent of ``TMPDIR``.
+    """
+    if not (CHECKOUT / "pm" / "environments.py").is_file():
+        return ""
+    env = clean_env()
+    env.pop("HERMES_HOME", None)  # the install's own home, not this process's profile
+    done = subprocess.run(
+        [sys.executable, "-c", SITE_SCRIPT, str(CHECKOUT)],
+        capture_output=True, text=True, timeout=120, env=env,
+    )
+    if done.returncode != 0 or not done.stdout.strip():
+        return ""
+    return done.stdout.strip().splitlines()[-1].strip()
+
+
+def driver_env(**overrides: str) -> dict[str, str]:
+    """``clean_env`` plus the checkout's dependency tree on ``PYTHONPATH``."""
+    inherited = os.environ.get("PYTHONPATH", "")
+    parts = [path for path in (checkout_site_packages(), inherited) if path]
+    return clean_env(PYTHONPATH=os.pathsep.join(parts), **overrides)
 
 
 class RestartContractTests(unittest.TestCase):
@@ -467,7 +513,7 @@ class LockHeldStartPathTests(unittest.TestCase):
     def drive(self, mode: str) -> dict:
         home = tempfile.mkdtemp(prefix=f"odile-gateway-{mode}-")
         self.addCleanup(shutil.rmtree, home, True)
-        env = clean_env(
+        env = driver_env(
             HERMES_HOME=home,
             HERMES_CHECKOUT=str(CHECKOUT),
             # gateway.run imports hermes_bootstrap, whose launch tail would sync dependencies and
@@ -523,6 +569,35 @@ class LockHeldStartPathTests(unittest.TestCase):
         self.assertFalse(out["no_systemd_parent"])
         self.assertFalse(out["no_invocation"], "a bare shell read as supervised")
 
+    def test_a_driver_child_carries_the_checkouts_own_dependency_tree(self) -> None:
+        """The driver env supplies the checkout's dependencies, whatever the host has installed.
+
+        `hermes_bootstrap` selects the dependency tree from the process `HERMES_HOME`, and the
+        driver redirects that at a throwaway home: one under `/tmp` does not borrow the install's
+        state, and `gateway.run` then dies on `import dotenv`. Measured 2026-11-28 on the
+        acceptance host — the four `drive()` tests errored on exactly that, with `make acceptance`
+        running without `TMPDIR` while a worker shell that set `TMPDIR` under the Hermes root was
+        green. `-S` also removes site processing, so a host-wide `.pth` (another card's temporary
+        dependency dir) cannot stand in: the only tree left is the one `driver_env` passes.
+        """
+        site = checkout_site_packages()
+        self.assertTrue(site, "the checkout publishes no dependency environment to pass")
+        home = tempfile.mkdtemp(prefix="odile-gateway-deps-", dir="/tmp")
+        self.addCleanup(shutil.rmtree, home, True)
+        env = driver_env(HERMES_HOME=home, HERMES_DISABLE_LAZY_INSTALLS="1")
+        env.pop("TMPDIR", None)
+        done = subprocess.run(
+            [sys.executable, "-S", "-c",
+             # The driver's own order, then the import whose absence was the failure.
+             "import sys; sys.path.insert(0, sys.argv[1]); import gateway.run_bootstrap;"
+             " import hermes_cli.gateway; import gateway.run; import dotenv;"
+             " print(dotenv.__file__)",
+             str(CHECKOUT)],
+            capture_output=True, text=True, timeout=120, env=env,
+        )
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertTrue(done.stdout.strip().startswith(site), done.stdout)
+
     def drive_service_state(self, state: str) -> dict:
         """Run the real `_systemd` state table against a fake `systemctl` in its own HOME."""
         account = tempfile.mkdtemp(prefix=f"odile-unit-state-{state}-")
@@ -532,7 +607,7 @@ class LockHeldStartPathTests(unittest.TestCase):
         fake = Path(account) / "fake-systemctl"
         fake.write_text(FAKE_SYSTEMCTL, encoding="utf-8")
         fake.chmod(0o755)
-        env = clean_env(
+        env = driver_env(
             HOME=account,
             HERMES_HOME=str(home),
             HERMES_CHECKOUT=str(CHECKOUT),
