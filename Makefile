@@ -159,8 +159,13 @@ acceptance: check-hq
 # index — is the exception: the preview keeps HQ's bytes and drops only the index
 # entry, as HQ's own checkout has it.
 # Outside HQ (a public clone) the tool prints one skip line and passes.
+# `-E` isolates the tool (and, through `hq_gate.run_modules`, its children) from
+# every `PYTHON*` variable: a Hermes worker shell exports `PYTHONPATH` at its
+# toolchain's site-packages, which shadowed Debian's markdown-it 3.0.0 with
+# 4.2.0 and reded `test_doc_tables`' renderer-parity oracle on every card
+# (measured 2026-11-28, t_c36798fd).
 check-hq:
-	@$(CHECK_LOCK_PY) $(PYTHON) tools/hq_gate.py
+	@$(CHECK_LOCK_PY) $(PYTHON) -E tools/hq_gate.py
 
 prereqs:
 	@command -v "$(PYTHON)" >/dev/null 2>&1 || { echo "make check: $(PYTHON) is not executable (set PYTHON=...)" >&2; exit 1; }

@@ -873,5 +873,76 @@ class MainDeletesHqKeepsTest(MainDeletesHqKeepsCase):
         self.assertIn("hq-gate: FAILED", output)
 
 
+CHILD_PROBE_MODULE = '''\
+"""Fixture: what the gate's child interpreter can see (t_c36798fd)."""
+import os
+import sys
+import unittest
+
+
+class ChildTest(unittest.TestCase):
+    def test_the_callers_pythonpath_does_not_reach_the_child(self):
+        self.assertNotIn("PYTHONPATH", os.environ)
+        with self.assertRaises(ImportError):
+            import gate_shadow  # noqa: F401  (the caller's PYTHONPATH names it)
+
+    def test_no_bytecode_is_written(self):
+        # -B, not merely PYTHONDONTWRITEBYTECODE=1: -E ignores the variable.
+        self.assertTrue(sys.flags.dont_write_bytecode)
+'''
+
+
+class GateChildEnvironmentTest(unittest.TestCase):
+    """The gate's interpreters must not see the caller's PYTHONPATH (t_c36798fd).
+
+    A Hermes worker shell exports
+    `PYTHONPATH=/root/.hermes/installs/<id>/environments/<id>/venv/lib/python3.14/site-packages`,
+    so `/usr/bin/python3` resolves `markdown_it` to the toolchain's 4.2.0
+    instead of Debian's `python3-markdown-it` 3.0.0. `tests/test_doc_tables.py`
+    names 3.0.0 as its renderer-parity oracle and the `"source is a block tag"`
+    fixture diverges between the two versions, so every card's `make check-hq`
+    reded with `hq-gate: FAILED — 1 of 20 module(s): test_doc_tables`. The gate
+    owns its children's environment, so the answer cannot depend on which shell
+    started it.
+    """
+
+    def setUp(self) -> None:
+        base = Path(tempfile.mkdtemp(prefix="hq-gate-child-"))
+        self.addCleanup(shutil.rmtree, base, ignore_errors=True)
+        self.tree = base / "tree"
+        (self.tree / "tests").mkdir(parents=True)
+        (self.tree / "tests" / "test_child_env.py").write_text(
+            CHILD_PROBE_MODULE, encoding="utf-8")
+        self.shadow = base / "shadow"
+        self.shadow.mkdir()
+        (self.shadow / "gate_shadow.py").write_text("VALUE = 1\n", encoding="utf-8")
+        # The worker shell's shape: a PYTHONPATH the child must not inherit.
+        original = os.environ.get("PYTHONPATH")
+
+        def restore() -> None:
+            if original is None:
+                os.environ.pop("PYTHONPATH", None)
+            else:
+                os.environ["PYTHONPATH"] = original
+
+        os.environ["PYTHONPATH"] = str(self.shadow)
+        self.addCleanup(restore)
+
+    def run_probe(self) -> tuple[list[str], int, str]:
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            failed, total = hq_gate.run_modules(self.tree, ["test_child_env"])
+        return failed, total, buffer.getvalue()
+
+    def test_the_caller_pythonpath_does_not_reach_the_child(self):
+        failed, total, output = self.run_probe()
+        self.assertEqual(failed, [], output)
+        self.assertEqual(total, 2, output)
+
+    def test_the_child_writes_no_bytecode(self):
+        self.run_probe()
+        self.assertEqual(list((self.tree / "tests").glob("__pycache__")), [])
+
+
 if __name__ == "__main__":
     unittest.main()
