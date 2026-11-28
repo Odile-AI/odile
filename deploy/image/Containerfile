@@ -1,7 +1,7 @@
 # Odile image bench — the tenant stack as a container.
 #
 # Build from the repository root:
-#   podman build -t localhost/odile-tenant:v0.23.0 -f deploy/image/Containerfile deploy/image
+#   podman build -t localhost/odile-tenant:v0.23.3 -f deploy/image/Containerfile deploy/image
 #
 # The Containerfile is the first of the bench's three artefacts; mkdisk.sh
 # installs the same stack with the same install-stack.sh, so the container and
@@ -9,7 +9,7 @@
 #
 # Run it with systemd as PID 1 (the unit file is the same one the image uses):
 #   podman run -d --name odile-bench --systemd=always \
-#     -p 127.0.0.1:19131:9130 localhost/odile-tenant:v0.23.0
+#     -p 127.0.0.1:19131:9130 localhost/odile-tenant:v0.23.3
 #   podman exec odile-bench /usr/local/lib/odile-bench/smoke.sh local
 #
 # No secret is baked in: the .env holds a scrypt hash and a per-build signing

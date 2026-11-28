@@ -136,7 +136,8 @@ curl -s https://odile.fyi/odile-signing-key.pub | sha256sum
    does not change the other.
 5. **Install.** OS packages at their exact Debian 13 pins from one dated
    snapshot (git, Caddy, Node, restic, tmux, curl, openssl, Python; Chromium
-   best-effort — §6.1), the pinned Hermes commit `2bd378ed1b8d` (v0.23.0) as
+   best-effort — §6.1), the pinned Hermes commit `e89b13c77b` (v0.23.3, from
+   Odile's published fork, branch `odile/main`; §7) as
    `odile`, the Webapp bundle, the skills,
    the machine's own NEAR AI key from the seed (`/etc/odile/key.env`), the units,
    the nightly backup program and its timer (ODL-215 follow-up), the
@@ -479,8 +480,14 @@ error: the fetched Hermes install script does not match its pinned hash
 ```
 
 A matching fetch prints the hash it checked (`install.sh 68015 bytes, sha256
-c73dad4d… matches the pin`) and then runs the script with `--commit
-2bd378ed1b8d`. The pin is recorded by the installer itself: `--manifest` prints
+c73dad4d… matches the pin`) and then runs the script with `--branch odile/main
+--commit e89b13c77b`. The commit is on Odile's published fork, not the vendor
+repository: `github.com/Odile-AI/hermes-agent` has no object `e89b13c77b` in
+`NousResearch/hermes-agent` (that repository answers 422 for it) and
+`install.sh` refuses a pin that is not an ancestor of the branch it cloned, so
+`HERMES_REPO_URL`, `HERMES_BRANCH` and `HERMES_COMMIT` are one pin, passed to
+the child as `HERMES_REPO_URL` (`as_user` builds its env from scratch) and
+asserted together by `--self-test`. The pin is recorded by the installer itself: `--manifest` prints
 `hermes_install_sha256`, and `scripts/manifest.py build` records the same value
 at `hermes.install_script_sha256` by asking the installer on the machine for
 its `--manifest`. There is no second constant to drift; a manifest built from
@@ -597,7 +604,7 @@ layout.home.mkdir(parents=True, exist_ok=True)
 module.ensure_install(dataclasses.replace(
     layout, installer_url=Path("/var/tmp/odile-t_19642a84-tamper/install.sh").as_uri()), False)
 PY
-install      Hermes as odile into /var/tmp/odile-19642a84-tamper/home/odile/.hermes (pinned 2bd378ed1b8d, browser/cua skipped)
+install      Hermes as odile into /var/tmp/odile-19642a84-tamper/home/odile/.hermes (pinned e89b13c77b, browser/cua skipped)
 error: the fetched Hermes install script does not match its pinned hash
        fetched  7d615f0b3580bc935ef4e6d459f379ec4359cbc8d2edfe15539516299d8ffcce (68016 bytes)
        pinned   c73dad4dcf7c9ecadb98578e28cc763d23d7be3fa1b513545319038795493214
@@ -1049,7 +1056,7 @@ Verify (this is also step 2 of the ritual):
 ```sh
 $ ./installer/odile_install.py --verify-signature --pubkey installer/odile-signing-key.pub
 signing key  sha256 13e8c2aee8263f550033448c8193a82b89498f533f52943e09c14d22e5b036e2 · SHA256:ZyFEbkw2oetDml63XaHTix0kUrR2kAVGZaaeDAHvXu8
-signature: OK (sha256 891eb7db1cdf1c6a900f286bf7c1c4181d008f4914b60648799c67a9502c0e76)
+signature: OK (sha256 e455be425a0c6bf51e7f4ef691455950e3f4d067255e02c84e9c8e5291fdac6d)
 ```
 
 The first value is `sha256sum` of the exact PEM file the run used — here the
@@ -1073,14 +1080,19 @@ issued — fails against the same detached signature:
 $ cp installer/odile_install.py /tmp/edited.py
 $ printf 'x' >> /tmp/edited.py
 $ sha256sum /tmp/edited.py
-54515936c7c811ec57d44b98979e99528462d8d75d902ecf2983df5ee62020f4  /tmp/edited.py
+5668b5e81df33ed40a15eb60f6721a0057fc4fdd92423925043f9b26d33a4745  /tmp/edited.py
 $ /usr/bin/python3 /tmp/edited.py --verify-signature \
       --pubkey installer/odile-signing-key.pub --signature installer/odile_install.py.sig
 signing key  sha256 13e8c2aee8263f550033448c8193a82b89498f533f52943e09c14d22e5b036e2 · SHA256:ZyFEbkw2oetDml63XaHTix0kUrR2kAVGZaaeDAHvXu8
-signature: BAD (sha256 54515936c7c811ec57d44b98979e99528462d8d75d902ecf2983df5ee62020f4)
+signature: BAD (sha256 5668b5e81df33ed40a15eb60f6721a0057fc4fdd92423925043f9b26d33a4745)
 $ echo $?
 3
 ```
+
+Re-measured 2026-11-28 from the installer at this head (t_d8979175's pin
+move, `2026.11.28-1`): `--verify-signature` prints `signature: OK (sha256
+e455be42…)`; a one-byte edit reads `5668b5e8…` (1,722,797 bytes) and
+`signature: BAD`, exit 3.
 
 Recorded on 2026-11-14 and re-measured on 2026-11-26 from the installer at this
 head (ODL-933's BX11 backup re-cut, `2026.11.26-1`, over ODL-950's re-cut,
@@ -1236,8 +1248,13 @@ restoring state gains the 2 px progress rule and its meta refresh moves into
 `status=restoring`; `installer/embed_first_visit.py` re-embeds and
 `tools/recut_release.py` re-signs the pair),
 sha256 `891eb7db1cdf1c6a900f286bf7c1c4181d008f4914b60648799c67a9502c0e76`
-(1,720,943 bytes, `--verify-signature` OK, re-cut as `2026.11.27-1`); the
-edited copy above is 1,720,944 bytes and reads `54515936…`. The BAD line prints the edited copy's own sha256 — the `sha256sum` above — so the hex moves
+(1,720,943 bytes, `--verify-signature` OK, re-cut as `2026.11.27-1`), and then
+`t_d8979175`'s Hermes-pin cut is
+`e455be425a0c6bf51e7f4ef691455950e3f4d067255e02c84e9c8e5291fdac6d`
+(1,722,796 bytes, `--verify-signature` OK, re-cut as `2026.11.28-1`, §12.6); the
+edited copy above is 1,720,944 bytes and reads `54515936…` for the
+`2026.11.27-1` bytes and 1,722,797 bytes / `5668b5e8…` for the `2026.11.28-1`
+ones. The BAD line prints the edited copy's own sha256 — the `sha256sum` above — so the hex moves
 whenever the installer's bytes do; `signature: BAD` and exit 3 are the
 invariant. The edited copy is a different `INSTALLER_PATH`, so this runs the
 *whole* installer and it still checks its own bytes. A tenant run does the same
@@ -1419,7 +1436,7 @@ builder command with a transcript; everything after it is the image.
 | 5 | the signed measured UKI and the pre-sealed disk | **yes, round 8 at 10:28Z, saved 14:42:53Z and booted 14:43:54Z** — UKI `5cb31808…`, disk `c1278242…`, measurement `9f01725a…`, 4-vCPU pin, published 10:29Z; the earlier builds and the defect each exposed are in `docs/evidence/m1-tenant.md` §9–§9.8 and `docs/evidence/m1-image.md` |
 | 6 | a fresh setup token bound to `0badc0de` | **yes** — ledger `67de1ba9…`, live until 2026-11-13T10:23Z; its plaintext is the `odile.token=` of the sealed line |
 | 7 | the owner's boot key, a passphrase, any operator key | **none** — the image's `bb.key` is a throwaway public key whose private half is shredded |
-| 8 | a signed installer a stranger can obtain (independent of the image) | **yes** — on 2026-11-11 the served release `2026.11.11-5` shipped the strict-bar installer `fde7a48f…`, its `.sig`, the published key and a skills tarball carrying `odile-recipes` (§12.6); the repository's cut is `2026.11.27-1` (`891eb7db…` installer, 1,720,943 bytes, `2f113ceb…` manifest, `eb6dceb9…` release document, §12.6; over `2026.11.26-1`, ODL-933's BX11 backup cut, `18bdf333…` installer, 1,661,100 bytes, `3bd2d35f…` manifest; over `2026.11.25-4`, ODL-950's upgrade-consent cut, `b3678523…` installer, 1,640,996 bytes, `48ca0c7e…` manifest; over `2026.11.25-2`, the ODL-947 follow-up's `/verify`-pace cut, `7b8b34e3…` installer, 1,640,715 bytes, `4046d8f0…` manifest; over `2026.11.25-1`, the ODL-947 follow-up's access-report re-cut, `ebbe5b5a…` installer, 1,633,588 bytes, `a77ab004…` manifest; over `2026.11.23-9`, the ODL-947 follow-up on the seeded first boot, `7501b590…` installer, 1,630,197 bytes, `fcefd9c4…` manifest; over `2026.11.23-8`, ODL-926's one-code re-cut, `ba8268d2…` installer, 1,628,513 bytes, `c574552f…` manifest; over `2026.11.23-6`, ODL-925's follow-up cut, `f8bde596…` installer, 1,576,241 bytes, `9d6e3b9e…` manifest; over `2026.11.23-5`, t_fc412bd9's tenant `/verify` header-margin cut, `580f2ad3…` installer, 1,576,209 bytes, `e97266f0…` manifest; over `2026.11.23-4`, ODL-929's verify-page and installed-help re-cut, `84860db3…` installer, 1,576,209 bytes, `7a217601…` manifest; over `2026.11.23-3`, ODL-925's brand-round cut, `36add6da…` installer, 1,576,201 bytes, `508f9d2f…` manifest; over `2026.11.23-2`, ODL-925's B-once cut, `36f1ecaf…` installer, 1,573,463 bytes, `e26f5fc6…` manifest; over `2026.11.23-1`, `48d5b48a…` installer, 1,563,412 bytes, `a263d35b…` manifest — t_fe2aee5c's gate-label cut; over `2026.11.22-7`, `430d31a7…` installer, 1,563,383 bytes, `80ccb90b…` manifest — t_69a749f0's docstring cut; over `2026.11.22-6`, `5d9e9e76…` installer, 1,563,199 bytes, `7c138f5a…` manifest — t_e7e5ac73's vision-pin cut; over `2026.11.22-5`, `915d760a…` installer, 1,562,324 bytes, `a99cc9a4…` manifest — that card's pre-review cut, superseded before any merge; over `2026.11.22-4`, `f6761770…` installer, 1,557,720 bytes, `3e7c99a4…` manifest — t_509f85e4's support-grant help cut; over `2026.11.22-3`, `85282fd2…` installer, 1,557,729 bytes, `2c39128b…` manifest — t_ab95ec2a's first-person §3 cut; over `2026.11.22-2`, `87340eee…` installer, 1,557,751 bytes, `566996e7…` manifest — ODL-469's brief-email cut; over `2026.11.22-1`, `b12e9273…` installer, 1,556,716 bytes, `600bdcb7…` manifest — that card's pre-rebase cut; over `2026.11.21-6`, `b61d0713…` installer, 1,527,550 bytes, `3a5d4b89…` manifest — t_df24b754's symlinked-root cut; over `2026.11.21-5`, `9b585209…` installer, 1,527,037 bytes, `3912ce1b…` manifest — t_d55b0e47's `/verify`-unit cut on `main` `2e15b33`; over `2026.11.21-4`, `934fe8f6…`, 1,525,933 bytes, `36fcbdc1…` manifest — t_87943990's boot-key walk cut; over `2026.11.21-2`, `1536ea2f…`, 1,517,026 bytes, `2f227d34…` manifest — t_bf6092d7's gateway start-input cut; over `2026.11.21-1`, `86e87a86…`, 1,512,746 bytes), this card's symlinked-root cut on `main` `2e15b33` (whose own `2026.11.21-5` is t_d55b0e47's `/verify`-unit cut), whose `2026.11.21-4` is t_87943990's boot-key walk cut, whose own `2026.11.21-2` is t_bf6092d7's gateway start-input re-cut on the head that merges t_9574a1c8's `2026.11.21-1` help-routing cut, cut from `main` `ab3930e` whose own `2026.11.20-4` is t_e3540242's dry-run-fixture cut (`e58f31af…` installer, 1,512,539 bytes, `d1fa29c3…` manifest), cut from `main` `f54dc6e` whose own `2026.11.20-3` is t_7d51ffba's skip-link cut (`d869402e…` installer, 1,512,539 bytes, `364341fd…` manifest) that merged `main`'s `4d75a02`, whose own `2026.11.20-2` (`2159bb2a…` installer, 1,511,659 bytes, `306b8de6…` manifest — t_e23f3288's merged `/verify` grant verdict) re-cut `2026.11.20-1` (`d48f73aa…` installer, 1,503,831 bytes, `1aca6446…` manifest — t_080f8a83's installed-help re-cut) on the head that merges `2026.11.19-5` (`1d946c44…` installer, 1,503,889 bytes, `7031d4a0…` manifest), t_4fcd465f's round-4 `/verify` type re-cut on the head that merges `2026.11.19-4` (ODL-579's recovery-code cut, `6d2c3161…` installer, 1,448,387 bytes, `653b3ed5…` manifest), which re-cut `2026.11.19-3` (`00a84542…` installer, 1,436,019 bytes, `49850448…` manifest) on the head that merges `2026.11.19-1` (`e4a3554b…` installer, 1,428,062 bytes, `65c56be3…` manifest; the `/verify` page's two-URL note) with the ODL-340 follow-up's one site name and seed-derived environment — `2026.11.15-4` was re-cut at the head that merges `main`'s `-3` (ODL-522's per-machine session secret, `e0cec88a…` installer, 1,357,306 bytes, `4f0e3ef9…` manifest) and carries this card's `-2` landing (the five v3.10 access sentences on ODL-505's `-8` and t_ae833f3f's `2026.11.15-1`), then re-embedded every surface; `-6` re-embeds only the support program with t_afb081be's session signal-window fix, `-9` adds t_2efbd6e3's guest export placement, `2026.11.19-1` re-embeds the `/verify` page with the verifier's two-URL note, `2026.11.19-3` is the ODL-340 follow-up's merged head, `2026.11.19-4` is ODL-579's recovery-code cut (`2026.11.19-2` was this branch's pre-review cut, superseded before any deploy), and `2026.11.19-5` is this card's round-4 re-cut on the head that merges `-4` — and the served URL serves `2026.11.15-9` (`2cdf0801…` installer, 1,424,179 bytes, manifest `4664da84…` — measured 2026-11-16T01:44Z; still `2026.11.15-9` at 2026-11-19T11:38Z, and `2026.11.19-1` at 2026-11-19T13:01Z, again at 2026-11-19T21:18Z, still at 2026-11-20T06:56Z, and `2026.11.19-5` at 2026-11-20T16:36Z, still at 2026-11-20T20:14Z, still at 2026-11-21T09:11Z, and still at 2026-11-21T11:15Z, and still at 2026-11-21T17:03Z, and still at 2026-11-22T01:25Z, and still at 2026-11-22T06:34Z, and still at 2026-11-22T08:49Z, and still at 2026-11-22T12:38Z, and still at 2026-11-22T15:22Z, and still at 2026-11-22T20:26Z, and still at 2026-11-23T00:43Z) until a `./deploy.sh` from a `main` that carries these merges; that live cut carries the `c73dad4d…` vendor pin, and an image a build of this tree makes carries the `2026.11.27-1` pair in its `release/` directory, so the machine's `/manifest` and `/usr/local/bin/odile-install.sh` agree with each other. The live tenant's image is still `2026.11.11-8` (`4aee80c5…`, `1ed9dcad…`) until it is re-provisioned |
+| 8 | a signed installer a stranger can obtain (independent of the image) | **yes** — on 2026-11-11 the served release `2026.11.11-5` shipped the strict-bar installer `fde7a48f…`, its `.sig`, the published key and a skills tarball carrying `odile-recipes` (§12.6); the repository's cut is `2026.11.28-1` (`e455be42…` installer, 1,722,796 bytes, `c5960905…` manifest, `561aab66…` release document, §12.6; over `2026.11.27-1`, ODL-937's rebuilt-machine cut, `891eb7db…` installer, 1,720,943 bytes, `2f113ceb…` manifest, `eb6dceb9…` release document; over `2026.11.26-1`, ODL-933's BX11 backup cut, `18bdf333…` installer, 1,661,100 bytes, `3bd2d35f…` manifest; over `2026.11.25-4`, ODL-950's upgrade-consent cut, `b3678523…` installer, 1,640,996 bytes, `48ca0c7e…` manifest; over `2026.11.25-2`, the ODL-947 follow-up's `/verify`-pace cut, `7b8b34e3…` installer, 1,640,715 bytes, `4046d8f0…` manifest; over `2026.11.25-1`, the ODL-947 follow-up's access-report re-cut, `ebbe5b5a…` installer, 1,633,588 bytes, `a77ab004…` manifest; over `2026.11.23-9`, the ODL-947 follow-up on the seeded first boot, `7501b590…` installer, 1,630,197 bytes, `fcefd9c4…` manifest; over `2026.11.23-8`, ODL-926's one-code re-cut, `ba8268d2…` installer, 1,628,513 bytes, `c574552f…` manifest; over `2026.11.23-6`, ODL-925's follow-up cut, `f8bde596…` installer, 1,576,241 bytes, `9d6e3b9e…` manifest; over `2026.11.23-5`, t_fc412bd9's tenant `/verify` header-margin cut, `580f2ad3…` installer, 1,576,209 bytes, `e97266f0…` manifest; over `2026.11.23-4`, ODL-929's verify-page and installed-help re-cut, `84860db3…` installer, 1,576,209 bytes, `7a217601…` manifest; over `2026.11.23-3`, ODL-925's brand-round cut, `36add6da…` installer, 1,576,201 bytes, `508f9d2f…` manifest; over `2026.11.23-2`, ODL-925's B-once cut, `36f1ecaf…` installer, 1,573,463 bytes, `e26f5fc6…` manifest; over `2026.11.23-1`, `48d5b48a…` installer, 1,563,412 bytes, `a263d35b…` manifest — t_fe2aee5c's gate-label cut; over `2026.11.22-7`, `430d31a7…` installer, 1,563,383 bytes, `80ccb90b…` manifest — t_69a749f0's docstring cut; over `2026.11.22-6`, `5d9e9e76…` installer, 1,563,199 bytes, `7c138f5a…` manifest — t_e7e5ac73's vision-pin cut; over `2026.11.22-5`, `915d760a…` installer, 1,562,324 bytes, `a99cc9a4…` manifest — that card's pre-review cut, superseded before any merge; over `2026.11.22-4`, `f6761770…` installer, 1,557,720 bytes, `3e7c99a4…` manifest — t_509f85e4's support-grant help cut; over `2026.11.22-3`, `85282fd2…` installer, 1,557,729 bytes, `2c39128b…` manifest — t_ab95ec2a's first-person §3 cut; over `2026.11.22-2`, `87340eee…` installer, 1,557,751 bytes, `566996e7…` manifest — ODL-469's brief-email cut; over `2026.11.22-1`, `b12e9273…` installer, 1,556,716 bytes, `600bdcb7…` manifest — that card's pre-rebase cut; over `2026.11.21-6`, `b61d0713…` installer, 1,527,550 bytes, `3a5d4b89…` manifest — t_df24b754's symlinked-root cut; over `2026.11.21-5`, `9b585209…` installer, 1,527,037 bytes, `3912ce1b…` manifest — t_d55b0e47's `/verify`-unit cut on `main` `2e15b33`; over `2026.11.21-4`, `934fe8f6…`, 1,525,933 bytes, `36fcbdc1…` manifest — t_87943990's boot-key walk cut; over `2026.11.21-2`, `1536ea2f…`, 1,517,026 bytes, `2f227d34…` manifest — t_bf6092d7's gateway start-input cut; over `2026.11.21-1`, `86e87a86…`, 1,512,746 bytes), this card's symlinked-root cut on `main` `2e15b33` (whose own `2026.11.21-5` is t_d55b0e47's `/verify`-unit cut), whose `2026.11.21-4` is t_87943990's boot-key walk cut, whose own `2026.11.21-2` is t_bf6092d7's gateway start-input re-cut on the head that merges t_9574a1c8's `2026.11.21-1` help-routing cut, cut from `main` `ab3930e` whose own `2026.11.20-4` is t_e3540242's dry-run-fixture cut (`e58f31af…` installer, 1,512,539 bytes, `d1fa29c3…` manifest), cut from `main` `f54dc6e` whose own `2026.11.20-3` is t_7d51ffba's skip-link cut (`d869402e…` installer, 1,512,539 bytes, `364341fd…` manifest) that merged `main`'s `4d75a02`, whose own `2026.11.20-2` (`2159bb2a…` installer, 1,511,659 bytes, `306b8de6…` manifest — t_e23f3288's merged `/verify` grant verdict) re-cut `2026.11.20-1` (`d48f73aa…` installer, 1,503,831 bytes, `1aca6446…` manifest — t_080f8a83's installed-help re-cut) on the head that merges `2026.11.19-5` (`1d946c44…` installer, 1,503,889 bytes, `7031d4a0…` manifest), t_4fcd465f's round-4 `/verify` type re-cut on the head that merges `2026.11.19-4` (ODL-579's recovery-code cut, `6d2c3161…` installer, 1,448,387 bytes, `653b3ed5…` manifest), which re-cut `2026.11.19-3` (`00a84542…` installer, 1,436,019 bytes, `49850448…` manifest) on the head that merges `2026.11.19-1` (`e4a3554b…` installer, 1,428,062 bytes, `65c56be3…` manifest; the `/verify` page's two-URL note) with the ODL-340 follow-up's one site name and seed-derived environment — `2026.11.15-4` was re-cut at the head that merges `main`'s `-3` (ODL-522's per-machine session secret, `e0cec88a…` installer, 1,357,306 bytes, `4f0e3ef9…` manifest) and carries this card's `-2` landing (the five v3.10 access sentences on ODL-505's `-8` and t_ae833f3f's `2026.11.15-1`), then re-embedded every surface; `-6` re-embeds only the support program with t_afb081be's session signal-window fix, `-9` adds t_2efbd6e3's guest export placement, `2026.11.19-1` re-embeds the `/verify` page with the verifier's two-URL note, `2026.11.19-3` is the ODL-340 follow-up's merged head, `2026.11.19-4` is ODL-579's recovery-code cut (`2026.11.19-2` was this branch's pre-review cut, superseded before any deploy), and `2026.11.19-5` is this card's round-4 re-cut on the head that merges `-4` — and the served URL serves `2026.11.15-9` (`2cdf0801…` installer, 1,424,179 bytes, manifest `4664da84…` — measured 2026-11-16T01:44Z; still `2026.11.15-9` at 2026-11-19T11:38Z, and `2026.11.19-1` at 2026-11-19T13:01Z, again at 2026-11-19T21:18Z, still at 2026-11-20T06:56Z, and `2026.11.19-5` at 2026-11-20T16:36Z, still at 2026-11-20T20:14Z, still at 2026-11-21T09:11Z, and still at 2026-11-21T11:15Z, and still at 2026-11-21T17:03Z, and still at 2026-11-22T01:25Z, and still at 2026-11-22T06:34Z, and still at 2026-11-22T08:49Z, and still at 2026-11-22T12:38Z, and still at 2026-11-22T15:22Z, and still at 2026-11-22T20:26Z, and still at 2026-11-23T00:43Z) until a `./deploy.sh` from a `main` that carries these merges; that live cut carries the `c73dad4d…` vendor pin, and an image a build of this tree makes carries the `2026.11.28-1` pair in its `release/` directory, so the machine's `/manifest` and `/usr/local/bin/odile-install.sh` agree with each other. The live tenant's image is still `2026.11.11-8` (`4aee80c5…`, `1ed9dcad…`) until it is re-provisioned |
 
 ### 12.2 The builder's half (everything before the panel)
 
@@ -2896,6 +2913,65 @@ committed, not deployed: measured 2026-11-26T20:10Z the URL serves the deployed
 ledger: `-4` is ODL-950's upgrade-consent cut on `main`, and `2026.11.26-1` is
 this card's cut over it, later than every cut before it by `generated_at`
 (12:18Z); no other ref carries `2026.11.26-1`.
+
+**The `2026.11.28-1` cut (`t_d8979175`: the Hermes pin moves past the
+stranded-turn fix, over `2026.11.27-1`).** The installer installs Hermes from
+Odile's published fork, `github.com/Odile-AI/hermes-agent`, branch `odile/main`,
+at `e89b13c77b` — a v0.23.3 lineage — and asserts `Hermes Agent v0.23.3` at
+run time. The vendor repository has no such object and `install.sh` refuses a
+`--commit` that is not an ancestor of the branch it cloned (`commit … is not on
+branch …`), so the repository, its branch and the commit are one pin:
+`HERMES_REPO_URL`, `HERMES_BRANCH` and `HERMES_COMMIT` in the installer, passed
+to the child as `HERMES_REPO_URL` (`as_user` builds its environment from
+scratch) and asserted together in `--self-test`. The image builder
+(`deploy/image/install-stack.sh`) carries the same three, because it runs the
+vendor installer itself. At that commit a hard cut's stranded local turn settles
+`terminal/interrupted` at boot through the same fenced resolution a person's
+`Discard` uses, with exactly one failed-turn boundary and never replayed, and a
+resumed `prompt.submit` on the stranded session is admitted and answered
+(`docs/ops/evidence/t_2f179540/EVIDENCE.md`). The manifest is a full fresh-root
+build: `installer/sim_tenant.py --reset --apply` on
+`/var/tmp/t_d8979175-cand` (29/29; run 2 reads `tenant: same`; the root's
+checkout is `e89b13c77b` fetched from the fork, which is the pin working end to
+end), `scripts/manifest.py build … --generated-at 2026-11-28T09:45:00Z`
+(rebuilt at the same stamp, byte-identical), then `update/odile_update.py
+release … --out-dir release`. The release was cut twice over that manifest. The
+first cut took `--with-webapp` and wrote a 1,916-byte `release.json`
+(`ee5a072e…`) naming three artefacts — installer, skills and `webapp.tar.gz`
+(`2e7bdb49…`, 16,340,556 bytes) — because the Hermes commit moved and `apply`
+refuses a bundle-changing move without that artifact. That shape cannot live in
+this tree: committing the 16 MB bundle turns `make check`'s leak scan red (256
+findings), and leaving it untracked makes `tests/test_flow.py`'s served-names
+test refuse a release document naming a file no checkout of the branch carries
+(both measured on this card). The re-cut ran without `--with-webapp` and wrote
+the shipped 1,816-byte `561aab66…`, naming installer and skills only; the image
+ships the bundle. `scripts/manifest.py` gained the
+pnpm reader this pin needs: the checkout carries `pnpm-lock.yaml` and no
+`package-lock.json` (upstream moved the JS workspaces from npm to pnpm), so the
+lockfile row and `node_packages` are read from whichever lockfile the checkout
+carries, and an entry shape the reader does not know is refused rather than
+skipped. The manifest's diff against `2026.11.27-1`'s is the hermes block, the
+bundle hash and seven skill rows: `commit`, `pnpm-lock.yaml` replacing
+`package-lock.json` with a new `uv.lock`, ten node rows gone and three moved
+(`electron`, `follow-redirects`, `joi`), three Python rows gone and two moved
+(`oauthlib`, `opentelemetry-api`), both webapp hashes, and the
+`skills/*/SKILL.md` rows the host's copy moved since the last cut; no template,
+first-visit page, backup program, audit or meter changed. The installer is
+`e455be42…` (1,722,796 bytes), the manifest `c5960905…` (49,954 bytes,
+`skills_bundle_sha256` `b9bb5d9a…`) and `release.json` `561aab66…` (1,816
+bytes) naming `2026.11.28-1` at `2026-11-28T09:45:00Z`. The skills tarball is
+`db8203b9…` (855,727 bytes). The bundle carries installer and skills only, so
+a Hermes-commit move on a live tenant is a reinstall (the image ships the
+bundle). `--self-test` prints `self-test:
+PASS`; `--verify-signature --pubkey installer/odile-signing-key.pub` prints
+`signature: OK (sha256 e455be42…)`; a one-byte edit reads `5668b5e8…`
+(1,722,797 bytes) and `signature: BAD`, exit 3; `tools/recut_release.py
+--check` verifies all four signatures and the pin's `hook_sha256`. It is
+committed, not deployed: measured 2026-11-28T09:35Z the URL serves the deployed
+`2026.11.27-1` (`891eb7db…`, 1,720,943 bytes; manifest `2f113ceb…`). The id
+ledger: `2026.11.27-1` was the newest cut and the newest live one, and
+`2026.11.28-1` is this card's, later than every cut before it by
+`generated_at` (09:45Z).
 
 **The `2026.11.27-1` cut (ODL-937: the rebuilt machine's first visit, over
 `2026.11.26-1`).** A seed that carries `backup.previous_instance` now makes
