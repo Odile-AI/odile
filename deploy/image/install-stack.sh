@@ -978,43 +978,40 @@ PY
     # is taken in section 4, after that write (ODL-947). A run that finds no
     # state creates it stamped only when section 4 left the verifier in the
     # file; a state that already exists keeps its timestamps.
-    if [ -f /etc/odile/first-visit.json ]; then
-        say same "/etc/odile/first-visit.json (written; a spent page stays spent)"
-    else
-        state_tmp=$(mktemp)
-        /usr/bin/python3 - "$FIRST_VISIT_TOKEN" \
-            "$([ "$ENV_HAS_SEED_SIGNIN" -eq 1 ] && echo seeded || echo classic)" \
-            "$SEED_FILE" \
-            > "$state_tmp" <<'PY'
+    #
+    # A rebuild's block (ODL-937, ODL-938 §9.1) is merged into an existing
+    # state when the seed names a previous instance and the state has none: on
+    # the image path odile-firstboot.py writes the block itself before this
+    # script runs, but a state written by any other path must not leave the
+    # page believing the machine is a first install. An existing block wins —
+    # the page may already have pasted.
+    state_path=/etc/odile/first-visit.json
+    state_tmp=$(mktemp)
+    state_verb=$(/usr/bin/python3 - "$state_path" "$FIRST_VISIT_TOKEN" \
+        "$([ "$ENV_HAS_SEED_SIGNIN" -eq 1 ] && echo seeded || echo classic)" \
+        "$SEED_FILE" "$state_tmp" <<'PY'
+# first-visit state: create it, or merge the seed's rebuild block into it.
 import hashlib, json, sys
 from datetime import datetime, timezone
 
-seeded = sys.argv[2] == "seeded"
+state_path, token, mode, seed_path, out_path = sys.argv[1:6]
+seeded = mode == "seeded"
 created = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-state = {
-    "version": 1,
-    "token_sha256": hashlib.sha256(sys.argv[1].encode("ascii")).hexdigest(),
-    "created_at": created,
-    "used_at": None,
-    "signin_set_at": created if seeded else None,
-    "first_login_at": None,
-    "recovery_hash": None,
-    "recovery_issued_at": None,
-    "recovery_used_at": None,
-}
 # The rebuild's block (ODL-937): the seed names the machine this one replaces,
 # so the first visit asks for the recovery file before the sign-in and the
 # paste comes before any data is offered. No plaintext password travels here.
+# odile-firstboot.py builds the same dict for the state it writes first.
 try:
-    seed = json.load(open(sys.argv[3], encoding="utf-8"))
-except (OSError, ValueError, IndexError):
+    seed = json.load(open(seed_path, encoding="utf-8"))
+except (OSError, ValueError):
     seed = {}
 pair = seed.get("backup") if isinstance(seed, dict) else None
 pair = pair if isinstance(pair, dict) else {}
 previous = str(pair.get("previous_instance") or "")
+restore = None
 if previous:
     line = str(pair.get("known_hosts") or "").strip().splitlines()
-    state["restore"] = {
+    restore = {
         "previous_instance": previous,
         "instance_id": str(seed.get("instance_id") or ""),
         "slug": str(seed.get("slug") or ""),
@@ -1025,12 +1022,45 @@ if previous:
         "sign_in_hash": str(seed.get("sign_in_hash") or ""),
         "status": "waiting",
     }
-print(json.dumps(state, indent=2, sort_keys=True))
+try:
+    state = json.load(open(state_path, encoding="utf-8"))
+    if not isinstance(state, dict):
+        raise ValueError("the state is not a JSON object")
+except (OSError, ValueError):
+    state = None
+if state is None:
+    state = {
+        "version": 1,
+        "token_sha256": hashlib.sha256(token.encode("ascii")).hexdigest(),
+        "created_at": created,
+        "used_at": None,
+        "signin_set_at": created if seeded else None,
+        "first_login_at": None,
+        "recovery_hash": None,
+        "recovery_issued_at": None,
+        "recovery_used_at": None,
+    }
+    if restore is not None:
+        state["restore"] = restore
+    changed = True
+else:
+    changed = False
+    if restore is not None and not isinstance(state.get("restore"), dict):
+        state["restore"] = restore
+        changed = True
+with open(out_path, "w", encoding="utf-8") as handle:
+    json.dump(state, handle, indent=2, sort_keys=True)
+    handle.write("\n")
+print("write" if changed else "same")
 PY
+)
+    if [ "$state_verb" = write ]; then
         install -m 0600 "$state_tmp" /etc/odile/first-visit.json
-        rm -f "$state_tmp"
         say write "/etc/odile/first-visit.json (token sha256 only, no plaintext)"
+    else
+        say same "/etc/odile/first-visit.json (written; a spent page stays spent)"
     fi
+    rm -f "$state_tmp"
 
     if [ ! -f "$HERE/first_visit.py" ] || [ ! -f "$HERE/first-visit.html" ]; then
         # A tree where ODL-457 has not merged: the seed is stored and the
@@ -1048,7 +1078,10 @@ PY
     # unit runs on a release installer, so the restore's `restore <id>` and
     # `snapshot-info` verbs exist on the image path too.
     install_file "$HERE/backup.py" /usr/local/lib/odile/backup.py 0755
-    install -d -m 0755 /etc/odile/backup-ssh /var/lib/odile
+    # /var/cache/odile is restic's cache in the restore unit's sandbox
+    # (ODL-938 §9.2): the unit names it in ReadWritePaths=, and a missing
+    # ReadWritePaths= path is a 226/NAMESPACE start failure.
+    install -d -m 0755 /etc/odile/backup-ssh /var/lib/odile /var/cache/odile
 
     unit_tmp=$(mktemp)
     sed -e "s|__TENANT_USER__|$TENANT_USER|g" \
