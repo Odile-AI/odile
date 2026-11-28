@@ -59,7 +59,8 @@ from .errors import ProviderError, UsageError
 from .state import DEFAULT_STATE_DB, StateError, StateStore, TenantKey, UnknownTenant
 
 NAME = "keys"
-HELP = "Show a tenant's NEAR AI key record, and with --check what the provider says."
+HELP = ("Show a tenant's NEAR AI key record; `keys usage` reads each key's "
+        "credit from the provider.")
 EXAMPLE = "odilectl keys odl-7f3a2c --check"
 
 # Where the provider serves management (`session_token`) and the console's own
@@ -69,6 +70,11 @@ PLATFORM_URL = "https://cloud-platform.near.ai"
 CONSOLE_URL = "https://cloud.near.ai"
 
 DEFAULT_ACCOUNT = "/root/.odile/near-account.json"
+# The provider's per-key credit snapshot (ODL-963): one root timer writes it,
+# the console only reads it. 0644 because `odile.service` runs as `odile`.
+DEFAULT_USAGE_PATH = "/var/lib/odile/keys-usage.json"
+USAGE_MODE = 0o644
+USAGE_VERB = "usage"
 # A2's cost envelope (t_ad1783c4, 2026-11-20): a ten-dollar lifetime inference
 # limit per tester. It is the *default* for a key minted without a value on the
 # command line; this card does not own the envelope.
@@ -484,6 +490,85 @@ def balance(account: Account) -> dict | None:
     return body
 
 
+def collect_usage(account: Account, records, *, now: float | None = None) -> dict:
+    """One key-list call and one balance call, joined to HQ by `key_prefix`.
+
+    The provider's list is the only place the per-key `usage` and the live
+    `is_active`/`last_used_at` live; the HQ records (`tenant_keys`, whose
+    `accounts` row the console reads) are the only place a slug is. The join
+    is the masked `key_prefix` both sides already hold, so no raw key is read
+    or written. A provider key with no HQ record is still reported, with a null
+    slug: the operator may have minted it in the console.
+
+    The numbers are nano-USD, exactly as the provider sent them. An omitted
+    `remaining` is the provider's "no funded limit" (§3.3), so it is written as
+    0; only a missing or stale *snapshot* is unknown.
+    """
+    listed = list_keys(account)
+    ledger = balance(account)
+    owners = {}
+    for record in records:
+        owners[record.key_prefix] = record
+    entries = []
+    for key in listed:
+        prefix = str(key.get("key_prefix") or "")
+        owner = owners.get(prefix)
+        usage = key.get("usage")
+        limit = key.get("spend_limit")
+        spent = (
+            int(usage["amount"])
+            if isinstance(usage, dict) and "amount" in usage else None
+        )
+        cap = (
+            int(limit["amount"])
+            if isinstance(limit, dict) and "amount" in limit else None
+        )
+        entries.append({
+            "slug": owner.slug if owner is not None else None,
+            "label": owner.label if owner is not None else (key.get("name") or None),
+            "prefix": prefix,
+            "key_id": key.get("id"),
+            "is_active": key.get("is_active"),
+            "last_used_at": key.get("last_used_at"),
+            "spent_nano": spent,
+            "spend_limit_nano": cap,
+        })
+    if isinstance(ledger, dict):
+        remaining = (
+            int(ledger["remaining"]) if ledger.get("remaining") is not None else 0
+        )
+        spend_limit = (
+            int(ledger["spend_limit"]) if ledger.get("spend_limit") is not None else None
+        )
+    else:
+        remaining, spend_limit = None, None
+    return {
+        "fetched_at": iso(now if now is not None else time.time()),
+        "org": {"remaining_nano": remaining, "spend_limit_nano": spend_limit},
+        "keys": entries,
+    }
+
+
+def write_usage(path: str, document: dict) -> None:
+    """Replace the snapshot atomically at 0644; a failure leaves the old file."""
+    directory = os.path.dirname(os.path.abspath(path)) or "."
+    fd, temporary = tempfile.mkstemp(prefix=".keys-usage.", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(document, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, USAGE_MODE)
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
 # ----------------------------------------------------------------- the lifecycle
 
 
@@ -720,11 +805,17 @@ def drop_waiting_key(config, slug: str) -> bool:
 
 
 def add_arguments(parser: ArgumentParser) -> None:
-    parser.add_argument("slug", help="the tenant's slug")
+    parser.add_argument("slug", nargs="?",
+                        help="the tenant's slug, or `usage` for the credit snapshot")
     parser.add_argument(
         "--check",
         action="store_true",
         help="also read the provider: the key's usage, its cap and the org balance",
+    )
+    parser.add_argument(
+        "--out",
+        metavar="PATH",
+        help=f"the snapshot `usage` writes (default: {DEFAULT_USAGE_PATH})",
     )
     parser.add_argument(
         "--db",
@@ -761,7 +852,60 @@ def _key_lines(record: TenantKey | None, history: list[TenantKey]) -> list[str]:
     return lines
 
 
+def _usage_lines(document: dict, path: str) -> list[str]:
+    """The same facts as the JSON, in the operator's order."""
+    org = document["org"]
+    lines = [f"keys: {USAGE_VERB}", f"  fetched:   {document['fetched_at']}"]
+    remaining = money(org.get("remaining_nano"))
+    limit = money(org.get("spend_limit_nano"))
+    if org.get("remaining_nano") is None:
+        lines.append("  org:       no org id in the config; the balance was not read")
+    elif org.get("spend_limit_nano") is None:
+        lines.append(f"  org:       {remaining} remaining")
+    else:
+        lines.append(f"  org:       {remaining} of {limit} remaining")
+    for entry in document["keys"]:
+        who = entry.get("label") or entry.get("prefix") or "unlabelled"
+        spent = money(entry.get("spent_nano"))
+        cap = money(entry.get("spend_limit_nano"))
+        allowance = f"{spent} of {cap}" if cap != "-" else spent
+        tenant = entry.get("slug") or "no HQ record"
+        lines.append(
+            f"  key        {who}  {entry.get('prefix') or '-'}  {tenant}"
+            f"  spent {allowance}  active {entry.get('is_active')}"
+        )
+    lines.append(f"  wrote:     {path} ({USAGE_MODE:04o})")
+    return lines
+
+
+def _run_usage(ctx: Context, args) -> Report:
+    """`keys usage`: one provider read, one snapshot, one report."""
+    account = account_from_config(ctx.config)
+    if account is None:
+        raise UsageError(
+            "keys: usage needs `near_account` and `near_workspace_id` in the config"
+        )
+    store = _store(ctx, args)
+    try:
+        records = store.keys()
+    finally:
+        store.close()
+    document = collect_usage(account, records)
+    path = getattr(args, "out", None) or DEFAULT_USAGE_PATH
+    try:
+        write_usage(path, document)
+    except (OSError, ValueError) as error:
+        raise ProviderError(
+            f"keys: cannot write the usage snapshot {path}: {error}"
+        ) from None
+    return result(NAME, ctx, _usage_lines(document, path), **document)
+
+
 def run(ctx: Context, args) -> Report:
+    if args.slug == USAGE_VERB:
+        return _run_usage(ctx, args)
+    if not args.slug:
+        raise UsageError("keys: name a tenant's slug, or `keys usage`")
     account = account_from_config(ctx.config)
     store = _store(ctx, args)
     try:

@@ -1,0 +1,33 @@
+# Odile — the provider's own read of each inference key's credit. ODL-963.
+#
+# Committed source of truth for /etc/systemd/system/odile-keys-usage.service.
+# scripts/deploy.sh installs it; odile-keys-usage.timer starts it every five
+# minutes. The console reads the snapshot this service writes and never calls
+# the provider itself.
+#
+# Root, because the read needs /root/.odile/near-account.json (0600) and
+# rewrites it when the session credential rotates: `odile.service` runs as
+# `odile`, which may not read that file. The snapshot is 0644 for the page.
+[Unit]
+Description=Odile keys usage — read each inference key's credit from the provider
+Documentation=https://odile.fyi
+# A host that mints no keys has no management credential; the timer then does
+# nothing instead of failing every five minutes. The page shows `unknown`.
+ConditionPathExists=/root/.odile/near-account.json
+After=odile.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/odile
+ExecStart=/usr/bin/python3 -m odilectl keys usage --out /var/lib/odile/keys-usage.json
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+# The two paths the read needs. /var/lib/odile holds the snapshot (0644) and
+# the state database the join reads. /root/.odile holds the credential; a 401
+# rotates the refresh token, and a rotated pair that is not persisted strands
+# HQ at the next read, so the directory is writable despite ProtectHome.
+ReadWritePaths=/var/lib/odile /root/.odile
