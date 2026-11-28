@@ -1,0 +1,20 @@
+# Odile — read the provider's per-key credit every five minutes. ODL-963.
+#
+# Committed source of truth for /etc/systemd/system/odile-keys-usage.timer;
+# scripts/deploy.sh installs it and `systemctl enable --now
+# odile-keys-usage.timer` links it into timers.target. The [Install] section
+# is the boot path: without it the timer can be started by hand and does not
+# come back after a reboot.
+[Unit]
+Description=Odile keys usage — every five minutes
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=15s
+RandomizedDelaySec=0
+# A missed run (host down, deploy restart) is caught up once after boot.
+Persistent=true
+Unit=odile-keys-usage.service
+
+[Install]
+WantedBy=timers.target
