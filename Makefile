@@ -103,7 +103,7 @@ test-fast:
 	if [ -z "$$run" ]; then echo "check-fast: no test module to run" >&2; exit 1; fi; \
 	names=$$(printf '%s\n' $$run | sed 's|/|.|g; s|\.py$$||'); \
 	echo "check-fast: $$(printf '%s ' $$names)"; \
-	$(PYTHON) -m unittest $$names; \
+	$(PYTHON) -E -m unittest $$names; \
 	if [ -n "$$skipped" ]; then \
 	  echo "check-fast: heavy module(s) left to the full gate:$$skipped"; \
 	fi
@@ -181,10 +181,20 @@ prereqs:
 	@command -v sshpass >/dev/null 2>&1 || { echo "make check: sshpass is not installed (apt-get install sshpass)" >&2; exit 1; }
 
 # One suite: every test lives under tests/, so `discover` sees all of them.
+#
+# `-E` isolates both test recipes from every `PYTHON*` variable. A Hermes worker
+# shell exports `PYTHONPATH` at its toolchain's site-packages, where
+# `markdown_it` is 4.2.0; Debian's `python3-markdown-it` 3.0.0 is the oracle
+# `tests/test_doc_tables.py` names, and its `"source is a block tag"` fixture
+# diverges between the two — so HQ's `make check` reded that module depending on
+# which shell started it (measured 2026-11-28, t_c36798fd). The tree's tests are
+# answered by Debian's packages and the tree's own bytes, not by whichever
+# virtualenv the caller exported. `tools/hq_gate.py` isolates its own children
+# the same way; see `check-hq` below.
 test: test-unit
 
 test-unit:
-	@$(CHECK_LOCK_PY) $(PYTHON) -m unittest discover -s tests -v
+	@$(CHECK_LOCK_PY) $(PYTHON) -E -m unittest discover -s tests -v
 
 # The installer's own suite: it verifies the shipped bytes against the
 # detached signature and, in a checkout, the embedded tenant files against
