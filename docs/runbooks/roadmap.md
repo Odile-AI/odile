@@ -117,11 +117,32 @@ closed.
 ## 3. Regenerate by hand
 
 ```sh
-cd /opt/odile
+cd ~/odile                           # the HQ checkout odile-roadmap.service reads
 sudo /usr/bin/python3 tools/roadmap_page.py --stdout --now "$(date -u +%FT%TZ)" | head -40
 sudo /usr/bin/python3 tools/roadmap_page.py            # write /var/lib/odile/roadmap.html
 sudo systemctl status odile-roadmap.service --no-pager # the last timer run
 ```
+
+Run it from the HQ checkout, because that is the command the tick runs: the
+unit is `WorkingDirectory=%h/odile` and runs
+`%h/odile/tools/roadmap_page.py` against `%h/odile/docs/backlog.yaml` (`%h`
+is root's home, §4). `/opt/odile` holds the pair the last
+`./scripts/deploy.sh` installed, and between two deploys that pair can be a plan
+behind: on 2026-11-28 03:23, `/opt/odile/tools/roadmap_page.py` was `552be340…`
+(65,534 bytes, built 2026-11-24 09:25:15) while HQ's was `6ddc9f4a…` (75,938
+bytes), and the deploy at 08:57 that morning converged them.
+`sha256sum /opt/odile/tools/roadmap_page.py ~/odile/tools/roadmap_page.py`
+says whether they differ now.
+
+While it lags, running from `/opt` renders that tree's own 24 November backlog
+happily and writes the A1–A9/S1/F0 plan — the 17 November plan that the
+2026-11-27 version re-cut replaced — over the live page, with a footer naming
+the current HQ revision, because the tick rewrote the source file; point that
+older tool at HQ's backlog and it exits 2 with
+`roadmap: milestones[1]: unknown key 'version'`. The deploy converges
+`/opt/odile` to HQ's bytes (`scripts/hq_tools.sh install`), so the gap lasts
+from a plan edit to the next deploy — three days in the measurement above
+(24–27 November), and it was closed by the 08:57 deploy.
 
 - `--backlog` — the milestone file (default `docs/backlog.yaml` beside the tool).
 - `--board-db` — the board's SQLite file. Default: `HERMES_KANBAN_DB`, else
@@ -132,9 +153,17 @@ sudo systemctl status odile-roadmap.service --no-pager # the last timer run
 - `--adr` — the document the A4 view renders (default:
   `docs/architecture/ADR-upgrades-and-model.md` beside the tool). The section
   is read on every run; `--adr` exists so a test can hand it a changed copy.
-- `--source-sha` / `--source-file` — what the footer prints; the default file
-  is `/var/lib/odile/roadmap-source`, written by `./scripts/deploy.sh` from the
-  checkout it deployed (`/opt/odile` has no `.git`).
+- `--source-sha` / `--source-file` — what the footer prints. The unit passes
+  `--source-file /var/lib/odile/roadmap-source`, and its own `ExecStartPre`
+  rewrites that file on **every tick** from the HQ checkout
+  (`git -C %h/odile rev-parse --short HEAD`), so the footer names the
+  revision the page was generated from. `./scripts/deploy.sh` still writes the
+  file once, from the checkout it deployed, but that is only the first value:
+  measured on 2026-11-27, the 09:15 tick still printed `3668ffd` (a 23 November
+  revision) and the 09:23 tick, the first to run the new unit, wrote `047da2c`,
+  HQ's HEAD — a deploy is not a tick. A by-hand run
+  prints what the last tick wrote; `--source-sha "$(git rev-parse --short HEAD)"`
+  names this checkout instead.
 
 The write is atomic: a temporary file in the same directory, `fsync`, then
 `os.replace`. A failed run leaves the previous page in place, and the timer
@@ -155,23 +184,34 @@ cd <checkout>
 ```
 
 `/opt/odile/tools/roadmap_page.py` and `/opt/odile/docs/backlog.yaml` are
-HQ-only files (`.git/info/exclude`), so the deployed tree runs the **HQ
-checkout's** copies: the rsync excludes them and `scripts/deploy.sh` installs
-HQ's bytes afterwards. A card worktree's stale copy never lands, and a worktree
-(which cannot carry the plan) can no longer delete the backlog the unit reads —
-nor can a standalone clone, whose exclusion list still names the copies
-`/opt/odile` holds (the deploy fails closed; see `deploy.md` §2).
+HQ-only files (`.git/info/exclude`), so a deploy never ships a worktree's copy:
+the rsync excludes them and `scripts/deploy.sh` installs HQ's bytes afterwards.
+Since `5446227` (below) the service does not read the deployed tree at all — it
+runs the HQ checkout's copies — so `/opt`'s pair is only what the last deploy
+installed, not the copy the page is generated from. A card worktree's stale copy
+never lands, and a worktree (which cannot carry the plan) can no longer delete
+the backlog the unit reads — nor can a standalone clone, whose exclusion list
+still names the copies `/opt/odile` holds (the deploy fails closed; see
+`deploy.md` §2).
 The rule is in [`deploy.md`](deploy.md) §2, "Which copy of a host-local tool the
 deployed tree runs". `./scripts/check_hq_tools.sh` is the live proof (deploy.md
-§4): the installed paths are HQ's byte for byte, and the page's footer instant
-follows the install.
+§4): after a deploy the installed paths are HQ's byte for byte, and the page's
+footer instant follows the install. Before one, its DIFF lines are that gap.
 
 The units are committed under `deploy/roadmap/`:
 
-- `odile-roadmap.service` — oneshot, root, `ProtectSystem=strict`,
-  `ProtectHome=read-only`, `ReadWritePaths=/var/lib/odile` and the board's
-  directory (`/root/.hermes/kanban/boards/odile`), because a `mode=ro` open of
-  a WAL database still writes the `-shm` index beside it.
+- `odile-roadmap.service` — oneshot, root, and generated from the **live HQ
+  checkout**: `WorkingDirectory=%h/odile` (`%h` is root's home, so
+  `~/odile`), `ExecStart` runs `%h/odile/tools/roadmap_page.py` against
+  `%h/odile/docs/backlog.yaml`, and `ExecStartPre` refreshes the footer's
+  source file from that checkout (`git -C %h/odile rev-parse --short HEAD >
+  /var/lib/odile/roadmap-source`). The page therefore follows `docs/backlog.yaml`
+  every fifteen minutes, not the tree a deploy last refreshed. It also sets
+  `ProtectSystem=strict`, `ProtectHome=read-only`, `ReadWritePaths=/var/lib/odile`
+  and the board's directory (`/root/.hermes/kanban/boards/odile`), because a
+  `mode=ro` open of a WAL database still writes the `-shm` index beside it.
+  `tests/test_roadmap_unit.py` pins those three keys and fails on the
+  pre-`5446227` `/opt/odile` form.
 - `odile-roadmap.timer` — `OnCalendar=*:0/15`, `Persistent=true`.
 
 ## 5. Check it
