@@ -21,9 +21,11 @@ carries no copy to import; the function is repeated here, unchanged.
 
 The old `/opt/odile` unit must fail these tests:
 
-    cd ~/odile && git cat-file -p 0af934b > <tmp>/deploy/roadmap/odile-roadmap.service
-    install -D <this file> <tmp>/tests/test_roadmap_unit.py
-    cd <tmp> && /usr/bin/python3 tests/test_roadmap_unit.py
+    tmp=$(mktemp -d)
+    mkdir -p "$tmp/deploy/roadmap"
+    cd ~/odile && git cat-file -p 0af934b > "$tmp/deploy/roadmap/odile-roadmap.service"
+    install -D -m 0644 <this file> "$tmp/tests/test_roadmap_unit.py"
+    cd "$tmp" && /usr/bin/python3 tests/test_roadmap_unit.py
 """
 
 from __future__ import annotations

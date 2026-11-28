@@ -135,9 +135,10 @@ bytes), and the deploy at 08:57 that morning converged them.
 says whether they differ now.
 
 While it lags, running from `/opt` renders that tree's own 24 November backlog
-happily and writes the retired M-era plan (M0–M9) over the live page — with a
-footer naming the current HQ revision, because the tick rewrote the source file;
-point that older tool at HQ's backlog and it exits 2 with
+happily and writes the A1–A9/S1/F0 plan — the 17 November plan that the
+2026-11-27 version re-cut replaced — over the live page, with a footer naming
+the current HQ revision, because the tick rewrote the source file; point that
+older tool at HQ's backlog and it exits 2 with
 `roadmap: milestones[1]: unknown key 'version'`. The deploy converges
 `/opt/odile` to HQ's bytes (`scripts/hq_tools.sh install`), so the gap lasts
 from a plan edit to the next deploy — three days in the measurement above
