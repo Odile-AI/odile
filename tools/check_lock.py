@@ -39,6 +39,24 @@ still carries the previous holder's pid. So the holder named by the cap comes
 from `/proc/locks`, which names the process the kernel granted the lock to,
 and the file's epoch is used only when its pid agrees with that grantee.
 
+A **signal** ends the wait the same explicit way. SIGINT, SIGTERM and SIGHUP
+are installed before the queue is taken, so a caller stopped while it queues —
+`systemctl stop` of a transient unit, a terminal's foreground cap, `kill` —
+prints `gave up ticket N ... stopped by SIGTERM while queueing ...; the suite never
+started`, appends one `acquire` row with `outcome: "stopped"` and the signal's
+name, removes its own ticket and exits **69** (the same class: the gate never
+started). This is not cosmetic: systemd reports a main process killed by
+SIGTERM as a *clean* exit (`Deactivated successfully`, `Result=success`,
+`ExecMainStatus=0`), and the handlers used to be installed only after the lock
+was taken. Measured 2026-11-28 (t_3f1fddc2): two transient units running
+`--wait 7200` died at the instant the host lock freed, leaving one `ticket` row,
+no `acquire`, no `release`, no suite and a ticket file in `<lock>.queue/`; the
+same hole is why killed waiters' tickets accumulate there all day, since a
+ticket is only removed by its owner. A unit that must run the gate should hold
+the lock itself — `/usr/bin/flock -w 7200 <lock> env ODILE_CHECK_LOCK=<lock>
+/bin/sh <script>` — because then one hold carries both suites and a stop reaches
+`flock` and the script together (the shape t_542ba140 and t_9e730678 used).
+
 The lock fd is passed into the suite (`pass_fds`), and SIGTERM/SIGINT/SIGHUP
 stop the child's whole session. A wrapper killed by SIGKILL therefore no longer
 releases the lock while `make` and its tests keep running: the inherited
@@ -620,8 +638,15 @@ def release_ticket(qdir: str, number: int | None, fd: int | None) -> None:
 
 def acquire(path: str, wait: int, parent: int | None = None,
             event_log: str | None = None,
-            command: list[str] | None = None) -> tuple[int | None, str]:
-    """Take the lock; (fd, "acquired") or (None, "timeout"|"caller-gone")."""
+            command: list[str] | None = None,
+            state: dict | None = None) -> tuple[int | None, str]:
+    """Take the lock; (fd, "acquired") or (None, "timeout"|"caller-gone"|"stopped").
+
+    `state` is the caller's signal record (`{"signal": <signum>}`), filled by
+    the handlers `run()` installs before this call, so a stop that arrives while
+    the caller is queued is reported here instead of killing the process with no
+    trace and no cleanup.
+    """
     parent_dir = os.path.dirname(os.path.abspath(path))
     if parent_dir:
         os.makedirs(parent_dir, exist_ok=True)
@@ -645,6 +670,33 @@ def acquire(path: str, wait: int, parent: int | None = None,
     announced = False
     holder: int | None = None
     while True:
+        signum = int((state or {}).get("signal") or 0)
+        if signum:
+            # A stop while queued: the gate never started, so it leaves the
+            # queue the way a cap does — one row, its own ticket removed and a
+            # non-zero exit — rather than dying by the signal with no trace.
+            ahead = tickets_ahead(qdir, number) if number is not None else 0
+            holder, held = holder_state(path)
+            release_ticket(qdir, number, ticket_fd)
+            os.close(fd)
+            signame = getattr(signal.Signals(signum), "name", str(signum))
+            waited = time.monotonic() - started
+            log_event(event_log, {
+                "event": "acquire", "lock": os.path.abspath(path),
+                "parent": parent, "waited_s": round(waited, 1),
+                "holder_pid": holder, "queued": announced, "outcome": "stopped",
+                "signal": signame, "ticket": number, "ahead": ahead,
+                "holder_s": None if held is None else round(held, 1),
+                "code": CAP_EXIT,
+                "command": " ".join(command or [])[:300],
+            })
+            where = (f"{ahead} live ticket{'s' if ahead != 1 else ''} ahead"
+                     if number is not None else "no ticket")
+            placed = f"ticket {number if number is not None else '?'}"
+            print(f"make check: gave up {placed} after {waited:.1f}s "
+                  f"(stopped by {signame} while queueing; {where}); "
+                  "the suite never started", file=sys.stderr)
+            return None, "stopped"
         ahead = tickets_ahead(qdir, number) if number is not None else 0
         if ahead == 0:
             try:
@@ -725,25 +777,15 @@ def run(argv: list[str], wait: int, held: str | None = None,
         parent: int | None = None, event_log: str | None = None) -> int:
     """Run the command, holding the lock (or trusting an enclosing holder)."""
     env = dict(os.environ)
-    # Only the outermost wrapper creates the run scratch; a nested one inherits
-    # TMPDIR/TMP/TEMP from the enclosing run (they are in `os.environ` by then),
-    # and only the owner removes it.
+    # The signal record is filled before the queue is taken. A stop that lands
+    # in the acquire loop then leaves the queue explicitly (`acquire` returns
+    # "stopped": one row, its ticket removed, rc 69) instead of killing the
+    # process with no trace — systemd reports a SIGTERM death as success, so
+    # nothing else would ever say the gate never started (t_3f1fddc2).
+    # The run scratch is created after the lock is taken, by the outermost
+    # wrapper only: a nested one inherits TMPDIR/TMP/TEMP from the enclosing run
+    # (they are in `os.environ` by then), and only the owner removes the tree.
     scratch: str | None = None
-    if held:
-        fd, outcome = acquire(held, wait, parent=parent, event_log=event_log, command=argv)
-        if fd is None:
-            return CAP_EXIT if outcome == "timeout" else CALLER_GONE_EXIT
-        env[HELD_ENV] = os.path.abspath(held)
-        scratch = gate_scratch(env)
-        started = time.monotonic()
-    else:
-        fd = None
-        started = time.monotonic()
-    # The child leads its own session so that a caller that dies can stop the
-    # whole suite (`stop`), not just `make`; the lock descriptor is passed into
-    # it so a wrapper killed by SIGKILL does not release the lock while the
-    # suite it started keeps running. A nested `check_lock` trusts
-    # ODILE_CHECK_LOCK and does not queue again.
     state = {"signal": 0}
 
     def forward(signum: int, _frame: object) -> None:
@@ -751,43 +793,65 @@ def run(argv: list[str], wait: int, held: str | None = None,
 
     previous = {sig: signal.signal(sig, forward)
                 for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
-    proc: subprocess.Popen | None = None
-    caller_gone = False
     try:
+        if held:
+            fd, outcome = acquire(held, wait, parent=parent, event_log=event_log,
+                                  command=argv, state=state)
+            if fd is None:
+                # 69 is the file's "the gate never started" class: the queue
+                # cap expired, or a signal stopped the caller while it queued.
+                return CALLER_GONE_EXIT if outcome == "caller-gone" else CAP_EXIT
+            env[HELD_ENV] = os.path.abspath(held)
+            scratch = gate_scratch(env)
+            started = time.monotonic()
+        else:
+            fd = None
+            started = time.monotonic()
+        # The child leads its own session so that a caller that dies can stop the
+        # whole suite (`stop`), not just `make`; the lock descriptor is passed into
+        # it so a wrapper killed by SIGKILL does not release the lock while the
+        # suite it started keeps running. A nested `check_lock` trusts
+        # ODILE_CHECK_LOCK and does not queue again.
+        proc: subprocess.Popen | None = None
+        caller_gone = False
         try:
-            proc = subprocess.Popen(
-                argv, env=env, start_new_session=True,
-                pass_fds=(fd,) if fd is not None else ())
-        except OSError as exc:
-            print(f"make check: could not start {argv[0]}: {exc}", file=sys.stderr)
-            return 127
-        while proc.poll() is None:
-            if state["signal"]:
-                stop(proc)
-                break
-            if not caller_alive(parent):
-                caller_gone = True
-                stop(proc)
-                break
-            time.sleep(0.1)
+            try:
+                proc = subprocess.Popen(
+                    argv, env=env, start_new_session=True,
+                    pass_fds=(fd,) if fd is not None else ())
+            except OSError as exc:
+                print(f"make check: could not start {argv[0]}: {exc}", file=sys.stderr)
+                return 127
+            while proc.poll() is None:
+                if state["signal"]:
+                    stop(proc)
+                    break
+                if not caller_alive(parent):
+                    caller_gone = True
+                    stop(proc)
+                    break
+                time.sleep(0.1)
+        finally:
+            if fd is not None:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+                os.close(fd)
+            log_event(event_log, {
+                "event": "release", "lock": os.path.abspath(held) if held else "",
+                "parent": parent, "held_s": round(time.monotonic() - started, 1),
+                "exit": proc.returncode if proc is not None else None,
+                "caller_gone": caller_gone,
+            })
+            if scratch is not None:
+                # The suite has exited (or been stopped); its leftovers go with
+                # it so a series of runs cannot fill the volume one abandoned
+                # restic pack at a time. A wrapper killed by SIGKILL leaves the
+                # tree behind, and its name starts with `odile-gate-` for the
+                # disk-care sweeper. The tree is this run's own: the outermost
+                # wrapper made it with mkdtemp, so the path is never a caller's.
+                shutil.rmtree(scratch, ignore_errors=True)
     finally:
         for sig, old in previous.items():
             signal.signal(sig, old)
-        if fd is not None:
-            fcntl.flock(fd, fcntl.LOCK_UN)
-            os.close(fd)
-        log_event(event_log, {
-            "event": "release", "lock": os.path.abspath(held) if held else "",
-            "parent": parent, "held_s": round(time.monotonic() - started, 1),
-            "exit": proc.returncode if proc is not None else None,
-            "caller_gone": caller_gone,
-        })
-        if scratch is not None:
-            # The suite has exited (or been stopped); its leftovers go with it so
-            # a series of runs cannot fill the volume one abandoned restic pack
-            # at a time. A wrapper killed by SIGKILL leaves the tree behind, and
-            # its name starts with `odile-gate-` for the disk-care sweeper.
-            shutil.rmtree(scratch, ignore_errors=True)
     if caller_gone:
         print(f"make check: caller {parent} is gone; stopped the suite", file=sys.stderr)
         return CALLER_GONE_EXIT
