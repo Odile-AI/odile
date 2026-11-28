@@ -1,8 +1,8 @@
 # ADR-008 — One gateway, and the systemd user unit is its only supervisor
 
 **Status:** Accepted · 27 November 2026 · Architect · card `t_1d677e3b` (ODL-355)
-**Amended:** 28 November 2026 · `t_542ba140` · §3.2 and §6: a unit systemd marked `failed` is
-state `S` — the client starts it; the service probe no longer answers `service_failed`.
+**Amended:** 28 November 2026 · `t_542ba140` · §3.2, §6 and §10: a unit systemd marked `failed`
+is state `S` — the client starts it; the service probe no longer answers `service_failed`.
 **Answers:** ODL-355 — after a boot or `systemctl --user restart hermes-gateway`,
 which process serves the host gateway; what a `hermes` CLI call does when the unit
 is stopped; and what `ExecStart` must do when the host lock is held by another pid.
@@ -382,9 +382,10 @@ the gate's verdict.
   never a blind SIGTERM.
 - **Exit codes keep their meaning.** 0 clean, 1 crash, 75 transient, 78
   permanent. No `RestartPreventExitStatus=75`, no `Restart=no`, no start limit.
-- **The two patches are disjoint.** `0001` owns `hermes_cli/gateway.py` and
-  `gateway/run_bootstrap.py`; `0002` owns the drain and reclaim modules. Neither
-  edits the other's files.
+- **The two patches are disjoint.** `0001` owns `hermes_cli/gateway.py`,
+  `gateway/run_bootstrap.py` and `hermes_cli/gateway_runtime_service.py` (the
+  `failed`-is-startable probe of §3.2, state `S` of §4); `0002` owns the drain and
+  reclaim modules. Neither edits the other's files.
 
 ## 9. Consequences and risks
 

@@ -32,7 +32,9 @@ and a sibling card's worktree stay green; the first two read only tracked files:
   predicate that tells the unit's process from a worker that merely inherited `INVOCATION_ID`, and
   runs the real service-probe state table against a fake `systemctl`: a unit systemd marked
   `failed` (what a stop during a wedged drain leaves) is startable — ADR-008 §4 state `S` — and a
-  `deactivating` one is still refused;
+  `deactivating` one is still refused. A fake `process_ownership` whose `reserve()` raises drives
+  the reserve path's own 78 guard — the start that loses the lock after the browse-window wait used
+  to return `False` (exit 1, a `Scheduled restart job` every `RestartSec`);
 * `ExitCodeDrillTests` (opt-in, `ODILE_GATEWAY_UNIT_DRILL=1`; no checkout needed) runs a throwaway
   systemd user unit per exit code and asserts what systemd does with it: 0 parks, 1 and 75
   relaunch, 78 parks.
@@ -356,6 +358,49 @@ elif mode == "service_state":
     except service.RuntimeStartError as exc:
         out["error"] = exc.reason
     out["calls"] = log.read_text(encoding="utf-8").splitlines() if log.is_file() else []
+elif mode == "reserve":
+    # `_start_gateway_reserve_profiles` against a fake `process_ownership` whose reserve() raises.
+    # The real `_reserve_waiting_out_browse_reconcile` is kept; only the ownership object and the
+    # wait loop's one seam are substituted, so the branch measured is the real one.
+    import gateway.runtime_ownership as ownership_module
+    from gateway.runtime_ownership import OwnershipConflict
+    import hermes_cli.gateway as gateway_cli
+
+    class ConflictOwnership:
+        homes = set()
+
+        def reserve(self, homes):
+            raise OwnershipConflict("gateway.lock held by PID 4242")
+
+        def release(self, home):
+            raise AssertionError("release() called for a home that was never granted")
+
+    ownership_module.process_ownership = ConflictOwnership()
+    ownership_module.reserve_waiting_out_transient_holders = (
+        lambda ownership, homes, **kw: ownership.reserve(homes))
+    # The multiplexer verdict is a second, independent exit-78 branch (a named profile already
+    # served by the default multiplexer); stub it False so the guard under test is the only one.
+    gateway_cli.named_profile_served_by_running_multiplexer = lambda *a, **k: False
+
+    def attempt():
+        try:
+            return bootstrap._start_gateway_reserve_profiles([])
+        except SystemExit as exc:
+            return exc.code
+
+    out = {}
+    gateway_cli._gateway_mainpid_is_self = lambda *a, **k: True
+    out["unit"] = attempt()
+    state = {}
+    try:
+        with open(os.path.join(HOME, "gateway_state.json"), encoding="utf-8") as handle:
+            state = json.load(handle)
+    except OSError:
+        pass
+    out["exit_reason"] = state.get("exit_reason")
+    # A stray `gateway run` that inherited the unit's environment keeps the ordinary exit-1 path.
+    gateway_cli._gateway_mainpid_is_self = lambda *a, **k: False
+    out["stray"] = attempt()
 print(json.dumps(out))
 '''
 
@@ -449,6 +494,19 @@ class LockHeldStartPathTests(unittest.TestCase):
         self.assertEqual([], out["marker_pids"])
         self.assertTrue(out["pid_file"], "the unprovable PID record was removed")
         self.assertEqual("gateway_takeover_refused", out["exit_reason"])
+
+    def test_a_lost_lock_race_parks_the_units_own_start_at_78(self) -> None:
+        """The reserve path's guard: a unit start that cannot reserve a home parks at 78.
+
+        The takeover function's 78 covers an unprovable *owner*; this covers a lock the start
+        cannot take. Without the guard the old `return False` was exit 1 under
+        `Restart=on-failure`, i.e. a `Scheduled restart job` every `RestartSec`.
+        """
+        out = self.drive("reserve")
+        self.assertEqual(78, out["unit"], out)
+        self.assertEqual("gateway_takeover_refused", out["exit_reason"], out)
+        self.assertIs(False, out["stray"],
+                      "a stray that merely inherited INVOCATION_ID must keep the exit-1 path")
 
     def test_only_the_units_mainpid_takes_the_host_over(self) -> None:
         out = self.drive("predicate")
