@@ -125,11 +125,13 @@ the same archive.
 
 ### Which copy of a host-local tool the deployed tree runs
 
-`/opt/odile` holds **the HQ checkout's copy of every HQ-only path** — the files
-`.git/info/exclude` hides, present in HQ's working tree and absent from its
-index. Today that is every private file under `tools/` and
-`docs/backlog.yaml`, and since `5446227` (2026-11-27) the one unit that reads
-them reads HQ's own copies:
+`/opt/odile` holds **the HQ checkout's copy of every HQ-only path a deployed
+unit executes or reads** — a file `.git/info/exclude` hides, present in HQ's
+working tree and absent from its index. That is the 15 paths under `tools/` and
+`docs/backlog.yaml` today (`scripts/hq_tools.sh list`); the exclude hides
+thousands of others (`docs/ops/`, `docs/evidence/`, `tests/`) that the hq-tools
+rule neither excludes nor installs. Since `5446227` (2026-11-27) the one unit
+that reads them reads HQ's own copies:
 
 - `tools/roadmap_page.py` is the generator `odile-roadmap.service` executes,
   from the HQ checkout (`%h/odile/tools/roadmap_page.py`): the unit runs with
@@ -366,9 +368,10 @@ Run all four; each is also the evidence line for the card.
    and HQ's backlog (§2), so the check **no longer proves that the process which
    wrote `/var/lib/odile/roadmap.html` ran `/opt/odile`'s bytes**. What it does
    prove: `/opt/odile` is a converged copy of the HQ checkout (`same` per path,
-   `DIFF`/`MISSING` for any drift); the page is younger than the deployed
-   copy's install time, i.e. a tick has run since the last deploy; the footer's
-   source sha is the one the tick itself recorded in
+   `DIFF`/`MISSING` for any drift); the page was generated after the deployed
+   copy's bytes were installed — `hq_tools.sh install` skips identical bytes, so
+   that mtime is the last install that had to write them, and a tick has run
+   since; the footer's source sha is the one the tick itself recorded in
    `/var/lib/odile/roadmap-source`; and the deployed generator, byte-identical
    to HQ's (which is what makes the comparison a statement about the live
    generator), renders that same footer in a `--stdout` dry run at the page's
@@ -380,7 +383,7 @@ Run all four; each is also the evidence line for the card.
 
    It exits 1 with a `DIFF`/`MISSING` line for any file the deployed tree does
    not carry at HQ's bytes, and with `the page was generated … before … was
-   installed` when the tick has not run since the deploy
+   installed` when no tick has run since the deployed copy's bytes were written
    (`systemctl start odile-roadmap.service`). `OK` is the pass. The page is not
    compared byte for byte: the board moves between ticks.
 
