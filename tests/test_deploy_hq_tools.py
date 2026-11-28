@@ -421,6 +421,11 @@ UNITS = (
     "deploy/keys-usage/odile-keys-usage.timer",
     "deploy/roadmap/odile-roadmap.service",
     "deploy/roadmap/odile-roadmap.timer",
+    # ODL-964: the daily purge and the console's one root verb.
+    "deploy/purge/odile-purge.service",
+    "deploy/purge/odile-purge.timer",
+    "deploy/console/odile-service-delete.conf",
+    "deploy/console/odile-delete.sudoers",
 )
 
 # deploy.sh asserts the deployed tree is 750 root:odile. A fixture runtime under
@@ -461,6 +466,7 @@ class ApplyFixture:
         self.var = root / "var"
         for directory in (self.runtime / "tools", self.runtime / "docs", self.etc, self.var):
             directory.mkdir(parents=True)
+        (self.etc / "sudoers.d").mkdir()
         self.git("init", "--quiet", "--initial-branch", "main")
         (self.hq / "app.py").write_text("# Odile\n", encoding="utf-8")
         (self.hq / "scripts").mkdir()
@@ -538,6 +544,10 @@ class ApplyFixture:
         for original, fixture in (
             ("/var/lib/odile/roadmap-source", str(self.var / "roadmap-source")),
             ("/etc/systemd/system", str(self.etc)),
+            # ODL-964: the console's sudoers rule installs beside the units;
+            # the fixture keeps it in its own scratch tree, never the host's
+            # /etc/sudoers.d.
+            ("/etc/sudoers.d", str(self.etc / "sudoers.d")),
             ("/opt/odile", str(self.runtime)),
             ("/usr/bin/python3", "python3"),
         ):
