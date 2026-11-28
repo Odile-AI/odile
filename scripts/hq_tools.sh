@@ -14,7 +14,7 @@
 #
 # `docs/backlog.yaml` is the second hidden input: odile-roadmap.service reads it
 # from the HQ checkout (`--backlog %h/odile/docs/backlog.yaml` since 5446227),
-# and a deploy from a worktree (which cannot carry it) used to delete the
+# and a deploy from a worktree whose checkout did not hold it used to delete the
 # deployed copy with `rsync --delete`, so `/opt/odile` stayed an incomplete copy
 # of HQ and the check in docs/runbooks/deploy.md §4 could not pass until a
 # deploy from the HQ checkout restored it. Measured 2026-11-23, the same card:

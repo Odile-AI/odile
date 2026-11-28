@@ -3,9 +3,10 @@
 #
 # A verifier runs this after a deploy. It answers two questions:
 #
-#   1. Does /opt/odile carry HQ's private tools, byte for byte? Every file
-#      `.git/info/exclude` hides at HQ is compared (scripts/hq_tools.sh check),
-#      which includes tools/roadmap_page.py against the HQ checkout's copy.
+#   1. Does /opt/odile carry HQ's private tools, byte for byte? Every HQ-only
+#      path under `tools/` and `docs/backlog.yaml` is compared (15 paths today;
+#      scripts/hq_tools.sh check), which includes tools/roadmap_page.py against
+#      the HQ checkout's copy.
 #   2. Does the page in /var/lib/odile/roadmap.html agree with those bytes?
 #      The footer names the instant the page was generated; that instant must
 #      not predate the deployed copy of the tool, the footer's source sha must
