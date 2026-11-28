@@ -417,6 +417,8 @@ UNITS = (
     "deploy/attest-refresh/odile-attest-refresh.timer",
     "deploy/claim-worker/odile-claim.service",
     "deploy/claim-worker/odile-claim.timer",
+    "deploy/keys-usage/odile-keys-usage.service",
+    "deploy/keys-usage/odile-keys-usage.timer",
     "deploy/roadmap/odile-roadmap.service",
     "deploy/roadmap/odile-roadmap.timer",
 )

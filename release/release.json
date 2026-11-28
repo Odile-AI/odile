@@ -1,27 +1,27 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "891eb7db1cdf1c6a900f286bf7c1c4181d008f4914b60648799c67a9502c0e76",
-      "size": 1720943,
+      "sha256": "e455be425a0c6bf51e7f4ef691455950e3f4d067255e02c84e9c8e5291fdac6d",
+      "size": 1722796,
       "url": "odile_install.py"
     },
     "skills": {
-      "sha256": "9a10a63ee9a813783e719c2bf0e0de8bb9484a5358077a8ea147cfa17cc6c6d4",
-      "size": 852667,
+      "sha256": "db8203b9b0af0840e0c7e2f874616ec77d4cf87a39e8b7a32b20b2c366dfa474",
+      "size": 855727,
       "url": "skills.tar.gz"
     }
   },
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-11-27T12:20:00Z",
+  "generated_at": "2026-11-28T09:45:00Z",
   "manifest": {
-    "sha256": "2f113ceb8dbabe25ab3a069018cee602d646748c19c3a1a1226af91452db0a14",
+    "sha256": "c596090507c87ba27cdb133d6f8eb5960fc76656f4ca4c94aca6248ce232d0bd",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "ODL-937 (t_c31fb2aa): a rebuilt machine's first visit. The seed's previous_instance now turns /first-visit into the recovery-file paste before the sign-in (ADR-004 \u00a75.3, ADR-backup \u00a77.2): the paste is parsed by the installer's RECOVERY_PASSWORD_RE, refused on its own Tenant:/Repository: lines before restic, and written into /etc/odile/recovery.txt regenerated for this machine \u2014 same password, new Instance: and certificate, the repository URL, the pinned host-key line with its SHA256 fingerprint and the read-only key, whose two commands carry --no-lock. odile-restore.service then stops the nightly timer and the agent, restores the seed's backup_snapshot (latest only when the seed names none) through backup.py restore <id> --target / --include <home>, writes the seed's sign_in_hash back over the restored .env, starts the agent, takes one fresh snapshot and starts the timer; the page shows the restored id (first 12 hex) and its time before it offers the sign-in, with a meta refresh and no JavaScript. The old sealed-password rebuild path is retired: its provisioning flag and its ciphertext file have no writer or reader left in the tracked tree, and the seed's backup pair can now carry backup_snapshot (ADR-005 \u00a75.4). scripts/backup.py gains snapshot-info and propagates restic exit 12 from restore, so the page can say 'This file does not open this backup.'. This cut is 2026.11.27-1 over main's 2026.11.26-1: installer_sha256, backup_sha256, the first-visit page and service pins, the manifest and this document's hashes all move; no skill or template changed.",
+  "notes": "t_d8979175: the shipped Hermes pin moves past the stranded-turn fix. The installer installs Hermes from Odile's published fork (github.com/Odile-AI/hermes-agent, branch odile/main) at e89b13c77b, a v0.23.3 lineage, and asserts 'Hermes Agent v0.23.3' at run time: the vendor repository has no such commit and install.sh refuses a pin that is not an ancestor of the branch it clones, so the repository, its branch and the commit are one pin, passed to the child as HERMES_REPO_URL and fenced in --self-test. At that commit a hard cut's stranded local turn settles terminal/interrupted at boot with exactly one failed-turn boundary, never replayed, and a resumed prompt.submit on the stranded session is admitted and answered. This cut is 2026.11.28-1 over 2026.11.27-1: the manifest's hermes block moves (commit, pnpm-lock.yaml replacing package-lock.json, the node and Python package rows, the webapp hashes) and seven skill rows the host's copy moved; the release carries installer and skills only, because a commit move on a tenant is a reinstall (the image ships the bundle) and .gitignore tracks no webapp artifact.",
   "product": "odile",
-  "release": "2026.11.27-1",
+  "release": "2026.11.28-1",
   "schema": 1
 }

@@ -1793,11 +1793,16 @@ ODL-332 owns the machine half. It needs to:
   initramfs, cmdline and OS-release changes are rebuild-and-restore; the update
   refuses them with exit 5 rather than half-applying.
 - **A Hermes commit change is narrow by design.** The checkout must already
-  carry the commit, be clean, and the release's `uv.lock`, `package-lock.json`
-  and installed Python pins must equal the machine's. A release that moves the
+  carry the commit, be clean, and the release's `uv.lock`, its JS workspace
+  lock (`package-lock.json` or, on the pnpm workspaces, `pnpm-lock.yaml`) and
+  installed Python pins must equal the machine's. A release that moves the
   environment is a reinstall. A commit change also needs a `webapp` artifact;
   the update does not build on the tenant (a failed build mid-update would serve
-  neither version).
+  neither version). `2026.11.28-1` is the first commit-moving cut with no
+  `webapp` artifact — no checkout of the branch carries the 16 MB bundle — so it
+  is install-only: `apply` on a tenant whose Webapp build differs refuses with
+  `the release changes the Webapp bundle but carries no webapp artifact`
+  (exit 4), and moving a live tenant to it is a re-image (install.md §12.6).
 - **The release manifest is cut on HQ** (`mode: scratch`, `packages.source:
   probe`). Those two fields, and `packages.os`, are the release's provenance,
   not the tenant's dpkg. The machine's own record is `manifest.py build` on the

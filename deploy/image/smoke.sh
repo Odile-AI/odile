@@ -3,7 +3,7 @@
 #
 #   ./deploy/image/smoke.sh local                  # in this root (container or guest)
 #   ./deploy/image/smoke.sh image --disk out/odile-tenant.raw
-#   ./deploy/image/smoke.sh container --image localhost/odile-tenant:v0.23.0
+#   ./deploy/image/smoke.sh container --image localhost/odile-tenant:v0.23.3
 #
 # The checks live in bench.py (standard library only) so the same code runs on
 # the host, inside the container and inside the QEMU guest. The output ends
