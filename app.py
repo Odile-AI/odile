@@ -291,7 +291,7 @@ _lock = threading.Lock()
 # whose private half was never written.
 SCHEMA_VERSION = 4
 SCHEMA_TABLES = ("waitlist", "tenants", "claims", "events", "grants", "accounts",
-                 "admin_log", "email_changes")
+                 "admin_log", "email_changes", "invitation_codes")
 
 # The log's index and its two append-only triggers, as one text: the schema
 # creates them and `migrate()`'s table rebuild recreates them from the same
@@ -533,6 +533,37 @@ ON email_changes(old_token_hash);
 
 CREATE INDEX IF NOT EXISTS email_changes_new_token
 ON email_changes(new_token_hash);
+
+-- One invitation code, minted by hand in the console (ODL-966). The plaintext
+-- is shown once, at mint, and never stored again: `code_hash` is its SHA-256
+-- over the normalised alphabet (spaces and hyphens stripped, uppercased) and
+-- `code_prefix` its first eight characters, so a human can tell two
+-- outstanding codes apart in the list. `expires_at` is `generated_at + days`,
+-- written once; expiry is computed from the clock, never swept, so
+-- `code_state()` and the registration gate read the same row.
+--
+-- A redeemed code names the account it created. `ON DELETE SET NULL` keeps a
+-- code row from blocking the account delete (ODL-964); `detail` may carry the
+-- redeemer's address, as an admin-log line does, so a redeemed code still
+-- names who it let in once the account is gone.
+CREATE TABLE IF NOT EXISTS invitation_codes (
+    id                     INTEGER PRIMARY KEY,
+    code_hash              TEXT    NOT NULL UNIQUE,
+    code_prefix            TEXT    NOT NULL UNIQUE,
+    generated_at           TEXT    NOT NULL,
+    expires_at             TEXT    NOT NULL,
+    days                   INTEGER NOT NULL CHECK (days BETWEEN 1 AND 30),
+    created_by             TEXT    NOT NULL,
+    revoked_at             TEXT,
+    revoked_by             TEXT,
+    redeemed_by_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    redeemed_at            TEXT,
+    detail                 TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(detail)),
+    CHECK (expires_at > generated_at)
+);
+
+CREATE INDEX IF NOT EXISTS invitation_codes_account
+ON invitation_codes(redeemed_by_account_id);
 """ + "\n" + ";\n\n".join(ADMIN_LOG_GUARDS) + ";\n"
 
 # One signup event per waitlist row, with the signup's own timestamp. The WHERE
@@ -1790,7 +1821,7 @@ ADMIN_TITLES = {
     "allowed": "The console \u2014 Odile",
     "forbidden": "Not here \u2014 Odile",
 }
-ADMIN_FIELDS = ("current_email", "new_email")
+ADMIN_FIELDS = ("current_email", "new_email", "days")
 ADMIN_ERRORS = {
     "no-account": "No account has that address.",
     "same": "That is already the account's address.",
@@ -1804,6 +1835,11 @@ ADMIN_ERRORS = {
 # calling `log_admin` on success fails the walk (ODL-965).
 ADMIN_POST_ROUTES = {
     "/admin/repoint": "_admin_repoint",
+    # ODL-966: mint one invitation code, and revoke one that is outstanding.
+    # The two code actions act on a code, not on an account, so their log
+    # lines carry `account_id` NULL and the prefix in `detail`.
+    "/admin/codes": "_admin_codes",
+    "/admin/codes/revoke": "_admin_codes_revoke",
 }
 
 # The console's log view: the newest lines, no pagination (ODL-965).
@@ -1902,6 +1938,132 @@ def _row_field(row, name: str):
     return row[name] if name in keys else None
 
 
+# The invitation code (ODL-966). A7's exit criteria 1 and 4: a code is minted
+# in the console, handed out by hand, and dies `days` after the mint unless it
+# is redeemed or revoked first.
+#
+# The alphabet drops the four characters a reader confuses when copying a code
+# by hand — 0/O and 1/I — and the code is shown in groups of four, so a hyphen
+# is a group boundary and never a character. Normalisation strips spaces and
+# hyphens and uppercases before hashing, so a code typed back with a different
+# grouping, or in lower case, still finds its row.
+INVITATION_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+INVITATION_GROUP = 4
+INVITATION_GROUPS = 5
+INVITATION_LENGTH = INVITATION_GROUP * INVITATION_GROUPS
+INVITATION_PREFIX = 8
+INVITATION_DAYS = 14
+INVITATION_DAYS_MIN = 1
+INVITATION_DAYS_MAX = 30
+INVITATION_SHOWN_ONCE = "This is the only time the code is shown."
+INVITATION_DAYS_ERROR = "Use a whole number of days between 1 and 30."
+INVITATION_UNKNOWN = "No invitation code has that prefix."
+INVITATION_REVOKED = "The code %s is revoked."
+INVITATION_REDEEMED = "The code %s was redeemed; it cannot be revoked."
+INVITATION_EXPIRED = "The code %s expired at %s; it cannot be revoked."
+MINT_ACTION = "mint"
+REVOKE_ACTION = "revoke"
+
+
+def iso_stamp(moment: datetime) -> str:
+    """One instant as the store's canonical UTC text (`2026-12-13T12:00:00Z`)."""
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def normalise_invitation_code(raw) -> str:
+    """A typed code as it is stored: spaces and hyphens gone, uppercased."""
+    return re.sub(r"[\s-]+", "", str(raw or "")).upper()
+
+
+def hash_invitation_code(raw) -> str:
+    """The SHA-256 of the normalised code — the only form the store keeps."""
+    return hashlib.sha256(
+        normalise_invitation_code(raw).encode("ascii", "replace")).hexdigest()
+
+
+def format_invitation_code(normalised: str) -> str:
+    """A normalised code in the groups of four a person reads and types."""
+    return "-".join(normalised[index:index + INVITATION_GROUP]
+                    for index in range(0, len(normalised), INVITATION_GROUP))
+
+
+def new_invitation_code() -> tuple[str, str, str]:
+    """(the plaintext as shown, the stored hash, the stored prefix).
+
+    `secrets` decides the code, so a mint cannot be predicted from another
+    code's date. The prefix is the first eight characters of the normalised
+    code — the first two groups, without the hyphen — and the schema's unique
+    index is what makes two outstanding codes tell apart.
+    """
+    normalised = "".join(secrets.choice(INVITATION_ALPHABET)
+                         for _ in range(INVITATION_LENGTH))
+    return (format_invitation_code(normalised),
+            hashlib.sha256(normalised.encode("ascii")).hexdigest(),
+            normalised[:INVITATION_PREFIX])
+
+
+def invitation_days(raw) -> int | None:
+    """The mint's optional `days` field: blank is the default, else 1-30.
+
+    `None` means the field itself is wrong, so the console answers a field
+    error and mints nothing. A value the store's CHECK would refuse is refused
+    here, before any write.
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return INVITATION_DAYS
+    try:
+        days = int(text, 10)
+    except ValueError:
+        return None
+    if INVITATION_DAYS_MIN <= days <= INVITATION_DAYS_MAX:
+        return days
+    return None
+
+
+def code_state(row, now: datetime | None = None) -> str:
+    """The one place the four states are decided, from the row and the clock.
+
+    `redeemed` wins because the account the code created is the strongest fact
+    the row can carry; then `revoked`; then `expired`, which is `expires_at <=
+    now` computed on every read — never a sweep, so the list and the
+    registration gate cannot disagree about a code. Both sides of the
+    comparison are the store's canonical 20-character UTC text, which sorts
+    chronologically, so the comparison is the instant's.
+    """
+    if _row_field(row, "redeemed_at"):
+        return "redeemed"
+    if _row_field(row, "revoked_at"):
+        return "revoked"
+    expires = str(_row_field(row, "expires_at") or "")
+    moment = now if now is not None else datetime.now(timezone.utc)
+    if expires and expires <= iso_stamp(moment):
+        return "expired"
+    return "outstanding"
+
+
+def _code_redeemer(code) -> str:
+    """The address a redeemed code created: the live account, else the detail.
+
+    A code outlives its account (`ON DELETE SET NULL`), so a redeemed code
+    whose row is gone still names who it let in when the redemption wrote the
+    address into `detail`; an unredeemed code has no redeemer and shows an em
+    dash.
+    """
+    live = _row_field(code, "account_email")
+    if live:
+        return str(live)
+    try:
+        detail = json.loads(_row_field(code, "detail") or "{}")
+    except (TypeError, ValueError):
+        detail = {}
+    if isinstance(detail, dict) and isinstance(detail.get("email"), str):
+        return detail["email"]
+    return "\u2014"
+
+
 def _key_cell(row) -> str:
     """The key's label and first six characters, or an em dash when none yet."""
     label = _row_field(row, "key_label")
@@ -1966,8 +2128,56 @@ def _credit_note(usage: dict) -> str:
     return KEYS_USAGE_SOURCE + " " + held
 
 
-def render_admin(*, allowed: bool, actor: str = "", accounts=(), log=(),
+def _code_rows_html(codes) -> list[str]:
+    """One row per invitation code, with its Revoke control where it applies.
+
+    The prefix is the whole of what the console prints of a code (the
+    plaintext was shown once, at the mint); the two times are the sheet's
+    operator time, because expiry is an instant and a bare date would say
+    "expires today" while the clock has already passed it.
+    """
+    rows = []
+    for code in codes:
+        prefix = str(_row_field(code, "code_prefix") or "")
+        shown = html.escape(prefix)
+        state = code_state(code)
+        control = ""
+        if state == "outstanding":
+            control = (
+                '<form method="post" action="/admin/codes/revoke">'
+                '<input type="hidden" name="prefix" value="%s">'
+                '<button type="submit" aria-label="Revoke the code %s">'
+                'Revoke</button></form>' % (shown, shown))
+        rows.append(
+            "<tr><td><span class=\"code\">%s</span></td>"
+            "<td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
+            % (shown,
+               html.escape(admin_log_time(str(_row_field(code, "generated_at") or ""))),
+               html.escape(admin_log_time(str(_row_field(code, "expires_at") or ""))),
+               state, html.escape(_code_redeemer(code)), control))
+    if not rows:
+        rows.append('<tr><td colspan="6">No code has been minted yet.</td></tr>')
+    return rows
+
+
+def _issued_html(plain: str, expires_at: str) -> str:
+    """The mint's one-time answer: the code, and the sentence that it is once.
+
+    This block exists only in the POST that minted the code; no later page
+    carries it, and nothing writes the plaintext to the store or the log.
+    """
+    return (
+        '<div role="status" class="issued">'
+        '<p class="ok">New invitation code: '
+        '<strong class="code">%s</strong></p>'
+        '<p class="note">%s It expires at %s.</p></div>'
+        % (html.escape(plain), INVITATION_SHOWN_ONCE,
+           html.escape(admin_log_time(expires_at))))
+
+
+def render_admin(*, allowed: bool, actor: str = "", accounts=(), codes=(), log=(),
                  error: str = "", field: str = "", notice: str = "",
+                 issued_code: str = "", issued_expires: str = "",
                  values: dict | None = None, usage: dict | None = None) -> str:
     """The console in its two states: the admin's page, or the refusal.
 
@@ -2030,10 +2240,14 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(), log=(),
     notice_slot = "\x00odile-notice\x00"
     log_slot = "\x00odile-log\x00"
     credit_slot = "\x00odile-credit\x00"
+    codes_slot = "\x00odile-codes\x00"
+    issued_slot = "\x00odile-issued\x00"
     body = body.replace("{{ACCOUNTS}}", rows_slot)
     body = body.replace("{{ADMIN_NOTICE}}", notice_slot)
     body = body.replace("{{ADMIN_LOG}}", log_slot)
     body = body.replace("{{CREDIT_NOTE}}", credit_slot)
+    body = body.replace("{{CODES}}", codes_slot)
+    body = body.replace("{{ISSUED_CODE}}", issued_slot)
     owner = field if field in ADMIN_FIELDS else ""
     body = body.replace(
         "{{ADMIN_ERROR}}",
@@ -2055,6 +2269,10 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(), log=(),
     body = body.replace(rows_slot, "".join(rows))
     body = body.replace(log_slot, "".join(logged))
     body = body.replace(credit_slot, _credit_note(usage))
+    body = body.replace(codes_slot, "".join(_code_rows_html(codes)))
+    body = body.replace(
+        issued_slot,
+        _issued_html(issued_code, issued_expires) if issued_code else "")
     body = body.replace(
         notice_slot,
         '<div role="status"><p class="ok">%s</p></div>' % notice if notice else "")
@@ -2648,7 +2866,9 @@ class Handler(BaseHTTPRequestHandler):
             length = 0
         # The retry and resend actions are forms with no fields: an empty body
         # is the request, not a malformed one (the page's button is the POST).
-        empty_ok = path in ("/account/retry", "/account/resend")
+        # A mint is the same: its only field is optional, so no body at all is
+        # the fourteen-day default (ODL-966).
+        empty_ok = path in ("/account/retry", "/account/resend", "/admin/codes")
         if length < 0 or length > MAX_BODY or (length == 0 and not empty_ok):
             if path == "/claim":
                 return self._send(413, "That request was too large.\n",
@@ -3105,6 +3325,38 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             con.close()
 
+    def _admin_code_rows(self):
+        """Every invitation code, newest first, with the account it created.
+
+        The join is what puts a redeemer's address beside a redeemed code; a
+        code whose account has been deleted keeps its row with `account_id`
+        NULL (the foreign key's action), and `_code_redeemer` then reads the
+        address the redemption wrote into `detail`.
+        """
+        con = db()
+        try:
+            return con.execute(
+                "SELECT c.*, a.email AS account_email"
+                " FROM invitation_codes AS c"
+                " LEFT JOIN accounts AS a ON a.id = c.redeemed_by_account_id"
+                " ORDER BY c.id DESC").fetchall()
+        finally:
+            con.close()
+
+    def _console(self, row, status: int, **fields):
+        """One console answer: the page, its three lists, the credit read.
+
+        Every `/admin` action that succeeds or refuses on the page goes
+        through here, so the codes table and the accounts table are rendered
+        from the same read whatever the action was — a refused revoke cannot
+        show a stale list, and a mint's one-time block is the only thing a
+        route adds.
+        """
+        return self._send(status, render_admin(
+            allowed=True, actor=row["email"], accounts=self._admin_rows(),
+            codes=self._admin_code_rows(), log=self._admin_log_rows(),
+            usage=read_keys_usage(), **fields))
+
     def _admin_log_rows(self, limit: int = ADMIN_LOG_LIMIT):
         """The console's log view: the newest lines, live account or detail."""
         con = db()
@@ -3129,7 +3381,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, render_admin(allowed=False), head=head)
         return self._send(200, render_admin(
             allowed=True, actor=row["email"], accounts=self._admin_rows(),
-            log=self._admin_log_rows(), usage=read_keys_usage()), head=head)
+            codes=self._admin_code_rows(), log=self._admin_log_rows(),
+            usage=read_keys_usage()), head=head)
 
     def _admin_repoint(self, fields):
         """POST /admin/repoint: rewrite the address, log it, queue both notices.
@@ -3156,10 +3409,8 @@ class Handler(BaseHTTPRequestHandler):
         values = {"current_email": current_raw.strip(), "new_email": new_raw.strip()}
 
         def refused(status, message, field="", values=values):
-            return self._send(status, render_admin(
-                allowed=True, actor=row["email"], accounts=self._admin_rows(),
-                log=self._admin_log_rows(), error=message, field=field,
-                values=values, usage=read_keys_usage()))
+            return self._console(row, status, error=message, field=field,
+                                 values=values)
 
         current = valid_email(current_raw)
         if not current:
@@ -3227,18 +3478,154 @@ class Handler(BaseHTTPRequestHandler):
             traceback.print_exc(file=sys.stderr)
             problems.append("the notice")
         if problems:
-            return self._send(500, render_admin(
-                allowed=True, actor=row["email"], accounts=self._admin_rows(),
-                log=self._admin_log_rows(), usage=read_keys_usage(),
-                notice="The address is changed.",
+            return self._console(
+                row, 500, notice="The address is changed.",
                 error="%s could not be queued. The account page can send the"
-                      " confirmation again." % " and ".join(problems).capitalize()))
-        return self._send(200, render_admin(
-            allowed=True, actor=row["email"], accounts=self._admin_rows(),
-            log=self._admin_log_rows(), usage=read_keys_usage(),
+                      " confirmation again." % " and ".join(problems).capitalize())
+        return self._console(
+            row, 200,
             notice="The address is changed. The confirmation goes to %s;"
                    " the notice to %s. The machine is untouched."
-                   % (html.escape(new), html.escape(current))))
+                   % (html.escape(new), html.escape(current)))
+
+    def _admin_codes(self, fields):
+        """POST /admin/codes: mint one invitation code, shown once.
+
+        `days` is optional (blank is fourteen) and must be 1-30; a value
+        outside it is a field error and mints nothing. The code is generated,
+        hashed and prefixed here, and its plaintext leaves in this one
+        response — no column, no log line and no later page carries it. The
+        mint queues no mail: the code is handed to the person by hand, which
+        is why the console only ever prints the prefix afterwards.
+        """
+        if not self._same_origin():
+            return self._send(403, "forbidden: cross-site form\n",
+                              "text/plain; charset=utf-8")
+        row, verdict = self._admin_account()
+        if verdict == "login":
+            return self._send(303, "", location="/login",
+                              headers={"Set-Cookie": _clear_cookie()})
+        if verdict == "forbidden":
+            return self._send(403, render_admin(allowed=False))
+        raw = (fields.get("days") or [""])[0]
+        days = invitation_days(raw)
+        if days is None:
+            return self._console(row, 422, error=INVITATION_DAYS_ERROR,
+                                 field="days", values={"days": raw.strip()})
+        created = datetime.now(timezone.utc)
+        generated_at = iso_stamp(created)
+        expires_at = iso_stamp(created + timedelta(days=days))
+        plain = prefix = ""
+        con = db()
+        try:
+            for _attempt in range(5):
+                plain, digest, prefix = new_invitation_code()
+                try:
+                    con.execute(
+                        "INSERT INTO invitation_codes (code_hash, code_prefix,"
+                        " generated_at, expires_at, days, created_by, detail)"
+                        " VALUES (?, ?, ?, ?, ?, ?, '{}')",
+                        (digest, prefix, generated_at, expires_at, days,
+                         row["email"]))
+                    break
+                except sqlite3.IntegrityError:
+                    # The unique prefix (or the hash) already exists: mint a
+                    # different code rather than answering an error the
+                    # operator could do nothing about. The failed statement
+                    # leaves the transaction usable.
+                    continue
+            else:
+                return self._console(
+                    row, 500, error="The code could not be minted. Try again?")
+            log_admin(con, row["email"], MINT_ACTION,
+                      detail={"prefix": prefix, "days": days,
+                              "expires_at": expires_at})
+            con.commit()
+        finally:
+            con.close()
+        return self._console(row, 200, issued_code=plain,
+                             issued_expires=expires_at,
+                             values={"days": str(days)})
+
+    def _admin_codes_revoke(self, fields):
+        """POST /admin/codes/revoke: revoke one outstanding invitation code.
+
+        The first revoke stamps `revoked_at`/`revoked_by` and writes one log
+        line; a second answers the same page and writes no second line, so the
+        control is safe to press twice. A redeemed or expired code refuses with
+        one sentence and changes nothing — the state comes from `code_state`,
+        the same helper the list reads, so the two cannot disagree. The prefix
+        is normalised first, so a paste with the hyphens (or in lower case)
+        still finds its row.
+        """
+        if not self._same_origin():
+            return self._send(403, "forbidden: cross-site form\n",
+                              "text/plain; charset=utf-8")
+        row, verdict = self._admin_account()
+        if verdict == "login":
+            return self._send(303, "", location="/login",
+                              headers={"Set-Cookie": _clear_cookie()})
+        if verdict == "forbidden":
+            return self._send(403, render_admin(allowed=False))
+        prefix = normalise_invitation_code((fields.get("prefix") or [""])[0])
+        if len(prefix) != INVITATION_PREFIX or any(
+                character not in INVITATION_ALPHABET for character in prefix):
+            return self._console(row, 422, error=INVITATION_UNKNOWN)
+        con = db()
+        try:
+            code = con.execute(
+                "SELECT * FROM invitation_codes WHERE code_prefix = ?",
+                (prefix,)).fetchone()
+            if code is None:
+                return self._console(row, 422, error=INVITATION_UNKNOWN)
+            state = code_state(code)
+            if state == "outstanding":
+                now = datetime.now(timezone.utc)
+                cursor = con.execute(
+                    "UPDATE invitation_codes SET revoked_at = ?, revoked_by = ?"
+                    " WHERE id = ? AND revoked_at IS NULL AND redeemed_at IS NULL"
+                    " AND expires_at > ?",
+                    (iso_stamp(now), row["email"], int(code["id"]),
+                     iso_stamp(now)))
+                if cursor.rowcount:
+                    log_admin(con, row["email"], REVOKE_ACTION,
+                              detail={"prefix": prefix})
+                    con.commit()
+                    return self._console(row, 200,
+                                         notice=INVITATION_REVOKED % prefix)
+                # The row moved between the read and the write — a concurrent
+                # redeem, a concurrent revoke, or the expiry instant itself —
+                # so the write's own guards decide, and the answer comes from
+                # the row as it is now, read the same way the first one was.
+                con.commit()
+                code = con.execute(
+                    "SELECT * FROM invitation_codes WHERE code_prefix = ?",
+                    (prefix,)).fetchone()
+                if code is None:
+                    return self._console(row, 422, error=INVITATION_UNKNOWN)
+                state = code_state(code)
+                if state == "revoked":
+                    return self._console(row, 200,
+                                         notice=INVITATION_REVOKED % prefix)
+                if state == "redeemed":
+                    return self._console(row, 422,
+                                         error=INVITATION_REDEEMED % prefix)
+                return self._console(
+                    row, 422,
+                    error=INVITATION_EXPIRED % (
+                        prefix, admin_log_time(str(code["expires_at"] or ""))))
+            if state == "revoked":
+                return self._console(row, 200,
+                                     notice=INVITATION_REVOKED % prefix)
+            if state == "redeemed":
+                return self._console(row, 422,
+                                     error=INVITATION_REDEEMED % prefix)
+            return self._console(
+                row, 422,
+                error=INVITATION_EXPIRED % (
+                    prefix, admin_log_time(str(code["expires_at"] or ""))))
+        finally:
+            con.close()
 
     def _account_retry(self):
         """Re-queue a failed provision: the retryable state's one move."""

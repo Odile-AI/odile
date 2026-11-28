@@ -397,6 +397,37 @@ class AdminGateTests(AdminBase):
         self.assertEqual(before["password_hash"], after["password_hash"])
         self.assertEqual(self.log_rows(int(before["id"])), [])
 
+    def test_a_non_admin_gets_403_on_both_code_routes_and_nothing_moves(self):
+        """ODL-966: the mint and the revoke are the console's actions too."""
+        target = self.email()
+        self.seed_account(target)
+        cookie = self.sign_in(target)
+
+        def counts() -> tuple[int, int]:
+            connection = self.connect()
+            try:
+                return (
+                    connection.execute(
+                        "SELECT count(*) FROM invitation_codes").fetchone()[0],
+                    connection.execute(
+                        "SELECT count(*) FROM admin_log").fetchone()[0],
+                )
+            finally:
+                connection.close()
+
+        before = counts()
+        status, _headers, body = request(
+            self.port, "POST", "/admin/codes", form(days="14"), cookie=cookie)
+        self.assertEqual(status, 403, body[:300])
+        self.assertIn(FORBIDDEN_HEAD, body.decode("utf-8"))
+        status, _headers, body = request(
+            self.port, "POST", "/admin/codes/revoke", form(prefix="ABCDEFGH"),
+            cookie=cookie)
+        self.assertEqual(status, 403, body[:300])
+        self.assertIn(FORBIDDEN_HEAD, body.decode("utf-8"))
+        self.assertEqual(counts(), before,
+                         "a non-admin's POST wrote a code or a log line")
+
     def test_a_cross_site_post_is_refused_even_for_the_admin(self):
         target = self.email()
         self.seed_account(target)
@@ -974,14 +1005,25 @@ class ConsoleSheetTests(unittest.TestCase):
                                      "spent_nano": 250_000_000,
                                      "spend_limit_nano": 10_000_000_000}},
         }
+        # ODL-966: an outstanding code puts the row's prefix, its two operator
+        # times and its Revoke control on a rendered state, and the mint's own
+        # state is the only place the one-time code block exists.
+        code_row = {"id": 1, "code_prefix": "ABCDEFGH",
+                    "generated_at": TRIAL_START, "expires_at": TRIAL_END,
+                    "days": 14, "revoked_at": None, "revoked_by": None,
+                    "redeemed_at": None, "redeemed_by_account_id": None,
+                    "detail": "{}", "account_email": None}
         return [
             app.render_admin(allowed=True, actor=ADMIN, accounts=[row],
-                             log=[log_row], usage=usage),
+                             codes=[code_row], log=[log_row], usage=usage),
             app.render_admin(allowed=True, actor=ADMIN, accounts=[row],
-                             log=[log_row], error="A message.",
+                             codes=[code_row], log=[log_row], error="A message.",
                              field="new_email", usage=usage),
             app.render_admin(allowed=True, actor=ADMIN, accounts=[row],
-                             log=[log_row], notice="A notice."),
+                             codes=[code_row], log=[log_row], notice="A notice."),
+            app.render_admin(allowed=True, actor=ADMIN, accounts=[row],
+                             codes=[code_row], log=[log_row],
+                             issued_code="ABCD-EFGH-JKLM-NPQR-STUV"),
             app.render_admin(allowed=False),
         ]
 
@@ -1495,20 +1537,40 @@ class LogRouteTests(AdminBase):
             "an /admin route outside ADMIN_POST_ROUTES cannot be walked")
 
     def test_every_admin_post_route_writes_exactly_one_line(self):
-        payload = {
-            "/admin/repoint": lambda target: form(
-                current_email=target, new_email="new-%s" % target),
-        }
+        """Each action's success payload, and whether its line names an account.
+
+        A code's mint and revoke act on the code, not on an account, so their
+        lines carry `account_id` NULL with the prefix in `detail` (ODL-966);
+        the re-point moves an account's address and names it. The pair is
+        written out per route here, so a new action fails the walk until its
+        payload and its account expectation are added beside it.
+        """
+        def payload(route: str, target: str) -> tuple[str, bool]:
+            if route == "/admin/repoint":
+                return form(current_email=target,
+                            new_email="new-%s" % target), True
+            if route == "/admin/codes":
+                return form(days="14"), False
+            if route == "/admin/codes/revoke":
+                status, _headers, body = request(
+                    self.port, "POST", "/admin/codes", form(days="14"),
+                    cookie=self.admin_cookie)
+                self.assertEqual(status, 200, body[:400])
+                prefix = app.normalise_invitation_code(
+                    re.search(r'<strong class="code">([A-Z0-9-]+)</strong>',
+                              body.decode("utf-8")).group(1))[:8]
+                return form(prefix=prefix), False
+            self.fail("add this console action's success payload here,"
+                      " or it ships unlogged")
+
         for route, _handler in sorted(app.ADMIN_POST_ROUTES.items()):
             with self.subTest(route=route):
-                if route not in payload:
-                    self.fail("add this console action's success payload here,"
-                              " or it ships unlogged")
                 target = self.email()
                 account = self.seed_account(target)
+                body_text, names_account = payload(route, target)
                 before = len(self.log_rows())
                 status, _headers, body = request(
-                    self.port, "POST", route, payload[route](target),
+                    self.port, "POST", route, body_text,
                     cookie=self.admin_cookie)
                 self.assertEqual(status, 200, body[:400])
                 lines = self.log_rows()
@@ -1517,7 +1579,8 @@ class LogRouteTests(AdminBase):
                 line = lines[-1]
                 self.assertEqual(line["actor"], ADMIN)
                 self.assertTrue(line["action"].strip())
-                self.assertEqual(line["account_id"], int(account["id"]))
+                self.assertEqual(line["account_id"],
+                                 int(account["id"]) if names_account else None)
                 self.assertRegex(line["created_at"], ISO)
 
 
