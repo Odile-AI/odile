@@ -15,6 +15,13 @@ ref it installs (`v0.23.3`, `caafe5389a`); §3.3 dates the clone's file bytes
 and allocated size and states which ref is reproducible. The backup set, the
 decision and the trust boundary do not change.
 
+**Corrected 2026-11-28** (card `t_d8979175`): the lineage is now published on
+Odile's fork (`Odile-AI/hermes-agent`, branch `odile/main` at `e89b13c77b`, of
+which `edc8a222a8` is an ancestor), and the release installer pins it
+(`HERMES_REPO_URL` + `HERMES_BRANCH` + `HERMES_COMMIT`). §2's held-by-a-vendor
+paragraph and §3.3's exclusion row say so; the vendor repository still answers
+`422` for `edc8a222a8`.
+
 **Answers:** ODL-450 — "name everything on HQ that exists in exactly one place,
 contract an external copy that survives a Servury wipe, and specify the restore
 drill that proves the copy is real."
@@ -115,11 +122,13 @@ a vendor console, or a package archive. A **no** is why the backup exists.
 (Cloudflare: 5 A records — four on HQ, one a Servury tenant guest — 1 AAAA,
 1 CNAME, 2 MX, 3 TXT: SPF, DMARC, DKIM), the tenant VMs (Servury; ODL-215 backs
 up the guest disk), the Hermes source **at a published ref** (GitHub: the
-`v0.23.3` tag, `caafe5389a`), and every Ubuntu package. HQ's checkout is a
-local build, not that tag: `edc8a222a8` — the commit `hermes --version`
-reported on HQ on 2026-11-26 — is five commits past `v0.23.3` and on no remote
-(GitHub answers `422` for it), so the running build is not held by a vendor;
-§3.3 says what a rebuild gets instead.
+vendor's `v0.23.3` tag, `caafe5389a`; and Odile's fork `Odile-AI/hermes-agent`,
+branch `odile/main` at `e89b13c77b`), and every Ubuntu package. HQ's checkout
+is a local build, not that tag: `edc8a222a8` — the commit `hermes --version`
+reported on HQ on 2026-11-26 — is five commits past `v0.23.3`, which the vendor
+repository answers `422` for, and is now an ancestor of the fork's published
+`odile/main` (`e89b13c77b`), so the running build **is** held by a vendor
+(Odile's own fork); §3.3 says what a rebuild gets instead.
 
 **The rule this table states.** A file earns its place in the backup only by
 being *irreplaceable without this disk **and part of the product or its
@@ -284,7 +293,7 @@ and excludes the nested `.worktrees/` its cell names.
 |---|---:|---|
 | `<checkout>/.worktrees` | 1.4 GB | derived worktrees; the branch is the durable unit. Uncommitted work in flight is lost by design — RPO for agent work is its last commit, and the board says what was in flight. |
 | `/root/.hermes/{tools,installs}` | 2.2 GB | pinned toolchains and plugin venvs, reinstalled by the Hermes installer from pins in `config.yaml`. |
-| `/root/.hermes/hermes-agent` | 1,639,144,544 B file bytes (`du -sb --exclude=.worktrees`, 2026-11-27; ≈1.6 GB; 1,635,947,733 B on 2026-11-26); 1.9 GiB allocated (`du -sh`, `du -s --block-size=1` = 2,023,272,448 B; both with `.worktrees` excluded); 2.3 GB was the 2026-11-10 allocated reading. The nested `.worktrees/` (320,716,063 B on 2026-11-27) is derived work in flight, excluded like `<checkout>/.worktrees`. | a git clone of `NousResearch/hermes-agent` at `edc8a222a8` — the commit `hermes --version` reports on HQ, measured 2026-11-26 — five commits past the published `v0.23.3` tag (`caafe5389a`) and on no remote (`422` from GitHub), with five modified tracked files, which is the `.dirty` in the version string. **The source is reproducible from a published commit, not from the working tree**: GitHub can supply `v0.23.3` `caafe5389a`; the running `edc8a222a8` is five unpublished commits past it, and the working-tree edits are not in the hash. A rebuild installs the tag and records the difference (runbook §5). |
+| `/root/.hermes/hermes-agent` | 1,639,144,544 B file bytes (`du -sb --exclude=.worktrees`, 2026-11-27; ≈1.6 GB; 1,635,947,733 B on 2026-11-26); 1.9 GiB allocated (`du -sh`, `du -s --block-size=1` = 2,023,272,448 B; both with `.worktrees` excluded); 2.3 GB was the 2026-11-10 allocated reading. The nested `.worktrees/` (320,716,063 B on 2026-11-27) is derived work in flight, excluded like `<checkout>/.worktrees`. | a git clone of `NousResearch/hermes-agent` at `edc8a222a8` — the commit `hermes --version` reports on HQ, measured 2026-11-26 — five commits past the published `v0.23.3` tag (`caafe5389a`) and on no remote (`422` from GitHub), with five modified tracked files, which is the `.dirty` in the version string. **The source is reproducible from a published commit, not from the working tree**: GitHub can supply `v0.23.3` `caafe5389a`; the running `edc8a222a8` is five unpublished commits past it, and the working-tree edits are not in the hash. A rebuild installs the tag and records the difference (runbook §5). **Corrected 2026-11-28 (`t_d8979175`):** the lineage is now published on Odile's own fork, `Odile-AI/hermes-agent` branch `odile/main` at `e89b13c77b`, so `edc8a222a8` is an ancestor of a published branch and a new box can fetch it; the vendor repository still answers `422` for it, and the fork is what the release installer pins (`HERMES_REPO_URL` + `HERMES_BRANCH`). |
 | `/root/.hermes/{cache,images,audio_cache}` and `profiles/*/{cache,lsp,logs,image_cache,audio_cache}` | 3.8 GB | caches, language servers, logs and generated media; deliverables live in the board's `attachments/`, which is included. |
 | `models_dev_cache.json` (root and per profile) | 64 MB | the model catalogue; refetched. |
 | `/root/.hermes/kanban/boards/*/workspaces` | 240 MB | task worktrees, re-created by the dispatcher from the branch. |
@@ -534,7 +543,9 @@ The runbook (`docs/runbooks/backup-hq.md` §5) carries every command: a fresh
 Ubuntu 26.04 box, `restic` from apt, the same passphrase, `restic restore
 --target /`, the database restore step, the Hermes installer at the commit the
 manifest records — or its published ref when that commit was never pushed
-(§3.3; on 2026-11-26, `v0.23.3` `caafe5389a`) — the selected `/etc` paths,
+(§3.3; on 2026-11-26, `v0.23.3` `caafe5389a`; since 2026-11-28 the release
+installer pins the fork's `odile/main` at `e89b13c77b`, which carries it) — the
+selected `/etc` paths,
 the `/srv` deploy targets the snapshot carries (`/srv/odile-demo` today; §3.1
 explains the other), the systemd units, the demo redeploy and site convergence,
 and the DNS repoint in Cloudflare (the four HQ A records, one AAAA, the SPF

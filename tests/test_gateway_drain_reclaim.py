@@ -13,7 +13,13 @@ shutdown watchdog at 360 s. The fix is entirely in the three files ADR-008 §6 a
   ``review`` for a reviewer run) with ``consecutive_failures`` reset, so a host restart neither
   leaves a card owned nor blocks one that merely happened to be in flight;
 * `session_managed_worker.hand_off_kanban_turns` finds every live card attempt (a ``kanban_json``
-  policy, spawned or still spawning), writes that hand-off, and only then sends the turn's Stop;
+  policy, spawned or still spawning), writes that hand-off, and only then sends the turn's Stop.
+  Its return value is the number of writes that landed (the drain's INFO line reports it), a write
+  that answered ``False`` — the row had already moved past the run — is retried once inside the
+  same bounded call, and the attempt is only marked ``kanban_handed_off`` once a write landed, so
+  a failed write is retried by the next drain instead of leaving the card owned until the
+  stale-lock sweep. The writes share one deadline, so N in-flight cards cost the bounded stop at
+  most ``write_timeout``, not N × it;
 * `run_shutdown._drain_work_counts` subtracts those attempts, so the drain waits for cron/API work
   and not for a card run it has already handed back (``_hand_off_kanban_turns`` gives a turn that
   is just finishing a five-second grace first);
@@ -178,6 +184,24 @@ class Worker:
         self.frames.append(frame)
 
 
+def status_of(db, tid):
+    conn = sqlite3.connect(db)
+    try:
+        row = conn.execute("SELECT status FROM tasks WHERE id=?", (tid,)).fetchone()
+    finally:
+        conn.close()
+    return row[0] if row else None
+
+
+def async_handoff(runner, timeout):
+    """Run one drain hand-off in a fresh loop; time it from inside the call."""
+    async def _drive():
+        started = time.monotonic()
+        closed = await hand_off_kanban_turns(runner, "Gateway restarting", write_timeout=timeout)
+        return closed, time.monotonic() - started
+    return asyncio.run(_drive())
+
+
 class Authority:
     def __init__(self):
         self._managed_workers = {}
@@ -235,6 +259,71 @@ elif MODE == "stop":
     authority._managed_policies.pop("s1")  # the turn settles and the policy map forgets it
     worker.closed.set()
     out["count_after_settle"] = kanban_turn_count(runner)
+elif MODE in ("flaky", "dead"):
+    # A board write answers ``False`` when it did not land (the row moved past the run). The
+    # hand-off must count landed writes only, must not mark the attempt before the write lands,
+    # and must retry a write that did not land — inside the same bounded call.
+    import gateway.session_kanban as session_kanban
+    real = session_kanban.record_drain_handoff
+    authority = Authority()
+    worker = Worker()
+    authority._managed_workers["s1"] = worker
+    authority._managed_policies["s1"] = policy
+    runner = Runner(authority)
+    calls = []
+
+    def board_write(policy_, reason_, **kwargs):
+        calls.append({"handed_off": worker.kanban_handed_off, "frames": len(worker.frames)})
+        if MODE == "dead" or len(calls) == 1:
+            return False
+        return real(policy_, reason_, **kwargs)
+
+    session_kanban.record_drain_handoff = board_write
+    out["closed"], out["elapsed"] = async_handoff(runner, 2.0)
+    out["calls"] = list(calls)
+    out["handed_off"] = worker.kanban_handed_off
+    out["frames"] = list(worker.frames)
+    out["stop_cause"] = worker.stop_cause
+    task, run, events = read(db, tid, run_id)
+    out.update(status=task["status"], kinds=[event["kind"] for event in events])
+    before = len(calls)
+    out["closed_again"], _ = async_handoff(runner, 2.0)
+    out["calls_again"] = len(calls) - before
+    out["handed_off_again"] = worker.kanban_handed_off
+elif MODE in ("slow", "deadline"):
+    # N in-flight cards must not cost N x the per-write budget: the writes share one deadline.
+    # ``slow`` sleeps inside every write and lets it land (6 x 0.5 s sequential vs concurrent);
+    # ``deadline`` has one write that never completes inside a 0.6 s budget.
+    import gateway.session_kanban as session_kanban
+    real = session_kanban.record_drain_handoff
+    authority = Authority()
+    cards = []
+    for index in range(6):
+        card_id = f"t_drain_{MODE}_{index}"
+        card_lock = f"{kb._host_prefix()}77{MODE[:2]}{index:02d}"
+        card_db, card_run = board(card_id, card_lock)
+        card_policy = policy_for(card_id, card_run, card_lock, card_db)
+        card_worker = Worker()
+        # The spawning shape: the run is the owner's, the child is not registered yet.
+        authority._managed_workers[f"s{index}"] = card_worker
+        authority._managed_policies[f"s{index}"] = card_policy
+        cards.append((card_id, card_db, card_worker))
+    runner = Runner(authority)
+    hung_policy = authority._managed_policies["s0"]
+
+    def slow_write(policy_, reason_, **kwargs):
+        if MODE == "deadline" and policy_ is hung_policy:
+            time.sleep(3.0)   # never returns inside the shared deadline
+            return False
+        time.sleep(0.5)
+        return real(policy_, reason_, **kwargs)
+
+    session_kanban.record_drain_handoff = slow_write
+    out["closed"], out["elapsed"] = async_handoff(runner, 0.6 if MODE == "deadline" else 4.0)
+    out["statuses"] = [status_of(card_db, card_id) for card_id, card_db, _worker in cards]
+    out["handed_off"] = [card_worker.kanban_handed_off for _card_id, _db, card_worker in cards]
+    out["frames"] = [len(card_worker.frames) for _card_id, _db, card_worker in cards]
+    out["stop_causes"] = [card_worker.stop_cause for _card_id, _db, card_worker in cards]
 elif MODE == "cron":
     class CronRunner(Runner):
         _external_drain_active = False
@@ -399,6 +488,56 @@ class DrainHandoffTests(unittest.TestCase):
         self.assertEqual("ready", out["status"])
         self.assertEqual(["claimed", "worker_lost", "reclaimed"], out["kinds"])
         self.assertEqual(0, out["count_after_settle"])
+
+    def test_a_write_that_did_not_land_is_retried_once_and_not_counted(self) -> None:
+        # ``record_drain_handoff`` answers ``False`` when the write did not land (the row moved
+        # past the run). The returned count is what the drain's INFO line reports, so it must
+        # equal the writes that landed; the retry belongs inside the same bounded call; and the
+        # attempt may only be marked ``kanban_handed_off`` once a write has landed.
+        out = self.drive("flaky")
+        self.assertEqual(1, out["closed"], "the count overstates the writes that landed")
+        self.assertEqual([False, False], [call["handed_off"] for call in out["calls"]],
+                         "kanban_handed_off was set before a write landed")
+        self.assertEqual([0, 0], [call["frames"] for call in out["calls"]],
+                         "the turn was stopped before a write landed")
+        self.assertTrue(out["handed_off"])
+        self.assertEqual("ready", out["status"])
+        self.assertEqual(["claimed", "worker_lost", "reclaimed"], out["kinds"])
+        self.assertEqual([{"type": "stop"}], out["frames"])
+        self.assertEqual("Gateway restarting", out["stop_cause"])
+        self.assertEqual(0, out["closed_again"], "the landed attempt was handed off twice")
+        self.assertEqual(0, out["calls_again"], "a landed attempt was written again")
+
+    def test_a_write_that_never_lands_is_not_counted_nor_marked(self) -> None:
+        out = self.drive("dead")
+        self.assertEqual(0, out["closed"], "a write that never landed was counted")
+        self.assertEqual(2, len(out["calls"]), "the retry is not bounded inside one drain")
+        self.assertFalse(out["handed_off"], "an attempt whose write never landed was marked handed off")
+        self.assertEqual([], out["frames"], "the turn was stopped without a landed board write")
+        self.assertEqual("running", out["status"])
+        self.assertEqual(["claimed"], out["kinds"])
+        # The flag stayed clear, so the next drain call retries instead of skipping forever.
+        self.assertEqual(0, out["closed_again"])
+        self.assertEqual(2, out["calls_again"], "an unlanded attempt is never retried again")
+        self.assertFalse(out["handed_off_again"])
+
+    def test_six_attempts_share_one_deadline_instead_of_six(self) -> None:
+        out = self.drive("slow")
+        self.assertEqual(6, out["closed"], "a landed write was not counted")
+        self.assertEqual(["ready"] * 6, out["statuses"])
+        self.assertEqual([True] * 6, out["handed_off"])
+        self.assertEqual([1] * 6, out["frames"])
+        self.assertEqual(["Gateway restarting"] * 6, out["stop_causes"])
+        self.assertGreaterEqual(out["elapsed"], 0.5, "the write's own sleep did not happen")
+        self.assertLess(out["elapsed"], 1.8, "six 0.5 s writes were not concurrent")
+
+    def test_a_write_that_hangs_does_not_hold_the_other_cards_hand_off(self) -> None:
+        out = self.drive("deadline")
+        self.assertEqual(5, out["closed"], "a write cut at the shared deadline was counted")
+        self.assertEqual(["running"] + ["ready"] * 5, out["statuses"])
+        self.assertEqual([False] + [True] * 5, out["handed_off"])
+        self.assertEqual([0] + [1] * 5, out["frames"])
+        self.assertLess(out["elapsed"], 1.6, "one hung write held the drain past its budget")
 
     def test_a_cron_run_inside_the_envelope_finishes_before_the_hard_drain(self) -> None:
         out = self.drive("cron")

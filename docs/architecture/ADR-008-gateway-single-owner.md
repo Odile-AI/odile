@@ -1,6 +1,8 @@
 # ADR-008 — One gateway, and the systemd user unit is its only supervisor
 
 **Status:** Accepted · 27 November 2026 · Architect · card `t_1d677e3b` (ODL-355)
+**Amended:** 28 November 2026 · `t_542ba140` · §3.2, §6 and §10: a unit systemd marked `failed`
+is state `S` — the client starts it; the service probe no longer answers `service_failed`.
 **Answers:** ODL-355 — after a boot or `systemctl --user restart hermes-gateway`,
 which process serves the host gateway; what a `hermes` CLI call does when the unit
 is stopped; and what `ExecStart` must do when the host lock is held by another pid.
@@ -113,6 +115,17 @@ installed unit's start command and waits for readiness — `start-service`, not
 measured in drill 2 A2, and this ADR pins it: with a unit installed, there is no
 fallback to an unmanaged spawn. The unmanaged spawn survives only for hosts with
 no service manager (Termux, a bare checkout), which is not this host.
+
+**A stopped unit is startable whatever systemd recorded about its last exit.** A
+`systemctl --user stop` whose gateway is killed on the way out — the shutdown
+watchdog exits 1 after a drain that wedges for 360 s — leaves the unit
+`ActiveState=failed`, and `start` clears that state and runs it (measured on a
+throwaway user unit, 2026-11-28). That is state `S` of §4, not a refusal: the
+service probe asks `systemctl … start` for it exactly as for `inactive`, and the
+identity check still binds the unit. Before that, the probe answered
+`service_failed` for `failed`, so a client that found a stopped unit started
+nothing and the host stayed without a gateway — §4's `S` row was only true for a
+unit that happened to exit 0.
 
 The alternative — the CLI starts a gateway and the unit adopts the already-serving
 pid through `PIDFile=` — loses for five mechanical reasons:
@@ -307,7 +320,7 @@ artifact, and re-apply it after an update if the autostash conflicts.
 | Artifact | Owner card | Touches |
 |---|---|---|
 | `deploy/hermes-gateway/restart.conf` | `t_542ba140` | the one unit directive |
-| `deploy/hermes-gateway/patches/0001-supervised-takeover.patch` | `t_542ba140` | `hermes_cli/gateway.py` (takeover hook, supervised ATTACH exit 0), `gateway/run_bootstrap.py` (proof of the lock holder, the no-host-record takeover branch, 330 s takeover wait) |
+| `deploy/hermes-gateway/patches/0001-supervised-takeover.patch` | `t_542ba140` | `hermes_cli/gateway.py` (takeover hook, supervised ATTACH exit 0), `gateway/run_bootstrap.py` (proof of the lock holder, the no-host-record takeover branch, 330 s takeover wait), `hermes_cli/gateway_runtime_service.py` (a unit systemd marked `failed` is startable — §3.2, §4 state `S`) |
 | `deploy/hermes-gateway/patches/0002-drain-and-reclaim.patch` | `t_436574a6` | `gateway/run_shutdown.py`, `gateway/session_managed_worker.py`, `gateway/session_kanban.py` — the reclaim and cron contract of §3.5 |
 | `deploy/hermes-gateway/apply-patches.sh` | `t_542ba140` | applies `patches/*.patch` in name order after `git apply --check`; `--reverse` reverts; idempotent |
 | `deploy/hermes-gateway/check-takeover.py` | `t_542ba140` | exit 1 when the hook or the exit contract is absent from the checkout, or when a patch touches a path outside this table |
@@ -369,9 +382,10 @@ the gate's verdict.
   never a blind SIGTERM.
 - **Exit codes keep their meaning.** 0 clean, 1 crash, 75 transient, 78
   permanent. No `RestartPreventExitStatus=75`, no `Restart=no`, no start limit.
-- **The two patches are disjoint.** `0001` owns `hermes_cli/gateway.py` and
-  `gateway/run_bootstrap.py`; `0002` owns the drain and reclaim modules. Neither
-  edits the other's files.
+- **The two patches are disjoint.** `0001` owns `hermes_cli/gateway.py`,
+  `gateway/run_bootstrap.py` and `hermes_cli/gateway_runtime_service.py` (the
+  `failed`-is-startable probe of §3.2, state `S` of §4); `0002` owns the drain and
+  reclaim modules. Neither edits the other's files.
 
 ## 9. Consequences and risks
 
@@ -405,7 +419,7 @@ assertion, is an acceptance failure for the verifier, not a documentation gap.
 | Artifact | Produced by | Asserts |
 |---|---|---|
 | `tests/test_gateway_unit_dropins.py` | `t_542ba140` | `restart.conf` sets `Restart=on-failure` and leaves `RestartForceExitStatus` and `RestartPreventExitStatus` to the base unit; no drop-in sets `ExecStart`, an identity-changing directive or `--replace`; the lock-held start path and the 0/1/75/78 contract of §3.4 hold. The pre-ADR copy (five tests over the two drop-ins) is on `odl/ODL-355` at `0580d2a`; it must be lifted to `main` and extended. |
-| `deploy/hermes-gateway/check-takeover.py` | `t_542ba140` | the takeover hook and the exit contract are present in the checkout, and every path the patch files touch is a row of §6's table; skipped when the checkout is absent, so a public clone stays green |
+| `deploy/hermes-gateway/check-takeover.py` | `t_542ba140` | the takeover hook and the exit contract are present in the checkout, a `failed` unit is started rather than refused, and every path the patch files touch is a row of §6's table; skipped when the checkout is absent, so a public clone stays green |
 | Drill transcripts in `docs/ops/evidence/2026-11-25-gateway-unit/` | `t_e45873ef` | the four states of §4 — `R` (restart), `S` (drill 2 A2), `F` (drill 2 C3) and `F′` ordered as §7 row 3 says — each with `systemctl show`, `pgrep`, the journal rows, the ledger line and the cron history. Already on file: `S` (A2), `F` (C3) and the C4 repair. Still unwritten: `R`, `F′` and the restart-with-a-card run. |
 | `docs/ops/OPERATING.md` § “One gateway — the unit owns it” | `t_8b331a57` | the operator commands and the expected output of §7; the page names the takeover and the 78 park fallback, and the pre-0001 sentence (“re-runs the same attach and parks”) is gone |
 

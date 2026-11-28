@@ -48,9 +48,9 @@ what the installer put on the machine.
 | `backup_sha256` | the tenant backup program `/usr/local/lib/odile/backup.py`, the one the nightly `odile-backup` unit runs (ODL-215); a tenant build (`--root /`) without the file is refused, and any other root without it falls back to the installer's own `--manifest` pin — the bytes that installer writes. `build` records the installed file, so a one-byte edit on a root moves this row; the release cutter refuses a row that disagrees with the installer the bundle ships (`update.md` §5, t_f6dd9b65) |
 | `hermes.commit` | the Hermes checkout's `HEAD`, checked against the Webapp bundle's `pinnedCommit`; a mismatch is refused |
 | `hermes.install_script_sha256` | the sha256 the installer required of the fetched `install.sh` before running it (ODL-399); read from the installer's own `--manifest`, which refuses one that predates the pin |
-| `hermes.lockfiles` | sha256 of `package-lock.json` and `uv.lock` |
+| `hermes.lockfiles` | sha256 of the checkout's JS workspace lock and `uv.lock`. The lock is `package-lock.json` on an npm workspace and `pnpm-lock.yaml` on a pnpm one (upstream moved the workspaces to pnpm; a pin past that commit carries no `package-lock.json`); the row is keyed by the name the checkout carries, and two locks at once are refused |
 | `hermes.python_packages` | every `name==version` in the live Hermes venv's dist-info |
-| `hermes.node_packages` | every resolved `name==version` in `package-lock.json` |
+| `hermes.node_packages` | every resolved `name==version` in the checkout's JS workspace lock (`package-lock.json` or `pnpm-lock.yaml`); a `pnpm-lock.yaml` entry this reader does not know is refused, not skipped |
 | `hermes.webapp` | `node`, the bundle's input `sourceHash` and output `outputHash` |
 | `skills` | one content hash per installed skill directory |
 | `skills_bundle_sha256` | sha256 of `.bundled_manifest` |
