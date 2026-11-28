@@ -102,8 +102,9 @@ getent group odile >/dev/null 2>&1 || {
 # HQ-only paths (ODL-347-F1-F1). `tools/` is mixed: its tracked files ship with
 # the tree, but every file `.git/info/exclude` hides is private machinery that
 # exists only in the HQ checkout — `tools/roadmap_page.py` is the generator
-# odile-roadmap.service executes. `docs/backlog.yaml` is the same kind of input:
-# the unit passes it as `--backlog /opt/odile/docs/backlog.yaml`. A card worktree
+# odile-roadmap.service executes, from HQ (`%h/odile/tools/roadmap_page.py`
+# since 5446227). `docs/backlog.yaml` is the same kind of input, and the unit
+# reads it from HQ too (`--backlog %h/odile/docs/backlog.yaml`). A card worktree
 # carries its own copy of a hidden tool (the same exclude file hides it there
 # too, so `git status` stays clean) and cannot carry the backlog at all, so a
 # plain `rsync --delete` both installed the stale copy and deleted the backlog.

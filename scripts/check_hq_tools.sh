@@ -6,12 +6,18 @@
 #   1. Does /opt/odile carry HQ's private tools, byte for byte? Every file
 #      `.git/info/exclude` hides at HQ is compared (scripts/hq_tools.sh check),
 #      which includes tools/roadmap_page.py against the HQ checkout's copy.
-#   2. Did the tick that wrote /var/lib/odile/roadmap.html run those bytes?
-#      The page's own footer names the instant it was generated; that instant
-#      must not predate the installed tool, the footer's source sha must be the
-#      one the deploy recorded in /var/lib/odile/roadmap-source, and the
+#   2. Does the page in /var/lib/odile/roadmap.html agree with those bytes?
+#      The footer names the instant the page was generated; that instant must
+#      not predate the deployed copy of the tool, the footer's source sha must
+#      be the one the tick recorded in /var/lib/odile/roadmap-source, and the
 #      deployed generator must render that same footer in a --stdout dry run.
 #      The page is not compared byte for byte: the board moves between ticks.
+#
+# Since 5446227 odile-roadmap.service runs the HQ checkout's generator and
+# backlog (`%h/odile/...`), so question 2 is not "this process ran /opt's
+# bytes": it is "the deployed copy is HQ's, and that copy reproduces the page's
+# footer". The tick's own bytes are HQ's, which is what makes the dry run a fair
+# statement about the generator that wrote the page.
 #
 # usage: scripts/check_hq_tools.sh [DEST] [HQ_ROOT] [PAGE] [SOURCE_FILE]
 #   defaults: /opt/odile  <parent of the shared .git>  /var/lib/odile/roadmap.html

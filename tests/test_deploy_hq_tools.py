@@ -94,8 +94,8 @@ class Fixture:
         cache = tools / "__pycache__"
         cache.mkdir()
         (cache / "roadmap_page.cpython-314.pyc").write_bytes(b"\0bytecode")
-        # The roadmap unit reads --backlog /opt/odile/docs/backlog.yaml, and the
-        # plan is HQ-only too; a worktree cannot carry it.
+        # The roadmap unit reads the HQ checkout's docs/backlog.yaml (since
+        # 5446227), and the plan is HQ-only too; a worktree cannot carry it.
         docs = self.hq / "docs"
         docs.mkdir()
         (docs / "backlog.yaml").write_bytes(BACKLOG_BYTES)
