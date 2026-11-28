@@ -214,6 +214,13 @@ class PatchArtifactTests(unittest.TestCase):
 
             tool = Path(tmp) / "deploy" / "hermes-gateway"
             shutil.copytree(DEPLOY, tool)
+            # The fixture carries only the patch under test. `deploy/hermes-gateway/patches/` is
+            # shared with other cards (0002-drain-and-reclaim.patch lands on main), and
+            # apply-patches.sh is right to fail a patch whose targets are not in this checkout —
+            # so leave the others out rather than demand this fixture hold every card's files.
+            for other in (tool / "patches").glob("*.patch"):
+                if other.name != PATCH.name:
+                    other.unlink()
             before = (checkout / "gateway" / "run_bootstrap.py").read_bytes()
 
             dry = subprocess.run([str(tool / "apply-patches.sh"), "--checkout", str(checkout),
