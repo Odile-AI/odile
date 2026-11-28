@@ -184,6 +184,9 @@ if [ "$DRY" -eq 1 ]; then
   echo "would install, enable and run odile-roadmap.service and odile-roadmap.timer"
   echo "(every fifteen minutes; the page is written to /var/lib/odile/roadmap.html)"
   echo "would record the checkout's short sha at /var/lib/odile/roadmap-source"
+  echo "would install odile-purge.service and odile-purge.timer (daily, Persistent=true)"
+  echo "would enable and start odile-purge.timer (one due run now: the rows whose purge_after has passed)"
+  echo "would install /etc/sudoers.d/odile-delete (one program, one verb) and the odile.service delete-verb drop-in"
   echo "dry run only — nothing installed, service untouched"
   exit 0
 fi
@@ -240,6 +243,28 @@ install -m 644 deploy/roadmap/odile-roadmap.service \
   /etc/systemd/system/odile-roadmap.service
 install -m 644 deploy/roadmap/odile-roadmap.timer \
   /etc/systemd/system/odile-roadmap.timer
+# The seven-day backup purge (ODL-964). The timer is the whole of the "keep7"
+# choice: every destroyed row the console (or a hand-run destroy) left with a
+# purge_after is deleted by ODL-935's exit, once a day, and a failed row is
+# retried by the next run. Root, because the exit reads /root/.odile.
+install -m 644 deploy/purge/odile-purge.service \
+  /etc/systemd/system/odile-purge.service
+install -m 644 deploy/purge/odile-purge.timer \
+  /etc/systemd/system/odile-purge.timer
+# The console's one root verb (ODL-964). odile.service runs as uid odile; the
+# provider, Cloudflare and NEAR AI credentials are 0600 root under /root/.odile,
+# so `POST /admin/delete` runs the same `odilectl destroy` a human runs through
+# one sudoers rule (no shell, one verb) and one drop-in that moves exactly the
+# three sandbox knobs a setuid child needs. visudo parses it before it lands:
+# a malformed rule would otherwise leave a host that cannot sudo at all.
+install -m 644 deploy/console/odile-service-delete.conf \
+  /etc/systemd/system/odile.service.d/delete-verb.conf
+install -m 440 deploy/console/odile-delete.sudoers /etc/sudoers.d/odile-delete
+if ! visudo -cf /etc/sudoers.d/odile-delete >/dev/null; then
+  echo "deploy: /etc/sudoers.d/odile-delete did not parse; removing it" >&2
+  rm -f /etc/sudoers.d/odile-delete
+  exit 1
+fi
 systemctl daemon-reload
 # The web service owns the queue file: it creates /var/lib/odile/waitlist.db on
 # boot, and the claim worker (root) relies on that ownership for the WAL it
@@ -264,6 +289,12 @@ systemctl start odile-claim.service
 systemctl enable --now odile-keys-usage.timer
 systemctl start odile-keys-usage.service
 
+# The backup purge (ODL-964). Daily at 05:10Z; one due run now proves the verb,
+# the config and the row selection — normally "nothing due", and a row whose
+# purge_after has passed is deleted here or by the next 05:10 run.
+systemctl enable --now odile-purge.timer
+systemctl start odile-purge.service
+
 # The roadmap page (ODL-490). /opt/odile carries no .git — the rsync excludes
 # it — so the footer's source sha is recorded here, from the checkout this
 # deploy ran from, and the generator reads it. The page is generated state:
@@ -277,6 +308,7 @@ systemctl is-active odile
 systemctl is-active odile-attest-refresh.timer
 systemctl is-active odile-claim.timer
 systemctl is-active odile-keys-usage.timer
+systemctl is-active odile-purge.timer
 systemctl is-active odile-roadmap.timer
 curl -s -o /dev/null -w "page %{http_code}\n" https://odile.fyi/
 curl -s -o /dev/null -w "verify %{http_code}\n" https://odile.fyi/verify

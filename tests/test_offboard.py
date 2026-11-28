@@ -25,12 +25,16 @@ import unittest
 import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from odilectl import cli, offboard, state  # noqa: E402
+from odilectl import cli, offboard, purge, state  # noqa: E402
+from odilectl.core import result  # noqa: E402
+from odilectl.errors import ProviderError  # noqa: E402
+from odilectl.health import HeartbeatStore  # noqa: E402
 from odilectl.providers import servury  # noqa: E402
 
 SLUG = "odl-7f3a2c"
@@ -54,6 +58,11 @@ VERIFY_LIVE = (
     b"read from your machine\n\n"
     b"  operator key   FAIL  authorized_keys carries ssh-ed25519 AAAA... odile-support-grant\n"
 )
+
+
+def iso(epoch: float) -> str:
+    """An epoch as the ISO UTC instant the rows record."""
+    return datetime.fromtimestamp(int(epoch), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 # --------------------------------------------------------------- recorded fixtures
@@ -202,6 +211,30 @@ class OffboardTest(unittest.TestCase):
         """A tenant row at `invited`, which may move straight to destroyed."""
         with state.StateStore.open(self.db) as store:
             store.invite(slug)
+
+    def seed_backup(self, slug: str = SLUG, *, repo: str | None = None) -> str:
+        """One heartbeat carrying the guest's repository URL, as it sends it.
+
+        The destroy reads the device's last heartbeat for the repository; a
+        fixture with no heartbeat has no repository to purge, which is its own
+        branch (the row records `no repository recorded`).
+        """
+        url = repo or "sftp:odile-backup@backup.odile.fyi:data/restic"
+        beats = HeartbeatStore.open(self.db)
+        try:
+            beats.connection.execute(
+                "INSERT INTO heartbeats (slug, at, received_at, body, signature)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (slug, int(NOW), "2026-11-13T03:06:40Z",
+                 json.dumps({"facts": {
+                     "backup": {"repo": url, "snapshot": "11" * 32},
+                     "last_backup_at": int(NOW) - 60}}),
+                 "fixture-signature"),
+            )
+            beats.connection.commit()
+        finally:
+            beats.close()
+        return url
 
     def run_cli(self, argv, *, routes, dns=None, verify=None, factory=None, now=NOW, **config):
         transport = RecordedTransport(routes)
@@ -735,6 +768,383 @@ class ExportTest(OffboardTest):
         finally:
             copy.close()
         self.assertEqual(count, 1)
+
+
+# ------------------------------------------------- the backup choice (ODL-964)
+
+
+class FakeExit:
+    """ODL-935's exit, recorded, with the row write the real one makes.
+
+    `odilectl destroy --backup-choice purge` and `odilectl purge --due` both
+    call `purge.tenant_exit`; the exit's own behaviour (the key-only prune, the
+    two sub-account DELETEs) is `tests/test_purge`'s subject. Here it proves
+    the wiring: what the destroy passes in, and what the row records after.
+    """
+
+    def __init__(self, *, reason: str | None = None):
+        self.reason = reason
+        self.calls: list[dict] = []
+
+    def __call__(self, ctx, *, slug, tenant, backup, repo, db, password_file=None):
+        self.calls.append({
+            "slug": slug,
+            "state": tenant.state,
+            "repo": repo,
+            "backup": dict(backup),
+            "password_file": password_file,
+        })
+        if self.reason:
+            raise ProviderError(self.reason)
+        if backup.get("subaccount_deleted_at"):
+            return result("purge", ctx, ["  purge: already deleted"],
+                          already_deleted=True,
+                          subaccount_deleted_at=backup["subaccount_deleted_at"])
+        at = "2026-11-13T03:06:40Z"
+        with state.StateStore.open(db) as writer:
+            current = writer.get(slug)
+            merged = dict((current.detail or {}).get("backup") or {})
+            merged.update({
+                "subaccount_deleted_at": at,
+                "subaccounts": {
+                    "read_only": {"id": 392556, "name": f"odile-{slug}-ro",
+                                  "result": "deleted"},
+                    "read_write": {"id": 392550, "name": f"odile-{slug}-rw",
+                                   "result": "deleted"},
+                },
+            })
+            writer.note(slug, detail={"backup": merged})
+        return result("purge", ctx, ["  subaccount: both halves deleted"],
+                      subaccount_deleted_at=at)
+
+
+def purge_routes(*, machine=True):
+    """The provider's answers for a destroy that terminates one machine."""
+    routes = {
+        ("GET", "servers"): (
+            [(200, servers_response()), (200, empty_servers())]
+            if machine else [(200, empty_servers())]
+        ),
+    }
+    if machine:
+        routes[("POST", "terminate")] = [
+            (200, {"success": True, "data": {"message": "Server terminated."}})
+        ]
+    return routes
+
+
+class ChoicePlanTest(OffboardTest):
+    """The plan names the choice before the first write."""
+
+    def test_keep7_is_the_default_and_names_its_purge_date(self):
+        self.activate_row()
+        code, out, err, _transport = self.run_cli(
+            ["destroy", SLUG, "--export", str(self.bundle), "--json"],
+            routes={("GET", "servers"): [(200, servers_response())]},
+            dns=FakeDNS(RECORD),
+        )
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual([a["action"] for a in payload["actions"]],
+                         ["export.verify", "support.check", "dns.delete",
+                          "provider.terminate", "provider.absent", "key.revoke",
+                          "state.destroy", "backup.retain"])
+        backup = payload["actions"][-1]
+        self.assertEqual(backup["choice"], "keep7")
+        self.assertEqual(backup["purge_after"], iso(NOW + 7 * 86400))
+        self.assertEqual(payload["backup_choice"], "keep7")
+
+    def test_purge_names_its_own_ninth_step(self):
+        self.activate_row()
+        code, out, err, _transport = self.run_cli(
+            ["destroy", SLUG, "--skip-export", "--backup-choice", "purge", "--json"],
+            routes={("GET", "servers"): [(200, servers_response())]},
+            dns=FakeDNS(RECORD),
+        )
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(len(payload["actions"]), 9)
+        self.assertEqual(payload["actions"][-1]["action"], "backup.purge")
+        self.assertEqual(payload["actions"][-2]["choice"], "purge")
+        self.assertEqual(payload["backup_choice"], "purge")
+
+    def test_a_choice_outside_the_two_is_a_usage_error(self):
+        self.activate_row()
+        code, out, err, transport = self.run_cli(
+            ["destroy", SLUG, "--skip-export", "--backup-choice", "keep30", "--json"],
+            routes={},
+            factory=explode,
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("--backup-choice", json.loads(out)["error"])
+
+    def test_copy_is_backup_says_the_backup_is_the_copy(self):
+        self.activate_row()
+        code, out, err, _transport = self.run_cli(
+            ["destroy", SLUG, "--skip-export", "--copy-is-backup", "--json"],
+            routes={("GET", "servers"): [(200, servers_response())]},
+            dns=FakeDNS(RECORD),
+        )
+        self.assertEqual(code, 0, err)
+        export = json.loads(out)["actions"][0]
+        self.assertIn("the A3 backup is the copy", export["result"])
+
+    def test_a_dry_run_writes_nothing(self):
+        self.activate_row()
+        dns = FakeDNS(RECORD)
+        before_rows, before_events = self.rows()
+        code, out, err, _transport = self.run_cli(
+            ["destroy", SLUG, "--skip-export", "--backup-choice", "purge",
+             "--dry-run", "--json"],
+            routes={("GET", "servers"): [(200, servers_response())]},
+            dns=dns,
+        )
+        self.assertEqual(code, 0, err)
+        self.assertTrue(json.loads(out)["dry_run"])
+        after_rows, after_events = self.rows()
+        self.assertEqual(after_rows, before_rows)
+        self.assertEqual(after_events, before_events)
+        self.assertEqual(dns.calls, ["GET"])
+        self.assertEqual(dns.record, RECORD)
+
+
+class ChoiceApplyTest(OffboardTest):
+    """One delete, and what the two choices leave on the row and the box."""
+
+    def test_keep7_writes_purge_after_and_touches_no_pair(self):
+        self.activate_row()
+        self.seed_backup()
+        fake = FakeExit()
+        with mock.patch.object(purge, "tenant_exit", fake):
+            code, out, err, _transport = self.run_cli(
+                ["destroy", SLUG, "--skip-export", "--backup-choice", "keep7",
+                 "--apply", "--json"],
+                routes=purge_routes(),
+                dns=FakeDNS(RECORD),
+            )
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["backup_choice"], "keep7")
+        self.assertEqual(fake.calls, [], "keep7 called the BX11 exit")
+        tenant = self.rows()[0][SLUG]
+        self.assertEqual(tenant.state, "destroyed")
+        backup = tenant.detail["backup"]
+        self.assertEqual(backup["choice"], "keep7")
+        self.assertEqual(backup["purge_after"], iso(NOW + 7 * 86400))
+        self.assertNotIn("subaccount_deleted_at", backup)
+        self.assertEqual(backup["keep_until"], iso(NOW + offboard.RETENTION_DAYS * 86400))
+
+    def test_purge_runs_the_same_exit_and_records_subaccount_deleted_at(self):
+        self.activate_row()
+        self.seed_backup()
+        fake = FakeExit()
+        with mock.patch.object(purge, "tenant_exit", fake):
+            code, out, err, _transport = self.run_cli(
+                ["destroy", SLUG, "--skip-export", "--backup-choice", "purge",
+                 "--apply", "--json"],
+                routes=purge_routes(),
+                dns=FakeDNS(RECORD),
+            )
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["backup_choice"], "purge")
+        self.assertEqual(len(fake.calls), 1)
+        self.assertEqual(fake.calls[0]["slug"], SLUG)
+        self.assertEqual(fake.calls[0]["state"], "destroyed",
+                         "the exit ran before the row was destroyed")
+        tenant = self.rows()[0][SLUG]
+        backup = tenant.detail["backup"]
+        self.assertEqual(backup["subaccount_deleted_at"], "2026-11-13T03:06:40Z")
+        self.assertNotIn("purge_after", backup)
+        self.assertEqual(payload["purged"]["subaccount_deleted_at"],
+                         "2026-11-13T03:06:40Z")
+
+    def test_a_purge_failure_after_the_machine_is_gone_records_purge_failed(self):
+        """The destroy stands; the row says what failed, and the timer retries."""
+        self.activate_row()
+        self.seed_backup()
+        fake = FakeExit(reason="the read-write key cannot open the repository")
+        with mock.patch.object(purge, "tenant_exit", fake):
+            code, out, err, _transport = self.run_cli(
+                ["destroy", SLUG, "--skip-export", "--backup-choice", "purge",
+                 "--apply", "--json"],
+                routes=purge_routes(),
+                dns=FakeDNS(RECORD),
+            )
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["purge_failed"],
+                         "the read-write key cannot open the repository")
+        tenant = self.rows()[0][SLUG]
+        self.assertEqual(tenant.state, "destroyed")
+        backup = tenant.detail["backup"]
+        self.assertEqual(backup["purge_failed"]["reason"],
+                         "the read-write key cannot open the repository")
+        self.assertNotIn("subaccount_deleted_at", backup)
+
+    def test_a_failed_terminate_leaves_the_row_and_names_the_step(self):
+        self.activate_row()
+        code, out, err, _transport = self.run_cli(
+            ["destroy", SLUG, "--skip-export", "--backup-choice", "purge",
+             "--apply", "--json"],
+            routes={
+                ("GET", "servers"): [(200, servers_response())],
+                ("POST", "terminate"): [
+                    (409, {"success": False, "error": "the account is suspended"})
+                ],
+            },
+            dns=FakeDNS(RECORD),
+        )
+        self.assertEqual(code, 4)
+        error = json.loads(out)["error"]
+        self.assertIn("provider.terminate", error)
+        self.assertIn("the account is suspended", error)
+        tenant = self.rows()[0][SLUG]
+        self.assertEqual(tenant.state, "invited", "the row moved on a failed destroy")
+        self.assertEqual(tenant.detail, {})
+
+    def test_a_second_destroy_hands_the_record_to_the_exit_and_changes_nothing(self):
+        self.activate_row()
+        self.seed_backup()
+        with mock.patch.object(purge, "tenant_exit", FakeExit()):
+            code, out, err, _transport = self.run_cli(
+                ["destroy", SLUG, "--skip-export", "--backup-choice", "purge",
+                 "--apply", "--json"],
+                routes=purge_routes(),
+                dns=FakeDNS(RECORD),
+            )
+        self.assertEqual(code, 0, err)
+        first = self.rows()[0][SLUG]
+        second_exit = FakeExit()
+        with mock.patch.object(purge, "tenant_exit", second_exit):
+            code, out, err, transport = self.run_cli(
+                ["destroy", SLUG, "--skip-export", "--backup-choice", "purge",
+                 "--apply", "--json"],
+                routes={("GET", "servers"): [(200, empty_servers())]},
+                dns=FakeDNS(),
+            )
+        self.assertEqual(code, 0, err)
+        self.assertEqual([call["action"] for call in transport.calls], ["servers"])
+        self.assertEqual(len(second_exit.calls), 1)
+        self.assertEqual(second_exit.calls[0]["backup"]["subaccount_deleted_at"],
+                         "2026-11-13T03:06:40Z",
+                         "the second run did not see the recorded deletion")
+        second = self.rows()[0][SLUG]
+        self.assertEqual(second.updated_at, first.updated_at,
+                         "the second destroy moved the destroyed row")
+        self.assertEqual(second.detail, first.detail)
+
+
+# --------------------------------------------------- the due purge (ODL-964)
+
+
+class DuePurgeTest(OffboardTest):
+    """`purge --due`: the selection, the exit per row, and the retry."""
+
+    def destroyed_row(self, slug: str, *, state_name="destroyed", purge_after=None,
+                      deleted_at=None, repo=None, email=None):
+        """One machine record in the shape `destroy` leaves behind."""
+        backup = {
+            "repo": repo if repo is not None else "sftp:odile-backup@backup.odile.fyi:data/restic",
+            "snapshot": None,
+            "keep_until": "2026-12-13T03:06:40Z",
+            "days": 30,
+            "choice": "keep7",
+        }
+        if purge_after is not None:
+            backup["purge_after"] = purge_after
+        if deleted_at is not None:
+            backup["subaccount_deleted_at"] = deleted_at
+        stamp = "2026-11-13T00:00:00Z"
+        with state.StateStore.open(self.db) as store:
+            store.connection.execute(
+                "INSERT INTO tenant_state (slug, state, detail, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (slug, state_name, json.dumps({"backup": backup}), stamp, stamp),
+            )
+            store.connection.commit()
+        return backup
+
+    def purge_cli(self, fake, *extra_args, apply=True):
+        argv = ["purge", "--due", "--config", str(self.make_config())]
+        argv += list(extra_args)
+        if apply:
+            argv.append("--apply")
+        argv.append("--json")
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(purge, "tenant_exit", fake):
+            code = cli.main(argv, stdout=out, stderr=err)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_due_selection_skips_the_future_the_deleted_and_the_live(self):
+        self.destroyed_row("odl-due01", purge_after="2026-11-01T00:00:00Z")
+        self.destroyed_row("odl-later", purge_after="2099-01-01T00:00:00Z")
+        self.destroyed_row("odl-gone0", purge_after="2026-11-01T00:00:00Z",
+                           deleted_at="2026-11-02T00:00:00Z")
+        self.destroyed_row("odl-live0", state_name="ready",
+                           purge_after="2026-11-01T00:00:00Z")
+        self.destroyed_row("odl-old00")  # no purge_after: written before this card
+        fake = FakeExit()
+        code, out, err = self.purge_cli(fake, "--dry-run", apply=False)
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["due"], ["odl-due01"])
+        self.assertEqual([c["slug"] for c in fake.calls], [],
+                         "a dry run called the exit")
+        self.assertEqual(payload["skipped"],
+                         [{"slug": "odl-gone0", "reason": "already deleted"}])
+        self.assertEqual(payload["not_yet"], 1)
+
+    def test_a_due_row_is_purged_and_a_second_run_is_a_quiet_no_op(self):
+        self.destroyed_row("odl-due01", purge_after="2026-11-01T00:00:00Z")
+        fake = FakeExit()
+        code, out, err = self.purge_cli(fake)
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["purged"], ["odl-due01"])
+        self.assertEqual(len(fake.calls), 1)
+        row = self.rows()[0]["odl-due01"]
+        self.assertEqual(row.detail["backup"]["subaccount_deleted_at"],
+                         "2026-11-13T03:06:40Z")
+        second = FakeExit()
+        code, out, err = self.purge_cli(second)
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["due"], [])
+        self.assertEqual(payload["purged"], [])
+        self.assertEqual(second.calls, [], "the second run called the exit again")
+        self.assertEqual(self.rows()[0]["odl-due01"].detail["backup"]["subaccount_deleted_at"],
+                         "2026-11-13T03:06:40Z")
+
+    def test_a_failure_is_recorded_on_the_row_and_retried_by_the_next_run(self):
+        self.destroyed_row("odl-due01", purge_after="2026-11-01T00:00:00Z")
+        broken = FakeExit(reason="the box answered 503")
+        code, out, err = self.purge_cli(broken)
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["failed"], [{"slug": "odl-due01",
+                                              "reason": "the box answered 503"}])
+        backup = self.rows()[0]["odl-due01"].detail["backup"]
+        self.assertEqual(backup["purge_failed"]["reason"], "the box answered 503")
+        self.assertNotIn("subaccount_deleted_at", backup)
+        # The next run retries it, and the success clears the failure line.
+        worked = FakeExit()
+        code, out, err = self.purge_cli(worked)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(worked.calls), 1)
+        backup = self.rows()[0]["odl-due01"].detail["backup"]
+        self.assertEqual(backup["subaccount_deleted_at"], "2026-11-13T03:06:40Z")
+        self.assertNotIn("purge_failed", backup)
+
+    def test_a_row_with_no_repository_is_recorded_and_retried(self):
+        self.destroyed_row("odl-norepo", purge_after="2026-11-01T00:00:00Z", repo="")
+        fake = FakeExit()
+        code, out, err = self.purge_cli(fake)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(fake.calls, [])
+        backup = self.rows()[0]["odl-norepo"].detail["backup"]
+        self.assertEqual(backup["purge_failed"]["reason"], "no repository recorded")
+        self.assertEqual(backup["purge_after"], "2026-11-01T00:00:00Z")
 
 
 if __name__ == "__main__":

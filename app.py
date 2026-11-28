@@ -25,6 +25,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import struct
 import sqlite3
@@ -1796,7 +1797,29 @@ ADMIN_ERRORS = {
     "same": "That is already the account's address.",
     "taken": "That address already has an account.",
     "shape": "That doesn't look like an email address.",
+    "choice": "Choose what happens to the backup.",
 }
+
+# The delete action (ODL-964). The console runs the same `odilectl destroy` a
+# human runs, as root, because the provider, Cloudflare and NEAR AI credentials
+# are 0600 root under /root/.odile and odile.service is uid odile. The sudoers
+# rule is one program and one verb (deploy/console/odile-delete.sudoers). The
+# page's own slot names, and the two choices, are here so the render and the
+# handler cannot drift from the template.
+DELETE_ACTION = "delete"
+DELETE_FIELDS = ("delete_email", "backup_choice")
+DELETE_CHOICES = ("purge", "keep7")
+DELETE_NOTICES = {
+    "purge": "Deleted. The machine, its DNS name, its key and its backup are gone.",
+    "keep7": ("Deleted. The machine, its DNS name and its key are gone; the encrypted "
+              "backup is deleted by the daily timer after {purge_after}."),
+}
+# The one root verb, as argv: no shell, so no argument the console builds can
+# become a second command. `ODILE_DESTROY_CMD` is the operator's seam (and the
+# test's): argv, split on whitespace, never a shell string.
+DESTROY_CMD_ENV = "ODILE_DESTROY_CMD"
+DESTROY_COMMAND = ("sudo", "-n", "/usr/bin/python3", "-m", "odilectl", "destroy")
+DESTROY_TIMEOUT = 1800.0
 
 # Every console action is one POST route under /admin. This table is the one
 # list the router, `tests/test_admin`'s route walk and the next action read: a
@@ -1804,10 +1827,64 @@ ADMIN_ERRORS = {
 # calling `log_admin` on success fails the walk (ODL-965).
 ADMIN_POST_ROUTES = {
     "/admin/repoint": "_admin_repoint",
+    "/admin/delete": "_admin_delete",
 }
 
 # The console's log view: the newest lines, no pagination (ODL-965).
 ADMIN_LOG_LIMIT = 50
+
+
+def destroy_command() -> list[str]:
+    """The argv the console runs for a delete: `odilectl destroy`, as root.
+
+    `ODILE_DESTROY_CMD` replaces it whole (argv, split like a shell line), for
+    a host whose paths differ and for the tests, which point it at a fixture
+    that records its own arguments and answers the destroy's JSON.
+    """
+    override = (os.environ.get(DESTROY_CMD_ENV) or "").strip()
+    if override:
+        return shlex.split(override)
+    return list(DESTROY_COMMAND)
+
+
+def run_destroy(slug: str, choice: str) -> dict:
+    """Run the destroy for one slug; return its facts, never raise.
+
+    The answer is `{"ok", "exit", "payload", "error"}`. `--json` is what the
+    console reads: on success the report's object (whose `purged` or
+    `purge_failed` carries the backup's outcome), on failure the CLI's one
+    error object, whose sentence names the step that failed and the provider's
+    own reason. A process that cannot be started, or that exits without a JSON
+    object, is a failure with the text it printed.
+    """
+    argv = [
+        *destroy_command(), slug, "--skip-export", "--copy-is-backup",
+        "--backup-choice", choice, "--apply", "--json",
+    ]
+    try:
+        done = subprocess.run(
+            argv, capture_output=True, text=True, timeout=DESTROY_TIMEOUT,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        return {"ok": False, "exit": None, "payload": None,
+                "error": "The destroy did not run: %s" % error}
+    payload = None
+    try:
+        parsed = json.loads(done.stdout.strip() or "null")
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, dict):
+        payload = parsed
+    if payload is not None and done.returncode == 0 and payload.get("ok") is not False:
+        return {"ok": True, "exit": done.returncode, "payload": payload, "error": None}
+    reason = None
+    if payload is not None and isinstance(payload.get("error"), str):
+        reason = payload["error"]
+    if not reason:
+        text = (done.stderr or done.stdout or "").strip().splitlines()
+        reason = text[-1] if text else "the destroy exited %s without a reason" % done.returncode
+    return {"ok": False, "exit": done.returncode, "payload": payload, "error": reason}
 
 
 def _admin_log_account(entry) -> str:
@@ -2047,6 +2124,32 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(), log=(),
         body = body.replace(
             "{{%s_ERROR}}" % name.upper(),
             err_slot(error, slot_id) if hit else "")
+    # The delete form's own slots (ODL-964): the address field and the radio
+    # group each own one slot, and a destroy that did not complete is a
+    # page-level line above the form, not a field's error.
+    delete_owner = field if field in DELETE_FIELDS else ""
+    body = body.replace(
+        "{{DELETE_ERROR}}",
+        err_slot(error, "delete-err") if error and not delete_owner else "")
+    email_hit = bool(error) and delete_owner == "delete_email"
+    body = body.replace(
+        "{{DELETE_EMAIL_INVALID}}",
+        ' aria-invalid="true" aria-describedby="delete_email-err"' if email_hit else "")
+    body = body.replace(
+        "{{DELETE_EMAIL_ERROR}}",
+        err_slot(error, "delete_email-err") if email_hit else "")
+    choice_hit = bool(error) and delete_owner == "backup_choice"
+    body = body.replace(
+        "{{DELETE_CHOICE_INVALID}}",
+        ' aria-describedby="backup_choice-err"' if choice_hit else "")
+    body = body.replace(
+        "{{DELETE_CHOICE_ERROR}}",
+        err_slot(error, "backup_choice-err") if choice_hit else "")
+    chosen = str(values.get("backup_choice") or "")
+    body = body.replace("{{DELETE_PURGE_CHECKED}}", " checked" if chosen == "purge" else "")
+    body = body.replace("{{DELETE_KEEP7_CHECKED}}", " checked" if chosen == "keep7" else "")
+    delete_email_slot = "\x00odile-delete-email\x00"
+    body = body.replace("{{DELETE_EMAIL}}", delete_email_slot)
     if "{{" in body:
         raise RuntimeError("the console page has an unfilled slot")
     # The data goes in last, so a literal `{{...}}` in an address is never
@@ -2061,6 +2164,9 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(), log=(),
     for name in ADMIN_FIELDS:
         body = body.replace(
             value_slots[name], html.escape(values.get(name, ""), quote=True))
+    body = body.replace(
+        delete_email_slot,
+        html.escape(str(values.get("delete_email", "") or ""), quote=True))
     return body.replace(actor_slot, html.escape(actor))
 
 
@@ -3130,6 +3236,140 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, render_admin(
             allowed=True, actor=row["email"], accounts=self._admin_rows(),
             log=self._admin_log_rows(), usage=read_keys_usage()), head=head)
+
+    def _admin_delete(self, fields):
+        """POST /admin/delete: run the offboard, then remove the row and log it.
+
+        ODL-964, A6's exit criteria 3 and 4. The order is the card's: the
+        account's address typed exactly and one backup choice are required
+        first (nothing is written for a bad field), then the same
+        `odilectl destroy` a human runs — as root, through the one sudoers
+        verb — with the account's slug, `--skip-export` (the A3 backup is the
+        copy) and the choice. Only a destroy that completed reaches the write:
+        the `accounts` row's deletion and the append-only admin log line, one
+        transaction. The `tenants` record stays `destroyed` — the privacy
+        page's own sentence — and a second POST for the same address answers
+        `Already deleted.` with 200 and no second line.
+
+        A failed destroy is a page-level line above the form, naming the step
+        that failed and the provider's reason; the account row is untouched.
+        A backup purge that failed after the machine was gone does not fail
+        the delete: the row carries `purge_failed`, the notice says so, and
+        the daily timer retries it.
+        """
+        if not self._same_origin():
+            return self._send(403, "forbidden: cross-site form\n",
+                              "text/plain; charset=utf-8")
+        row, verdict = self._admin_account()
+        if verdict == "login":
+            return self._send(303, "", location="/login",
+                              headers={"Set-Cookie": _clear_cookie()})
+        if verdict == "forbidden":
+            return self._send(403, render_admin(allowed=False))
+        typed = (fields.get("email") or [""])[0].strip()
+        choice = (fields.get("backup_choice") or [""])[0].strip()
+        values = {"delete_email": typed, "backup_choice": choice}
+
+        def answer(status, *, error="", field="", notice="", values=values):
+            return self._send(status, render_admin(
+                allowed=True, actor=row["email"], accounts=self._admin_rows(),
+                log=self._admin_log_rows(), error=error, field=field,
+                notice=notice, values=values, usage=read_keys_usage()))
+
+        if not typed or not valid_email(typed):
+            return answer(422, error=ADMIN_ERRORS["shape"], field="delete_email")
+        account = self._account_exactly(typed)
+        if account is None:
+            if self._destroyed_named(typed):
+                # The second attempt: the machine record is the proof, and
+                # nothing is called, written or timed.
+                return answer(200, notice="Already deleted.",
+                              values={"delete_email": "", "backup_choice": ""})
+            return answer(404, error=ADMIN_ERRORS["no-account"], field="delete_email")
+        if choice not in DELETE_CHOICES:
+            return answer(422, error=ADMIN_ERRORS["choice"], field="backup_choice")
+
+        outcome = run_destroy(account["slug"], choice)
+        if not outcome["ok"]:
+            return answer(502, error=outcome["error"] or "The destroy did not complete.")
+
+        slug = account["slug"]
+        address = account["email"]
+        backup = self._tenant_backup(slug)
+        con = db()
+        try:
+            # The line first, the row second: the log's foreign key is
+            # ON DELETE SET NULL, so the delete that follows in the same
+            # transaction leaves the line's `account_id` NULL and the address
+            # in `previous_email`/`detail` for the console to show.
+            log_admin(con, row["email"], DELETE_ACTION,
+                      account_id=int(account["id"]), previous_email=address,
+                      detail={"email": address, "backup_choice": choice,
+                              "slug": slug})
+            con.execute("DELETE FROM accounts WHERE id = ?", (int(account["id"]),))
+            con.commit()
+        except sqlite3.Error:
+            con.rollback()
+            traceback.print_exc(file=sys.stderr)
+            return answer(500, error=(
+                "The machine is gone but the account row was not removed. "
+                "Run the delete again."))
+        finally:
+            con.close()
+
+        purge_failed = outcome["payload"].get("purge_failed")
+        if purge_failed:
+            notice = ("Deleted. The backup purge failed: %s The daily timer retries it."
+                      % purge_failed)
+        else:
+            notice = DELETE_NOTICES[choice].format(
+                purge_after=backup.get("purge_after") or "seven days")
+        return answer(200, notice=notice,
+                      values={"delete_email": "", "backup_choice": ""})
+
+    def _account_exactly(self, address: str):
+        """The account whose stored address is exactly what was typed."""
+        con = db()
+        try:
+            return con.execute(
+                "SELECT * FROM accounts WHERE email = ?", (address,)).fetchone()
+        finally:
+            con.close()
+
+    def _destroyed_named(self, address: str) -> bool:
+        """True when a destroyed machine record still carries this address.
+
+        The machine record is `tenant_state` (the destroy's writer); the
+        address lives on the legacy `tenants` row for the same slug, which is
+        the one the re-point action keeps in step. So the second POST finds
+        the destroyed record even though the account row is gone.
+        """
+        con = db()
+        try:
+            row = con.execute(
+                "SELECT 1 FROM tenant_state AS s JOIN tenants AS t ON t.slug = s.slug"
+                " WHERE t.email = ? AND s.state = 'destroyed'",
+                (address,)).fetchone()
+        finally:
+            con.close()
+        return row is not None
+
+    def _tenant_backup(self, slug: str) -> dict:
+        """The destroyed row's `detail.backup`, read after the destroy."""
+        con = db()
+        try:
+            row = con.execute(
+                "SELECT detail FROM tenant_state WHERE slug = ?", (slug,)).fetchone()
+        finally:
+            con.close()
+        if row is None:
+            return {}
+        try:
+            detail = json.loads(row["detail"] or "{}")
+        except (TypeError, ValueError):
+            return {}
+        backup = detail.get("backup") if isinstance(detail, dict) else None
+        return backup if isinstance(backup, dict) else {}
 
     def _admin_repoint(self, fields):
         """POST /admin/repoint: rewrite the address, log it, queue both notices.

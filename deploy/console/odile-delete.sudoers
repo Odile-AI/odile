@@ -1,0 +1,10 @@
+# Odile — the one root command the console may run. ODL-964.
+#
+# `POST /admin/delete` shells out to `odilectl destroy` because the provider,
+# Cloudflare and NEAR AI credentials the verb needs are 0600 root under
+# /root/.odile, and odile.service runs as uid odile. The rule is one program
+# and one verb: no shell, and every argument after `destroy` belongs to that
+# verb (the console passes --skip-export, --copy-is-backup, a validated
+# --backup-choice, --apply and --json).
+Cmnd_Alias ODILE_CONSOLE_DELETE = /usr/bin/python3 -m odilectl destroy *
+odile ALL=(root) NOPASSWD: ODILE_CONSOLE_DELETE
