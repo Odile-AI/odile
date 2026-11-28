@@ -1,0 +1,241 @@
+#!/usr/bin/python3
+"""Check that the Hermes checkout still carries ADR-008's single-owner start path.
+
+`hermes update` autostashes and restores local modifications, but an update that moved the code
+under `patches/0001-supervised-takeover.patch` makes the next re-apply conflict — or silently
+reverts the behaviour to the 135-row restart storm this ADR removed. Run this after every update:
+
+    python3 deploy/hermes-gateway/check-takeover.py
+    systemctl --user show hermes-gateway -p ExecStart     # still `… gateway run`, no flag
+    hermes gateway ensure --json                          # state: ready
+
+What it asserts:
+
+* the lock-held start hook is in the checkout: the unit's own process is recognised (MainPID, not
+  just an inherited INVOCATION_ID), it takes a provable foreign owner over, and an unprovable one
+  exits 78 with `gateway_takeover_refused` — never 1, never a blind SIGTERM;
+* the exit contract is intact: `gateway/restart.py` still numbers the transient exit 75 and the
+  permanent exit 78, and the generated unit still installs `RestartForceExitStatus=<75>` and
+  `RestartPreventExitStatus=<78>`; the tracked `restart.conf` sets `Restart=on-failure` and leaves
+  those two lists to the base unit;
+* every path a file under `deploy/hermes-gateway/patches/` touches is a row of ADR-008 §6's
+  artifact table.
+
+The checkout being absent is a skip, not a failure: a public clone of this repository has no
+Hermes source tree, and `make check` must stay green there. Exit 0 = every check passed or was
+skipped; 1 = something is missing and a re-apply or a restart is owed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import sys
+from pathlib import Path
+
+# ADR-008 §6, the "Touches" column: the only files the two patch artifacts may touch. 0002
+# belongs to the drain/reclaim card; its rows are listed here because this checker validates every
+# patch in the directory, not only 0001's.
+PATCH_PATHS = frozenset({
+    "hermes_cli/gateway.py",
+    "gateway/run_bootstrap.py",
+    "gateway/run_shutdown.py",
+    "gateway/session_managed_worker.py",
+    "gateway/session_kanban.py",
+})
+
+DEFAULT_CHECKOUT = "/root/.hermes/hermes-agent"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEPLOY = REPO_ROOT / "deploy" / "hermes-gateway"
+
+
+class Report:
+    """PASS/FAIL/SKIP lines with one exit status."""
+
+    def __init__(self) -> None:
+        self.failures = 0
+
+    def ok(self, label: str, detail: str = "") -> None:
+        print(f"PASS {label}" + (f" — {detail}" if detail else ""))
+
+    def fail(self, label: str, detail: str) -> None:
+        self.failures += 1
+        print(f"FAIL {label} — {detail}")
+
+    def skip(self, label: str, detail: str) -> None:
+        print(f"SKIP {label} — {detail}")
+
+    def check(self, label: str, condition: bool, detail: str) -> None:
+        (self.ok if condition else self.fail)(label, detail)
+
+
+def _functions(tree: ast.Module) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
+    return {
+        node.name: node
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+
+
+def _names(node: ast.AST) -> set[str]:
+    found: set[str] = set()
+    for child in ast.walk(node):
+        if isinstance(child, ast.Name):
+            found.add(child.id)
+        elif isinstance(child, ast.Attribute):
+            found.add(child.attr)
+    return found
+
+
+def _strings(node: ast.AST) -> str:
+    """Every string literal under ``node``, joined — f-string pieces included."""
+    return "\n".join(
+        child.value for child in ast.walk(node)
+        if isinstance(child, ast.Constant) and isinstance(child.value, str)
+    )
+
+
+def _int_constant(tree: ast.Module, name: str) -> int | None:
+    for node in tree.body:
+        if not isinstance(node, ast.Assign):
+            continue
+        if not any(isinstance(target, ast.Name) and target.id == name for target in node.targets):
+            continue
+        value = node.value
+        if isinstance(value, ast.Constant) and isinstance(value.value, int):
+            return value.value
+    return None
+
+
+def check_patches(report: Report) -> None:
+    """Every path a tracked patch touches must be a row of ADR-008 §6's table."""
+    patches = sorted((DEPLOY / "patches").glob("*.patch"))
+    if not patches:
+        report.ok("patches", "none tracked yet")
+        return
+    for patch in patches:
+        paths: set[str] = set()
+        for line in patch.read_text(encoding="utf-8").splitlines():
+            if line.startswith("+++ b/"):
+                paths.add(line[len("+++ b/"):].split("\t", 1)[0].strip())
+            elif line.startswith("--- a/"):
+                paths.add(line[len("--- a/"):].split("\t", 1)[0].strip())
+        paths.discard("/dev/null")
+        outside = sorted(paths - PATCH_PATHS)
+        if not paths:
+            report.fail(f"patch paths {patch.name}", "no ---/+++ file headers; not a git patch")
+        elif outside:
+            report.fail(f"patch paths {patch.name}", f"outside ADR-008 §6: {', '.join(outside)}")
+        else:
+            report.ok(f"patch paths {patch.name}", ", ".join(sorted(paths)))
+
+
+def check_restart_conf(report: Report) -> None:
+    path = DEPLOY / "restart.conf"
+    if not path.is_file():
+        report.fail("restart.conf", f"{path} is missing")
+        return
+    lines = [
+        line.strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    report.check("restart.conf parks a clean exit", "Restart=on-failure" in lines,
+                 "Restart=on-failure" if "Restart=on-failure" in lines else "directive absent")
+    overridden = [line for line in lines if line.startswith(
+        ("RestartForceExitStatus=", "RestartPreventExitStatus="))]
+    report.check("restart.conf leaves 75/78 to the base unit", not overridden,
+                 "no RestartForce/PreventExitStatus" if not overridden else ", ".join(overridden))
+
+
+def check_checkout(checkout: Path, report: Report) -> None:
+    if not checkout.is_dir():
+        report.skip("checkout", f"no Hermes checkout at {checkout} (public clone)")
+        return
+
+    cli_gateway = checkout / "hermes_cli" / "gateway.py"
+    bootstrap = checkout / "gateway" / "run_bootstrap.py"
+    restart = checkout / "gateway" / "restart.py"
+
+    for path in (cli_gateway, bootstrap, restart):
+        if not path.is_file():
+            report.fail("checkout files", f"{path} is missing (a partial checkout?)")
+            return
+
+    cli_text = cli_gateway.read_text(encoding="utf-8")
+    cli_tree = ast.parse(cli_text, filename=str(cli_gateway))
+    cli_functions = _functions(cli_tree)
+    hook = cli_functions.get("_gateway_mainpid_is_self")
+    report.check("hook: the unit's own process is recognised", hook is not None,
+                 "hermes_cli/gateway.py::_gateway_mainpid_is_self" if hook is not None
+                 else "function absent")
+    attach = cli_functions.get("_attach_to_host_gateway_or_guard")
+    uses_hook = attach is not None and "_gateway_mainpid_is_self" in _names(attach)
+    report.check("hook: a supervised ATTACH becomes a takeover", uses_hook,
+                 "guarded by _gateway_mainpid_is_self" if uses_hook
+                 else "the ATTACH branch does not consult _gateway_mainpid_is_self")
+    contract_in_unit = ("RestartForceExitStatus=" in cli_text
+                        and "RestartPreventExitStatus=" in cli_text)
+    report.check("exit contract: the generated unit installs the 75/78 lists", contract_in_unit,
+                 "RestartForceExitStatus=…/RestartPreventExitStatus=…" if contract_in_unit
+                 else "the unit template lost its restart lists")
+
+    boot_text = bootstrap.read_text(encoding="utf-8")
+    boot_tree = ast.parse(boot_text, filename=str(bootstrap))
+    boot_functions = _functions(boot_tree)
+    refused = boot_functions.get("_refuse_supervised_takeover")
+    refused_ok = refused is not None and "gateway_takeover_refused" in _strings(refused)
+    report.check("hook: an unprovable owner exits 78 (`gateway_takeover_refused`)", refused_ok,
+                 "gateway/run_bootstrap.py::_refuse_supervised_takeover" if refused_ok
+                 else "the refusal helper or its journal token is absent")
+    takeover = boot_functions.get("_start_gateway_take_over_host")
+    report.check("hook: a supervised start takes the host over", takeover is not None,
+                 "gateway/run_bootstrap.py::_start_gateway_take_over_host" if takeover is not None
+                 else "function absent")
+    runtime = boot_functions.get("_start_gateway_runtime")
+    wired = runtime is not None and "_start_gateway_take_over_host" in _names(runtime)
+    report.check("hook: the start path calls it", wired,
+                 "start_gateway's host decision and duplicate guard" if wired
+                 else "the start path never calls the takeover")
+    replace = boot_functions.get("_start_gateway_replace_existing_instance")
+    drain_wait = bool(replace is not None and (
+        (replace.args.kwonlyargs and any(a.arg == "drain_wait_s" for a in replace.args.kwonlyargs))
+        or any(a.arg == "drain_wait_s" for a in replace.args.args)))
+    report.check("hook: the takeover waits the owner's drain", drain_wait,
+                 "drain_wait_s parameter" if drain_wait else "no drain_wait_s on the replace path")
+
+    restart_tree = ast.parse(restart.read_text(encoding="utf-8"), filename=str(restart))
+    transient = _int_constant(restart_tree, "GATEWAY_SERVICE_RESTART_EXIT_CODE")
+    permanent = _int_constant(restart_tree, "GATEWAY_FATAL_CONFIG_EXIT_CODE")
+    report.check("exit contract: 75 is transient, 78 is permanent",
+                 transient == 75 and permanent == 78,
+                 f"GATEWAY_SERVICE_RESTART_EXIT_CODE={transient}, "
+                 f"GATEWAY_FATAL_CONFIG_EXIT_CODE={permanent}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("--checkout", default=DEFAULT_CHECKOUT,
+                        help=f"Hermes checkout to inspect (default: {DEFAULT_CHECKOUT})")
+    parser.add_argument("--repo", default=str(REPO_ROOT),
+                        help="this repository's root (default: the script's own)")
+    args = parser.parse_args(argv)
+
+    global DEPLOY
+    DEPLOY = Path(args.repo).resolve() / "deploy" / "hermes-gateway"
+    checkout = Path(args.checkout).expanduser()
+
+    report = Report()
+    check_patches(report)
+    check_restart_conf(report)
+    check_checkout(checkout, report)
+    if report.failures:
+        print(f"\n{report.failures} check(s) failed — re-apply the patch "
+              f"(deploy/hermes-gateway/apply-patches.sh) or re-check the exit contract.")
+        return 1
+    print("\nok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,445 @@
+#!/usr/bin/python3
+"""The systemd user unit is the gateway's only owner: drop-ins, the patch, and the exit contract.
+
+Lifted from `odl/ODL-355` at `0580d2a` (five tests over the two drop-ins) and extended with
+ADR-008 §3.3/§3.4's lock-held start path and its 0/1/75/78 exit contract.
+
+Measured 2026-11-25 (ODL-355). A gateway launched from a console TTY owned the host; when
+`hermes-gateway.service` started, `gateway run` without `--replace` **attached** to that owner,
+printed "nothing to start" and exited — 75 under the unit's environment. `Restart=always` and
+`RestartForceExitStatus=75` read both exits as "bring me back" and wrote 135
+`Scheduled restart job` rows in 21 minutes; when the ad-hoc owner was then killed, the 03:00
+pulse run was recorded `interrupted`. ADR-008's answer has three layers, and each is pinned here:
+
+* `deploy/hermes-gateway/restart.conf` parks a clean exit (`Restart=on-failure`) and leaves the
+  base unit's `RestartForceExitStatus=75` / `RestartPreventExitStatus=78` alone;
+* no drop-in changes the unit's execution identity — Hermes' `verify_gateway_argv` accepts
+  `gateway run` plus only `--quiet`/`--external-supervisor`, so `--replace` in `ExecStart` makes
+  `hermes gateway ensure` exit 7 `service_identity_unverified` whenever nothing answers (drill A);
+* `patches/0001-supervised-takeover.patch` makes the unit's own process take a foreign lock
+  holder over, and an unprovable holder exit 78 (`gateway_takeover_refused`) instead of 1.
+
+Three groups need the Hermes checkout and skip without it (or without the patch applied), so a
+public clone and a sibling card's worktree stay green:
+
+* `LockHeldStartPathTests` runs the patched takeover in a child process against a throwaway
+  HERMES_HOME and a fake lock holder — a provable one is signalled and replaced, an unprovable
+  one is never signalled and exits 78, a SIGTERM-ignoring one is SIGKILLed;
+* `SupervisedStartTests` pins the MainPID predicate that tells the unit's process from a worker
+  that merely inherited `INVOCATION_ID`;
+* `ExitCodeDrillTests` (opt-in, `ODILE_GATEWAY_UNIT_DRILL=1`) runs a throwaway systemd user unit
+  per exit code and asserts what systemd does with it: 0 parks, 1 and 75 relaunch, 78 parks.
+
+`deploy/hermes-gateway/check-takeover.py` is the operator-facing half: run it after every
+`hermes update`, because the patch is a local modification the update autostashes.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DEPLOY = ROOT / "deploy" / "hermes-gateway"
+PATCH = DEPLOY / "patches" / "0001-supervised-takeover.patch"
+CHECK_TOOL = DEPLOY / "check-takeover.py"
+APPLY_TOOL = DEPLOY / "apply-patches.sh"
+CHECKOUT = Path(os.environ.get("HERMES_CHECKOUT", "/root/.hermes/hermes-agent"))
+
+# `systemctl show` properties Hermes' verifier refuses when a drop-in sets them:
+# they can change the execution identity, environment or namespace at start.
+IDENTITY_DIRECTIVES = (
+    "ExecStartPre=",
+    "ExecCondition=",
+    "DynamicUser=",
+    "EnvironmentFiles=",
+    "PAMName=",
+    "RootDirectory=",
+    "RootImage=",
+    "User=",
+)
+
+
+def directives(name: str) -> list[str]:
+    """The non-comment lines of a drop-in, in order."""
+    text = (DEPLOY / name).read_text(encoding="utf-8")
+    return [
+        line.strip()
+        for line in text.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+
+
+def all_directives() -> list[tuple[str, str]]:
+    return [
+        (path.name, line)
+        for path in sorted(DEPLOY.glob("*.conf"))
+        for line in directives(path.name)
+    ]
+
+
+def checkout_carries_patch() -> bool:
+    """The checkout exists and the tracked patch is applied to it (the deployed state)."""
+    if not (CHECKOUT / "gateway" / "run_bootstrap.py").is_file():
+        return False
+    if not PATCH.is_file():
+        return False
+    done = subprocess.run(
+        ["git", "-C", str(CHECKOUT), "apply", "--reverse", "--check", str(PATCH)],
+        capture_output=True, text=True, env=clean_env(),
+    )
+    return done.returncode == 0
+
+
+def clean_env(**overrides: str) -> dict[str, str]:
+    """This process's environment without git's hook plumbing.
+
+    git exports GIT_DIR / GIT_INDEX_FILE / GIT_WORK_TREE to the pre-commit hook, so a
+    ``git -C <temp-dir>`` call made while ``make check-fast`` runs would operate on THIS
+    worktree instead of the temporary repository (measured: a temp repo's ``git commit`` moved
+    the card branch's HEAD to an empty tree). Any subprocess that owns its own repository
+    starts clean.
+    """
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(overrides)
+    return env
+
+
+def run_tool(*args: str, tool: Path = CHECK_TOOL) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [str(tool), *args], capture_output=True, text=True, timeout=120, env=clean_env(),
+    )
+
+
+class RestartContractTests(unittest.TestCase):
+    def test_a_clean_exit_parks_instead_of_restarting(self) -> None:
+        lines = directives("restart.conf")
+        self.assertIn("Restart=on-failure", lines)
+        self.assertNotIn("Restart=always", lines)
+
+    def test_the_exit_75_and_78_contract_stays_with_the_base_unit(self) -> None:
+        # A drop-in that set either would replace the base unit's value silently: 75 is the
+        # drain-aware relaunch, 78 the permanent refusal the takeover parks on.
+        lines = directives("restart.conf")
+        self.assertFalse(
+            [line for line in lines if line.startswith("RestartForceExitStatus=")]
+        )
+        self.assertFalse(
+            [line for line in lines if line.startswith("RestartPreventExitStatus=")]
+        )
+
+
+class ServiceIdentityTests(unittest.TestCase):
+    def test_no_drop_in_overrides_the_execstart(self) -> None:
+        overrides = [
+            f"{name}: {line}"
+            for name, line in all_directives()
+            if line.startswith("ExecStart=")
+        ]
+        self.assertEqual([], overrides, overrides)
+
+    def test_no_drop_in_sets_an_identity_changing_directive(self) -> None:
+        changing = [
+            f"{name}: {line}"
+            for name, line in all_directives()
+            if line.startswith(IDENTITY_DIRECTIVES)
+        ]
+        self.assertEqual([], changing, changing)
+
+    def test_no_drop_in_passes_replace(self) -> None:
+        # `--replace` is the flag that broke `hermes gateway ensure`; the unit takes a foreign
+        # owner over from inside the start path, never from its command line.
+        replace = [
+            f"{name}: {line}"
+            for name, line in all_directives()
+            if "--replace" in line
+        ]
+        self.assertEqual([], replace, replace)
+
+
+class PatchArtifactTests(unittest.TestCase):
+    def test_the_checker_is_green_without_a_checkout(self) -> None:
+        # The public-clone half: patch paths and the drop-in contract, no Hermes tree needed.
+        done = run_tool("--checkout", "/nonexistent/hermes-agent")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertIn("SKIP checkout", done.stdout)
+
+    def test_a_patch_outside_the_adr_table_fails_the_checker(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="odile-check-paths-") as tmp:
+            deploy = Path(tmp) / "deploy" / "hermes-gateway"
+            (deploy / "patches").mkdir(parents=True)
+            shutil.copyfile(DEPLOY / "restart.conf", deploy / "restart.conf")
+            (deploy / "patches" / "0009-rogue.patch").write_text(
+                "--- a/gateway/run.py\n+++ b/gateway/run.py\n@@ -1 +1 @@\n-x\n+y\n",
+                encoding="utf-8",
+            )
+            done = run_tool("--repo", tmp, "--checkout", "/nonexistent/hermes-agent")
+            self.assertEqual(1, done.returncode, done.stdout)
+            self.assertIn("outside ADR-008 §6: gateway/run.py", done.stdout)
+
+    @unittest.skipUnless(checkout_carries_patch(), "needs a Hermes checkout carrying the patch")
+    def test_apply_patches_is_idempotent_and_dry_runs(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="odile-apply-") as tmp:
+            checkout = Path(tmp) / "checkout"
+            (checkout / "hermes_cli").mkdir(parents=True)
+            (checkout / "gateway").mkdir()
+            for rel in ("hermes_cli/gateway.py", "gateway/run_bootstrap.py"):
+                shutil.copyfile(CHECKOUT / rel, checkout / rel)
+            git = ["git", "-C", str(checkout), "-c", "user.email=t@example.invalid",
+                   "-c", "user.name=t"]
+            env = clean_env()
+            subprocess.run(["git", "init", "-q", str(checkout)], check=True, env=env)
+            # The deployed files carry the patch; reverse it so the copy starts unpatched.
+            subprocess.run(["git", "-C", str(checkout), "apply", "--reverse", str(PATCH)],
+                           check=True, env=env)
+            subprocess.run([*git, "add", "."], check=True, env=env)
+            subprocess.run([*git, "commit", "-qm", "pre-patch"], check=True, env=env)
+
+            tool = Path(tmp) / "deploy" / "hermes-gateway"
+            shutil.copytree(DEPLOY, tool)
+            before = (checkout / "gateway" / "run_bootstrap.py").read_bytes()
+
+            dry = subprocess.run([str(tool / "apply-patches.sh"), "--checkout", str(checkout),
+                                  "--dry-run"], capture_output=True, text=True, timeout=120, env=env)
+            self.assertEqual(0, dry.returncode, dry.stderr)
+            self.assertIn("would apply", dry.stdout)
+            self.assertEqual(before, (checkout / "gateway" / "run_bootstrap.py").read_bytes())
+
+            first = subprocess.run([str(tool / "apply-patches.sh"), "--checkout", str(checkout)],
+                                   capture_output=True, text=True, timeout=120, env=env)
+            self.assertEqual(0, first.returncode, first.stderr)
+            self.assertIn("applied", first.stdout)
+            second = subprocess.run([str(tool / "apply-patches.sh"), "--checkout", str(checkout)],
+                                    capture_output=True, text=True, timeout=120, env=env)
+            self.assertEqual(0, second.returncode, second.stderr)
+            self.assertIn("already applied", second.stdout)
+            # The applied copy matches the checkout the patch came from.
+            self.assertEqual((CHECKOUT / "gateway" / "run_bootstrap.py").read_bytes(),
+                             (checkout / "gateway" / "run_bootstrap.py").read_bytes())
+
+            revert = subprocess.run([str(tool / "apply-patches.sh"), "--checkout", str(checkout),
+                                     "--reverse"], capture_output=True, text=True, timeout=120, env=env)
+            self.assertEqual(0, revert.returncode, revert.stderr)
+            self.assertEqual(before, (checkout / "gateway" / "run_bootstrap.py").read_bytes())
+            again = subprocess.run([str(tool / "apply-patches.sh"), "--checkout", str(checkout),
+                                    "--reverse"], capture_output=True, text=True, timeout=120, env=env)
+            self.assertEqual(0, again.returncode, again.stderr)
+            self.assertIn("already reverted", again.stdout)
+
+
+# The child that drives the patched start path. It imports the checkout deliberately (the real
+# code, not a mock) in its own process, under a throwaway HERMES_HOME, so the suite's interpreter
+# and sys.path are untouched.
+DRIVER = r'''
+import asyncio, json, os, subprocess, sys
+
+sys.path.insert(0, os.environ["HERMES_CHECKOUT"])
+import gateway.run_bootstrap as bootstrap
+import gateway.status as status
+import hermes_cli.gateway as gateway_cli
+
+HOME = os.environ["HERMES_HOME"]
+mode = sys.argv[1]
+marked = []
+_real_marker = status.write_takeover_marker
+status.write_takeover_marker = lambda pid, **kw: (
+    marked.append(pid), _real_marker(pid, **kw))[1]
+
+
+def holder(ignore_sigterm=False):
+    if ignore_sigterm:
+        return subprocess.Popen([sys.executable, "-c",
+                                 "import signal, time\n"
+                                 "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                                 "time.sleep(300)"])
+    return subprocess.Popen(["sleep", "300"])
+
+
+def record(pid, hermes_home):
+    from gateway.status import _build_pid_record, get_process_start_time
+    entry = _build_pid_record()
+    entry.update(pid=pid, start_time=get_process_start_time(pid),
+                 argv=["hermes-gateway", "run"], hermes_home=hermes_home)
+    with open(os.path.join(HOME, "gateway.pid"), "w", encoding="utf-8") as handle:
+        json.dump(entry, handle)
+
+
+out = {}
+if mode == "predicate":
+    os.environ["INVOCATION_ID"] = "probe"
+    out = {
+        "self": gateway_cli._gateway_mainpid_is_self(mainpid=os.getpid()),
+        "other": gateway_cli._gateway_mainpid_is_self(mainpid=os.getpid() + 1,
+                                                      parent_comm="bash"),
+        "fallback": gateway_cli._gateway_mainpid_is_self(mainpid=0, parent_comm="systemd"),
+        "no_systemd_parent": gateway_cli._gateway_mainpid_is_self(mainpid=0,
+                                                                  parent_comm="python3"),
+    }
+    del os.environ["INVOCATION_ID"]
+    out["no_invocation"] = gateway_cli._gateway_mainpid_is_self(mainpid=os.getpid())
+elif mode == "takeover":
+    owner = holder()
+    record(owner.pid, HOME)
+    asyncio.run(bootstrap._start_gateway_take_over_host(owner.pid, drain_wait_s=2.0))
+    out = {"holder": owner.poll(), "marker_pids": marked,
+           "pid_file": os.path.exists(os.path.join(HOME, "gateway.pid"))}
+elif mode == "sigkill":
+    owner = holder(ignore_sigterm=True)
+    record(owner.pid, HOME)
+    asyncio.run(bootstrap._start_gateway_take_over_host(owner.pid, drain_wait_s=1.0))
+    out = {"holder": owner.poll(), "marker_pids": marked,
+           "wait": bootstrap._takeover_drain_wait_s()}
+elif mode == "refuse":
+    owner = holder()
+    record(owner.pid, "/somewhere/else")
+    code = None
+    try:
+        asyncio.run(bootstrap._start_gateway_take_over_host(owner.pid, drain_wait_s=1.0))
+    except SystemExit as exc:
+        code = exc.code
+    state = {}
+    try:
+        with open(os.path.join(HOME, "gateway_state.json"), encoding="utf-8") as handle:
+            state = json.load(handle)
+    except OSError:
+        pass
+    out = {"exit": code, "holder_alive": owner.poll() is None, "marker_pids": marked,
+           "pid_file": os.path.exists(os.path.join(HOME, "gateway.pid")),
+           "exit_reason": state.get("exit_reason")}
+    if owner.poll() is None:
+        owner.kill()
+print(json.dumps(out))
+'''
+
+
+@unittest.skipUnless(checkout_carries_patch(), "needs a Hermes checkout carrying the patch")
+class LockHeldStartPathTests(unittest.TestCase):
+    """ADR-008 §3.3: a supervised start takes a foreign holder over, or parks at 78."""
+
+    maxDiff = None
+
+    def drive(self, mode: str) -> dict:
+        home = tempfile.mkdtemp(prefix=f"odile-gateway-{mode}-")
+        self.addCleanup(shutil.rmtree, home, True)
+        env = clean_env(
+            HERMES_HOME=home,
+            HERMES_CHECKOUT=str(CHECKOUT),
+            # gateway.run imports hermes_bootstrap, whose launch tail would sync dependencies and
+            # re-exec this child when it thinks the install is stale.
+            HERMES_DISABLE_LAZY_INSTALLS="1",
+            INVOCATION_ID="odile-test",
+        )
+        done = subprocess.run(
+            [sys.executable, "-c", DRIVER, mode],
+            capture_output=True, text=True, timeout=300, env=env,
+        )
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        return json.loads(done.stdout.strip().splitlines()[-1])
+
+    def test_a_provable_holder_is_marked_signalled_and_replaced(self) -> None:
+        out = self.drive("takeover")
+        self.assertIsNotNone(out["holder"], "the holder is still running after the takeover")
+        self.assertEqual(1, len(out["marker_pids"]), out["marker_pids"])
+        self.assertFalse(out["pid_file"], "the old owner's PID record survived the takeover")
+
+    def test_a_holder_that_ignores_sigterm_is_sigkilled_after_the_drain_wait(self) -> None:
+        out = self.drive("sigkill")
+        self.assertEqual(-9, out["holder"], "the SIGTERM-ignoring holder was not SIGKILLed")
+        self.assertGreaterEqual(out["wait"], 30.0)
+        self.assertLessEqual(out["wait"], 420.0, "the drain wait outlives TimeoutStopSec=420")
+
+    def test_an_unprovable_holder_is_never_signalled_and_parks_at_78(self) -> None:
+        out = self.drive("refuse")
+        self.assertEqual(78, out["exit"])
+        self.assertTrue(out["holder_alive"], "an unprovable owner was signalled")
+        self.assertEqual([], out["marker_pids"])
+        self.assertTrue(out["pid_file"], "the unprovable PID record was removed")
+        self.assertEqual("gateway_takeover_refused", out["exit_reason"])
+
+    def test_only_the_units_mainpid_takes_the_host_over(self) -> None:
+        out = self.drive("predicate")
+        self.assertTrue(out["self"])
+        self.assertFalse(out["other"], "a worker that inherited INVOCATION_ID read as the unit")
+        self.assertTrue(out["fallback"], "the first-millisecond parent answer is missing")
+        self.assertFalse(out["no_systemd_parent"])
+        self.assertFalse(out["no_invocation"], "a bare shell read as supervised")
+
+
+@unittest.skipUnless(os.environ.get("ODILE_GATEWAY_UNIT_DRILL") == "1",
+                     "opt-in: ODILE_GATEWAY_UNIT_DRILL=1 runs a throwaway systemd user unit")
+class ExitCodeDrillTests(unittest.TestCase):
+    """What systemd does with each exit under the unit's contract — measured, not asserted in prose.
+
+    The unit name is this test's own and transient; the properties are the base unit's
+    (`RestartForceExitStatus=75`, `RestartPreventExitStatus=78`) plus `restart.conf`'s
+    `Restart=on-failure`. `RestartSec=1` keeps the drill short; the directive is not the contract.
+    """
+
+    unit = "odile-exit-code-drill"
+
+    def setUp(self) -> None:
+        subprocess.run(["systemctl", "--user", "reset-failed", self.unit],
+                       capture_output=True)
+        self.addCleanup(subprocess.run, ["systemctl", "--user", "reset-failed", self.unit],
+                        capture_output=True)
+
+    def start(self, code: int) -> None:
+        done = subprocess.run([
+            "systemd-run", "--user", "--unit", self.unit,
+            "--property=Type=simple", "--property=Restart=on-failure",
+            "--property=RestartForceExitStatus=75", "--property=RestartPreventExitStatus=78",
+            "--property=RestartSec=1", "--property=StartLimitIntervalSec=0",
+            sys.executable, "-c", f"import sys; sys.exit({code})",
+        ], capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, done.returncode, done.stderr)
+
+    def show(self, prop: str) -> str:
+        done = subprocess.run(["systemctl", "--user", "show", self.unit, "-p", prop, "--value"],
+                              capture_output=True, text=True, timeout=60)
+        return done.stdout.strip()
+
+    def waits_for_restart(self) -> int:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            count = int(self.show("NRestarts") or 0)
+            if count:
+                return count
+            time.sleep(0.2)
+        return 0
+
+    def test_a_clean_exit_parks(self) -> None:
+        self.start(0)
+        time.sleep(1.5)
+        self.assertEqual("inactive", self.show("ActiveState"))
+        self.assertEqual(0, int(self.show("NRestarts") or 0))
+
+    def test_a_crash_relaunches(self) -> None:
+        self.start(1)
+        self.assertGreaterEqual(self.waits_for_restart(), 1)
+        subprocess.run(["systemctl", "--user", "stop", self.unit], capture_output=True)
+
+    def test_a_transient_exit_relaunches_under_on_failure(self) -> None:
+        self.start(75)
+        self.assertGreaterEqual(self.waits_for_restart(), 1)
+        subprocess.run(["systemctl", "--user", "stop", self.unit], capture_output=True)
+
+    def test_a_permanent_exit_parks_even_though_it_is_a_failure(self) -> None:
+        self.start(78)
+        time.sleep(1.5)
+        # A prevented exit is still a FAILURE (Result=exit-code, status 78) that is not retried:
+        # MainPID 0, NRestarts 0, one named reason on stderr — half of the old 5 s storm gone.
+        self.assertEqual("failed", self.show("ActiveState"))
+        self.assertEqual("exit-code", self.show("Result"))
+        self.assertEqual("78", self.show("ExecMainStatus"))
+        self.assertEqual(0, int(self.show("NRestarts") or 0))
+
+
+if __name__ == "__main__":
+    unittest.main()
