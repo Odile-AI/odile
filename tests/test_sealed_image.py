@@ -71,6 +71,17 @@ INITRD_HOOK_MISSING = (
 )
 SEED = b"odile-bench-vcek-NOT-a-secret-32"
 IMAGE = ROOT / "deploy" / "image"
+# A rebuild fixture's previous instance. Same shape as a real instance id, and
+# deliberately not one: the HQ leak deny list names the instance the ODL-938
+# drill measured, so a fixture that quoted it failed the primary checkout's
+# gate. No test asserts this value — the state's block is compared to the
+# seed's own `backup.previous_instance` — so a synthetic stand-in loses nothing.
+PREVIOUS_INSTANCE = "deadbeef-0000-4000-8000-00000000dead"
+# The restore unit's sandbox test runs the unit's own ExecStart against a
+# fixture restic repository in a transient systemd unit (ODL-938 §9.2); a host
+# with no PID-1 systemd or no restic skips it instead of failing.
+SYSTEMD_RUN = shutil.which("systemd-run") or ""
+RESTIC = shutil.which("restic") or ""
 
 
 def console_lines(output: str) -> list[str]:
@@ -1075,6 +1086,378 @@ class PinTests(unittest.TestCase):
         self.assertEqual(pin["seal_key_id"], "key_sha256=" + expected_key(pin["cmdline"]).hex())
 
 
+class RestoreUnitParityTests(unittest.TestCase):
+    """The image's restore unit and the release installer's template agree.
+
+    A production machine runs `odile-release-setup` after the page is up, and
+    that runs the release installer, which rewrites the unit from its own
+    template (ODL-332) — so a sandbox fix in one copy alone is undone at the
+    next boot of the production path. The image's copy is what the bench
+    (`PRODUCTION=0`, no release-setup) runs.
+    """
+
+    SANDBOX = ("ProtectSystem", "ProtectHome", "PrivateTmp", "NoNewPrivileges")
+
+    def sandbox(self, text: str) -> dict[str, str]:
+        found: dict[str, str] = {}
+        for line in text.splitlines():
+            if "=" not in line or line.startswith("#"):
+                continue
+            key, value = line.split("=", 1)
+            if key.strip() in self.SANDBOX or key.strip() == "ReadWritePaths":
+                found[key.strip()] = value.strip()
+        return found
+
+    def test_the_two_copies_carry_the_same_sandbox(self) -> None:
+        installer = _load("odile_install_restore_parity",
+                          ROOT / "installer" / "odile_install.py")
+        rendered = installer.RESTORE_UNIT_TEMPLATE.format(
+            source="/usr/local/lib/odile/first_visit.py",
+            state="/etc/odile/first-visit.json",
+            env_file="/home/tenant/.hermes/.env",
+            recovery="/etc/odile/recovery.txt", home="/home/tenant",
+            repo_file="/etc/odile/backup-repo.txt",
+            backup="/usr/local/lib/odile/backup.py",
+            key="/etc/odile/backup-ssh/id_ed25519",
+            known_hosts="/etc/odile/backup-ssh/known_hosts",
+            status="/var/lib/odile/backup.json", agent="odile-agent",
+            timer="odile-backup-tenant.timer", etc="/etc/odile", var="/var/lib/odile",
+        )
+        image = (IMAGE / "odile-restore.service").read_text(encoding="utf-8")
+        image = image.replace("__TENANT_HOME__", "/home/tenant").replace("__UNIT__", "odile-agent")
+        self.assertEqual(self.sandbox(image), self.sandbox(rendered))
+        # The measured defect, spelled out: /home must be writable and the
+        # cache must be inside a writable path.
+        self.assertEqual(self.sandbox(image)["ProtectHome"], "false")
+        writable = self.sandbox(image)["ReadWritePaths"].split()
+        for path in ("/home/tenant", "/home", "/etc/odile", "/var/lib/odile",
+                     "/var/cache/odile"):
+            self.assertIn(path, writable)
+
+
+@unittest.skipUnless(SYSTEMD_RUN and RESTIC and os.path.isdir("/run/systemd/system"),
+                     "needs a running systemd (PID 1) and restic on the gate host")
+class RestoreUnitSandboxTests(unittest.TestCase):
+    """The restore unit's own sandbox runs a real restic restore (ODL-938 §9.2).
+
+    The measured failure (2026-11-28): `ProtectHome=read-only` kept /home
+    read-only even with `ReadWritePaths=` naming it, so restic's restore of the
+    path chain `--include /home/tenant` ended
+    `lchown /home: read-only file system` after copying every file, and
+    `RESTIC_CACHE_DIR=/var/cache/odile/restic` had no writable path. Every
+    paste ended `failed` with the data already complete on disk.
+
+    The [Service] directives are read from the unit `install-stack.sh` ships
+    and passed to a transient unit unchanged, so a sandbox directive added to
+    the unit is exercised the day it lands. The fixture trees are bind-mounted
+    at the unit's own paths; the one added argv flag is `--systemctl <stub>`,
+    so the test never stops the gate host's units.
+    """
+
+    PASSWORD = "bench-backup-0123"  # 17 chars; the owner's file wants 16 or more
+    SEED_HASH = "scrypt$16384$8$1$" + "A" * 22 + "==$" + "B" * 43 + "="
+    UNITS = {"stop": ["odile-backup-tenant.timer", "odile-agent"],
+             "start": ["odile-agent", "odile-backup-tenant.timer"]}
+
+    def setUp(self) -> None:
+        # /root, not TMPDIR: the unit has PrivateTmp=true, which mounts
+        # private tmpfs on both /tmp and /var/tmp, so a fixture there is a
+        # path the unit's namespace does not share (systemd answers
+        # 226/NAMESPACE on the repository it is told to write).
+        self.tmp = tempfile.TemporaryDirectory(prefix="odl938-restore-", dir="/root")
+        self.addCleanup(self.tmp.cleanup)
+        root = pathlib.Path(self.tmp.name)
+        self.root = root
+        self.home = root / "home"                 # bound to /home
+        self.etc = root / "etc"                   # bound to /etc/odile
+        self.var = root / "var-lib"               # bound to /var/lib/odile
+        self.cache = root / "var-cache" / "odile"  # bound to /var/cache/odile
+        self.lib = root / "lib"                   # bound to /usr/local/lib/odile
+        self.repo = root / "repo"
+        self.bin = root / "bin"
+        self.tenant_home = self.home / "tenant"
+        (self.tenant_home / ".hermes").mkdir(parents=True)
+        for path in (self.etc / "backup-ssh", self.var, self.cache, self.lib,
+                     self.repo, self.bin):
+            path.mkdir(parents=True, exist_ok=True)
+        self.agents = self.tenant_home / ".hermes" / "AGENTS.md"
+        self.agents.write_text("the snapshot's copy\n", encoding="utf-8")
+        self.env = self.tenant_home / ".hermes" / ".env"
+        self.env.write_text(
+            "# Odile tenant .env\n"
+            "HERMES_DASHBOARD_BASIC_AUTH_USERNAME=odile\n"
+            "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH=scrypt$16384$8$1$AAAA$BBBB\n"
+            "HERMES_DASHBOARD_BASIC_AUTH_SECRET="
+            + "c2VjcmV0LXBsYWNlaG9sZGVy\n",
+            encoding="utf-8")
+        (self.etc / "recovery.txt").write_text(
+            "Odile recovery file\n"
+            "Tenant:              odl-bench\n"
+            "Backup password:     %s\n" % self.PASSWORD, encoding="utf-8")
+        (self.etc / "backup-repo.txt").write_text(str(self.repo) + "\n", encoding="utf-8")
+        (self.etc / "backup-ssh" / "id_ed25519").write_text("fixture\n", encoding="utf-8")
+        (self.etc / "backup-ssh" / "known_hosts").write_text("", encoding="utf-8")
+        self.state_path = self.etc / "first-visit.json"
+        # The unit's ExecStart names these two programs at their installed
+        # paths; the bind above puts this checkout's bytes there.
+        for source, name in ((ROOT / "installer" / "first_visit.py", "first_visit.py"),
+                             (ROOT / "scripts" / "backup.py", "backup.py")):
+            copy = self.lib / name
+            copy.write_bytes(source.read_bytes())
+            copy.chmod(0o755)
+        self.systemctl = self.bin / "systemctl"
+        self.systemctl.write_text(
+            '#!/usr/bin/python3\nimport json, sys\n'
+            # The unit's own writable path, not the fixture's host path: under
+            # ProtectSystem=strict the source directory is read-only.
+            'open("/var/lib/odile/systemctl.log", "a").write('
+            'json.dumps(sys.argv[1:]) + "\\n")\n', encoding="utf-8")
+        self.systemctl.chmod(0o755)
+        # BindPaths requires its target to exist; these are the image's own
+        # directories, and a gate host without one gets an empty target — the
+        # bind shadows it for the unit only.
+        for target in ("/etc/odile", "/var/lib/odile", "/var/cache/odile",
+                       "/usr/local/lib/odile"):
+            os.makedirs(target, exist_ok=True)
+
+    # -- fixture repository ---------------------------------------------------
+
+    def transient(self, argv: list[str], *,
+                  binds: list[tuple[pathlib.Path, str]] | None = None,
+                  env: dict[str, str] | None = None,
+                  timeout: int = 600) -> subprocess.CompletedProcess[str]:
+        command = [SYSTEMD_RUN, "--wait", "--pipe", "--collect", "--quiet"]
+        for source, target in binds or []:
+            command += ["-p", "BindPaths=%s:%s" % (source, target)]
+        for key, value in (env or {}).items():
+            command += ["--setenv=%s=%s" % (key, value)]
+        return subprocess.run(command + argv, capture_output=True, text=True,
+                              timeout=timeout)
+
+    def make_repository(self) -> str:
+        """One snapshot of /home/tenant, so the paths are the unit's own."""
+        home = [(self.home, "/home")]
+        # A private cache: concurrent gates each build a fixture repository
+        # in their own worktree, and restic's default cache is shared.
+        env = {"RESTIC_PASSWORD": self.PASSWORD,
+               "RESTIC_CACHE_DIR": str(self.cache / "creator")}
+        init = self.transient([RESTIC, "-r", str(self.repo), "init"],
+                              binds=home, env=env)
+        self.assertEqual(init.returncode, 0, init.stdout + init.stderr)
+        backup = self.transient([RESTIC, "-r", str(self.repo), "backup", "/home/tenant",
+                                 "--host", "odl-bench", "--tag", "tenant"],
+                                binds=home, env=env)
+        self.assertEqual(backup.returncode, 0, backup.stdout + backup.stderr)
+        listed = self.transient([RESTIC, "-r", str(self.repo), "snapshots", "--json"], env=env)
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        return json.loads(listed.stdout)[0]["id"]
+
+    def write_state(self, snapshot: str) -> dict:
+        state = {
+            "version": 1, "token_sha256": "ab" * 32,
+            "created_at": "2026-11-28T01:22:01Z", "used_at": "2026-11-28T01:30:00Z",
+            "signin_set_at": "2026-11-28T01:30:00Z", "first_login_at": None,
+            "recovery_hash": None, "recovery_issued_at": None, "recovery_used_at": None,
+            "restore": {
+                "previous_instance": PREVIOUS_INSTANCE,
+                "instance_id": "45445445-0000-4000-8000-000000000454",
+                "slug": "odl-bench", "repo_url": str(self.repo),
+                "snapshot": snapshot, "host_key_line": "",
+                "readonly_key": "", "sign_in_hash": self.SEED_HASH, "status": "waiting",
+            },
+        }
+        self.state_path.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n",
+                                   encoding="utf-8")
+        return state
+
+    # -- the unit -------------------------------------------------------------
+
+    def unit_text(self) -> str:
+        """The unit as install-stack.sh renders it for this machine's paths."""
+        text = (IMAGE / "odile-restore.service").read_text(encoding="utf-8")
+        return text.replace("__TENANT_HOME__", "/home/tenant").replace("__UNIT__", "odile-agent")
+
+    def directives(self, text: str) -> list[tuple[str, str]]:
+        section = text.split("[Service]", 1)[1].split("\n[", 1)[0]
+        found: list[tuple[str, str]] = []
+        for line in section.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            found.append((key.strip(), value.strip()))
+        return found
+
+    def run_unit(self) -> subprocess.CompletedProcess[str]:
+        properties: list[str] = []
+        exec_line: str | None = None
+        for key, value in self.directives(self.unit_text()):
+            if key == "ExecStart":
+                exec_line = value
+                continue
+            properties += ["-p", "%s=%s" % (key, value)]
+        if exec_line is None:
+            self.fail("the restore unit has no ExecStart=")
+        argv = shlex.split(exec_line) + ["--systemctl", str(self.systemctl)]
+        writable = [item for item in properties if item.startswith("ReadWritePaths=")]
+        self.assertEqual(len(writable), 1, "the restore unit names no writable paths")
+        # The fixture repository is the one tree the unit does not know: the
+        # restore's own post-restore snapshot is written there.
+        properties[properties.index(writable[0])] = writable[0] + " " + str(self.repo)
+        properties += [
+            "-p", "BindPaths=%s:/home" % self.home,
+            "-p", "BindPaths=%s:/etc/odile" % self.etc,
+            "-p", "BindPaths=%s:/var/lib/odile" % self.var,
+            "-p", "BindPaths=%s:/var/cache/odile" % self.cache,
+            "-p", "BindPaths=%s:/usr/local/lib/odile" % self.lib,
+        ]
+        return subprocess.run([SYSTEMD_RUN, "--wait", "--pipe", "--collect", "--quiet",
+                               *properties, *argv],
+                              capture_output=True, text=True, timeout=900)
+
+    def calls(self) -> list[list[str]]:
+        try:
+            return [json.loads(line) for line in
+                    (self.var / "systemctl.log").read_text(encoding="utf-8").splitlines()
+                    if line]
+        except OSError:
+            return []
+
+    def test_the_page_writes_the_restored_snapshot_under_the_units_own_sandbox(self) -> None:
+        snapshot = self.make_repository()
+        self.write_state("")
+        # The local copy differs from the snapshot's: the restore must put the
+        # snapshot's bytes back, not leave the half-restored home.
+        self.agents.write_text("a local edit the restore replaces\n", encoding="utf-8")
+        result = self.run_unit()
+        failed = json.loads(self.state_path.read_text(encoding="utf-8"))["restore"]
+        self.assertEqual(result.returncode, 0,
+                         result.stdout + result.stderr + "\nrestore_error: %s"
+                         % failed.get("restore_error"))
+        self.assertEqual(self.agents.read_text(encoding="utf-8"), "the snapshot's copy\n")
+        state = json.loads(self.state_path.read_text(encoding="utf-8"))
+        self.assertEqual(state["restore"]["status"], "ok", state["restore"])
+        self.assertEqual(state["restore"]["snapshot_id"], snapshot)
+        self.assertTrue(state["restore"]["restored_at"])
+        # The copy of the page's own reader: `paste_needed` is what the status
+        # page refreshes on, and "ok" is what renders "Your data is back".
+        first_visit = _load("odile_first_visit_sandbox", ROOT / "installer" / "first_visit.py")
+        self.assertEqual(first_visit.restore_status(state), "ok")
+        self.assertFalse(first_visit.paste_needed(state))
+        self.assertIn("HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH=" + self.SEED_HASH,
+                      self.env.read_text(encoding="utf-8"))
+        # The restic cache the measured run could not create.
+        self.assertTrue((self.cache / "restic").is_dir(), "restic's cache was not writable")
+        calls = self.calls()
+        for verb, units in self.UNITS.items():
+            for unit in units:
+                self.assertIn([verb, unit], calls, calls)
+
+
+class FirstVisitStateWriteTests(unittest.TestCase):
+    """The state write `install-stack.sh` step 8 runs (ODL-938 §9.1).
+
+    The installer itself is not sourced here — it is the image's script, with
+    apt and systemd calls all through it — so the test runs the exact heredoc
+    the script runs, with the argv it passes. Two things are pinned: an
+    existing state without a block gains the seed's block (and a state that
+    already has one is left byte-identical), and the block is the same dict
+    `odile-firstboot.py` writes, so the two writers cannot drift.
+    """
+
+    TOKEN = "ab" * 32
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory(prefix="odl938-state-")
+        self.addCleanup(self.tmp.cleanup)
+        text = (IMAGE / "install-stack.sh").read_text(encoding="utf-8")
+        marker = ("# first-visit state: create it, or merge the seed's "
+                  "rebuild block into it.\n")
+        opening = "<<'PY'\n" + marker
+        self.assertIn(opening, text)
+        start = text.index(opening) + len(opening)
+        end = text.index("\nPY\n", start)
+        self.program = pathlib.Path(self.tmp.name) / "state-writer.py"
+        self.program.write_text(text[start:end] + "\n", encoding="utf-8")
+
+    def seed_document(self) -> dict:
+        pair = fixture.fixture_pair("odl-bench")
+        pair["previous_instance"] = PREVIOUS_INSTANCE
+        pair["backup_snapshot"] = "4fe10fb2" + "a5" * 28
+        return {"slug": "odl-bench", "instance_id": "45445445-0000-4000-8000-000000000454",
+                "sign_in_hash": "scrypt$16384$8$1$c2FsdA==$ZGs=", "backup": pair}
+
+    def run_writer(self, *, existing: dict | None = None,
+                   seed: dict | None = None,
+                   seeded: bool = False) -> tuple[str, dict, pathlib.Path]:
+        root = pathlib.Path(self.tmp.name)
+        state_path = root / "first-visit.json"
+        if existing is None:
+            state_path.unlink(missing_ok=True)
+        else:
+            state_path.write_text(json.dumps(existing, indent=2, sort_keys=True) + "\n",
+                                  encoding="utf-8")
+        seed_path = root / "seed.json"
+        seed_path.write_text(json.dumps(seed or {}), encoding="utf-8")
+        out = root / "out.json"
+        out.unlink(missing_ok=True)
+        done = subprocess.run(
+            [sys.executable, str(self.program), str(state_path), self.TOKEN,
+             "seeded" if seeded else "classic", str(seed_path), str(out)],
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done.stdout.strip(), json.loads(out.read_text(encoding="utf-8")), state_path
+
+    def test_a_new_state_carries_the_block_the_first_boot_writes(self) -> None:
+        seed = self.seed_document()
+        verb, state, _path = self.run_writer(seed=seed)
+        self.assertEqual(verb, "write")
+        self.assertEqual(state["restore"], firstboot.restore_block(seed))
+        self.assertEqual(state["restore"]["snapshot"], seed["backup"]["backup_snapshot"])
+        self.assertEqual(state["token_sha256"],
+                         hashlib.sha256(self.TOKEN.encode()).hexdigest())
+        self.assertIsNone(state["signin_set_at"])
+
+    def test_a_seeded_run_stamps_the_sign_in_it_wrote(self) -> None:
+        _verb, state, _path = self.run_writer(seeded=True)
+        self.assertEqual(state["signin_set_at"], state["created_at"])
+        self.assertNotIn("restore", state)
+
+    def test_an_existing_state_without_a_block_gains_one(self) -> None:
+        existing = {"version": 1, "token_sha256": "cd" * 32,
+                    "created_at": "2026-11-27T23:13:25Z", "used_at": "2026-11-27T23:20:00Z",
+                    "signin_set_at": "2026-11-27T23:20:00Z", "first_login_at": None,
+                    "recovery_hash": None, "recovery_issued_at": None,
+                    "recovery_used_at": None}
+        seed = self.seed_document()
+        verb, state, path = self.run_writer(existing=existing, seed=seed)
+        self.assertEqual(verb, "write")
+        self.assertEqual(state["restore"]["previous_instance"],
+                         seed["backup"]["previous_instance"])
+        self.assertEqual(state["created_at"], existing["created_at"])
+        self.assertEqual(state["used_at"], existing["used_at"])
+        self.assertEqual(state["signin_set_at"], existing["signin_set_at"])
+        self.assertEqual(state["token_sha256"], existing["token_sha256"])
+        # The shell installs the temp file over the state; nothing else moves.
+        self.assertEqual(json.loads(path.read_text())["token_sha256"], "cd" * 32)
+
+    def test_an_existing_block_wins_and_the_state_is_left_alone(self) -> None:
+        block = {"previous_instance": "srv-old", "status": "ok",
+                 "snapshot_id": "4fe10fb2" + "00" * 28}
+        existing = {"version": 1, "token_sha256": "cd" * 32,
+                    "created_at": "2026-11-27T23:13:25Z", "used_at": None,
+                    "signin_set_at": None, "restore": block}
+        verb, state, _path = self.run_writer(existing=existing, seed=self.seed_document())
+        self.assertEqual(verb, "same")
+        self.assertEqual(state, existing)
+
+    def test_an_existing_state_on_a_first_install_is_left_alone(self) -> None:
+        existing = {"version": 1, "token_sha256": "cd" * 32, "created_at": "x"}
+        verb, state, _path = self.run_writer(existing=existing)
+        self.assertEqual(verb, "same")
+        self.assertEqual(state, existing)
+
+
 class FirstbootUnitTests(unittest.TestCase):
     """The cmdline facts and the state formats the boot writes (ODL-456)."""
 
@@ -1103,6 +1486,44 @@ class FirstbootUnitTests(unittest.TestCase):
         self.assertIsNone(state["used_at"])
         self.assertIsNone(state["recovery_hash"])
         self.assertNotIn(self.TOKEN, json.dumps(state))
+
+    def test_a_rebuild_seed_puts_the_restore_block_in_the_state(self) -> None:
+        """ODL-938 §9.1: the block `install-stack.sh` builds is in this write.
+
+        The state is written before the installer runs, and both later writers
+        (install-stack.sh step 8, the release installer's ensure_first_visit)
+        leave an existing state exactly as it is — so a rebuild's page only
+        learns it is one if the first boot writes the block itself. Without it
+        `is_rebuild()` is false and recovery-seed.py mints a password that
+        cannot open the old repository.
+        """
+        pair = fixture.fixture_pair("odl-bench")
+        pair["previous_instance"] = PREVIOUS_INSTANCE
+        pair["backup_snapshot"] = "4fe10fb2" + "a5" * 28
+        seed = {"slug": "odl-bench", "instance_id": self.IID,
+                "sign_in_hash": "scrypt$16384$8$1$c2FsdA==$ZGs=", "backup": pair}
+        block = firstboot.restore_block(seed)
+        self.assertEqual(block, {
+            "previous_instance": pair["previous_instance"],
+            "instance_id": self.IID,
+            "slug": "odl-bench",
+            "repo_url": pair["repo_url"],
+            "snapshot": pair["backup_snapshot"],
+            "host_key_line": pair["known_hosts"].splitlines()[0],
+            "readonly_key": pair["readonly_ssh_private_key"],
+            "sign_in_hash": seed["sign_in_hash"],
+            "status": "waiting",
+        })
+        state = json.loads(firstboot.first_visit_state(self.TOKEN, restore=block))
+        self.assertEqual(state["restore"], block)
+        self.assertEqual(state["token_sha256"],
+                         hashlib.sha256(self.TOKEN.encode()).hexdigest())
+        # A first install carries no block, exactly as before.
+        self.assertNotIn("restore", json.loads(firstboot.first_visit_state(self.TOKEN)))
+        self.assertIsNone(firstboot.restore_block(
+            {"slug": "odl-bench", "instance_id": self.IID}))
+        self.assertIsNone(firstboot.restore_block(
+            {"instance_id": self.IID, "backup": {"previous_instance": ""}}))
 
     def test_the_state_is_written_once_and_a_spent_page_stays_spent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1405,8 +1826,13 @@ class FirstbootExchangeTests(unittest.TestCase):
         self.server, self.token = self._service(self.dir / "seed.db", self.priv,
                                                 self.rpriv, self.rpub)
         self.installer = self.dir / "installer.sh"
+        # The installer records the state it saw, so a test can prove what the
+        # page's ExecStartPre would have read at the moment install-stack.sh
+        # restarted it — not just what the file holds after the whole boot.
         self.installer.write_text(
             '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$FAKE_INSTALLER_LOG"\n'
+            '[ -z "$ODILE_FIRST_VISIT_STATE" ] || '
+            'cp "$ODILE_FIRST_VISIT_STATE" "$FAKE_INSTALLER_LOG.state" || true\n'
             'exit "${FAKE_INSTALLER_RC:-0}"\n')
         self.installer.chmod(0o755)
         self.log = self.dir / "installer.log"
@@ -1596,7 +2022,8 @@ class FirstbootExchangeTests(unittest.TestCase):
         # program was told to use instead of inferring them from what it wrote.
         self.last_argv = argv
         output = io.StringIO()
-        env = {"FAKE_INSTALLER_LOG": str(self.log)}
+        env = {"FAKE_INSTALLER_LOG": str(self.log),
+               "ODILE_FIRST_VISIT_STATE": str(self.first_visit_state)}
         # The gate host is not the image: no unit may be enabled on it.
         with mock.patch.dict(os.environ, env), \
                 mock.patch.object(firstboot, "SYSTEMD_DIR", str(self.dir / "no-systemd")), \
@@ -1765,6 +2192,48 @@ class FirstbootExchangeTests(unittest.TestCase):
         self.assertEqual(code, 0, output)
         cache = json.loads(self.cache.read_text())
         self.assertEqual(cache["backup"]["previous_instance"], "srv-old-0001")
+
+    def test_a_rebuild_seed_reaches_the_state_before_the_installer_runs(self) -> None:
+        """ODL-938 §9.1: the first boot writes the block the page reads.
+
+        The measured rebuild (2026-11-28, image from main c588bce) wrote a
+        state with no `restore` key; install-stack.sh then printed `same` for
+        it, GET /first-visit served the sign-in title and recovery-seed.py
+        minted a fresh password (1028 B) that could not open the old
+        repository. The copy the installer saw is asserted too: the page's
+        ExecStartPre runs when install-stack restarts the unit, not after the
+        whole boot.
+        """
+        pair = dict(fixture.fixture_pair(self.SLUG))
+        pair["previous_instance"] = PREVIOUS_INSTANCE
+        pair["backup_snapshot"] = "4fe10fb2" + "a5" * 28
+        self.seed.set_backup_pair(self.server.backup_pairs_path, self.SLUG, pair)
+        self.write_cmdline(self.token)
+        code, output = self.run_boot()
+        self.assertEqual(code, 0, output)
+        seed = json.loads(self.cache.read_text())
+        self.assertEqual(len(self.log.read_text().splitlines()), 1)
+        seen_by_installer = json.loads(
+            pathlib.Path(str(self.log) + ".state").read_text(encoding="utf-8"))
+        for where, state in (("installer saw", seen_by_installer),
+                             ("after the boot", json.loads(
+                                 self.first_visit_state.read_text(encoding="utf-8")))):
+            block = state.get("restore") or {}
+            self.assertEqual(block.get("snapshot"), pair["backup_snapshot"], where)
+            self.assertEqual(block.get("previous_instance"),
+                             pair["previous_instance"], where)
+            self.assertEqual(block.get("instance_id"), self.IID, where)
+            self.assertEqual(block.get("slug"), self.SLUG, where)
+            self.assertEqual(block.get("repo_url"), pair["repo_url"], where)
+            self.assertEqual(block.get("readonly_key"),
+                             pair["readonly_ssh_private_key"], where)
+            self.assertEqual(block.get("host_key_line"),
+                             pair["known_hosts"].splitlines()[0], where)
+            self.assertEqual(block.get("sign_in_hash"), seed["sign_in_hash"], where)
+            self.assertEqual(block.get("status"), "waiting", where)
+            self.assertEqual(state["token_sha256"],
+                             hashlib.sha256(self.token.encode()).hexdigest(), where)
+            self.assertNotIn(self.token, json.dumps(state), where)
 
     def test_a_reboot_after_the_first_visit_reports_ready_and_keeps_one_line(self) -> None:
         self.write_cmdline(self.token)
@@ -4713,6 +5182,29 @@ class RecoverySeedTests(unittest.TestCase):
         result = self.run_seed()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(self.path.exists())
+
+    def test_a_rebuild_waits_for_the_paste_and_a_first_install_gets_a_file(self) -> None:
+        """ODL-938 §9.1: the state's block is what stops the fresh password.
+
+        This is the page's ExecStartPre on an image built with the fix: the
+        state the first boot writes names the previous instance, so the seed
+        leaves no file for the paste to overwrite (the drill measured 1028
+        bytes minted at install — a password that cannot open the old
+        repository). A first install's state has no block and still gets one.
+        """
+        state = self.dir / "first-visit.json"
+        state.write_text(json.dumps({"version": 1, "token_sha256": "ab" * 32,
+                                     "restore": {"previous_instance": "srv-old"}}),
+                         encoding="utf-8")
+        result = self.run_seed("--state", str(state))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.path.exists(), "a rebuild must wait for the paste")
+        self.assertIn("waits for the paste", result.stdout)
+        state.write_text(json.dumps({"version": 1, "token_sha256": "ab" * 32}),
+                         encoding="utf-8")
+        result = self.run_seed("--state", str(state))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.path.exists(), "a first install still gets its recovery file")
 
     def test_the_first_visit_unit_seeds_before_it_serves(self) -> None:
         unit = (IMAGE / "odile-first-visit.service").read_text(encoding="utf-8")
