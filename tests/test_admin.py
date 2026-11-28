@@ -464,6 +464,16 @@ class ConsoleCreditTests(AdminBase):
             cookie=self.admin_cookie if cookie is None else cookie)
         return status, headers, body.decode("utf-8")
 
+    @staticmethod
+    def visible(markup: str) -> str:
+        """The page's text without its tags: what the reader sees, not source.
+
+        The credit's two phrases sit in their own nowrap spans, so a phrase
+        assertion belongs on the rendered text; the markup assertions (`href`,
+        `rel`, `aria-label`) stay on the source below.
+        """
+        return re.sub(r"<[^>]+>", "", markup)
+
     def test_the_console_shows_the_label_prefix_link_and_fresh_credit(self):
         target = self.email()
         row = self.seed_account(
@@ -477,18 +487,51 @@ class ConsoleCreditTests(AdminBase):
         self.assertIn("odile-odl-fresh", text)
         self.assertIn("sk-f4d", text)
         # The link is the console that holds the key, in a new tab, with no
-        # token and no key.
+        # token and no key; its accessible name is the row's own account, so a
+        # page of rows does not read as six links called "Open".
         self.assertIn('href="https://cloud.near.ai"', text)
         self.assertIn('target="_blank"', text)
         self.assertIn('rel="noopener"', text)
+        self.assertIn('aria-label="Open the console for %s"' % target, text)
         self.assertNotRegex(text, r"cloud\.near\.ai[^\"']*[?&]")
         # The credit is the provider's own number, with the time of the read.
         self.assertIn(
-            "spent $0.25 of $10 at %s" % self.usage_stamp(document), text)
+            "spent $0.25 of $10 at %s" % self.usage_stamp(document),
+            self.visible(text))
         # The org's remaining balance appears once, above the table.
         self.assertEqual(text.count("$9.75"), 1)
         self.assertIn(app.KEYS_USAGE_SOURCE, text)
         self.assertNotIn("<script", text.lower())
+
+    def test_a_sub_cent_figure_keeps_every_nano_digit(self):
+        # The provider bills in nano-USD (`scale: 9`) and its own console
+        # prints `$0.011749728 / $10` for this key; eight decimals would say
+        # `$0.01174973`, a rounded figure the operator cannot reconcile.
+        target = self.email()
+        row = self.seed_account(
+            target, key_label="odile-odl-nano", key_prefix="sk-f4d****")
+        document = self.write_usage(
+            [self.key_entry(row["slug"], spent=11_749_728)])
+
+        status, _headers, text = self.console()
+        self.assertEqual(status, 200, text[:300])
+        self.assertIn("spent $0.011749728 of $10 at %s"
+                      % self.usage_stamp(document), self.visible(text))
+
+    def test_a_key_the_last_read_does_not_name_is_unknown_not_zero(self):
+        # A key minted after the last read is absent from a fresh snapshot:
+        # the page says unknown with the read's time, never $0.
+        target = self.email()
+        self.seed_account(
+            target, key_label="odile-odl-new", key_prefix="sk-new****")
+        document = self.write_usage(
+            [self.key_entry("odl-someone-else", prefix="sk-old****")])
+
+        status, _headers, text = self.console()
+        self.assertEqual(status, 200, text[:300])
+        self.assertIn("unknown — last read %s" % self.usage_stamp(document),
+                      self.visible(text))
+        self.assertNotIn("spent $0", self.visible(text))
 
     def test_a_missing_cache_is_unknown_and_never_zero(self):
         target = self.email()
@@ -497,12 +540,12 @@ class ConsoleCreditTests(AdminBase):
 
         status, _headers, text = self.console()
         self.assertEqual(status, 200, text[:300])
-        self.assertIn("unknown — last read never", text)
+        self.assertIn("unknown — last read never", self.visible(text))
         self.assertIn("odile-odl-missing", text)
         self.assertIn("sk-f4d", text)
         self.assertIn('href="https://cloud.near.ai"', text)
-        self.assertNotIn("spent $0", text)
-        self.assertNotIn("$0 of $10", text)
+        self.assertNotIn("spent $0", self.visible(text))
+        self.assertNotIn("$0 of $10", self.visible(text))
 
     def test_a_twenty_minute_old_cache_is_unknown_and_never_zero(self):
         target = self.email()
@@ -515,9 +558,10 @@ class ConsoleCreditTests(AdminBase):
 
         status, _headers, text = self.console()
         self.assertEqual(status, 200, text[:300])
-        self.assertIn("unknown — last read %s" % self.usage_stamp(document), text)
+        self.assertIn("unknown — last read %s" % self.usage_stamp(document),
+                      self.visible(text))
         self.assertIn("odile-odl-stale", text)
-        self.assertNotIn("spent $0", text)
+        self.assertNotIn("spent $0", self.visible(text))
         self.assertNotIn("$9.75", text)
 
     def test_an_account_with_no_key_shows_a_dash_not_a_zero(self):
@@ -908,17 +952,28 @@ class ConsoleSheetTests(unittest.TestCase):
 
     def states(self) -> list[str]:
         row = {"email": "tester@example.com", "slug": "odl-tester",
-               "email_verified_at": None}
+               "email_verified_at": None, "key_label": "odile-odl-tester",
+               "key_prefix": "sk-test****"}
         log_row = {"account_email": "tester@example.com",
                    "created_at": TRIAL_START, "actor": ADMIN,
                    "action": "repoint", "previous_email": None,
                    "new_email": None, "detail": "{}"}
+        # A fresh read, so the credit cell's two nowrap phrases (figure and
+        # when) are on a rendered state, not only in the sheet.
+        usage = {
+            "fresh": True, "fetched_at": TRIAL_START, "last_read": "09:00Z",
+            "org": {"remaining_nano": 9_000_000_000,
+                    "spend_limit_nano": 10_000_000_000},
+            "keys": {"sk-test****": {"prefix": "sk-test****",
+                                     "spent_nano": 250_000_000,
+                                     "spend_limit_nano": 10_000_000_000}},
+        }
         return [
             app.render_admin(allowed=True, actor=ADMIN, accounts=[row],
-                             log=[log_row]),
+                             log=[log_row], usage=usage),
             app.render_admin(allowed=True, actor=ADMIN, accounts=[row],
                              log=[log_row], error="A message.",
-                             field="new_email"),
+                             field="new_email", usage=usage),
             app.render_admin(allowed=True, actor=ADMIN, accounts=[row],
                              log=[log_row], notice="A notice."),
             app.render_admin(allowed=False),

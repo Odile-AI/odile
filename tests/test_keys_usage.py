@@ -323,6 +323,18 @@ class NoCredentialTests(UsageFixture):
         self.assertFalse(self.out.exists())
 
 
+class MoneyTests(unittest.TestCase):
+    """The provider bills in nano-USD; the report prints every digit of it."""
+
+    def test_nine_decimals_keep_the_providers_figure(self):
+        self.assertEqual(keys.money(11_749_728), "$0.011749728")
+        self.assertEqual(keys.money(2_112_900), "$0.0021129")
+        # A whole-dollar cap stays a whole dollar: trailing zeros are trimmed.
+        self.assertEqual(keys.money(10_000_000_000), "$10")
+        self.assertEqual(keys.money(0), "$0")
+        self.assertEqual(keys.money(None), "-")
+
+
 class ConsolePathTests(unittest.TestCase):
     """The page's default cache path, and the one place it may be overridden."""
 

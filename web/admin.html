@@ -28,7 +28,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font:400 18px/1.6 var(--t
    the room an 860 px sheet allows while prose keeps its 66ch measure
    (BRAND.md §Accessibility tokens — the measure is the text's, not the
    column's). */
-main{max-width:860px;margin:0 auto;padding:32px 24px 64px}
+main{max-width:1180px;margin:0 auto;padding:32px 24px 64px}
 .skip{position:absolute;left:-9999px;top:0}
 .skip:focus-visible{left:24px;top:12px;z-index:10;display:inline-block;min-height:44px;padding:12px 16px;
   background:var(--ink);color:var(--paper);text-decoration:none;
@@ -78,10 +78,33 @@ input[type=email][aria-invalid=true]{border-bottom-color:var(--error)}
    a 44 px target, not an inline prose link (BRAND.md §Accessibility tokens). */
 p.note a{display:inline-flex;align-items:center;min-height:44px}
 .scroll{overflow-x:auto}
-table.accounts{width:100%;min-width:560px;border-collapse:collapse;margin:6px 0 0;font-size:15px;line-height:1.5}
+/* Fixed columns: the accounts table's widths must not joggle when one
+   row's credit text is longer than another's, and the address, the key and
+   the credit each fit one line at 1440 (measured in docs/evidence/a6-console/
+   measure.json). The credit column is the widest because "$0.011749728 of
+   $10 at HH:MMZ" is the longest fact the table carries. */
+table.accounts{width:100%;min-width:560px;border-collapse:collapse;margin:6px 0 0;font-size:16px;line-height:1.5;table-layout:fixed}
+table.accounts th:nth-child(1){width:23%}
+table.accounts th:nth-child(2){width:9%}
+table.accounts th:nth-child(3){width:11%}
+table.accounts th:nth-child(4){width:22%}
+table.accounts th:nth-child(5){width:27%}
+table.accounts th:nth-child(6){width:8%}
 table.accounts th{text-align:left;font-weight:600;font-size:.76rem;letter-spacing:.05em;text-transform:uppercase;color:var(--soft);padding:0 9px 7px 0;border-bottom:1px solid var(--line);vertical-align:bottom}
-table.accounts td{vertical-align:top;padding:10px 9px 10px 0;border-bottom:1px solid var(--line-soft);overflow-wrap:anywhere}
+table.accounts td{vertical-align:top;padding:6px 9px 6px 0;border-bottom:1px solid var(--line-soft);overflow-wrap:anywhere}
 table.accounts tr:last-child td{border-bottom:0}
+/* The row's way to the console is navigation, not an inline prose link: it
+   carries the sheet's 44 x 44 px minimum target, and the 6 px cell padding
+   keeps an 8 px gap between two rows' targets (BRAND.md §Accessibility
+   tokens — the prose-link exception does not reach a table cell). */
+table.accounts td a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px}
+/* The credit's two phrases are each unbreakable: the figure with its limit,
+   and the read's time (BRAND.md §Typography, the numbers bullet). */
+table.accounts td .figure,table.accounts td .when{white-space:nowrap}
+/* Below the width the six columns need, the fixed percentages are narrower
+   than "$0.011749728 of $10"; letting the two phrases break keeps the table
+   inside its column instead of scrolling 19 px at 720 (measured). */
+@media (max-width:900px){table.accounts{table-layout:auto}table.accounts td .figure,table.accounts td .when{white-space:normal}}
 @media (max-width:560px){
   table.accounts{min-width:0}
   table.accounts thead{position:absolute;left:-9999px}

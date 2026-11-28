@@ -388,10 +388,16 @@ def account_from_config(config) -> Account | None:
 
 
 def money(nano: int | None) -> str:
-    """Nano-USD as the provider prints it (`$0.05`), for a report line."""
+    """Nano-USD as the provider prints it (`$0.011749728`), for a report line.
+
+    Nine decimals is the unit the provider bills in (`scale: 9`), so no digit
+    of its figure is lost; eight would print `$0.01174973` for the same key.
+    Trailing zeros go, so a ten-dollar cap stays `$10`.
+    """
     if nano is None:
         return "-"
-    return f"${nano / NANO_PER_USD:.8f}".rstrip("0").rstrip(".") or "$0"
+    whole, fraction = divmod(nano, NANO_PER_USD)
+    return ("$%d.%09d" % (whole, fraction)).rstrip("0").rstrip(".") or "$0"
 
 
 # ----------------------------------------------------------------- the API calls

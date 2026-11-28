@@ -1835,10 +1835,17 @@ def keys_usage_path() -> str:
 
 
 def nano_usd(nano) -> str | None:
-    """Nano-USD as the provider prints it (`$0.05`), trimmed and never `None`."""
+    """Nano-USD as the provider prints it (`$0.011749728`), trimmed.
+
+    Nine decimals is the unit the provider bills in (`scale: 9`), so no digit
+    of its figure is lost: the console's own Usage/Limit column reads
+    `$0.011749728 / $10` for the same key, and eight decimals would print
+    `$0.01174973`. Trailing zeros go, so a cap of ten dollars is `$10`.
+    """
     if not isinstance(nano, int) or isinstance(nano, bool):
         return None
-    text = ("$%.8f" % (nano / 1_000_000_000)).rstrip("0").rstrip(".")
+    whole, fraction = divmod(nano, 1_000_000_000)
+    text = ("$%d.%09d" % (whole, fraction)).rstrip("0").rstrip(".")
     return text or "$0"
 
 
@@ -1907,20 +1914,28 @@ def _key_cell(row) -> str:
 
 
 def _credit_cell(prefix, usage: dict) -> str:
-    """`spent $X of $10 at HH:MMZ`, or unknown with the last read's time."""
+    """`spent $X of $10 at HH:MMZ`, or unknown with the last read's time.
+
+    Each half is a nowrap span: the figure never splits from its limit and the
+    read's time never splits inside `HH:MMZ`, so a narrow cell wraps between
+    the two phrases rather than through either (BRAND.md §Typography, the
+    numbers bullet — the same rule the log's Time column carries).
+    """
     if not prefix:
         return "\u2014"
     stamp = usage.get("last_read") or "never"
     entry = usage.get("keys", {}).get(str(prefix))
     if not usage.get("fresh") or entry is None:
-        return "unknown \u2014 last read %s" % stamp
+        return 'unknown <span class="when">\u2014 last read %s</span>' % stamp
     spent = nano_usd(entry.get("spent_nano"))
     if spent is None:
-        return "unknown \u2014 last read %s" % stamp
+        return 'unknown <span class="when">\u2014 last read %s</span>' % stamp
     limit = nano_usd(entry.get("spend_limit_nano"))
     if limit is None:
-        return "spent %s at %s" % (spent, stamp)
-    return "spent %s of %s at %s" % (spent, limit, stamp)
+        return ('<span class="figure">spent %s</span>'
+                ' <span class="when">at %s</span>' % (spent, stamp))
+    return ('<span class="figure">spent %s of %s</span>'
+            ' <span class="when">at %s</span>' % (spent, limit, stamp))
 
 
 def _credit_note(usage: dict) -> str:
@@ -1977,10 +1992,11 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(), log=(),
             "<tr><td>%s</td><td><span style=\"white-space:nowrap\">%s</span></td>"
             "<td>%s</td><td>%s</td><td>%s</td>"
             "<td><a href=\"%s\" target=\"_blank\" rel=\"noopener\""
-            " aria-label=\"Open the key's console\">Open</a></td></tr>"
+            " aria-label=\"Open the console for %s\">Open</a></td></tr>"
             % (html.escape(row["email"]), html.escape(row["slug"]),
                html.escape(state), _key_cell(row),
-               _credit_cell(prefix, usage), NEAR_CONSOLE_URL))
+               _credit_cell(prefix, usage), NEAR_CONSOLE_URL,
+               html.escape(row["email"])))
     logged = []
     for entry in log:
         logged.append(
