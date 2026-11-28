@@ -19,19 +19,23 @@ pulse run was recorded `interrupted`. ADR-008's answer has three layers, and eac
 * `patches/0001-supervised-takeover.patch` makes the unit's own process take a foreign lock
   holder over, and an unprovable holder exit 78 (`gateway_takeover_refused`) instead of 1.
 
-Three groups need the Hermes checkout and skip without it (or without the patch applied), so a
-public clone and a sibling card's worktree stay green:
+Two groups need the Hermes checkout (with the patch applied) and skip without it, so a public clone
+and a sibling card's worktree stay green; the first two read only tracked files:
 
+* `RestartContractTests` and `ServiceIdentityTests` read the tracked drop-ins: `Restart=on-failure`,
+  no restated 75/78 lists, and no `ExecStart`, identity-changing directive or `--replace`;
+* `PatchArtifactTests` drives `apply-patches.sh` (dry run, apply, idempotent re-apply, reverse) and
+  `check-takeover.py`'s patch-path rule against temporary trees;
 * `LockHeldStartPathTests` runs the patched takeover in a child process against a throwaway
   HERMES_HOME and a fake lock holder — a provable one is signalled and replaced, an unprovable
-  one is never signalled and exits 78, a SIGTERM-ignoring one is SIGKILLed;
-* `SupervisedStartTests` pins the MainPID predicate that tells the unit's process from a worker
-  that merely inherited `INVOCATION_ID`;
-* `LockHeldStartPathTests.drive_service_state` runs the real service-probe state table against a
-  fake `systemctl`: a unit systemd marked `failed` (what a stop during a wedged drain leaves) is
-  startable — ADR-008 §4 state `S` — and a `deactivating` one is still refused;
-* `ExitCodeDrillTests` (opt-in, `ODILE_GATEWAY_UNIT_DRILL=1`) runs a throwaway systemd user unit
-  per exit code and asserts what systemd does with it: 0 parks, 1 and 75 relaunch, 78 parks.
+  one is never signalled and exits 78, a SIGTERM-ignoring one is SIGKILLed — pins the MainPID
+  predicate that tells the unit's process from a worker that merely inherited `INVOCATION_ID`, and
+  runs the real service-probe state table against a fake `systemctl`: a unit systemd marked
+  `failed` (what a stop during a wedged drain leaves) is startable — ADR-008 §4 state `S` — and a
+  `deactivating` one is still refused;
+* `ExitCodeDrillTests` (opt-in, `ODILE_GATEWAY_UNIT_DRILL=1`; no checkout needed) runs a throwaway
+  systemd user unit per exit code and asserts what systemd does with it: 0 parks, 1 and 75
+  relaunch, 78 parks.
 
 `deploy/hermes-gateway/check-takeover.py` is the operator-facing half: run it after every
 `hermes update`, because the patch is a local modification the update autostashes.
