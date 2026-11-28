@@ -391,12 +391,20 @@ def cached_seed_bytes(seed_cache: str, instance_id: str) -> bytes | None:
     return raw
 
 
-def first_visit_state(token: str, created_at: str | None = None) -> bytes:
+def first_visit_state(token: str, created_at: str | None = None,
+                      restore: dict | None = None) -> bytes:
     """ODL-457's state file: the token's SHA-256, and nothing secret.
 
     Written before the installer runs, so the page it enables has a hash to
     check. A machine that already has the file keeps it: a spent page stays
     spent, and a re-run must not re-open it.
+
+    ``restore`` is the rebuild's block (ODL-937, ODL-938 §9.1): the seed names
+    a previous instance, so the page asks for the recovery file before the
+    sign-in. It has to be in this write — both later writers (install-stack.sh
+    step 8 and the release installer's ``ensure_first_visit``) leave an
+    existing state exactly as it is, so a block added there never reached the
+    file the measured rebuild started with.
 
     ``signin_set_at`` is null here and stays null until a writer of the owner's
     sign-in has put it in the tenant ``.env``: the key is a fact about that
@@ -409,7 +417,7 @@ def first_visit_state(token: str, created_at: str | None = None) -> bytes:
     in.
     """
     created = created_at or utcnow()
-    return (json.dumps({
+    document = {
         "version": 1,
         "token_sha256": sha256(token.encode("ascii")),
         "created_at": created,
@@ -419,14 +427,48 @@ def first_visit_state(token: str, created_at: str | None = None) -> bytes:
         "recovery_hash": None,
         "recovery_issued_at": None,
         "recovery_used_at": None,
-    }, indent=2, sort_keys=True) + "\n").encode()
+    }
+    if restore is not None:
+        document["restore"] = restore
+    return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode()
 
 
-def write_first_visit_state(path: str, token: str) -> bool:
+def restore_block(seed: dict) -> dict | None:
+    """The rebuild's block for the state, or None on a first install.
+
+    The same dict ``install-stack.sh`` step 8 builds from the seed (and the
+    release installer's ``ensure_first_visit`` writes on a fresh install). The
+    block says this machine replaces another one, names the snapshot the seed's
+    window armed ('' means `latest`), the read-only key the recovery file
+    carries, and the verifier the restore puts back into the tenant ``.env``.
+    No plaintext password travels here; ``previous_instance`` is the only
+    rebuild marker.
+    """
+    pair = seed.get("backup") if isinstance(seed, dict) else None
+    pair = pair if isinstance(pair, dict) else {}
+    previous = str(pair.get("previous_instance") or "")
+    if not previous:
+        return None
+    known = str(pair.get("known_hosts") or "").strip().splitlines()
+    return {
+        "previous_instance": previous,
+        "instance_id": str(seed.get("instance_id") or ""),
+        "slug": str(seed.get("slug") or ""),
+        "repo_url": str(pair.get("repo_url") or seed.get("backup_repo_url") or ""),
+        "snapshot": str(pair.get("backup_snapshot") or ""),
+        "host_key_line": known[0].strip() if known else "",
+        "readonly_key": str(pair.get("readonly_ssh_private_key") or ""),
+        "sign_in_hash": str(seed.get("sign_in_hash") or ""),
+        "status": "waiting",
+    }
+
+
+def write_first_visit_state(path: str, token: str,
+                            restore: dict | None = None) -> bool:
     """Write the state once; True when written, False when it already existed."""
     if os.path.exists(path):
         return False
-    write_atomic(path, first_visit_state(token), 0o600)
+    write_atomic(path, first_visit_state(token, restore=restore), 0o600)
     return True
 
 
@@ -1431,9 +1473,12 @@ def main(argv: list[str] | None = None) -> int:
             raise Refusal("no setup token for the seed exchange")
         # The pre-installer state: no sign-in yet. The seeded verifier reaches
         # the .env inside the installer, and that writer stamps the state after
-        # the write (ODL-947).
+        # the write (ODL-947). A rebuild's block goes in *this* write (ODL-938
+        # §9.1): install-stack.sh leaves an existing state alone, so a block
+        # written there would never reach the page `is_rebuild()` reads.
         write_first_visit_state(os.path.join(os.path.dirname(args.seed_cache),
-                                             "first-visit.json"), token)
+                                             "first-visit.json"), token,
+                                restore=restore_block(seed))
 
         started = time.monotonic()
         code = run_installer(args.installer, args.seed_cache, token,

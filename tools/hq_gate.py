@@ -53,7 +53,15 @@ This tool closes the gap. It:
    `card_acceptance` owns the clean-merge question;
 4. runs every `tests/test_*.py` module among those files there and reports one
    line per module — the branch's documents in front of HQ's rules;
-5. removes the worktree and the copy, so the card's own tree is never touched.
+5. runs each module under `-E -B` with every `PYTHON*` variable removed from
+   its environment, so the caller's shell cannot choose the answer: a Hermes
+   worker exports `PYTHONPATH=<toolchain venv site-packages>`, which resolves
+   `markdown_it` to 4.2.0 where Debian's `python3-markdown-it` 3.0.0 is the
+   renderer-parity oracle `tests/test_doc_tables.py` names, and the
+   `"source is a block tag"` fixture diverges between them — so every card's
+   `make check-hq` reded for whichever shell happened to start it
+   (measured 2026-11-28, t_c36798fd);
+6. removes the worktree and the copy, so the card's own tree is never touched.
 
 Why the overlay rather than the card worktree directly: a bare copy of the
 modules into `tests/` fails 8 of 15 at import or on `docs/backlog.yaml`, because
@@ -596,8 +604,30 @@ def overlay_commit(hq: Path, revision: str, destination: Path, files: list[str])
     return write_blobs(hq, destination, tree_entries(hq, revision), files, revision)
 
 
+#: Environment names that can put a directory ahead of the interpreter's own
+#: search path. A Hermes worker shell exports `PYTHONPATH` pointing at its
+#: toolchain's site-packages, where `markdown_it` is 4.2.0; Debian's
+#: `python3-markdown-it` 3.0.0 is what `tests/test_doc_tables.py` names as its
+#: renderer-parity oracle, and the `"source is a block tag"` fixture disagrees
+#: between the two — so the gate reded every card's `make check-hq` depending on
+#: which shell started it (measured 2026-11-28, t_c36798fd).
+PYTHON_ENV_PREFIX = "PYTHON"
+
+
 def child_env() -> dict[str, str]:
-    env = clean_env()
+    """The caller's environment minus `GIT_*` and every `PYTHON*` variable.
+
+    A rule that reads the tree must be answered by Debian's packages and the
+    tree's own bytes, not by whichever virtualenv the shell happens to export:
+    a worker's `PYTHONPATH` put markdown-it 4.2.0 in front of Debian's 3.0.0
+    and diverged from the oracle `test_doc_tables` pins. The interpreter also
+    gets `-E` (see `run_modules`), so a future caller cannot reintroduce it;
+    this filter keeps the variable out of the module's own `os.environ` too,
+    and out of any subprocess the module starts. `PYTHONDONTWRITEBYTECODE` is
+    re-set after the filter so a stale `__pycache__` cannot answer either.
+    """
+    env = {key: value for key, value in clean_env().items()
+           if not key.startswith(PYTHON_ENV_PREFIX)}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     return env
 
@@ -615,7 +645,13 @@ def run_modules(tree: Path, modules: list[str]) -> tuple[list[str], int]:
     failed: list[str] = []
     total = 0
     for module in modules:
-        result = subprocess.run([sys.executable, "-m", "unittest", f"tests.{module}"],
+        # -E ignores every PYTHON* variable, so the caller's PYTHONPATH cannot
+        #   shadow a Debian package (markdown_it 4.2.0 against the 3.0.0 oracle
+        #   test_doc_tables names, t_c36798fd); -B keeps a stale __pycache__
+        #   out of the answer. -I is not usable: it drops the cwd from sys.path
+        #   too, and `-m unittest tests.<module>` then cannot import the tree.
+        result = subprocess.run([sys.executable, "-E", "-B", "-m", "unittest",
+                                 f"tests.{module}"],
                                 cwd=str(tree), capture_output=True, text=True,
                                 errors="replace", env=child_env())
         output = result.stderr + result.stdout
