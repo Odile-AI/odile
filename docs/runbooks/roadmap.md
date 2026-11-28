@@ -127,16 +127,21 @@ Run it from the HQ checkout, because that is the command the tick runs: the
 unit is `WorkingDirectory=%h/odile` and runs
 `%h/odile/tools/roadmap_page.py` against `%h/odile/docs/backlog.yaml` (`%h`
 is root's home, §4). `/opt/odile` holds the pair the last
-`./scripts/deploy.sh` installed, and that pair can be a plan behind — measured
-2026-11-28, `/opt/odile/tools/roadmap_page.py` was `552be340…` (65,534 bytes,
-2026-11-24 09:25:15) against HQ's `6ddc9f4a…` (75,938 bytes). Run from `/opt`
-it renders its own 24 November backlog happily and writes the retired M-era plan
-(M0–M9) over the live page — with a footer naming the current HQ revision,
-because the tick rewrote the source file; point it at HQ's backlog and it exits
-2 with `roadmap: milestones[1]: unknown key 'version'`. The deploy converges
+`./scripts/deploy.sh` installed, and between two deploys that pair can be a plan
+behind: on 2026-11-28 03:23, `/opt/odile/tools/roadmap_page.py` was `552be340…`
+(65,534 bytes, built 2026-11-24 09:25:15) while HQ's was `6ddc9f4a…` (75,938
+bytes), and the deploy at 08:57 that morning converged them.
+`sha256sum /opt/odile/tools/roadmap_page.py ~/odile/tools/roadmap_page.py`
+says whether they differ now.
+
+While it lags, running from `/opt` renders that tree's own 24 November backlog
+happily and writes the retired M-era plan (M0–M9) over the live page — with a
+footer naming the current HQ revision, because the tick rewrote the source file;
+point that older tool at HQ's backlog and it exits 2 with
+`roadmap: milestones[1]: unknown key 'version'`. The deploy converges
 `/opt/odile` to HQ's bytes (`scripts/hq_tools.sh install`), so the gap lasts
 from a plan edit to the next deploy — three days in the measurement above
-(24–27 November).
+(24–27 November), and it was closed by the 08:57 deploy.
 
 - `--backlog` — the milestone file (default `docs/backlog.yaml` beside the tool).
 - `--board-db` — the board's SQLite file. Default: `HERMES_KANBAN_DB`, else
