@@ -126,6 +126,21 @@ CONFIRM_TTL_HOURS = 24
 # admin, so the console fails closed.
 ADMIN_EMAIL_FILE = os.environ.get("ODILE_ADMIN_EMAIL_FILE",
                                   "/var/lib/odile/admin-email")
+# The provider's credit snapshot (ODL-963). A root timer runs
+# `odilectl keys usage` every five minutes and writes this file; the page only
+# reads it, because odile.service runs as `odile` and may not read the rotating
+# management credential the read needs. `ODILE_KEYS_USAGE` points a test (or a
+# host) at another path.
+KEYS_USAGE_DEFAULT = "/var/lib/odile/keys-usage.json"
+KEYS_USAGE_ENV = "ODILE_KEYS_USAGE"
+# Fifteen minutes: three timer ticks. A missing file, or one older than this,
+# is unknown, never zero.
+KEYS_USAGE_STALE_SECONDS = 15 * 60
+KEYS_USAGE_SOURCE = ("Credit is the provider's own read of each key, "
+                     "taken every five minutes.")
+# The console that holds the keys (odilectl.keys.CONSOLE_URL). The page links
+# to it; the link carries no token and no key.
+NEAR_CONSOLE_URL = "https://cloud.near.ai"
 REPOINT_ACTION = "repoint"
 REPOINT_CONFIRM_SUBJECT = "Confirm your new address"
 REPOINT_NOTICE_SUBJECT = "Your Odile account's address changed"
@@ -1814,17 +1829,160 @@ def _admin_log_account(entry) -> str:
     return entry["previous_email"] or entry["new_email"] or ""
 
 
+def keys_usage_path() -> str:
+    """The snapshot the page reads: the environment's path, else the timer's."""
+    return os.environ.get(KEYS_USAGE_ENV) or KEYS_USAGE_DEFAULT
+
+
+def nano_usd(nano) -> str | None:
+    """Nano-USD as the provider prints it (`$0.011749728`), trimmed.
+
+    Nine decimals is the unit the provider bills in (`scale: 9`), so no digit
+    of its figure is lost: the console's own Usage/Limit column reads
+    `$0.011749728 / $10` for the same key, and eight decimals would print
+    `$0.01174973`. Trailing zeros go, so a cap of ten dollars is `$10`.
+    """
+    if not isinstance(nano, int) or isinstance(nano, bool):
+        return None
+    whole, fraction = divmod(nano, 1_000_000_000)
+    text = ("$%d.%09d" % (whole, fraction)).rstrip("0").rstrip(".")
+    return text or "$0"
+
+
+def read_keys_usage(path: str | None = None, now: float | None = None) -> dict:
+    """The provider's last read, and whether it is fresh enough to trust.
+
+    A missing file, malformed JSON, a missing or unreadable `fetched_at`, or a
+    timestamp older than fifteen minutes is `fresh: False` with whatever time
+    the file names. The caller renders that as `unknown — last read HH:MMZ`;
+    it never becomes a zero. A future timestamp (a clock that stepped back) is
+    stale too, because a read from the future cannot be the last five minutes.
+    """
+    empty = {"fresh": False, "fetched_at": None, "last_read": None,
+             "org": None, "keys": {}}
+    chosen = path or keys_usage_path()
+    try:
+        with open(chosen, encoding="utf-8") as handle:
+            document = json.load(handle)
+    except (OSError, ValueError):
+        return empty
+    if not isinstance(document, dict):
+        return empty
+    fetched = document.get("fetched_at")
+    if not isinstance(fetched, str) or len(fetched) < 20 or fetched[10] != "T":
+        return empty
+    try:
+        epoch = datetime.strptime(
+            fetched, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return empty
+    moment = time.time() if now is None else now
+    age = moment - epoch
+    fresh = 0 <= age <= KEYS_USAGE_STALE_SECONDS
+    keys = {}
+    for entry in document.get("keys") or []:
+        if isinstance(entry, dict) and isinstance(entry.get("prefix"), str):
+            keys[entry["prefix"]] = entry
+    org = document.get("org")
+    return {
+        "fresh": fresh,
+        "fetched_at": fetched,
+        "last_read": fetched[11:16] + "Z",
+        "org": org if isinstance(org, dict) else None,
+        "keys": keys,
+    }
+
+
+def _row_field(row, name: str):
+    """One name out of a sqlite3.Row or a plain mapping, absent as `None`."""
+    try:
+        keys = row.keys()
+    except AttributeError:
+        return None
+    return row[name] if name in keys else None
+
+
+def _key_cell(row) -> str:
+    """The key's label and first six characters, or an em dash when none yet."""
+    label = _row_field(row, "key_label")
+    prefix = _row_field(row, "key_prefix")
+    shown = str(prefix).split("*", 1)[0][:6] if prefix else ""
+    parts = [html.escape(str(label))] if label else []
+    if shown:
+        parts.append('<span style="white-space:nowrap">%s</span>' % html.escape(shown))
+    return " \u00b7 ".join(parts) if parts else "\u2014"
+
+
+def _credit_cell(prefix, usage: dict) -> str:
+    """`spent $X of $10 at HH:MMZ`, or unknown with what is known.
+
+    Each half is a nowrap span: the figure never splits from its limit and the
+    read's time never splits inside `HH:MMZ`, so a narrow cell wraps between
+    the two phrases rather than through either (BRAND.md §Typography, the
+    numbers bullet — the same rule the log's Time column carries). With no
+    read at all the cell says `nothing read yet`: there is no time to name and
+    "never" is a claim about the future the page cannot make (Brand gate
+    round 2, should).
+    """
+    if not prefix:
+        return "\u2014"
+    stamp = usage.get("last_read")
+    entry = usage.get("keys", {}).get(str(prefix))
+    unknown = ("unknown <span class=\"when\">\u2014 last read %s</span>" % stamp
+               if stamp else
+               'unknown <span class="when">\u2014 nothing read yet</span>')
+    if not usage.get("fresh") or entry is None:
+        return unknown
+    spent = nano_usd(entry.get("spent_nano"))
+    if spent is None:
+        return unknown
+    limit = nano_usd(entry.get("spend_limit_nano"))
+    if limit is None:
+        return ('<span class="figure">spent %s</span>'
+                ' <span class="when">at %s</span>' % (spent, stamp))
+    return ('<span class="figure">spent %s of %s</span>'
+            ' <span class="when">at %s</span>' % (spent, limit, stamp))
+
+
+def _credit_note(usage: dict) -> str:
+    """The source sentence and the org's remaining figure, once, above the table."""
+    stamp = usage.get("last_read")
+    org = usage.get("org") or {}
+    remaining = nano_usd(org.get("remaining_nano"))
+    limit = nano_usd(org.get("spend_limit_nano"))
+    if usage.get("fresh") and remaining is not None:
+        if limit is not None:
+            held = ("The organization holds %s of %s remaining, read at %s."
+                    % (remaining, limit, stamp))
+        else:
+            held = "The organization holds %s remaining, read at %s." % (
+                remaining, stamp)
+    elif stamp:
+        held = ("The organization's remaining balance is unknown \u2014 "
+                "last read %s." % stamp)
+    else:
+        held = ("The organization's remaining balance is unknown \u2014 "
+                "nothing has been read yet.")
+    return KEYS_USAGE_SOURCE + " " + held
+
+
 def render_admin(*, allowed: bool, actor: str = "", accounts=(), log=(),
                  error: str = "", field: str = "", notice: str = "",
-                 values: dict | None = None) -> str:
+                 values: dict | None = None, usage: dict | None = None) -> str:
     """The console in its two states: the admin's page, or the refusal.
 
-    The accounts table is the console's list (A6's later cards add the key's
-    label and spend); the form is this card's one action. A page-level error
-    sits in its own slot; a field error keeps the ARIA pair on its input. No
-    JavaScript and no third-party request, like every other surface here.
+    The accounts table is the console's list: the address, the machine, the
+    confirmation state, the key's label and first characters (ODL-963), the
+    credit that key has used from the provider's snapshot, and the console that
+    holds it. `usage` is `read_keys_usage()`'s shape; the default is the
+    missing-file state, so a render without the file says `unknown`, never 0.
+    A page-level error sits in its own slot; a field error keeps the ARIA pair
+    on its input. No JavaScript and no third-party request, like every other
+    surface here.
     """
     values = values or {}
+    usage = usage or {"fresh": False, "fetched_at": None, "last_read": None,
+                      "org": None, "keys": {}}
     body = page("admin.html", TITLE=html.escape(
         ADMIN_TITLES["allowed" if allowed else "forbidden"]), ROBOTS="noindex")
     body = ADMIN_BLOCK_RE.sub(
@@ -1838,10 +1996,16 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(), log=(),
     rows = []
     for row in accounts:
         state = "confirmed" if row["email_verified_at"] else "waiting to confirm"
+        prefix = _row_field(row, "key_prefix")
         rows.append(
-            "<tr><td>%s</td><td>%s</td><td>%s</td></tr>"
+            "<tr><td>%s</td><td><span style=\"white-space:nowrap\">%s</span></td>"
+            "<td>%s</td><td>%s</td><td>%s</td>"
+            "<td><a href=\"%s\" target=\"_blank\" rel=\"noopener\""
+            " aria-label=\"Open the console for %s\">Open</a></td></tr>"
             % (html.escape(row["email"]), html.escape(row["slug"]),
-               html.escape(state)))
+               html.escape(state), _key_cell(row),
+               _credit_cell(prefix, usage), NEAR_CONSOLE_URL,
+               html.escape(row["email"])))
     logged = []
     for entry in log:
         logged.append(
@@ -1865,9 +2029,11 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(), log=(),
     rows_slot = "\x00odile-accounts\x00"
     notice_slot = "\x00odile-notice\x00"
     log_slot = "\x00odile-log\x00"
+    credit_slot = "\x00odile-credit\x00"
     body = body.replace("{{ACCOUNTS}}", rows_slot)
     body = body.replace("{{ADMIN_NOTICE}}", notice_slot)
     body = body.replace("{{ADMIN_LOG}}", log_slot)
+    body = body.replace("{{CREDIT_NOTE}}", credit_slot)
     owner = field if field in ADMIN_FIELDS else ""
     body = body.replace(
         "{{ADMIN_ERROR}}",
@@ -1888,6 +2054,7 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(), log=(),
     # the template only, before any address or account row was inserted.
     body = body.replace(rows_slot, "".join(rows))
     body = body.replace(log_slot, "".join(logged))
+    body = body.replace(credit_slot, _credit_note(usage))
     body = body.replace(
         notice_slot,
         '<div role="status"><p class="ok">%s</p></div>' % notice if notice else "")
@@ -2932,7 +3099,8 @@ class Handler(BaseHTTPRequestHandler):
         con = db()
         try:
             return con.execute(
-                "SELECT id, email, slug, email_verified_at, provision_state"
+                "SELECT id, email, slug, email_verified_at, provision_state,"
+                " key_label, key_prefix"
                 " FROM accounts ORDER BY id").fetchall()
         finally:
             con.close()
@@ -2961,7 +3129,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, render_admin(allowed=False), head=head)
         return self._send(200, render_admin(
             allowed=True, actor=row["email"], accounts=self._admin_rows(),
-            log=self._admin_log_rows()), head=head)
+            log=self._admin_log_rows(), usage=read_keys_usage()), head=head)
 
     def _admin_repoint(self, fields):
         """POST /admin/repoint: rewrite the address, log it, queue both notices.
@@ -2991,7 +3159,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(status, render_admin(
                 allowed=True, actor=row["email"], accounts=self._admin_rows(),
                 log=self._admin_log_rows(), error=message, field=field,
-                values=values))
+                values=values, usage=read_keys_usage()))
 
         current = valid_email(current_raw)
         if not current:
@@ -3061,13 +3229,13 @@ class Handler(BaseHTTPRequestHandler):
         if problems:
             return self._send(500, render_admin(
                 allowed=True, actor=row["email"], accounts=self._admin_rows(),
-                log=self._admin_log_rows(),
+                log=self._admin_log_rows(), usage=read_keys_usage(),
                 notice="The address is changed.",
                 error="%s could not be queued. The account page can send the"
                       " confirmation again." % " and ".join(problems).capitalize()))
         return self._send(200, render_admin(
             allowed=True, actor=row["email"], accounts=self._admin_rows(),
-            log=self._admin_log_rows(),
+            log=self._admin_log_rows(), usage=read_keys_usage(),
             notice="The address is changed. The confirmation goes to %s;"
                    " the notice to %s. The machine is untouched."
                    % (html.escape(new), html.escape(current))))
