@@ -284,3 +284,32 @@ index b56b1c0e9a..f6d04963eb 100644
          if _running_under_gateway_supervisor():
              sys.exit(_host_decision_exit_code(decision))
          sys.exit(0)
+diff --git a/hermes_cli/gateway_runtime_service.py b/hermes_cli/gateway_runtime_service.py
+index 6d2e5c35f5..4759c8fe6b 100644
+--- a/hermes_cli/gateway_runtime_service.py
++++ b/hermes_cli/gateway_runtime_service.py
+@@ -141,8 +141,13 @@ def _systemd(home: Path, deadline: float) -> ExistingService | None:
+             raise RuntimeStartError("service_draining", "draining")
+         if state not in {"inactive", "active", "activating", "reloading", "failed"}:
+             raise RuntimeStartError("service_state_unknown")
+-        if state == "failed":
+-            raise RuntimeStartError("service_failed")
++        # A failed unit is a stopped unit whose last exit systemd recorded: ``start`` clears the
++        # failed state and runs it (measured 2026-11-28 on a throwaway user unit). Refusing it here
++        # made ``hermes gateway ensure`` answer ``service_failed`` — and start nothing — whenever the
++        # previous life was killed on the way out, which is what a drain that wedges leaves behind
++        # (the shutdown watchdog exits 1 at 360 s, so ``systemctl --user stop`` parks the unit in
++        # ``failed``). ADR-008 §4 state ``S`` is exactly that: no serving gateway, a unit installed,
++        # a client that must ask systemd to start it. The identity checks below still bind it.
+         environment = _run([*command, "show-environment"], deadline)
+         if environment.returncode:
+             raise RuntimeStartError("service_identity_unverified", detail=_child_failure(
+@@ -160,7 +165,7 @@ def _systemd(home: Path, deadline: float) -> ExistingService | None:
+                 raise RuntimeStartError(reason) from None
+             raise RuntimeStartError("service_identity_unverified", detail=_unverified_detail(exc)) from None
+         found.append(ExistingService("systemd", tuple([*command, "--no-ask-password", "start", unit]),
+-                                     state != "inactive"))
++                                     state not in {"inactive", "failed"}))
+     if len(found) > 1:
+         raise RuntimeStartError("service_scope_conflict", "conflict")
+     return found[0] if found else None

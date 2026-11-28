@@ -18,6 +18,8 @@ What it asserts:
   permanent exit 78, and the generated unit still installs `RestartForceExitStatus=<75>` and
   `RestartPreventExitStatus=<78>`; the tracked `restart.conf` sets `Restart=on-failure` and leaves
   those two lists to the base unit;
+* a `hermes` client still starts a stopped unit that systemd marked `failed` — ADR-008 §4 state
+  `S`: the probe must answer it with `start`, not with `service_failed`;
 * every path a file under `deploy/hermes-gateway/patches/` touches is a row of ADR-008 §6's
   artifact table.
 
@@ -39,6 +41,11 @@ from pathlib import Path
 PATCH_PATHS = frozenset({
     "hermes_cli/gateway.py",
     "gateway/run_bootstrap.py",
+    # Added by t_542ba140 with §6's row: ADR-008 §4 state S is "unit stopped, no serving
+    # gateway, a client that must start it", and a unit whose last life was killed on the way out
+    # (`systemctl --user stop` during a wedged drain leaves `failed`) is that state. The probe lives
+    # here, so treating `failed` as startable is a row of 0001, not a new artifact.
+    "hermes_cli/gateway_runtime_service.py",
     "gateway/run_shutdown.py",
     "gateway/session_managed_worker.py",
     "gateway/session_kanban.py",
@@ -156,8 +163,9 @@ def check_checkout(checkout: Path, report: Report) -> None:
     cli_gateway = checkout / "hermes_cli" / "gateway.py"
     bootstrap = checkout / "gateway" / "run_bootstrap.py"
     restart = checkout / "gateway" / "restart.py"
+    service_probe = checkout / "hermes_cli" / "gateway_runtime_service.py"
 
-    for path in (cli_gateway, bootstrap, restart):
+    for path in (cli_gateway, bootstrap, restart, service_probe):
         if not path.is_file():
             report.fail("checkout files", f"{path} is missing (a partial checkout?)")
             return
@@ -211,6 +219,25 @@ def check_checkout(checkout: Path, report: Report) -> None:
                  transient == 75 and permanent == 78,
                  f"GATEWAY_SERVICE_RESTART_EXIT_CODE={transient}, "
                  f"GATEWAY_FATAL_CONFIG_EXIT_CODE={permanent}")
+
+    # ADR-008 §4 state S: a stopped unit that systemd marked `failed` (its last life was killed on
+    # the way out, e.g. the 360 s shutdown watchdog) is still the unit a client must start. A probe
+    # that refuses it answers `service_failed` and starts nothing, and the host stays without a
+    # gateway — the state the check exists to catch after an update.
+    probe_tree = ast.parse(service_probe.read_text(encoding="utf-8"), filename=str(service_probe))
+    systemd = _functions(probe_tree).get("_systemd")
+    refuses_failed = systemd is not None and "service_failed" in _strings(systemd)
+    startable = systemd is not None and any(
+        isinstance(node, ast.Compare)
+        and any(isinstance(op, ast.NotIn) for op in node.ops)
+        and any(isinstance(side, ast.Set) and "failed" in _strings(side) for side in node.comparators)
+        for node in ast.walk(systemd)
+    )
+    report.check("cli: a failed unit is started, not refused", startable and not refuses_failed,
+                 "gateway_runtime_service.py::_systemd — failed is startable"
+                 if startable and not refuses_failed else
+                 "service_failed refusal is back" if refuses_failed else
+                 "the running flag no longer treats failed as stopped")
 
 
 def main(argv: list[str] | None = None) -> int:

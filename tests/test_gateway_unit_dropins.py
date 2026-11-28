@@ -27,6 +27,9 @@ public clone and a sibling card's worktree stay green:
   one is never signalled and exits 78, a SIGTERM-ignoring one is SIGKILLed;
 * `SupervisedStartTests` pins the MainPID predicate that tells the unit's process from a worker
   that merely inherited `INVOCATION_ID`;
+* `LockHeldStartPathTests.drive_service_state` runs the real service-probe state table against a
+  fake `systemctl`: a unit systemd marked `failed` (what a stop during a wedged drain leaves) is
+  startable — ADR-008 §4 state `S` — and a `deactivating` one is still refused;
 * `ExitCodeDrillTests` (opt-in, `ODILE_GATEWAY_UNIT_DRILL=1`) runs a throwaway systemd user unit
   per exit code and asserts what systemd does with it: 0 parks, 1 and 75 relaunch, 78 parks.
 
@@ -190,7 +193,8 @@ class PatchArtifactTests(unittest.TestCase):
             checkout = Path(tmp) / "checkout"
             (checkout / "hermes_cli").mkdir(parents=True)
             (checkout / "gateway").mkdir()
-            for rel in ("hermes_cli/gateway.py", "gateway/run_bootstrap.py"):
+            for rel in ("hermes_cli/gateway.py", "gateway/run_bootstrap.py",
+                        "hermes_cli/gateway_runtime_service.py"):
                 shutil.copyfile(CHECKOUT / rel, checkout / rel)
             git = ["git", "-C", str(checkout), "-c", "user.email=t@example.invalid",
                    "-c", "user.name=t"]
@@ -315,8 +319,87 @@ elif mode == "refuse":
            "exit_reason": state.get("exit_reason")}
     if owner.poll() is None:
         owner.kill()
+elif mode == "service_state":
+    # The real state table (`_systemd` + `verify_systemd` + `start_existing_gateway_service`)
+    # against a fake `systemctl`, so `ActiveState=failed` is measured, not asserted in prose.
+    import pathlib
+    import time
+    from hermes_cli import gateway_runtime_service as service
+    home = pathlib.Path(os.environ["HERMES_HOME"])
+    account = pathlib.Path(os.environ["HOME"])
+    # A temp HOME is not the account home, so the unit is named with this home's suffix — the
+    # same name the probe asks systemd about.
+    suffix = service.service_suffix(home)
+    unit = f"hermes-gateway{'-' + suffix if suffix else ''}.service"
+    unit_dir = account / ".config" / "systemd" / "user"
+    unit_dir.mkdir(parents=True, exist_ok=True)
+    (unit_dir / unit).write_text("[Service]\n", encoding="utf-8")
+    bin_dir = account / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "systemctl"
+    fake.write_text(pathlib.Path(os.environ["FAKE_SYSTEMCTL_SRC"]).read_text(encoding="utf-8"),
+                    encoding="utf-8")
+    fake.chmod(0o755)
+    os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ["PATH"]
+    log = account / "systemctl.log"
+    os.environ["FAKE_SYSTEMCTL_LOG"] = str(log)
+    out = {"unit": unit}
+    try:
+        found = service._systemd(home, time.monotonic() + 30)
+        out.update(backend=found.backend, start_argv=list(found.start_argv),
+                   running=found.running)
+        service.start_existing_gateway_service(found, deadline=time.monotonic() + 30)
+    except service.RuntimeStartError as exc:
+        out["error"] = exc.reason
+    out["calls"] = log.read_text(encoding="utf-8").splitlines() if log.is_file() else []
 print(json.dumps(out))
 '''
+
+
+# A `systemctl` stand-in for the state-table probe: it answers one `show` from `FAKE_SHOW`, an
+# empty `show-environment`, and logs every call. The system scope has no unit (LoadState=not-found),
+# which is what `_systemd` reads as "nothing installed there".
+FAKE_SYSTEMCTL = r'''#!/usr/bin/python3
+import os, sys
+args = sys.argv[1:]
+with open(os.environ["FAKE_SYSTEMCTL_LOG"], "a", encoding="utf-8") as handle:
+    handle.write(" ".join(args) + "\n")
+user = "--user" in args
+if "show-environment" in args:
+    # A real user manager's environment carries the account's HOME; the probe reads the service
+    # home from here when the unit sets no HERMES_HOME of its own.
+    if user:
+        print("HOME=" + os.environ["HOME"])
+    sys.exit(0)
+if "show" in args:
+    print(os.environ["FAKE_SHOW"] if user else "LoadState=not-found")
+    sys.exit(0)
+sys.exit(0)
+'''
+
+
+def show_props(state: str) -> str:
+    """`systemctl show --all`'s shape for this home's unit in one ActiveState."""
+    return "\n".join([
+        "LoadState=loaded",
+        f"ActiveState={state}",
+        f"SubState={state}",
+        "UnitFileState=enabled",
+        "User=",
+        "DynamicUser=no",
+        "ExecStart={ path=/usr/local/bin/hermes ; argv[]=/usr/local/bin/hermes gateway run ; "
+        "ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }",
+        "Environment=",
+        "EnvironmentFiles=",
+        "PassEnvironment=",
+        "UnsetEnvironment=",
+        "PAMName=",
+        "RootDirectory=",
+        "RootImage=",
+        "ExecStartPre=",
+        "ExecCondition=",
+        "DropInPaths=",
+    ])
 
 
 @unittest.skipUnless(checkout_carries_patch(), "needs a Hermes checkout carrying the patch")
@@ -370,6 +453,48 @@ class LockHeldStartPathTests(unittest.TestCase):
         self.assertTrue(out["fallback"], "the first-millisecond parent answer is missing")
         self.assertFalse(out["no_systemd_parent"])
         self.assertFalse(out["no_invocation"], "a bare shell read as supervised")
+
+    def drive_service_state(self, state: str) -> dict:
+        """Run the real `_systemd` state table against a fake `systemctl` in its own HOME."""
+        account = tempfile.mkdtemp(prefix=f"odile-unit-state-{state}-")
+        self.addCleanup(shutil.rmtree, account, True)
+        home = Path(account) / ".hermes"
+        home.mkdir()
+        fake = Path(account) / "fake-systemctl"
+        fake.write_text(FAKE_SYSTEMCTL, encoding="utf-8")
+        fake.chmod(0o755)
+        env = clean_env(
+            HOME=account,
+            HERMES_HOME=str(home),
+            HERMES_CHECKOUT=str(CHECKOUT),
+            HERMES_DISABLE_LAZY_INSTALLS="1",
+            FAKE_SYSTEMCTL_SRC=str(fake),
+            FAKE_SHOW=show_props(state),
+        )
+        done = subprocess.run(
+            [sys.executable, "-c", DRIVER, "service_state"],
+            capture_output=True, text=True, timeout=120, env=env,
+        )
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        return json.loads(done.stdout.strip().splitlines()[-1])
+
+    def test_a_failed_unit_is_started_not_refused(self) -> None:
+        """ADR-008 §4 state S: `systemctl --user stop` can leave `failed` (the drain watchdog's
+        exit 1). The client must ask systemd to start that unit, not answer `service_failed`."""
+        out = self.drive_service_state("failed")
+        self.assertNotIn("error", out, out)
+        self.assertFalse(out["running"], "a failed unit was reported as serving")
+        self.assertEqual(["--user", "--no-ask-password", "start", out["unit"]],
+                         out["start_argv"][-4:])
+        self.assertTrue(
+            any(call.endswith(f"--no-ask-password start {out['unit']}") for call in out["calls"]),
+            out["calls"],
+        )
+
+    def test_a_draining_unit_is_still_refused(self) -> None:
+        out = self.drive_service_state("deactivating")
+        self.assertEqual("service_draining", out.get("error"), out)
+        self.assertEqual([], [call for call in out["calls"] if " start " in call], out["calls"])
 
 
 @unittest.skipUnless(os.environ.get("ODILE_GATEWAY_UNIT_DRILL") == "1",
