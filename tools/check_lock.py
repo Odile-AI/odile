@@ -100,6 +100,24 @@ The queue orders cooperating gate callers on one trusted host. A process that
 takes the `flock` directly, or a hostile uid that deletes a live ticket, can
 still barge; the ticket layer can only reorder attempts, never overlap them,
 because the flock remains the sole exclusion primitive.
+
+**The suite's scratch is on the volume, one directory per run.** `/tmp` on the
+HQ box is a 7.6 GB tmpfs, so a suite that leaves restic packs, sqlite
+databases and pytest roots there is writing host memory, not disk — and a
+sibling suite's scratch can empty it mid-run. Measured 2026-11-28: two full
+`make check` runs reddened on a tree that was green in the same worktree at the
+same head, with `write /tmp/restic-temp-pack-…: no space left on device` and
+562 × `sqlite3.OperationalError: database or disk is full`, while a
+concurrent pytest root held 3.4 GB of `/tmp`; the same suite with
+`TMPDIR`/`TMP`/`TEMP` on `/var/tmp` ran 2,998 tests green. Every wrapped
+command therefore gets one directory per run — `odile-gate-…` under
+`ODILE_GATE_TMP`, else an inherited `TMPDIR` *when it is not a tmpfs*, else
+`/var/tmp` — exported as `TMPDIR`, `TMP` and `TEMP`, printed, and removed when
+the suite exits. A nested wrapper inherits the enclosing run's directory, and
+the Makefile takes it from `ODILE_GATE_TMPDIR` so a sub-make cannot replace it
+with the bare root. The root is a directory on a real filesystem, never the
+lock's own directory: on this host `/var/lock` is a tmpfs too, and the scratch
+is one tree per run, not a file two uids share.
 """
 
 import argparse
@@ -108,13 +126,25 @@ import errno
 import fcntl
 import json
 import os
+import shutil
 import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 
 DEFAULT_LOCK = "/var/lock/odile-check.lock"
+# The run scratch's parent: the root filesystem on the HQ box (/var/tmp, 72 GB
+# free measured 2026-11-28), never /tmp — a 7.6 GB tmpfs, which is host memory.
+DEFAULT_GATE_TMP = "/var/tmp"
+#: The documented way to move the scratch to another volume.
+GATE_TMP_ENV = "ODILE_GATE_TMP"
+#: The run's own directory, exported for a nested `make`: its `TMPDIR`
+#: assignment reads this first, so a sub-make keeps the enclosing run's scratch.
+GATE_TMPDIR_ENV = "ODILE_GATE_TMPDIR"
+#: The variables `tempfile`, `mktemp -d` and restic each read for "scratch".
+TMP_VARS = ("TMPDIR", "TMP", "TEMP")
 # One full suite at p90: shared-lock holds p50 744.7 s, p90 876.0 s, max
 # 2,014.6 s (84 holds, 2026-11-25T05:13Z..2026-11-26T00:14Z). A waiter at 900 s
 # has outlived 90% of the suites it could be waiting for.
@@ -138,6 +168,98 @@ def queue_dir(path: str) -> str:
 
 def ticket_name(number: int) -> str:
     return f"{number:0{TICKET_DIGITS}d}"
+
+
+def mount_type(path: str) -> str | None:
+    """The filesystem type mounted at `path`, from `/proc/mounts`.
+
+    The longest matching mount point wins, as the kernel resolves it, so a
+    tmpfs mounted *inside* a volume is named as a tmpfs and a directory on the
+    volume is not. `/proc/mounts` escapes a space as `\\040`; nothing else in a
+    mount point needs decoding here. Returns None when the table cannot be read
+    (a non-Linux host), which the caller treats as "not known to be a tmpfs".
+    """
+    target = os.path.realpath(path)
+    best: tuple[int, str] | None = None
+    try:
+        with open("/proc/mounts", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                fields = line.split()
+                if len(fields) < 3:
+                    continue
+                where = fields[1].replace("\\040", " ")
+                if target != where and not target.startswith(where.rstrip("/") + "/"):
+                    continue
+                if best is None or len(where) > best[0]:
+                    best = (len(where), fields[2])
+    except OSError:
+        return None
+    return best[1] if best else None
+
+
+def on_tmpfs(path: str) -> bool:
+    """True when `path` is RAM: a tmpfs (or the older ramfs) mount."""
+    return mount_type(path) in ("tmpfs", "ramfs")
+
+
+def gate_tmp_root(env: dict[str, str]) -> str:
+    """Where this run's scratch is made: a real filesystem, not a tmpfs.
+
+    `ODILE_GATE_TMP` names the root outright — the Makefile forwards it as
+    `TMPDIR` for the recipes this wrapper does not run, and the variable is the
+    one knob an operator needs. Otherwise an inherited `TMPDIR` is honoured
+    only when it names a directory on a real filesystem; `/tmp` on this host is
+    a 7.6 GB tmpfs, and a suite that kept its restic packs, sqlite databases and
+    pytest roots there filled host memory until two gate runs reddened on a
+    green tree (2026-11-28). The default is `/var/tmp`, the tree's convention
+    for one-shot roots.
+    """
+    named = env.get(GATE_TMP_ENV)
+    if named:
+        return named
+    inherited = env.get("TMPDIR")
+    if inherited and os.path.isdir(inherited) and not on_tmpfs(inherited):
+        return inherited
+    return DEFAULT_GATE_TMP
+
+
+def gate_scratch(env: dict[str, str]) -> str | None:
+    """Create this run's scratch directory and export it as the temp variables.
+
+    One directory per run (`odile-gate-…`), under `gate_tmp_root`, so a suite's
+    leftovers are attributable and `run()` can remove them when the child
+    exits. It is exported as `TMPDIR`, `TMP`, `TEMP` and `ODILE_GATE_TMPDIR`
+    (the last one for the Makefile, whose every recipe re-assigns `TMPDIR`).
+    The path is printed because it is the evidence a red or green run needs:
+    which volume the suite wrote to, and how much room it read there.
+
+    Returns None — leaving the inherited variables alone and naming the error on
+    stderr — when the root cannot hold a directory. A gate that will not start
+    is worse than a gate whose scratch fell back to the caller's choice.
+    """
+    root = gate_tmp_root(env)
+    try:
+        path = tempfile.mkdtemp(prefix="odile-gate-", dir=root)
+    except OSError as exc:
+        print(f"make check: gate scratch unavailable under {root}: {exc}; "
+              f"TMPDIR stays {env.get('TMPDIR') or 'unset'}", file=sys.stderr)
+        return None
+    for name in TMP_VARS:
+        env[name] = path
+    env[GATE_TMPDIR_ENV] = path
+    kind = mount_type(path) or "an unknown filesystem"
+    try:
+        free = shutil.disk_usage(path).free
+        room = f"{free / 2 ** 30:.1f} GiB free"
+    except OSError:
+        room = "free space unreadable"
+    print(f"make check: gate scratch {path} on {kind} ({room}); TMPDIR, TMP and TEMP "
+          "point here and the directory is removed when the suite exits", flush=True)
+    if kind in ("tmpfs", "ramfs"):
+        print(f"make check: {root} is {kind} — the suite's scratch is host memory, not "
+              "the volume; set ODILE_GATE_TMP to a directory on a real filesystem",
+              file=sys.stderr)
+    return path
 
 
 def kernel_holder(path: str) -> tuple[bool, int | None]:
@@ -660,6 +782,10 @@ def run(argv: list[str], wait: int, held: str | None = None,
     # "stopped": one row, its ticket removed, rc 69) instead of killing the
     # process with no trace — systemd reports a SIGTERM death as success, so
     # nothing else would ever say the gate never started (t_3f1fddc2).
+    # The run scratch is created after the lock is taken, by the outermost
+    # wrapper only: a nested one inherits TMPDIR/TMP/TEMP from the enclosing run
+    # (they are in `os.environ` by then), and only the owner removes the tree.
+    scratch: str | None = None
     state = {"signal": 0}
 
     def forward(signum: int, _frame: object) -> None:
@@ -676,6 +802,7 @@ def run(argv: list[str], wait: int, held: str | None = None,
                 # cap expired, or a signal stopped the caller while it queued.
                 return CALLER_GONE_EXIT if outcome == "caller-gone" else CAP_EXIT
             env[HELD_ENV] = os.path.abspath(held)
+            scratch = gate_scratch(env)
             started = time.monotonic()
         else:
             fd = None
@@ -714,6 +841,14 @@ def run(argv: list[str], wait: int, held: str | None = None,
                 "exit": proc.returncode if proc is not None else None,
                 "caller_gone": caller_gone,
             })
+            if scratch is not None:
+                # The suite has exited (or been stopped); its leftovers go with
+                # it so a series of runs cannot fill the volume one abandoned
+                # restic pack at a time. A wrapper killed by SIGKILL leaves the
+                # tree behind, and its name starts with `odile-gate-` for the
+                # disk-care sweeper. The tree is this run's own: the outermost
+                # wrapper made it with mkdtemp, so the path is never a caller's.
+                shutil.rmtree(scratch, ignore_errors=True)
     finally:
         for sig, old in previous.items():
             signal.signal(sig, old)

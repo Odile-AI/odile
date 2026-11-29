@@ -23,6 +23,14 @@ the lock until the suite it started exits. The holder's *name* comes from
 `/proc/locks`, never from a lock file that may still hold the previous
 holder's stamp: both a raw `flock(1)` holder and a read-only other-uid holder
 write nothing, and the tests below cover each over a stale stamp.
+
+`GateScratchTest` pins the run scratch. `/tmp` on the HQ box is a 7.6 GB
+tmpfs, and a full suite wrote restic packs, sqlite databases and pytest roots
+there until a sibling suite's scratch filled it and two gate runs went red on a
+green tree (2026-11-28). The gate therefore creates one directory per run under
+a root on a real filesystem, exports it as `TMPDIR`/`TMP`/`TEMP`, prints it,
+and removes it; a `TMPDIR` that names a tmpfs is ignored, because a tmpfs is
+host memory, not the volume the suite needs.
 """
 
 from __future__ import annotations
@@ -49,6 +57,29 @@ NOBODY = 65534
 WAIT_LINE = "waiting for another make check (pid "
 CAP_EXIT = 69
 CALLER_GONE_EXIT = 75
+# Every helper run below starts from a clean slate: the gate's own variables
+# (a nested run inherits the enclosing lock, scratch and event log) and the
+# three temp variables, so a test's `tempfile` use is the helper's own choice,
+# not the outer gate's.
+SCRUB = ("ODILE_CHECK_LOCK", "ODILE_GATE_EVENT_LOG", "ODILE_GATE_PARENT_PID",
+         "ODILE_GATE_TMP", "ODILE_GATE_TMPDIR", "TMPDIR", "TMP", "TEMP")
+DEFAULT_GATE_TMP = "/var/tmp"
+
+# A suite's own witness: where Python's temp files land, and the three
+# variables a non-Python child (`mktemp -d`, restic) would read. `mkstemp`
+# follows `tempfile.gettempdir()`, the same path the gate must keep off a
+# tmpfs. The size argument lets the test ask for more than a tiny mount holds.
+GATE_PROBE = (
+    "import json, os, sys, tempfile\n"
+    "handle, path = tempfile.mkstemp(prefix='odile-probe-')\n"
+    "os.close(handle)\n"
+    "with open(path, 'wb') as blob:\n"
+    "    blob.write(b'x' * int(sys.argv[1]))\n"
+    "print(json.dumps({'gettempdir': tempfile.gettempdir(),\n"
+    "                  'probe': path,\n"
+    "                  'env': {k: os.environ.get(k)\n"
+    "                          for k in ('TMPDIR', 'TMP', 'TEMP', 'ODILE_GATE_TMPDIR')}}))\n"
+)
 
 # The holder's command: prove the lock is held (a marker the waiter cannot
 # mistake for anything else), then keep it a moment so the waiter must queue.
@@ -102,8 +133,11 @@ class TwoUidLockTest(unittest.TestCase):
 
     def env(self, extra: dict[str, str] | None = None) -> dict[str, str]:
         env = {key: value for key, value in os.environ.items()
-               if key not in ("ODILE_CHECK_LOCK", "ODILE_GATE_EVENT_LOG", "ODILE_GATE_PARENT_PID")}
+               if key not in SCRUB}
         env["HOME"] = str(self.tmp)
+        # The helper's run scratch lands in this test's own root, which
+        # tearDown removes: a wrapper killed by SIGKILL cannot remove it.
+        env["ODILE_GATE_TMP"] = str(self.tmp)
         if extra:
             env.update(extra)
         return env
@@ -223,8 +257,11 @@ class LockContractTest(unittest.TestCase):
 
     def env(self, extra: dict[str, str] | None = None) -> dict[str, str]:
         env = {key: value for key, value in os.environ.items()
-               if key not in ("ODILE_CHECK_LOCK", "ODILE_GATE_EVENT_LOG", "ODILE_GATE_PARENT_PID")}
+               if key not in SCRUB}
         env["HOME"] = str(self.tmp)
+        # The helper's run scratch lands in this test's own root, which
+        # tearDown removes: a wrapper killed by SIGKILL cannot remove it.
+        env["ODILE_GATE_TMP"] = str(self.tmp)
         if extra:
             env.update(extra)
         return env
@@ -279,8 +316,11 @@ class QueueInstrumentTest(unittest.TestCase):
 
     def env(self) -> dict[str, str]:
         env = {key: value for key, value in os.environ.items()
-               if key not in ("ODILE_CHECK_LOCK", "ODILE_GATE_EVENT_LOG", "ODILE_GATE_PARENT_PID")}
+               if key not in SCRUB}
         env["HOME"] = str(self.tmp)
+        # The helper's run scratch lands in this test's own root, which
+        # tearDown removes: a wrapper killed by SIGKILL cannot remove it.
+        env["ODILE_GATE_TMP"] = str(self.tmp)
         return env
 
     def command(self, marker: Path, *, wait: int = 30,
@@ -394,8 +434,11 @@ class TicketQueueTest(unittest.TestCase):
 
     def env(self) -> dict[str, str]:
         env = {key: value for key, value in os.environ.items()
-               if key not in ("ODILE_CHECK_LOCK", "ODILE_GATE_EVENT_LOG", "ODILE_GATE_PARENT_PID")}
+               if key not in SCRUB}
         env["HOME"] = str(self.tmp)
+        # The helper's run scratch lands in this test's own root, which
+        # tearDown removes: a wrapper killed by SIGKILL cannot remove it.
+        env["ODILE_GATE_TMP"] = str(self.tmp)
         return env
 
     def command(self, label: str, *, wait: int = 60,
@@ -629,6 +672,149 @@ class TicketQueueTest(unittest.TestCase):
                          "the Makefile cap and check_lock.py's default have drifted")
         self.assertLess(int(wanted.group(1)), 3600,
                         "the cap is back above the old one-hour wait")
+
+
+class GateScratchTest(unittest.TestCase):
+    """The gate's scratch: one real-filesystem directory per run.
+
+    `/tmp` is a 7.6 GB tmpfs on the HQ box, so a suite that writes restic
+    packs, sqlite databases or pytest roots there is filling RAM, and a
+    sibling's scratch can empty it mid-run: two `make check` runs reddened on a
+    green tree on 2026-11-28, every error `database or disk is full` or a
+    restic `no space left on device`. The helper now creates one directory per
+    run under a root on the volume, exports it as `TMPDIR`/`TMP`/`TEMP`, prints
+    it, and removes it; a `TMPDIR` that names a tmpfs is ignored.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="odile-gate-scratch-", dir="/var/tmp"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.lock = self.tmp / "lock"
+        self.root = self.tmp / "gate-root"
+        self.root.mkdir()
+
+    def env(self, extra: dict[str, str] | None = None) -> dict[str, str]:
+        env = {key: value for key, value in os.environ.items() if key not in SCRUB}
+        env["HOME"] = str(self.tmp)
+        if extra:
+            env.update(extra)
+        return env
+
+    def command(self, argv: list[str]) -> list[str]:
+        return [PYTHON, str(HELPER), "--lock", str(self.lock),
+                "--wait", "30", "--"] + argv
+
+    def probe(self, *, size: int = 1024,
+              extra_env: dict[str, str] | None = None) -> tuple[subprocess.CompletedProcess, dict]:
+        result = subprocess.run(
+            self.command([PYTHON, "-c", GATE_PROBE, str(size)]),
+            capture_output=True, text=True, timeout=120, env=self.env(extra_env))
+        records = [json.loads(line) for line in result.stdout.splitlines()
+                   if line.startswith("{")]
+        self.assertEqual(len(records), 1,
+                         f"the suite printed no single temp-dir line: {result.stdout!r}\n{result.stderr}")
+        return result, records[0]
+
+    def test_the_suite_writes_its_temp_files_on_the_gate_root(self) -> None:
+        result, record = self.probe(extra_env={"ODILE_GATE_TMP": str(self.root)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        scratch = Path(record["gettempdir"])
+        self.assertEqual(scratch.parent, self.root,
+                         f"the run scratch is not one directory under ODILE_GATE_TMP: {scratch}")
+        self.assertEqual(record["env"],
+                         {"TMPDIR": str(scratch), "TMP": str(scratch),
+                          "TEMP": str(scratch), "ODILE_GATE_TMPDIR": str(scratch)},
+                         "the suite did not see all four scratch variables")
+        self.assertEqual(Path(record["probe"]).parent, scratch)
+        self.assertFalse(scratch.is_relative_to("/tmp"),
+                         f"the gate's scratch is back on the tmpfs: {scratch}")
+        self.assertIn(f"gate scratch {scratch}", result.stdout,
+                      "the run did not name its scratch on stdout")
+
+    def test_the_run_scratch_is_removed_when_the_suite_exits(self) -> None:
+        result, record = self.probe(extra_env={"ODILE_GATE_TMP": str(self.root)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        scratch = Path(record["gettempdir"])
+        self.assertTrue(scratch.name.startswith("odile-gate-"),
+                        f"the run scratch is not recognisable: {scratch}")
+        self.assertFalse(scratch.exists(), "the gate left its run scratch behind")
+        self.assertEqual(list(self.root.iterdir()), [],
+                         "the gate root is not empty after the suite exited")
+
+    def test_a_tmpdir_on_disk_is_used_as_the_parent(self) -> None:
+        # The Makefile exports TMPDIR for the recipes check_lock does not wrap;
+        # the helper narrows whatever it inherits to one directory per run.
+        result, record = self.probe(extra_env={"TMPDIR": str(self.root)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(Path(record["gettempdir"]).parent, self.root)
+
+    def test_a_nested_wrapper_keeps_the_outer_runs_scratch(self) -> None:
+        inner = self.command([PYTHON, "-c", GATE_PROBE, "16"])
+        result = subprocess.run(self.command(inner), capture_output=True, text=True,
+                                timeout=120, env=self.env({"ODILE_GATE_TMP": str(self.root)}))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        match = re.search(r"^make check: gate scratch (\S+) ", result.stdout, re.MULTILINE)
+        self.assertIsNotNone(match, f"the outer wrapper named no scratch: {result.stdout!r}")
+        assert match is not None
+        records = [json.loads(line) for line in result.stdout.splitlines()
+                   if line.startswith("{")]
+        self.assertEqual(len(records), 1, result.stdout)
+        self.assertEqual(records[0]["gettempdir"], match.group(1),
+                         "the nested wrapper built a second scratch instead of reusing the run's")
+        self.assertFalse(Path(match.group(1)).exists(),
+                         "the run scratch survived the outer wrapper")
+
+    @unittest.skipUnless(os.geteuid() == 0, "mounting a tmpfs needs root")
+    def test_a_tmpfs_tmpdir_does_not_red_the_suite(self) -> None:
+        """The incident in miniature: TMPDIR on a 1 MB tmpfs, a suite needing 4 MB."""
+        tiny = self.tmp / "tiny"
+        tiny.mkdir()
+        try:
+            mounted = subprocess.run(
+                ["mount", "-t", "tmpfs", "-o", "size=1m", "tmpfs", str(tiny)],
+                capture_output=True, text=True, timeout=60)
+        except FileNotFoundError:
+            self.skipTest("mount(8) is not installed")
+        if mounted.returncode != 0:
+            self.skipTest(f"cannot mount a tmpfs here: {mounted.stderr.strip()}")
+        self.addCleanup(subprocess.run, ["umount", str(tiny)],
+                        capture_output=True, timeout=60)
+        result, record = self.probe(
+            size=4 * 1024 * 1024,
+            extra_env={"TMPDIR": str(tiny), "TMP": str(tiny), "TEMP": str(tiny)})
+        self.assertEqual(result.returncode, 0,
+                         "the suite did not survive a tmpfs TMPDIR:\n"
+                         f"{result.stdout}\n{result.stderr}")
+        scratch = Path(record["gettempdir"])
+        self.assertFalse(scratch.is_relative_to(tiny),
+                         f"the gate kept its scratch on the tmpfs: {scratch}")
+
+    def test_the_makefile_exports_the_gate_scratch_to_every_recipe(self) -> None:
+        probe = self.tmp / "probe.mk"
+        probe.write_text(f"include {ROOT / 'Makefile'}\n"
+                         "print-gate-tmp:\n"
+                         "\t@printf '%s\\n' \"$$TMPDIR\"\n", encoding="utf-8")
+        make = shutil.which("make") or "/usr/bin/make"
+
+        def run(extra: dict[str, str] | None, *arguments: str) -> str:
+            result = subprocess.run([make, "-s", "-f", str(probe), "print-gate-tmp",
+                                     *arguments], cwd=str(ROOT), capture_output=True,
+                                    text=True, timeout=60, env=self.env(extra))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result.stdout.strip()
+
+        self.assertEqual(run(None), DEFAULT_GATE_TMP,
+                         "the Makefile leaves a recipe's TMPDIR off the gate's root")
+        self.assertEqual(run({"ODILE_GATE_TMP": str(self.root)}), str(self.root),
+                         "ODILE_GATE_TMP does not move the Makefile's TMPDIR")
+        self.assertEqual(run({"TMPDIR": "/tmp"}), DEFAULT_GATE_TMP,
+                         "an inherited TMPDIR from the environment reached a recipe")
+        run_scratch = self.root / "run"
+        run_scratch.mkdir()
+        self.assertEqual(run({"ODILE_GATE_TMPDIR": str(run_scratch)}), str(run_scratch),
+                         "a sub-make replaced the enclosing run's scratch with the bare root")
+        self.assertEqual(run(None, f"TMPDIR={run_scratch}"), str(run_scratch),
+                         "a command-line TMPDIR no longer wins over the Makefile")
 
 
 class StoppedWhileQueuedTest(unittest.TestCase):

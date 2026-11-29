@@ -125,7 +125,16 @@ legend{margin:0 0 8px;padding:0;font-weight:600;line-height:1.3}
 /* A standalone way-back link is the whole content of its paragraph, so it is
    a 44 px target, not an inline prose link (BRAND.md §Accessibility tokens). */
 p.note a{display:inline-flex;align-items:center;min-height:44px}
-.scroll{overflow-x:auto}
+/* The accounts table asks its own column whether six columns fit at the
+   reader's text size (the container query below), so the wrapper is a query
+   container. It is named, not implicit: `@container tablecol` asks the
+   nearest container *with that name*, so a later wrapper added around the
+   table cannot silently answer for it — without a match the query never
+   fires and the table simply stays a table, which the ≤607 handset block
+   still covers. `container:` does not change the wrapper's width — a block
+   already fills its parent — and the log's wrapper keeps the page column's
+   66ch. */
+.scroll{overflow-x:auto;container:tablecol / inline-size}
 /* The log stays in the page column: at the stage width its Time cell was
    271.67 px for a seven-character token, three times what the token needs
    (Brand gate round 2, nit). The wrapper's 66ch is measured in the table's
@@ -182,12 +191,49 @@ table.accounts td .figure,table.accounts td .when{white-space:nowrap}
    column proportions do not shift by the 9 px; the cell is the table's right
    edge and the text is left-aligned, so the box change moves no pixel. */
 @media (min-width:981px){table.accounts th:last-child{padding-right:0}}
-/* The stacked layout starts at 608 rather than 560: between 561 and 607 the
-   tables' min-width:560 px met a 513-559 px content box, so both wrappers
-   scrolled 1-47 px (8 at 600; t_b3a11451). At 608 the content box is exactly
-   560 px and the table fits without scroll; the page never widened either
-   way. */
+/* The handset stack, and the only stack a browser without container queries
+   can take: below 608 by viewport. The container query below asks the
+   table's own column instead and fires earlier when the reader's text is
+   large (t_036dd607); below 608 the two blocks declare the same thing.
+   The band this block must keep closed: between 561 and 607 the table's
+   min-width:560 px met a 513-559 px content box, so the wrapper scrolled
+   1-47 px (8 at 600; t_b3a11451). At 608 the content box is exactly 560 px
+   and the table fits without scroll, and the page never widened either way. */
 @media (max-width:607px){
+  table.accounts{min-width:0}
+  table.accounts thead{position:absolute;left:-9999px}
+  table.accounts tr{display:block;padding:12px 0;border-bottom:1px solid var(--line-soft)}
+  table.accounts tr:last-child{border-bottom:0}
+  table.accounts td{display:block;padding:0 0 2px;border:0;width:auto}
+  table.accounts td:first-child{font-weight:600}
+  table.accounts td:nth-child(2)::before{content:"Machine · ";color:var(--soft)}
+  table.accounts td:nth-child(3)::before{content:"Address confirmed · ";color:var(--soft)}
+  table.accounts td:nth-child(4)::before{content:"Key · ";color:var(--soft)}
+  table.accounts td:nth-child(5)::before{content:"Credit · ";color:var(--soft)}
+  table.accounts td:nth-child(6)::before{content:"Console · ";color:var(--soft)}
+}
+/* The same stack, asked of the table's own column and answered in rem, so it
+   fires before the wrapper can scroll at 200 % text. One pixel under 35rem,
+   because at a 16 px root 35rem is exactly the 560 px the table fits at a
+   608 px viewport, so the stack starts only when the column is narrower.
+   Two measured reasons for the number:
+   — at a 16 px root the content box is 559 px at 607 and exactly 560 px at
+     608, so this is the same 607 px viewport the handset block above uses,
+     and the certified 16 px layout does not move by a pixel; 35rem is the
+     smallest rem value that keeps the 561-607 band closed.
+   — at a 32 px root 35rem is 1120 px, and the same rule fires earlier. The
+     six columns' min-content there is 856.94 px — the .76rem header labels
+     double while the table body stays 16 px — so the auto layout below 980
+     gave the table that width inside a 513-933 px content box and the
+     wrapper scrolled 297 px at 608, 205 at 700, 145 at 760, 55 at 850, 5 at
+     900 (t_036dd607). 1120 px clears 856.94 px with room to spare that
+     does not depend on the platform's face, so the table stacks before it can
+     scroll; the six-column fixed table returns at 1168, where it was measured
+     clean.
+   A container query's rem follows the page's root font size; a media query's
+   does not, which is why this question is asked of the wrapper (.scroll is
+   the query container, above) rather than of the viewport. */
+@container tablecol (max-width:calc(35rem - 1px)){
   table.accounts{min-width:0}
   table.accounts thead{position:absolute;left:-9999px}
   table.accounts tr{display:block;padding:12px 0;border-bottom:1px solid var(--line-soft)}
@@ -225,6 +271,11 @@ table.log th{text-align:left;font-weight:600;font-size:.76rem;letter-spacing:.05
 table.log td{vertical-align:top;padding:9px 14px 9px 0;border-bottom:1px solid var(--line-soft);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 table.log td:first-child{overflow-wrap:normal}
 table.log tr:last-child td{border-bottom:0}
+/* The log keeps the viewport breakpoint: its wrapper is the page column
+   (66ch), its layout is fixed, and its 560 px minimum fits every column from
+   608 up at any root, so a larger text size does not make it scroll. Stacking
+   it at 200 % text would move a certified desktop state without a scroll to
+   fix (t_036dd607). */
 @media (max-width:607px){
   table.log{min-width:0}
   table.log thead{position:absolute;left:-9999px}

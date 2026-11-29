@@ -94,8 +94,9 @@ class Fixture:
         cache = tools / "__pycache__"
         cache.mkdir()
         (cache / "roadmap_page.cpython-314.pyc").write_bytes(b"\0bytecode")
-        # The roadmap unit reads --backlog /opt/odile/docs/backlog.yaml, and the
-        # plan is HQ-only too; a worktree cannot carry it.
+        # The roadmap unit reads the HQ checkout's docs/backlog.yaml (since
+        # 5446227), and the plan is HQ-only too; a worktree's checkout does not
+        # carry it.
         docs = self.hq / "docs"
         docs.mkdir()
         (docs / "backlog.yaml").write_bytes(BACKLOG_BYTES)
@@ -246,8 +247,8 @@ class InstallTests(FixtureTest):
         self.assertEqual(deployed.read_bytes(), HQ_BYTES)
         self.assertNotEqual(deployed.read_bytes(), WORKTREE_BYTES)
         self.assertIn("installed tools/roadmap_page.py", result.stdout)
-        # The roadmap unit's --backlog is HQ-only too; a worktree cannot carry
-        # it, and a deploy used to delete it with rsync --delete.
+        # The roadmap unit's --backlog is HQ-only too; a worktree's checkout
+        # does not carry it, and a deploy used to delete it with rsync --delete.
         budget = fixture.runtime / "docs" / "backlog.yaml"
         self.assertEqual(budget.read_bytes(), BACKLOG_BYTES)
         self.assertIn("installed docs/backlog.yaml", result.stdout)
