@@ -9,6 +9,27 @@
 
 PYTHON ?= /usr/bin/python3
 SHELLCHECK ?= shellcheck
+
+# The gate's scratch is on the volume, not in /tmp. `/tmp` on the HQ box is a
+# 7.6 GB tmpfs (RAM): a full suite keeps restic packs, sqlite databases and
+# pytest roots there, and a sibling suite's scratch can fill it mid-run —
+# measured 2026-11-28, two `make check` runs red on a green tree at the same
+# head (`write /tmp/restic-temp-pack-…: no space left on device`, then 562 ×
+# `sqlite3.OperationalError: database or disk is full`), while the same suite
+# with TMPDIR/TMP/TEMP on /var/tmp ran 2,998 tests green. Every recipe gets
+# these, so the targets that do not run through tools/check_lock.py
+# (`check-fast`, the linters) are covered too; the wrapped ones are narrowed by
+# check_lock.py to one directory per run, which it exports as
+# ODILE_GATE_TMPDIR — a sub-make must keep that directory, not replace it with
+# the bare root. An inherited TMPDIR (the environment) is overridden here;
+# `make TMPDIR=/big/disk check` on the command line still wins, and
+# ODILE_GATE_TMP moves the root.
+GATE_TMP ?= $(if $(ODILE_GATE_TMP),$(ODILE_GATE_TMP),/var/tmp)
+GATE_SCRATCH := $(if $(ODILE_GATE_TMPDIR),$(ODILE_GATE_TMPDIR),$(GATE_TMP))
+export TMPDIR := $(GATE_SCRATCH)
+export TMP := $(GATE_SCRATCH)
+export TEMP := $(GATE_SCRATCH)
+
 FRESH_DIR ?= $(CURDIR)/.fresh-clone
 DEMO_PORT ?= 8000
 DEMO_STATE ?= $(CURDIR)/demo/local/state
