@@ -9,6 +9,14 @@ serves, and its silence pages Savio.
 **Amended:** 29 November 2026 · `t_64f74e30` · §3.6: drill 1 measured that the third signal
 needs write access to the home's `gateway.lock` inside the unit's sandbox, and added the
 `--self-check` canary so a probe that cannot answer pages instead of going quiet.
+**Amended:** 29 November 2026 · `t_f6910c4e` · §1 I6, §2, §3.5, §5, §6, §9 and §10: the
+300 s stop envelope does not cover the longest scheduled job — measured 3428 s (57 m 8 s),
+`product-lead` job `cfdff9156f39`; the pulse's own maximum is 2587 s (43 m 7 s), not the
+1413 s the follow-up card quoted. A cron occurrence cut by a planned drain is **re-fired for
+the same `scheduled_instant`** by the successor when the job declares
+`resume_after_restart: true` (one completion; cap three attempts); the envelope stays the
+shutdown bound. Implementation
+`t_f98f1f1d` (`0003-cron-resume-after-restart.patch`, `tests/test_cron_resume_after_restart.py`).
 **Answers:** ODL-355 — after a boot or `systemctl --user restart hermes-gateway`,
 which process serves the host gateway; what a `hermes` CLI call does when the unit
 is stopped; and what `ExecStart` must do when the host lock is held by another pid.
@@ -21,23 +29,31 @@ first, then claim) instead of attaching and exiting. `Restart=on-failure` plus t
 base unit's `RestartForceExitStatus=75` and `RestartPreventExitStatus=78` is the
 exit-code contract; the takeover removes the exit that made `Restart=always` write
 135 `Scheduled restart job` rows. PIDFile adoption loses because the adopted pid
-lives outside the unit's cgroup, where the unit's stop cannot reach it.
+lives outside the unit's cgroup, where the unit's stop cannot reach it. A cron
+fire cut by the stop drain is not lost to the envelope: a job that declares
+`resume_after_restart: true` is re-fired for its `scheduled_instant` by the
+successor (one completion; cap three attempts), and the 300 s envelope remains a
+bound on shutdown, not on job length.
 **Related:** `docs/ops/OPERATING.md` § “One gateway — the unit owns it”;
 `docs/ops/evidence/2026-11-25-gateway-unit/README.md`; Hermes checkout
 `edc8a222a8` (`hermes_cli/gateway.py`, `hermes_cli/gateway_runtime.py`,
 `hermes_cli/gateway_runtime_service_identity.py`, `gateway/host_attach.py`,
 `gateway/run_bootstrap.py`, `gateway/run.py`, `gateway/run_shutdown.py`,
 `gateway/status.py`, `gateway/runtime_contract.py`, `gateway/session_kanban.py`,
-`gateway/lifecycle_ledger.py`); cards ODL-355, `t_542ba140`, `t_436574a6`,
-`t_e45873ef`, `t_8b331a57`.
+`gateway/lifecycle_ledger.py`); the follow-up's checkout `7deab5b` plus the
+ODL-355 patches (`cron/jobs.py`, `cron/scheduler.py`,
+`cron/scheduler_authority.py`, `cron/executions.py`); cards ODL-355,
+`t_542ba140`, `t_436574a6`, `t_e45873ef`, `t_8b331a57`, `t_f6910c4e`,
+`t_f98f1f1d`.
 **Decision owner:** Architect. This ADR adds no new provider, network path, trust
 boundary or standing credential: the page is one more check in the existing
 Healthchecks.io project, pinged from HQ through the existing
 `/usr/local/sbin/odile-deadman-ping` helper to the same host (`hc-ping.com`)
 `HQ alive` already reaches, with a ping URL (not a token) at
-`/etc/odile-deadman/gateway.ping`. It strengthens no sentence in
-`docs/CLAIMS.md`: it makes an existing operating rule true on one host. Savio is
-not escalated.
+`/etc/odile-deadman/gateway.ping`. The follow-up's re-fire is a local Hermes
+patch over the existing cron job store; it adds no provider, path or credential.
+It strengthens no sentence in `docs/CLAIMS.md`: it makes an existing operating
+rule true on one host. Savio is not escalated.
 
 ---
 
@@ -71,6 +87,12 @@ The invariant, as sentences that can be falsified:
   one and a console owner are left untouched; a probe that cannot prove absence
   starts nothing; and a loss the timer cannot repair reaches Savio from outside
   HQ.
+- **I6 — the occurrence survives.** A scheduled cron occurrence is either
+  completed inside the stop envelope or, for a job that declares
+  `resume_after_restart: true`, re-fired by the successor for the same
+  `scheduled_instant` (at most three attempts, one completion); the cut attempt
+  delivers nothing and counts no completion. A job that does not declare the
+  flag must fit the envelope or accept a named cut.
 
 I2 is the strong form: it includes the state the previous design left open — the
 unit stopped while a foreign pid serves (drill 2 C3) — and its parked branch
@@ -87,7 +109,10 @@ All commands ran on this host on 2026-11-27; the Hermes checkout is
 `edc8a222a8`. The drill rows are from
 `docs/ops/evidence/2026-11-25-gateway-unit/README.md` and
 `/root/.odile/evidence/ODL-355/drill-2.log`, whose hashes the parent card
-verified.
+verified. The follow-up rows below were measured on the same host on
+2026-11-29T20:10Z against checkout `7deab5b` plus patches `0001`/`0002`, from
+the per-profile `cron/executions.db` stores read read-only (`mode=ro`); the
+pulse rows are the same store §7.13 of the evidence README quotes.
 
 | Fact | Measured | Source |
 |---|---|---|
@@ -102,6 +127,11 @@ verified.
 | `hermes gateway ensure` refuses a unit whose `ExecStart` is not `gateway run` plus only `--quiet` or `--external-supervisor`, and refuses any `ExecStartPre`: `service_identity_unverified`, exit 7, whenever the gateway is not already answering. | drill A (2026-11-25) and `verify_gateway_argv` / `verify_systemd` | drill-2 evidence; identity module |
 | Linger is on (`Linger=yes`), the unit is `enabled`, `WantedBy=default.target`; there is one `hermes-gateway.service` and no profile unit. | `loginctl show-user root -p Linger`; `systemctl --user list-unit-files` | this host |
 | The 03:41:00–04:02:13 storm: 135 `Scheduled restart job` rows, each naming PID 2259; the pulse run was recorded `interrupted` at 04:08:18. | parent evidence dossier | `docs/ops/evidence/2026-11-25-gateway-unit/README.md` |
+| The longest scheduled job is **not** the CoS pulse: `product-lead` job `cfdff9156f39` (`Odile product review`, `0 5 * * 1`) spent **3428 s (57 m 8 s)** in one completed execution (2026-11-17T21:22:43→22:19:51, execution `72dac106dc…`). The CoS pulse's own maximum is **2587 s (43 m 7 s)** (2026-11-28T12:00:14→12:43:21, execution `97bc615bb5…`); the follow-up card's 23 m 33 s is the 2026-11-29 catch-up (`9224f03121…`), not the maximum. The product pulse reached 2901 s, the growth post cycle 2142 s, the finance memo 1556 s. | `sqlite3 -readonly <profile>/cron/executions.db "select … order by (julianday(finished_at)-julianday(started_at)) desc"` | all profiles, 2026-11-29T20:10Z |
+| The 300 s stop drain is the chat budget; `cron_drain_timeout` is a **floor clamped under the shutdown-watchdog leash**: `resolve_cron_drain_budget` returns `max(restart_drain_timeout, min(cron_drain_timeout, leash − elapsed − 10 s))`, and `leash = restart_drain_timeout + 60`. At `restart_drain_timeout=300` a `cron_drain_timeout` above ~50 s has no effect; the host leaves it at its 30 s default and the measured hand-out window is 290.1 s. Raising the cron budget requires raising the chat drain and `TimeoutStopSec=420` with it. | `gateway/restart.py::resolve_cron_drain_budget`, `gateway/shutdown_watchdog.py::resolve_shutdown_watchdog_delay`; unit `TimeoutStopUSec=7min` | this host |
+| `restart_after_turn_timeout` (default 1800 s) waits for in-flight cron only on the **in-band** `/restart`/SIGUSR1 path; a `systemctl --user restart` is a SIGTERM stop and goes straight to the 300 s drain (15:05:56 `Stopping` → 15:11:04 hard drain). | `gateway/restart.py`; `run_shutdown.py`; journal 2026-11-29T15:05–15:12 | this host, evidence §7.13 |
+| A cron turn is hosted by the gateway's session authority (`cron/scheduler_authority.py::run_canonical_job` → `cron.submit`), so no external worker outlives a gateway stop with its turn intact: the 15:00 pulse's worker lost the admission at 15:10:49 (`Cron execution unverified; … Gateway disconnected`), and the successor recorded the orphan `failed/interrupted` at 15:12:23. | journal 2026-11-29T15:10:49; `426892be1b…` row; §7.13 | this host |
+| A job's `resume_after_restart` re-fire is claimed by the successor's normal due scan, not a new supervisor: the job's fire claim fences the cut attempt (the successor cannot claim until the cut mark clears it; a killed worker's 300 s claim TTL is the bound), and the re-fire's execution carries the cut occurrence's `scheduled_instant`. | `cron/jobs.py::mark_job_run`, `claim_job_for_fire`, `fire_claim_fence`; builder drill `t_f98f1f1d` | checkout `7deab5b` + patches |
 
 Two consequences drive the decision. First, **exit 75 is the loop**: the
 supervised attach path returns 75, and the unit's own `RestartForceExitStatus=75`
@@ -109,6 +139,14 @@ turns that into a restart every `RestartSec`, whatever `Restart=` says. Second,
 **the unit's command may not change**: every wrapper, `--replace`, or
 `ExecStartPre` that would let the unit adopt or retire a stray makes the CLI's
 own identity check refuse the unit, so the CLI cannot start it at all.
+
+A third consequence drives the follow-up: **the envelope cannot track the
+longest job.** The measured 3428 s is 11.4× the 300 s drain; covering it with
+`restart_drain_timeout` would make a systemd restart or takeover up to an hour,
+grow the shutdown-watchdog leash and `TimeoutStopSec` with it, and leave a
+wedged unit unkillable for that hour. The 300 s envelope is a bound on shutdown
+latency; durability has to come from the occurrence, not from a longer wait
+(§3.5, I6).
 
 ## 3. The decision
 
@@ -270,10 +308,39 @@ stop drain is `draining` with no reason and is not.
   not left owned. The board sweep books the run (`stale_lock=… [managed worker
   lost: …]`), returns the card to ready — or to review when the run carried
   `retry_status: review` — and resets `consecutive_failures`. No human step.
-- **A cron session** inside the envelope completes. One cut off by the drain
-  timeout is marked `interrupted` by the escalation, so the envelope must cover
-  the longest scheduled job; the check is the before/after `hermes cron history`
-  line.
+- **A cron session** inside the envelope completes. One cut off by the hard drain
+  is marked `failed`/`interrupted` by the escalation, and the successor
+  **re-fires the cut occurrence** when the job declares
+  `resume_after_restart: true` (one completion; at most three attempts): the
+  re-fire carries the cut occurrence's `scheduled_instant`, the cut attempt
+  counts no completion, and the job's output is delivered exactly once (the cut
+  attempt's `delivery_outcome` is not `delivered` or `queued`; a queued send
+  suppresses the re-fire — the patch reads the job's `last_delivery_queued` at
+  the failed mark). The envelope stays the 300 s shutdown bound — it does **not**
+  grow to the longest job. A job without the flag must fit the envelope or
+  accept a named cut. The check is the before/after
+  `hermes -p <profile> cron history <job>` lines: the cut row plus a
+  `completed` row carrying the same `scheduled_instant`, and the cut row's
+  `delivery_outcome` not `delivered`/`queued`. The trigger is the job's flag and
+  a failed `mark_job_run`, not the stop's cause: a crash takes the same path,
+  deliberately, because the job declared its side effects idempotent.
+- **The cron contract is I6, not an envelope.** The follow-up's measurement
+  (`t_f6910c4e`, §2) found the longest scheduled job at 3428 s (57 m 8 s) and
+  the CoS pulse's max at 2587 s (43 m 7 s). A drain that covered 3428 s would
+  make every systemd restart or takeover wait up to an hour, grow the
+  shutdown-watchdog leash and `TimeoutStopSec` with it, and leave a wedged unit
+  unkillable for that hour; `cron_drain_timeout` is clamped under that leash, so
+  raising it alone has no effect past ~50 s. The re-fire is the smaller contract:
+  it holds for a job of any length, keeps the 300 s stop, and is checked by a
+  pair of ledger rows rather than by a stopwatch. It is opt-in because a re-fire
+  repeats the job's side effects; a job whose side effects are local or
+  idempotent declares it, a post or a charge does not. The cap is three
+  `resume_attempts` per occurrence, so a restart storm cannot multiply a
+  20-minute job; after the cap the natural next slot runs and the job records
+  `resume_exhausted`. A successor does not need a new hook: the cut mark puts
+  `next_run_at` back to the consumed occurrence and the ordinary due scan fires
+  it, with the existing fire claim fencing the cut worker's release (a killed
+  worker's 300 s claim TTL is the bound).
 - **The lifecycle ledger** is the forensic proof: the single graceful-exit funnel
   calls `mark_exited` — `gateway/run.py::_exit_after_graceful_shutdown` →
   `_mark_exited` → `gateway/lifecycle_ledger.py`, and the two watchdog exits
@@ -473,6 +540,9 @@ refuses by the same fail-closed rule.
 | A user timer (`systemctl --user`) instead of a system timer | the same user manager whose unit parked — the check must outlive the manager, not share its failure domain |
 | The off-host watcher plus a public gateway probe | a new public surface, or an inbound path from `hqrecover` with a standing credential, to answer "does the gateway serve" — and it can only page, not start the unit. It is a trust-boundary change this ADR may not make |
 | `hermes gateway ensure` as the repair | with a unit installed it starts the unit (§3.2), but on a host whose unit file is missing it falls back to `spawn-unmanaged` and breaks I1. `systemctl --user start` either starts the installed unit or fails |
+| Extend the stop envelope to the longest job (`restart_drain_timeout` ≈ 3600 s, `TimeoutStopSec` ≈ 3700 s) | the measured longest is 3428 s (57 m 8 s), not the 1413 s the follow-up card quoted; every `systemctl --user restart` and takeover could then wait an hour, the shutdown-watchdog leash (drain + 60 s) and the unit's stop envelope grow with it, and a wedged gateway is unkillable for that hour. `cron_drain_timeout` is clamped under the leash, so raising it alone changes nothing past ~50 s. The envelope is a shutdown bound, not a function of the slowest job (§2, §3.5) |
+| Bound every long job under 300 s (option 3) | the long jobs are agent sessions (57 m, 43 m, 35 m, 26 m); a 300 s cap cuts near-complete runs and loses their output by design, and an LLM turn cannot be given a hard runtime without a product redesign that turns it into a script job. It also re-introduces the same maintenance rule with a smaller number |
+| Resume the cut agent session (`resume_pending` semantics) | the transcript is resumable, but the tail tool call can re-execute and the canonical cron path deliberately pauses an unknown admission rather than replaying it (`cron/scheduler_authority.py::reconcile_pending`). The re-fire is the smaller, testable contract; a session-level resume is a later upgrade if a re-fire's duplicate side effects prove unacceptable |
 | Park-only (ATTACH exits 0, no takeover) | stops the storm but leaves I2 false in state `F`; kept as the fallback layer inside §3.3, not as the decision |
 
 ## 6. Deployment, reversibility, and the post-update check
@@ -486,17 +556,21 @@ artifact, and re-apply it after an update if the autostash conflicts.
 | `deploy/hermes-gateway/restart.conf` | `t_542ba140` | the one unit directive |
 | `deploy/hermes-gateway/patches/0001-supervised-takeover.patch` | `t_542ba140` | `hermes_cli/gateway.py` (takeover hook, supervised ATTACH exit 0), `gateway/run_bootstrap.py` (proof of the lock holder, the no-host-record takeover branch, 330 s takeover wait), `hermes_cli/gateway_runtime_service.py` (a unit systemd marked `failed` is startable — §3.2, §4 state `S`) |
 | `deploy/hermes-gateway/patches/0002-drain-and-reclaim.patch` | `t_436574a6` | `gateway/run_shutdown.py`, `gateway/session_managed_worker.py`, `gateway/session_kanban.py` — the reclaim and cron contract of §3.5 |
+| `deploy/hermes-gateway/patches/0003-cron-resume-after-restart.patch` | `t_f98f1f1d` | `cron/jobs.py` — the `resume_after_restart` re-fire of a cut occurrence in `mark_job_run`: reset `next_run_at` to the consumed occurrence, do not count the cut attempt, keep the delivery guard, cap `resume_attempts` at three, and keep `last_resume` as the audit link. No new scheduler hook: the successor's due scan fires it. |
+| `tests/test_cron_resume_after_restart.py` | `t_f98f1f1d` | the flag on/off, the one-occurrence count, the delivery guard, the extra/one-shot exclusions, the three-attempt cap, and the patch apply/reverse check |
 | `deploy/hermes-gateway/apply-patches.sh` | `t_542ba140` | applies `patches/*.patch` in name order after `git apply --check`; `--reverse` reverts; idempotent |
-| `deploy/hermes-gateway/check-takeover.py` | `t_542ba140` | exit 1 when the hook or the exit contract is absent from the checkout, or when a patch touches a path outside this table |
+| `deploy/hermes-gateway/check-takeover.py` | `t_542ba140` | exit 1 when the hook or the exit contract is absent from the checkout, or when a patch touches a path outside this table (`0003` adds `cron/jobs.py` as a permitted path) |
 | `deploy/hermes-gateway/gateway-deadman.py`, `odile-gateway-deadman.service`, `odile-gateway-deadman.timer` | `t_64f74e30` | §3.6: a *system* timer outside the gateway and its user manager, the three-signal decision, the start and the dead-man ping; the unit's `ReadWritePaths=` grant for the lock the CLI's probe opens `r+`, and the `--self-check` canary that fails the tick (and so pages) when that lock is not writable |
 | `tests/test_gateway_deadman.py` | `t_64f74e30` | the decision table, the two-tick confirmation, the 300 s retry and three-attempt cap, the hold, the ping rule, the argv-adjacent process scan, the sandbox contract (`ReadWritePaths=`, `ExecStartPre=… --self-check`, the `lock=` token, `--probe`), and the tracked unit/timer contract |
 | Healthchecks.io check `HQ gateway` + `/etc/odile-deadman/gateway.ping` | `t_64f74e30` | the page: `timeout=60, grace=240` in the existing project, pinged while an owner serves or a hold/update explains its absence, silent on `zero-owner` and `ambiguous`; no Matrix token on HQ |
 | `tests/test_gateway_unit_dropins.py` | `t_542ba140` | `restart.conf`, the no-drop-in-overrides-identity rule, and the lock-held start path with the exit-code contract (lifted from `odl/ODL-355` and extended) |
 
-The two patches touch disjoint files, so the cards run in parallel. Apply order
-is name order; `0001` is safe alone (the takeover drains through the handler the
-gateway already has), and `0002` makes the in-flight run and cron outcomes of
-§3.5 explicit, so it can land before or after it. `tests/test_gateway_unit_dropins.py`
+The three patches touch disjoint files, so the cards run in parallel. Apply
+order is name order; `0001` is safe alone (the takeover drains through the
+handler the gateway already has), and `0002` makes the in-flight run and cron
+outcomes of §3.5 explicit, so it can land before or after it. `0003` depends on
+neither: it changes only `cron/jobs.py` and is inert until a job declares
+`resume_after_restart`, so a fleet can take it before the flag. `tests/test_gateway_unit_dropins.py`
 exists only on the superseded `odl/ODL-355` branch today (head `0580d2a`, five
 tests over the two drop-ins); `t_542ba140` lifts it to `main` and adds the
 lock-held start path, the exit-code contract, and the patch-path check.
@@ -538,7 +612,7 @@ signal to re-verify after an update.
 | One gateway, unit owns it, no storm after boot or restart | `systemctl --user restart hermes-gateway`; then `mp=$(systemctl --user show hermes-gateway -p MainPID --value)`; `pgrep -af '[g]ateway run'`; `journalctl --user -u hermes-gateway --since '-10 min'` | `mp` is non-zero, exactly one `gateway run` line and its pid equals `mp`, 0 `Scheduled restart job` rows, `NRestarts=0` |
 | A CLI call while the unit is stopped leaves the unit owning | `systemctl --user stop hermes-gateway`; `hermes gateway ensure --json`; re-read `MainPID` and `pgrep -af '[g]ateway run'` | `state: ready`, `endpoint.supervisor: systemd`, one line, `MainPID` equals its pid |
 | The foreign-pid state is repaired by a start | stop the unit; start a console `gateway run` with the supervisor markers unset (`env -u INVOCATION_ID -u HERMES_GATEWAY_EXTERNAL_SUPERVISOR hermes -p default gateway run --quiet &`) and wait for `hermes gateway ensure --json` to read `ready`; `systemctl --user start hermes-gateway`; re-read `MainPID` and `pgrep -af '[g]ateway run'`. For `F′`, with the same console owner still serving, `mv ~/.local/state/hermes/gateway-locks/host-gateway.json` aside — the order is the test: a starting gateway publishes the record at host-lock claim (`gateway/run.py:4765-4774`) and republishes it at channel-ready (`gateway/run.py:4908-4926` via `gateway/run_bootstrap.py:895`) and on a profile rescan (`gateway/run_adapters.py:1081`), so a record moved aside before the console start is republished and the step only re-tests `F`; confirm the record is absent (`test ! -e ~/.local/state/hermes/gateway-locks/host-gateway.json`) while `~/.hermes/gateway.pid` still names the console pid, then `systemctl --user start hermes-gateway` (or start the owner with `HERMES_GATEWAY_LOCK_DIR` naming a path that cannot be opened — `COULD_NOT_OPEN` — for the same state with no ordering window) | one line, `MainPID` equals its pid, the foreign pid gone, 0 rows; or exit 78 with `gateway_takeover_refused` and one gateway still serving — the same for `F′` when the owner's pid record proves `hermes_home`, and 78 when it does not |
-| Restart with a card running is graceful | run a drill card whose worker sleeps; `systemctl --user restart hermes-gateway`; `hermes kanban show <task>`; before/after `hermes cron history <pulse>`; `state/gateway.lifecycle.json` | the run ends `worker_lost` and the card is re-claimed, the pulse line reads `completed` (not `interrupted`), `phase=exited`, no `gateway.previous_unclean_exit` for that pid |
+| Restart with a card running is graceful | run a drill card whose worker sleeps; `systemctl --user restart hermes-gateway`; `hermes kanban show <task>`; before/after `hermes -p <profile> cron history <pulse>`; `state/gateway.lifecycle.json` | the run ends `worker_lost` and the card is re-claimed; the pulse's cut row is `failed`/`interrupted` and a `completed` re-fire carries the same `scheduled_instant` (a job without `resume_after_restart` that finishes inside the envelope reads `completed` directly); `phase=exited`; no `gateway.previous_unclean_exit` for that pid |
 | The unit is the command the CLI can verify | `systemctl --user show hermes-gateway -p Restart -p RestartForceExitStatus -p RestartPreventExitStatus -p ExecStart -p TimeoutStopUSec -p OOMPolicy -p KillMode`; `python3 deploy/hermes-gateway/check-takeover.py` | `Restart=on-failure`, `75`, `78`, `ExecStart=… gateway run`, `7min`, `continue`, `mixed`; the checker exits 0 |
 | OPERATING.md records the rule | `grep -n 'systemctl --user show hermes-gateway -p MainPID' docs/ops/OPERATING.md`; `grep -n 'systemctl --user restart hermes-gateway' docs/ops/OPERATING.md`; `grep -n 'hermes gateway ensure' docs/ops/OPERATING.md`; `grep -ni 'takeover' docs/ops/OPERATING.md`; `! grep -q 're-runs the same attach and parks' docs/ops/OPERATING.md` | the three commands are present with their expected output; the page names the takeover and the 78 park fallback, and the pre-0001 sentence `re-runs the same attach and parks` is gone |
 | A parked unit with no owner returns by itself | drill 1 (transcript `docs/ops/evidence/2026-11-29-gateway-deadman/`): park the unit as on 2026-11-28 — an `F′` console owner with no host record and an unprovable pid record, then a start that exits 78 — then kill the owner and wait for the timer | within fifteen minutes `ActiveState=active`, a non-zero `MainPID`, one `pgrep -af '[g]ateway run'` line equal to it, and one dead-man journal line `zero-owner … action=start`; the before rows show `ActiveState=failed`, `MainPID=0`, the console pid |
@@ -569,10 +643,11 @@ the gate's verdict.
   never a blind SIGTERM.
 - **Exit codes keep their meaning.** 0 clean, 1 crash, 75 transient, 78
   permanent. No `RestartPreventExitStatus=75`, no `Restart=no`, no start limit.
-- **The two patches are disjoint.** `0001` owns `hermes_cli/gateway.py`,
+- **The three patches are disjoint.** `0001` owns `hermes_cli/gateway.py`,
   `gateway/run_bootstrap.py` and `hermes_cli/gateway_runtime_service.py` (the
-  `failed`-is-startable probe of §3.2, state `S` of §4); `0002` owns the drain and
-  reclaim modules. Neither edits the other's files.
+  `failed`-is-startable probe of §3.2, state `S` of §4); `0002` owns the drain
+  and reclaim modules; `0003` owns `cron/jobs.py` (the `resume_after_restart`
+  re-fire of §3.5). None edits another's files.
 
 ## 9. Consequences and risks
 
@@ -586,6 +661,23 @@ the gate's verdict.
 - The patch is a local Hermes modification. It is tracked, checkable and
   reversible, and `hermes update` autostashes it; a conflicting update is
   caught by `check-takeover.py`, not by a silent revert to the storm.
+- **The re-fire repeats the job's side effects.** A `resume_after_restart` job
+  runs again from its prompt, not from the cut transcript; a tool call that had
+  already run runs again. The flag is therefore opt-in and belongs to jobs whose
+  side effects are local or idempotent (the pulse writes/overwrites its report);
+  a job that posts, charges or sends a one-off message does not declare it. The
+  delivery guard protects the **output** (a `queued`/`delivered` cut attempt
+  suppresses the re-fire), not an arbitrary external side effect.
+- **A job without the flag is still cut at 300 s.** I6 is conditional by
+  design: the job owner either fits the envelope or accepts a named cut. The
+  measured 57 m/43 m jobs are the ones that must declare the flag; the
+  `Odile CoS pulse` does, and the product review and the other read/report
+  jobs are the next owners to decide.
+- The envelope and its supervisors do not move: `restart_drain_timeout=300`,
+  `TimeoutStopSec=420`, the shutdown-watchdog leash (`drain + 60`), the
+  dead-man's 300 s retry and the five-minute watchdog cadence are unchanged by
+  the re-fire. A re-fire is work inside the successor, not a second supervisor
+  and not a new process outside the unit.
 - The foreign-pid state is still reachable by a deliberate console `gateway run`,
   with or without a published host record. Under this ADR a start takes a
   provable owner over and parks at 78 on an unprovable one, so `F` is
@@ -610,12 +702,14 @@ assertion, is an acceptance failure for the verifier, not a documentation gap.
 | `deploy/hermes-gateway/gateway-deadman.py`, `odile-gateway-deadman.service`, `odile-gateway-deadman.timer`, `tests/test_gateway_deadman.py` | `t_64f74e30` | the timer is a *system* unit with `OnCalendar=*:0/1`; the classification starts only on `zero-owner` (unit stopped **and** no `gateway run` process **and** discovery `absent`), never on a live/activating unit or a console owner; the start is `systemctl --user start` and the page is the Healthchecks ping's absence; a held host is left alone; the retry interval and the three-attempt cap mean a park cannot loop |
 | Drill transcripts in `docs/ops/evidence/2026-11-25-gateway-unit/` | `t_e45873ef` | the four states of §4 — `R` (restart), `S` (drill 2 A2), `F` (drill 2 C3) and `F′` ordered as §7 row 3 says — each with `systemctl show`, `pgrep`, the journal rows, the ledger line and the cron history. Already on file: `S` (A2), `F` (C3) and the C4 repair. Still unwritten: `R`, `F′` and the restart-with-a-card run. |
 | `docs/ops/OPERATING.md` § “One gateway — the unit owns it” | `t_8b331a57` | the operator commands and the expected output of §7; the page names the takeover and the 78 park fallback, and the pre-0001 sentence (“re-runs the same attach and parks”) is gone |
+| `deploy/hermes-gateway/patches/0003-cron-resume-after-restart.patch`, `tests/test_cron_resume_after_restart.py`, the follow-up drill in `docs/ops/evidence/2026-11-25-gateway-unit/raw/2026-11-29-resume/` and README §7.14 | `t_f98f1f1d` | a failed fire of a `resume_after_restart` job resets `next_run_at` to the consumed occurrence, counts no completion and claims no delivery; the successor's due scan fires it once; the completed re-fire carries the same `scheduled_instant`, and the cut row's `delivery_outcome` is not `delivered`/`queued`; a job without the flag, an extra fire and a one-shot are untouched; three cut attempts stop at the cap with `resume_exhausted`; the pulse drill's before/after `hermes -p chief-of-staff cron history 8798bce1c58c` lines and the pair of `executions.db` rows are in the evidence. |
 
 Two notes make the table checkable. `docs/ops/` is git-excluded on this host
-(`.git/info/exclude:876`), so the last two rows are written in the main checkout,
-not on a branch, and their evidence is the file and transcript hash in the
-handoff — the same rule the parent evidence card followed. And the `F′` drill is
-pinned on `t_e45873ef` by a card comment rather than in its body, because the
+(`.git/info/exclude:876`), so the `docs/ops/` rows (the drill transcripts, the
+OPERATING page and the follow-up's resume transcript) are written in the main
+checkout, not on a branch, and their evidence is the file and transcript hash in
+the handoff — the same rule the parent evidence card followed. And the `F′` drill
+is pinned on `t_e45873ef` by a card comment rather than in its body, because the
 card's four listed drills were written before this ADR and do not include it; the
 ADR's pre-handoff draft claimed all four artifacts in the present tense while
 only the host's drop-ins existed, and this table replaces that claim.
