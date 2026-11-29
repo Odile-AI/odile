@@ -2111,10 +2111,15 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(), log=(),
     body = body.replace("{{ADMIN_NOTICE}}", notice_slot)
     body = body.replace("{{ADMIN_LOG}}", log_slot)
     body = body.replace("{{CREDIT_NOTE}}", credit_slot)
+    # Each page-level slot belongs to its own form: a delete error must never
+    # paint the line above the *re-point* form (Brand gate round 3, must 2).
+    # `field=""` is a re-point page-level error (the sign-in or write failure);
+    # `field="delete"` is the delete's own page-level line, the failed destroy.
     owner = field if field in ADMIN_FIELDS else ""
+    is_delete = field in DELETE_FIELDS or field == DELETE_ACTION
     body = body.replace(
         "{{ADMIN_ERROR}}",
-        err_slot(error, "admin-err") if error and not owner else "")
+        err_slot(error, "admin-err") if error and not owner and not is_delete else "")
     for name in ADMIN_FIELDS:
         hit = bool(error) and owner == name
         slot_id = "%s-err" % name
@@ -2125,12 +2130,12 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(), log=(),
             "{{%s_ERROR}}" % name.upper(),
             err_slot(error, slot_id) if hit else "")
     # The delete form's own slots (ODL-964): the address field and the radio
-    # group each own one slot, and a destroy that did not complete is a
-    # page-level line above the form, not a field's error.
+    # group each own one slot, and a destroy that did not complete is the
+    # form's page-level line — `field="delete"` — directly above its action.
     delete_owner = field if field in DELETE_FIELDS else ""
     body = body.replace(
         "{{DELETE_ERROR}}",
-        err_slot(error, "delete-err") if error and not delete_owner else "")
+        err_slot(error, "delete-err") if error and field == DELETE_ACTION else "")
     email_hit = bool(error) and delete_owner == "delete_email"
     body = body.replace(
         "{{DELETE_EMAIL_INVALID}}",
@@ -2140,11 +2145,16 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(), log=(),
         err_slot(error, "delete_email-err") if email_hit else "")
     choice_hit = bool(error) and delete_owner == "backup_choice"
     body = body.replace(
-        "{{DELETE_CHOICE_INVALID}}",
-        ' aria-describedby="backup_choice-err"' if choice_hit else "")
-    body = body.replace(
         "{{DELETE_CHOICE_ERROR}}",
         err_slot(error, "backup_choice-err") if choice_hit else "")
+    # Each radio names its own consequence sentence first (BRAND.md
+    # §Accessibility: the two options differ only in that sentence), then the
+    # group's error when the choice is the field that failed.
+    suffix = " backup_choice-err" if choice_hit else ""
+    body = body.replace("{{DELETE_PURGE_DESC}}",
+                        "backup_purge-consequence" + suffix)
+    body = body.replace("{{DELETE_KEEP7_DESC}}",
+                        "backup_keep7-consequence" + suffix)
     chosen = str(values.get("backup_choice") or "")
     body = body.replace("{{DELETE_PURGE_CHECKED}}", " checked" if chosen == "purge" else "")
     body = body.replace("{{DELETE_KEEP7_CHECKED}}", " checked" if chosen == "keep7" else "")
@@ -3291,7 +3301,8 @@ class Handler(BaseHTTPRequestHandler):
 
         outcome = run_destroy(account["slug"], choice)
         if not outcome["ok"]:
-            return answer(502, error=outcome["error"] or "The destroy did not complete.")
+            return answer(502, error=outcome["error"] or "The destroy did not complete.",
+                          field=DELETE_ACTION)
 
         slug = account["slug"]
         address = account["email"]
@@ -3313,7 +3324,7 @@ class Handler(BaseHTTPRequestHandler):
             traceback.print_exc(file=sys.stderr)
             return answer(500, error=(
                 "The machine is gone but the account row was not removed. "
-                "Run the delete again."))
+                "Run the delete again."), field=DELETE_ACTION)
         finally:
             con.close()
 
@@ -3322,8 +3333,9 @@ class Handler(BaseHTTPRequestHandler):
             notice = ("Deleted. The backup purge failed: %s The daily timer retries it."
                       % purge_failed)
         else:
+            purge_at = backup.get("purge_after")
             notice = DELETE_NOTICES[choice].format(
-                purge_after=backup.get("purge_after") or "seven days")
+                purge_after=admin_log_time(purge_at) if purge_at else "seven days")
         return answer(200, notice=notice,
                       values={"delete_email": "", "backup_choice": ""})
 

@@ -829,10 +829,44 @@ class DeleteTests(AdminBase):
         self.assertIn("Delete the backup with the account.", page)
         self.assertIn("Keep only the backup for seven more days, then delete it.", page)
         self.assertIn("deleted in the same run", page)
+        self.assertIn("both of its storage sub-accounts", page)
+        self.assertIn("The machine's record stays.", page)
+        self.assertIn("its NEAR AI key", page)
         self.assertIn("deleted by a daily timer seven days after the run", page)
         self.assertIn("The account's address, typed exactly", page)
         self.assertIn("noindex", page)
         self.assertNotIn("<script", page.lower())
+
+    def test_each_radio_names_its_own_consequence_sentence(self):
+        """The two options differ only in the consequence; a screen reader
+        reaches it from the radio, not by reading on (Brand gate round 3)."""
+        status, _headers, body = request(
+            self.port, "GET", "/admin", cookie=self.admin_cookie)
+        self.assertEqual(status, 200)
+        page = body.decode("utf-8")
+        self.assertIn('aria-describedby="backup_purge-consequence"', page)
+        self.assertIn('id="backup_purge-consequence"', page)
+        self.assertIn('aria-describedby="backup_keep7-consequence"', page)
+        self.assertIn('id="backup_keep7-consequence"', page)
+
+    def test_the_delete_submit_is_the_pages_secondary_control(self):
+        """BRAND: destructive actions are never the filled button, and one
+        filled button per screen. Re-point keeps the fill; delete is outline."""
+        status, _headers, body = request(
+            self.port, "GET", "/admin", cookie=self.admin_cookie)
+        self.assertEqual(status, 200)
+        page = body.decode("utf-8")
+        self.assertIn(
+            '<button type="submit" class="secondary">Delete the account</button>', page)
+        self.assertEqual(page.count('class="secondary"'), 1,
+                         "more than one secondary control on the page")
+        sheet = re.search(r"<style>(.*?)</style>", page, re.S)
+        assert sheet is not None
+        self.assertIn(
+            "button.secondary{background:transparent;color:var(--ink);"
+            "border-color:var(--edge)}", sheet.group(1))
+        self.assertNotRegex(
+            sheet.group(1), r"button\.secondary\{[^}]*background:var\(--ink\)")
 
     def test_the_action_runs_the_destroy_for_the_slug_and_removes_the_row(self):
         target = self.email()
@@ -844,7 +878,9 @@ class DeleteTests(AdminBase):
         self.assertEqual(status, 200, body[:400])
         page = body.decode("utf-8")
         self.assertIn("Deleted.", page)
-        self.assertIn("2026-12-05T09:00:00Z", page)
+        self.assertIn("09:00:00 UTC on 5 December 2026", page)
+        self.assertNotIn("2026-12-05T09:00:00Z", page,
+                         "the notice printed a raw ISO instant")
         calls = self.destroy_calls()
         self.assertEqual(len(calls), calls_before + 1)
         argv = calls[-1]["argv"]
@@ -916,11 +952,59 @@ class DeleteTests(AdminBase):
         status, _headers, body = self.delete(
             target, body=form(email=target))
         self.assertEqual(status, 422, body[:400])
-        self.assertIn("Choose what happens to the backup.", body.decode("utf-8"))
-        self.assertIn('aria-describedby="backup_choice-err"', body.decode("utf-8"))
+        page = body.decode("utf-8")
+        self.assertIn("Choose what happens to the backup.", page)
+        self.assertIn('aria-describedby="backup_purge-consequence backup_choice-err"',
+                      page)
+        self.assertIn('aria-describedby="backup_keep7-consequence backup_choice-err"',
+                      page)
         self.assertIsNotNone(self.account(target))
         self.assertEqual(len(self.log_rows()), before_lines)
         self.assertEqual(len(self.destroy_calls()), before_calls)
+
+    def _assert_one_alert_on_the_delete_form(self, page: str, expected_id: str):
+        """One mistake is one alert, and it is on the form that made it."""
+        self.assertEqual(page.count('role="alert"'), 1,
+                         "a delete error was announced twice")
+        self.assertNotIn('id="admin-err"', page,
+                         "a delete error rendered above the re-point form")
+        self.assertIn('id="%s"' % expected_id, page)
+        # The line sits inside the delete form, not nowhere near it.
+        form_at = page.index('action="/admin/delete"')
+        line_at = page.index('id="%s"' % expected_id)
+        self.assertGreater(line_at, form_at)
+
+    def test_the_shape_error_is_one_alert_on_the_delete_form(self):
+        target = self.email()
+        self.seed_account(target)
+        status, _headers, body = self.delete("not an address", "keep7")
+        self.assertEqual(status, 422)
+        self._assert_one_alert_on_the_delete_form(
+            body.decode("utf-8"), "delete_email-err")
+
+    def test_the_choice_error_is_one_alert_on_the_delete_form(self):
+        target = self.email()
+        self.seed_account(target)
+        status, _headers, body = self.delete(target, body=form(email=target))
+        self.assertEqual(status, 422)
+        self._assert_one_alert_on_the_delete_form(
+            body.decode("utf-8"), "backup_choice-err")
+
+    def test_the_destroy_failure_is_one_alert_above_the_delete_action(self):
+        target = self.email()
+        self.seed_account(target)
+        self.destroy_fails(True)
+        try:
+            status, _headers, body = self.delete(target, "purge")
+        finally:
+            self.destroy_fails(False)
+        self.assertEqual(status, 502)
+        page = body.decode("utf-8")
+        self._assert_one_alert_on_the_delete_form(page, "delete-err")
+        # Directly above the action: after the choice group, before the button.
+        self.assertGreater(page.index('id="delete-err"'), page.index("<fieldset>"))
+        self.assertLess(page.index('id="delete-err"'),
+                        page.index(">Delete the account</button>"))
 
     def test_a_failed_destroy_leaves_the_row_and_shows_the_step(self):
         target = self.email()
