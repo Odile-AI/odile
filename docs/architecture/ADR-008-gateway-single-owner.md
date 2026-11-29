@@ -30,10 +30,14 @@ lives outside the unit's cgroup, where the unit's stop cannot reach it.
 `gateway/status.py`, `gateway/runtime_contract.py`, `gateway/session_kanban.py`,
 `gateway/lifecycle_ledger.py`); cards ODL-355, `t_542ba140`, `t_436574a6`,
 `t_e45873ef`, `t_8b331a57`.
-**Decision owner:** Architect. This ADR adds no provider, network path, trust
-boundary or standing credential, and it strengthens no sentence in
-`docs/CLAIMS.md`: it makes an operating rule true on one host. Savio is not
-escalated.
+**Decision owner:** Architect. This ADR adds no new provider, network path, trust
+boundary or standing credential: the page is one more check in the existing
+Healthchecks.io project, pinged from HQ through the existing
+`/usr/local/sbin/odile-deadman-ping` helper to the same host (`hc-ping.com`)
+`HQ alive` already reaches, with a ping URL (not a token) at
+`/etc/odile-deadman/gateway.ping`. It strengthens no sentence in
+`docs/CLAIMS.md`: it makes an existing operating rule true on one host. Savio is
+not escalated.
 
 ---
 
@@ -385,7 +389,7 @@ would break I1. `systemctl start` either starts the installed unit or fails; a
 failure is recorded and the page follows.
 
 **The page is a dead-man too.** While the classification is `owned`,
-`supervised` or `held`, the script pings a Healthchecks.io check
+`supervised`, `updating` or `held`, the script pings a Healthchecks.io check
 (`/etc/odile-deadman/gateway.ping`, mode 0600 root, through
 `/usr/local/sbin/odile-deadman-ping gateway`); while it is `zero-owner` or
 `ambiguous` the ping stops. The check is `timeout=60, grace=240` in the existing
