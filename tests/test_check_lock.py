@@ -32,6 +32,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -628,6 +629,122 @@ class TicketQueueTest(unittest.TestCase):
                          "the Makefile cap and check_lock.py's default have drifted")
         self.assertLess(int(wanted.group(1)), 3600,
                         "the cap is back above the old one-hour wait")
+
+
+class StoppedWhileQueuedTest(unittest.TestCase):
+    """A waiter killed while it queues says so, frees its ticket and exits.
+
+    Measured 2026-11-28 (t_3f1fddc2): two transient units running
+    `check_lock.py --wait 7200` were reported `Deactivated successfully` at the
+    moment the host lock freed, with one `ticket` row, no `acquire` row and no
+    `release` row, and the suite never ran. The mechanism is a signal: systemd
+    treats a main process killed by SIGTERM as a clean exit (`Result=success`,
+    `ExecMainStatus=0`), and the acquire loop used to install its handlers only
+    after the lock was taken, so a waiter stopped while queued died silently and
+    left its ticket in `<lock>.queue/` all day. Every waiter stopped by SIGTERM
+    has to leave the same three traces: a line naming the signal, one `acquire`
+    row with `outcome: "stopped"` and the ticket removed.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="odile-check-stopped-", dir="/var/tmp"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.lock = self.tmp / "lock"
+        self.journal = self.tmp / "journal.jsonl"
+        self.marker = self.tmp / "ran"
+
+    def env(self) -> dict[str, str]:
+        env = {key: value for key, value in os.environ.items()
+               if key not in ("ODILE_CHECK_LOCK", "ODILE_GATE_EVENT_LOG", "ODILE_GATE_PARENT_PID")}
+        env["HOME"] = str(self.tmp)
+        return env
+
+    def command(self) -> list[str]:
+        return [PYTHON, str(HELPER), "--lock", str(self.lock), "--wait", "120",
+                "--event-log", str(self.journal), "--", PYTHON, "-c",
+                "import pathlib, sys; pathlib.Path(sys.argv[1]).write_text('ran')",
+                str(self.marker)]
+
+    def hold(self) -> int:
+        fd = os.open(self.lock, os.O_RDWR | os.O_CREAT, 0o666)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.addCleanup(self._close, fd)
+        return fd
+
+    @staticmethod
+    def _close(fd: int) -> None:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+    def records(self) -> list[dict]:
+        if not self.journal.exists():
+            return []
+        return [json.loads(line) for line in self.journal.read_text().splitlines() if line]
+
+    def wait_for(self, predicate, timeout: float = 20.0, what: str = "condition") -> None:
+        deadline = time.monotonic() + timeout
+        while not predicate():
+            if time.monotonic() >= deadline:
+                self.fail(f"timed out waiting for {what}: {self.records()}")
+            time.sleep(0.02)
+
+    def ticket_of(self, pid: int) -> int:
+        rows = [row for row in self.records()
+                if row["event"] == "ticket" and row["pid"] == pid]
+        self.assertEqual(len(rows), 1, f"no ticket row for {pid}: {self.records()}")
+        return rows[0]["ticket"]
+
+    def queue_then_signal(self, signum: int) -> tuple[int, str, str, int]:
+        """Queue a waiter behind a held lock, signal it, return its result."""
+        fd = self.hold()
+        proc = subprocess.Popen(self.command(), stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, env=self.env())
+        self.wait_for(lambda: any(row["event"] == "ticket" and row["pid"] == proc.pid
+                                  for row in self.records()), what="the waiter's ticket")
+        ticket = self.ticket_of(proc.pid)
+        self.assertTrue((self.tmp / "lock.queue" / f"{ticket:06d}").exists(),
+                        "the waiter's ticket is not visible in the queue")
+        proc.send_signal(signum)
+        out, err = proc.communicate(timeout=30)
+        self._close(fd)
+        return proc.returncode, out, err, ticket
+
+    def test_a_stopped_waiter_exits_cap_names_the_signal_and_frees_its_ticket(self) -> None:
+        code, out, err, ticket = self.queue_then_signal(signal.SIGTERM)
+        self.assertEqual(code, CAP_EXIT,
+                         f"a stopped waiter is not 'the gate never started': {out!r} {err!r}")
+        self.assertIn("stopped by SIGTERM", err)
+        self.assertIn(f"gave up ticket {ticket}", err,
+                      f"the message does not name the ticket it abandoned: {err!r}")
+        self.assertIn("the suite never started", err)
+        self.assertFalse(self.marker.exists(), "the command ran although the waiter was stopped")
+        rows = [row for row in self.records() if row["event"] == "acquire"]
+        self.assertEqual(len(rows), 1, f"a stopped waiter must leave one row: {self.records()}")
+        self.assertEqual(rows[0]["outcome"], "stopped")
+        self.assertEqual(rows[0]["signal"], "SIGTERM")
+        self.assertEqual(rows[0]["ticket"], ticket)
+        self.assertEqual(rows[0]["code"], CAP_EXIT)
+        self.assertFalse((self.tmp / "lock.queue" / f"{ticket:06d}").exists(),
+                         "the stopped waiter left its ticket in the queue")
+        later = subprocess.run(self.command(), capture_output=True, text=True,
+                               timeout=30, env=self.env())
+        self.assertEqual(later.returncode, 0, later.stderr)
+        self.assertTrue(self.marker.exists(), "the queue did not drain after the stop")
+
+    def test_every_caught_signal_ends_the_wait_the_same_way(self) -> None:
+        """SIGINT and SIGHUP are the same class as the measured SIGTERM."""
+        for signum in (signal.SIGINT, signal.SIGHUP):
+            with self.subTest(signal=signum.name):
+                self.journal.unlink(missing_ok=True)
+                self.marker.unlink(missing_ok=True)
+                self.lock.unlink(missing_ok=True)
+                shutil.rmtree(self.tmp / "lock.queue", ignore_errors=True)
+                code, out, err, _ticket = self.queue_then_signal(signum)
+                self.assertEqual(code, CAP_EXIT, f"{signum.name}: {out!r} {err!r}")
+                self.assertIn(f"stopped by {signum.name}", err)
+                self.assertFalse(self.marker.exists(), f"{signum.name}: the command ran")
 
 
 if __name__ == "__main__":

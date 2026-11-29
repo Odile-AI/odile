@@ -28,6 +28,12 @@ TimeoutStartSec=3600
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ProtectHome=read-only
-# The home is the target; the state and the backup record are written beside it.
-ReadWritePaths=__TENANT_HOME__ /etc/odile /var/lib/odile
+# ProtectHome=read-only does not yield to ReadWritePaths=: measured on the
+# ODL-938 drill, `ProtectHome=read-only` + `ReadWritePaths=/home` left /home
+# EROFS. restic restores the path chain of `--include __TENANT_HOME__`, so it
+# lchowns /home itself — the paste ended `lchown /home: read-only file system`
+# after copying every file (ODL-938 §9.2).
+ProtectHome=false
+# The home is the target; the state and the backup record are written beside it;
+# restic's cache lives under /var/cache/odile.
+ReadWritePaths=__TENANT_HOME__ /home /etc/odile /var/lib/odile /var/cache/odile

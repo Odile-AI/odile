@@ -14216,9 +14216,15 @@ TimeoutStartSec=3600
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ProtectHome=read-only
-# The home is the target; the state and the backup record are written beside it.
-ReadWritePaths={home} {etc} {var}
+# ProtectHome=read-only does not yield to ReadWritePaths=: measured on the
+# ODL-938 drill, `ProtectHome=read-only` + `ReadWritePaths=/home` left /home
+# EROFS. restic restores the path chain of `--include {home}`, so it lchowns
+# /home itself — the paste ended `lchown /home: read-only file system` after
+# copying every file (ODL-938 §9.2).
+ProtectHome=false
+# The home is the target; the state and the backup record are written beside it;
+# restic's cache lives under /var/cache/odile.
+ReadWritePaths={home} /home {etc} {var} /var/cache/odile
 """
 
 RECOVERY_PUSH_SERVICE_TEMPLATE = """\
@@ -16773,6 +16779,11 @@ def ensure_dirs(layout: Layout, dry: bool) -> bool:
                               label=str(layout.lib_dir))
     changed |= ensure_dir(layout.workspace, 0o755, *user_ids(layout), dry=dry,
                           label=str(layout.workspace))
+    # restic's cache in the restore unit's sandbox (ODL-938 §9.2): the unit
+    # names /var/cache/odile in ReadWritePaths=, and a ReadWritePaths= path
+    # that does not exist is a 226/NAMESPACE start failure.
+    changed |= ensure_dir(layout.path("/var/cache/odile"), 0o755, *current_ids(layout),
+                          dry=dry, label="/var/cache/odile (restic cache)")
     changed |= ensure_dir(layout.skills, 0o700, *user_ids(layout), dry=dry, label=str(layout.skills))
     changed |= ensure_dir(layout.scripts, 0o700, *user_ids(layout), dry=dry, label=str(layout.scripts))
     return changed
@@ -18970,9 +18981,14 @@ def self_test() -> int:
                  and "--backup /usr/local/lib/odile/backup.py" in restore_unit
                  and "--agent-unit odile-agent --timer-unit odile-backup-tenant.timer"
                  in restore_unit)
-        check.ok("the restore unit writes only the home, the state and the backup record",
-                 "ReadWritePaths=/home/odile /etc/odile /var/lib/odile" in restore_unit
-                 and "ProtectHome=read-only" in restore_unit)
+        check.ok("the restore unit writes the home, /home, the state, the record and restic's cache",
+                 "ReadWritePaths=/home/odile /home /etc/odile /var/lib/odile"
+                 " /var/cache/odile" in restore_unit
+                 # ODL-938 §9.2: ProtectHome=read-only does not yield to
+                 # ReadWritePaths=/home (measured), so restic's lchown of the
+                 # path chain's parent failed every paste. /home is unprotected
+                 # and named instead; the cache is a fourth write.
+                 and "ProtectHome=false" in restore_unit)
         # The recovery file's grammar (ODL-937): the repository, the pinned host
         # key and the read-only key travel with the password, and the read-only
         # key's own commands carry --no-lock (ADR-backup §5).
