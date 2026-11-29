@@ -125,16 +125,30 @@ the same archive.
 
 ### Which copy of a host-local tool the deployed tree runs
 
-`/opt/odile` runs **the HQ checkout's copy of every HQ-only path a deployed unit
-executes or reads** — the files `.git/info/exclude` hides, present in HQ's
-working tree and absent from its index. Today that is every private file under
-`tools/` and `docs/backlog.yaml`:
+`/opt/odile` holds **the HQ checkout's copy of every HQ-only path a deployed
+unit executes or reads** — a file `.git/info/exclude` hides, present in HQ's
+working tree and absent from its index. That is the 15 paths under `tools/` and
+`docs/backlog.yaml` today (`scripts/hq_tools.sh list`); the exclude hides
+thousands of others (`docs/ops/`, `docs/evidence/`, `tests/`) that the hq-tools
+rule neither excludes nor installs. Since `5446227` (2026-11-27) the one unit
+that reads them reads HQ's own copies:
 
-- `tools/roadmap_page.py` is the generator `odile-roadmap.service` executes;
-  the rest of the private machinery under `tools/` is what the board and the
-  merge gate run, and a deploy already had to keep it.
-- `docs/backlog.yaml` is that unit's `--backlog /opt/odile/docs/backlog.yaml`.
-  The plan is HQ-only, so a worktree cannot carry it.
+- `tools/roadmap_page.py` is the generator `odile-roadmap.service` executes,
+  from the HQ checkout (`%h/odile/tools/roadmap_page.py`): the unit runs with
+  `WorkingDirectory=%h/odile`, and its `ExecStartPre` rewrites
+  `/var/lib/odile/roadmap-source` from HQ's HEAD every tick. The rest of the
+  private machinery under `tools/` is what the board and the merge gate run,
+  and a deploy still has to keep it.
+- `docs/backlog.yaml` is the same unit's plan, and the unit reads it from the
+  HQ checkout too (`--backlog %h/odile/docs/backlog.yaml`): it is edited there
+  between deploys, so the page follows HQ rather than the last deploy. The plan
+  is HQ-only, so a worktree's checkout does not carry it (a worktree can still
+  hold a stale hidden copy of its own — see below).
+
+So `/opt/odile`'s pair is what a deploy converges, not the copy the page is
+generated from: `scripts/hq_tools.sh install` writes HQ's bytes into
+`/opt/odile` after the rsync, and `scripts/check_hq_tools.sh` (§4) compares
+them, which is what keeps those paths HQ's instead of stale.
 
 A card worktree can carry its own copy of a hidden tool — the same exclude file
 hides it there too, so `git status` stays clean — and a plain `rsync --delete`
@@ -144,7 +158,8 @@ fixed bytes (`5f84c3e0…`), and the 17:00Z tick regenerated the live page from
 it, undoing ODL-347-F1. The same deploy shape broke the other way: this card's
 deploy from `.worktrees/t_d0d4b865` deleted `/opt/odile/docs/backlog.yaml` and
 `odile-roadmap.service` exited 2 (`roadmap: [Errno 2] No such file or
-directory: /opt/odile/docs/backlog.yaml`) until the file was restored.
+directory: /opt/odile/docs/backlog.yaml`) until the file was restored — the
+unit still read `/opt/odile`'s copies then; `5446227` moved it to HQ's.
 
 One rule now covers every such path, implemented in `scripts/hq_tools.sh` and
 called by `scripts/deploy.sh`:
@@ -347,13 +362,23 @@ Run all four; each is also the evidence line for the card.
    `a75043b` (blob `455f93a`, unchanged through `5805e0c`).
 
    The private paths are checked the same way, in one command (§2, "Which copy
-   of a host-local tool the deployed tree runs"). It compares every HQ-only path
-   the units run with — `tools/roadmap_page.py` and `docs/backlog.yaml` against
-   the HQ checkout's copies — and proves the tick that wrote
-   `/var/lib/odile/roadmap.html` ran those bytes: the page's own footer instant
-   must follow the installed tool, the footer's source sha must be
-   `/var/lib/odile/roadmap-source`, and the deployed generator must render the
-   same footer in a `--stdout` dry run.
+   of a host-local tool the deployed tree runs"). It compares the HQ-only paths
+   under `tools/` and `docs/backlog.yaml` in `/opt/odile` against the HQ
+   checkout's copies, and it reads the page the tick wrote. Since `5446227` the
+   tick runs HQ's generator and HQ's backlog (§2), so the check **no longer
+   proves that the process which wrote `/var/lib/odile/roadmap.html` ran
+   `/opt/odile`'s bytes**. What it does prove: those paths in `/opt/odile` hold
+   the HQ checkout's bytes (`same` per path, `DIFF`/`MISSING` for any drift
+   among them) — the rest of `/opt/odile` is the deployed commit's tree, not a
+   copy of HQ's working tree, so the tracked files under `tools/` are outside
+   this command and `app.py` is step 1's subject; the page was generated after
+   the deployed copy's bytes were installed — `hq_tools.sh install` skips
+   identical bytes, so that mtime is the last install that had to write them,
+   and a tick has run since; the footer's source sha is the one the tick itself
+   recorded in `/var/lib/odile/roadmap-source`; and the deployed generator,
+   byte-identical to HQ's (which is what makes the comparison a statement about
+   the live generator), renders that same footer in a `--stdout` dry run at the
+   page's own instant.
 
    ```sh
    ./scripts/check_hq_tools.sh
@@ -361,7 +386,7 @@ Run all four; each is also the evidence line for the card.
 
    It exits 1 with a `DIFF`/`MISSING` line for any file the deployed tree does
    not carry at HQ's bytes, and with `the page was generated … before … was
-   installed` when the tick has not run since the deploy
+   installed` when no tick has run since the deployed copy's bytes were written
    (`systemctl start odile-roadmap.service`). `OK` is the pass. The page is not
    compared byte for byte: the board moves between ticks.
 

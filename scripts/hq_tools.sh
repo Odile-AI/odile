@@ -12,12 +12,14 @@
 # deploy from .worktrees/t_a0e1fdb5 installed its pre-card generator over the
 # fixed bytes, and the next tick served the reverted page.
 #
-# `docs/backlog.yaml` is the second hidden input: odile-roadmap.service runs
-# `--backlog /opt/odile/docs/backlog.yaml`, and a deploy from a worktree (which
-# cannot carry it) used to delete it with `rsync --delete`, so every tick failed
-# until a deploy from the HQ checkout restored it. Measured 2026-11-23, the same
-# card: the deploy from .worktrees/t_d0d4b865 left /opt/odile/docs/backlog.yaml
-# missing and the roadmap unit exited 2.
+# `docs/backlog.yaml` is the second hidden input: odile-roadmap.service reads it
+# from the HQ checkout (`--backlog %h/odile/docs/backlog.yaml` since 5446227),
+# and a deploy from a worktree whose checkout did not hold it used to delete the
+# deployed copy with `rsync --delete`, so `/opt/odile` stayed an incomplete copy
+# of HQ and the check in docs/runbooks/deploy.md §4 could not pass until a
+# deploy from the HQ checkout restored it. Measured 2026-11-23, the same card:
+# the deploy from .worktrees/t_d0d4b865 left /opt/odile/docs/backlog.yaml
+# missing and the roadmap unit exited 2 (the unit read /opt/odile's copy then).
 #
 # The rule: the deployed tree runs the HQ checkout's copy. scripts/deploy.sh
 # excludes every HQ-only path from the rsync and runs `install` after it. When
