@@ -12,9 +12,12 @@ binding are the production code (seed/seed.py), not a stub:
     ./deploy/image/firstboot-fixture.py serve --dir /var/tmp/odile-456-bench --port 8081
     ./deploy/image/firstboot-fixture.py show --dir /var/tmp/odile-456-bench
 
-`prepare` creates a SQLite database with one tenant (`odl-bench`) and a token
-bound to the instance id, a seed config with public bench values (mode 0600),
-a seed signing key and the release key's certificate over its public half.
+`prepare` creates a SQLite database with one tenant (`odl-bench`), the account
+the claim path would have written (its scrypt verifier is what the seed carries
+as `sign_in_hash`, and the first visit signs in with `ODILE_BENCH_PASSWORD`),
+and a token bound to the instance id, a seed config with public bench values
+(mode 0600), a seed signing key and the release key's certificate over its
+public half.
 The seed key defaults to the real one (/root/.odile/seed-signing.pem, mode
 0600) because the image opens seeds with it; the certificate is cut with the
 release key (default /root/.odile/installer-signing.pem) because the image
@@ -34,6 +37,7 @@ import argparse
 import importlib.util
 import json
 import os
+import secrets
 import sqlite3
 import subprocess
 import sys
@@ -49,6 +53,11 @@ DEFAULT_KEY = "/root/.odile/seed-signing.pem"
 DEFAULT_RELEASE_KEY = "/root/.odile/installer-signing.pem"
 FIXTURE_SLUG = "odl-bench"
 FIXTURE_EMAIL = "bench@odile.test"
+# The account's sign-in, written as a scrypt verifier the first visit accepts.
+# It is the same public bench password `install-stack.sh`, `mkdisk.sh`,
+# `sealed-image.sh` and `bench.py` default to (`ODILE_BENCH_PASSWORD`), so the
+# QEMU smoke signs in with the password every bench document already names.
+BENCH_SIGNIN = os.environ.get("ODILE_BENCH_PASSWORD", "odile-bench-not-a-secret")
 
 
 def _openssl(argv: list[str], data: bytes | None = None) -> bytes:
@@ -237,6 +246,10 @@ def prepare(directory: Path, instance: str, slug: str, key: str,
         if str(ROOT) not in sys.path:
             sys.path.insert(0, str(ROOT))
         from odilectl import state as state_module
+        # The account row the real registration writes. The site module is the
+        # single definition of both the verifier format and the claims the
+        # first visit checks; `seed.ensure_schema` already imported it.
+        import app
 
         con.executescript(state_module.SCHEMA)
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -261,6 +274,23 @@ def prepare(directory: Path, instance: str, slug: str, key: str,
             " release = COALESCE(release, '2026.11.1') WHERE slug = ?",
             (instance, slug),
         )
+        # t_76c2bcde: the account row registration writes. The seed service
+        # reads `accounts.password_hash` into the seed's `sign_in_hash` at
+        # signing time (ODL-341/ODL-925) and `odile-firstboot.validate_seed`
+        # refuses a seed without one, so a fixture that skipped this row made
+        # every fresh bench image fail closed on its first boot. The row is
+        # created once: a re-prepare (a re-armed token) keeps the verifier the
+        # machine may already have been seeded with.
+        if con.execute("SELECT 1 FROM accounts WHERE slug = ?", (slug,)).fetchone() is None:
+            con.execute(
+                "INSERT INTO accounts (slug, email, password_hash,"
+                " confirm_token_hash, confirm_expires_at, trial_started_at,"
+                " trial_ends_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (slug, FIXTURE_EMAIL, app.hash_password(BENCH_SIGNIN),
+                 app.hash_token(secrets.token_hex(32)), app.confirm_expiry(),
+                 now, app.trial_end(now), now),
+            )
+            con.commit()
         store = state_module.StateStore(con)
         try:
             spine = store.get(slug)
