@@ -676,6 +676,45 @@ class RevokeTests(InvitationBase):
         assert row is not None
         self.assertIsNone(row["revoked_at"])
 
+    def section(self, page: str, name: str) -> str:
+        """One `<section aria-labelledby="…">` of the console page."""
+        found = re.search(
+            r'<section aria-labelledby="%s">(.*?)</section>' % name, page, re.S)
+        self.assertIsNotNone(found, "the console has no %s section" % name)
+        assert found is not None
+        return found.group(1)
+
+    def test_a_refused_revoke_answers_inside_the_codes_section(self):
+        """The sentence sits beside the code it names, not in the re-point form.
+
+        Brand gate round 2, must 3: a refused revoke rendered its sentence in
+        `#admin-err`, which is inside `<form action="/admin/repoint">`, 383 px
+        above the codes table and directly above "The account's current
+        address". The codes section's own slot is `codes-err`.
+        """
+        code = self.outstanding()
+        account_id = self.seed_account(self.email())
+        self.update_code(code["prefix"], redeemed_by_account_id=account_id,
+                         redeemed_at="2026-12-02T10:00:00Z")
+        status, _headers, body = self.revoke(code["prefix"])
+        self.assertEqual(status, 422, body[:400])
+        page = body.decode("utf-8")
+        sentence = app.INVITATION_REDEEMED % code["prefix"]
+        self.assertIn(sentence, self.section(page, "invitations"))
+        self.assertNotIn(sentence, self.section(page, "repoint"))
+        self.assertIn('<p class="err" id="codes-err" role="alert">%s</p>'
+                      % sentence, page)
+        self.assertNotIn('id="admin-err"', page)
+
+    def test_a_revoke_notice_answers_inside_the_codes_section(self):
+        code = self.outstanding()
+        status, _headers, body = self.revoke(code["prefix"])
+        self.assertEqual(status, 200, body[:400])
+        page = body.decode("utf-8")
+        sentence = app.INVITATION_REVOKED % code["prefix"]
+        self.assertIn(sentence, self.section(page, "invitations"))
+        self.assertNotIn(sentence, self.section(page, "repoint"))
+
 
 class ConsoleListTests(InvitationBase):
     """The codes section: every row, its state, its redeemer, its control."""

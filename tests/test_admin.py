@@ -1088,6 +1088,91 @@ class ConsoleSheetTests(unittest.TestCase):
             "styled but never rendered: %s" % sorted(scoped - present))
 
 
+class CodesSheetTests(unittest.TestCase):
+    """The codes section's brand-round-2 Musts, pinned in the page's own rules.
+
+    The gate measured a filled Revoke (81.59 × 44, six of them), that label
+    split "REVO / KE" inside a 51.59 px content box, a refused revoke
+    rendering inside the re-point form 383 px above the code it named, and a
+    second filled button beside "Re-point the address". These read the sheet
+    the page renders, like `ConsoleSheetTests` above, and the new answer slot
+    is read from a state that carries both a codes error and a codes notice.
+    """
+
+    def page(self) -> str:
+        row = {"id": 1, "code_prefix": "ABCDEFGH",
+               "generated_at": TRIAL_START, "expires_at": TRIAL_END,
+               "days": 14, "revoked_at": None, "revoked_by": None,
+               "redeemed_at": None, "redeemed_by_account_id": None,
+               "detail": "{}", "account_email": None}
+        return app.render_admin(allowed=True, actor=ADMIN, codes=[row],
+                                codes_error="A refusal.",
+                                codes_notice="A notice.")
+
+    def sheet(self) -> str:
+        found = re.search(r"<style>(.*?)</style>", self.page(), re.S)
+        assert found is not None, "the console page carries no <style>"
+        return re.sub(r"/\*.*?\*/", "", found.group(1), flags=re.S)
+
+    def test_the_revoke_column_has_room_for_its_label(self):
+        width = re.findall(
+            r"table\.codes th:nth-child\((\d)\)\{width:([\d.]+)%\}", self.sheet())
+        self.assertEqual([int(number) for number, _ in width], [1, 2, 3, 4, 5, 6],
+                         "every codes column needs its width")
+        percentages = [float(value) for _number, value in width]
+        self.assertAlmostEqual(sum(percentages), 100.0)
+        self.assertGreaterEqual(
+            percentages[5], 11.0,
+            "REVOKE is narrower than the quiet label (60.55 px) it must hold")
+
+    def test_the_row_control_is_the_quiet_role_and_never_breaks_its_label(self):
+        rule = re.search(r"table\.codes button\{([^}]*)\}", self.sheet())
+        self.assertIsNotNone(rule, "the row control matches no rule")
+        assert rule is not None
+        body = rule.group(1)
+        self.assertIn("background:transparent", body,
+                      "Revoke is still the filled primary")
+        self.assertIn("border:0", body, "Revoke still paints a box")
+        self.assertIn("text-decoration:underline", body, "Revoke is not underlined")
+        self.assertIn("white-space:nowrap", body,
+                      "the label can still break inside the control")
+        self.assertIn("min-height:44px", body, "the control lost its 44 px target")
+
+    def test_the_state_cell_never_breaks_inside_its_word(self):
+        self.assertIn("table.codes td:nth-child(4){white-space:nowrap}",
+                      self.sheet(), "the state word can wrap mid-token")
+
+    def test_the_mint_is_secondary_so_one_filled_action_remains(self):
+        page = self.page()
+        self.assertIn('<button type="submit" class="secondary">Mint a code</button>',
+                      page)
+        rule = re.search(r"button\.secondary\{([^}]*)\}", self.sheet())
+        self.assertIsNotNone(rule, "the secondary role has no rule")
+        assert rule is not None
+        self.assertIn("background:transparent", rule.group(1))
+        self.assertIn("border-color:var(--edge)", rule.group(1))
+
+    def test_the_one_time_code_holds_one_line_at_390(self):
+        self.assertRegex(
+            self.sheet(),
+            r"@media \(max-width:560px\)\{\.issued \.code\{font-size:clamp\(\.9rem,",
+            "the one-time code has no small-screen size")
+
+    def test_a_codes_answer_renders_in_the_codes_section(self):
+        page = self.page()
+        codes = re.search(r'<section aria-labelledby="invitations">(.*?)</section>',
+                          page, re.S)
+        repoint = re.search(r'<section aria-labelledby="repoint">(.*?)</section>',
+                            page, re.S)
+        self.assertIsNotNone(codes)
+        self.assertIsNotNone(repoint)
+        assert codes is not None and repoint is not None
+        self.assertIn("A refusal.", codes.group(1))
+        self.assertIn("A notice.", codes.group(1))
+        self.assertNotIn("A refusal.", repoint.group(1))
+        self.assertNotIn('id="admin-err"', page)
+
+
 class AddressSlotWrapTests(unittest.TestCase):
     """Every address the console prints sits in a slot that wraps.
 

@@ -2177,6 +2177,7 @@ def _issued_html(plain: str, expires_at: str) -> str:
 
 def render_admin(*, allowed: bool, actor: str = "", accounts=(), codes=(), log=(),
                  error: str = "", field: str = "", notice: str = "",
+                 codes_error: str = "", codes_notice: str = "",
                  issued_code: str = "", issued_expires: str = "",
                  values: dict | None = None, usage: dict | None = None) -> str:
     """The console in its two states: the admin's page, or the refusal.
@@ -2248,6 +2249,17 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(), codes=(), log=(
     body = body.replace("{{CREDIT_NOTE}}", credit_slot)
     body = body.replace("{{CODES}}", codes_slot)
     body = body.replace("{{ISSUED_CODE}}", issued_slot)
+    # The Invitation codes section owns its own answer slot beside the mint's
+    # field error: a refused or accepted revoke is that section's news, and it
+    # must not render inside the re-point form 383 px above the code it names
+    # (Brand gate round 2, must 3). `#admin-err` stays the re-point form's.
+    body = body.replace(
+        "{{CODES_NOTICE}}",
+        '<div role="status"><p class="ok">%s</p></div>'
+        % html.escape(codes_notice) if codes_notice else "")
+    body = body.replace(
+        "{{CODES_ERROR}}",
+        err_slot(codes_error, "codes-err") if codes_error else "")
     owner = field if field in ADMIN_FIELDS else ""
     body = body.replace(
         "{{ADMIN_ERROR}}",
@@ -3536,7 +3548,8 @@ class Handler(BaseHTTPRequestHandler):
                     continue
             else:
                 return self._console(
-                    row, 500, error="The code could not be minted. Try again?")
+                    row, 500,
+                    codes_error="The code could not be minted. Try again?")
             log_admin(con, row["email"], MINT_ACTION,
                       detail={"prefix": prefix, "days": days,
                               "expires_at": expires_at})
@@ -3592,7 +3605,7 @@ class Handler(BaseHTTPRequestHandler):
                               detail={"prefix": prefix})
                     con.commit()
                     return self._console(row, 200,
-                                         notice=INVITATION_REVOKED % prefix)
+                                         codes_notice=INVITATION_REVOKED % prefix)
                 # The row moved between the read and the write — a concurrent
                 # redeem, a concurrent revoke, or the expiry instant itself —
                 # so the write's own guards decide, and the answer comes from
@@ -3606,23 +3619,23 @@ class Handler(BaseHTTPRequestHandler):
                 state = code_state(code)
                 if state == "revoked":
                     return self._console(row, 200,
-                                         notice=INVITATION_REVOKED % prefix)
+                                         codes_notice=INVITATION_REVOKED % prefix)
                 if state == "redeemed":
                     return self._console(row, 422,
-                                         error=INVITATION_REDEEMED % prefix)
+                                         codes_error=INVITATION_REDEEMED % prefix)
                 return self._console(
                     row, 422,
-                    error=INVITATION_EXPIRED % (
+                    codes_error=INVITATION_EXPIRED % (
                         prefix, admin_log_time(str(code["expires_at"] or ""))))
             if state == "revoked":
                 return self._console(row, 200,
-                                     notice=INVITATION_REVOKED % prefix)
+                                     codes_notice=INVITATION_REVOKED % prefix)
             if state == "redeemed":
                 return self._console(row, 422,
-                                     error=INVITATION_REDEEMED % prefix)
+                                     codes_error=INVITATION_REDEEMED % prefix)
             return self._console(
                 row, 422,
-                error=INVITATION_EXPIRED % (
+                codes_error=INVITATION_EXPIRED % (
                     prefix, admin_log_time(str(code["expires_at"] or ""))))
         finally:
             con.close()
