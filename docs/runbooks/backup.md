@@ -6,8 +6,10 @@ page, and held by nobody at Odile. HQ knows the repository URL, its size, the
 last status and the latest snapshot id — and its own stores cannot open any of
 it.
 
-**Two clocks, stated once.** The nightly timer runs at **03:00 local**, so the
-newest snapshot is at most **24 hours** old plus the run — that is the RPO. The
+**Two clocks, stated once.** The nightly timer runs at the slug's own minute
+inside **02:00–06:00 UTC** (`02:00 + int(sha256(slug)[:2], 16) % 240`, ADR-004
+v3 §4.3), so the newest snapshot is at most **24 hours** old plus the run — that
+is the RPO. The
 drills measured both clocks: **0.931 s** from the deletion to a
 checksum-verified file on the live tenant (Drill 1, one file); and for a whole
 machine, **84m13s end-to-end** from the destroyed home's machine (A, destroyed
@@ -46,12 +48,20 @@ own Hermes cron, which is the same path the user has.
 **Vintage of the R2 code paths (20 November 2026).** The destination, the
 bucket layout and the R2 rows in §1 and §3.1 are the interim **design**
 (ADR-004 §8); the code that operates them is **not shipped at this head**. The
-`s3:` branch of `scripts/backup.py`, the guest's `/etc/odile/backup-s3.env` and
-the cap check are **ODL-933**; the `odilectl backup-usage` readback and its
-8.0/9.0 GB alert are **ODL-934**; the bucket-emptying half of `odilectl purge`
-is **ODL-935**; the provisioning that records the bucket and the tokens is
-**ODL-924**, still blocked on Savio's minting. Read every R2 sentence below as
-those cards' design until they land; the SFTP material stays the v5 record.
+`s3:` branch of `scripts/backup.py` and the guest's `/etc/odile/backup-s3.env`
+were planned as **ODL-933** and never shipped (ODL-933 shipped the `sftp:`
+shape and the cap check instead); the `odilectl backup-usage` readback and its
+800 GiB warn / 950 GiB critical byte ceilings are **ODL-934**, shipped at this
+head against the Hetzner box rather than R2 (§3.2; the R2 design's 8.0/9.0 GB
+account line is superseded); the provisioning that records the BX11 pair, its
+store of record and the Console API token is **ODL-924**, shipped (merged
+82fb9ba; the token was minted on t_a548cb0a and is the one this card's exit
+uses). `odilectl purge`'s
+bucket half was planned as **ODL-935** and was re-cut to the BX11 before it
+shipped: the exit is now the SFTP/Console-API path of §7 "Exit" and
+`docs/runbooks/offboard.md` §4.1 (measured 2026-11-26), and no `s3:` purge
+path exists. Read every R2 sentence below as those cards' design until they
+land; the SFTP material stays the v5 record.
 
 **24 November 2026 — the destination is a Hetzner Storage Box BX11.** Savio
 chose it for all Odile user backups, and `docs/architecture/ADR-backup.md` v3
@@ -77,11 +87,11 @@ pair and restic drill are in place, and the box's `stats` reads 1,048,576 bytes
 | Fact | Where it lives | Who can read it |
 |---|---|---|
 | Repository password (32 chars) | `/etc/odile/recovery.txt` on the guest, mode 0600; the only copy the user holds | the user (first-visit download), root on the guest, and `scripts/backup.py` for one restic call |
-| Repository password during a rebuild | sealed under the one-time setup token in `/var/lib/odile/seed-rebuilds.json` on HQ (ciphertext only, 0600 `odile`) | the guest, which holds the token; HQ holds ciphertext it cannot open |
+| Repository password during a rebuild | nowhere at HQ: the user's own recovery file, pasted at the rebuilt machine's first visit and written there to `/etc/odile/recovery.txt` for **this** machine (§2.2) | the user, who holds the file; root on the guest after the paste |
 | Repository URL | `/etc/odile/backup-repo.txt` (from the seed, 0644) and the tenant row | everyone; it is an address, not a secret |
 | Repository contents | the SFTP box (v5) / the tenant's R2 bucket `odile-t-<slug>` (interim), restic ciphertext | anyone can copy the bytes; only the password decrypts them |
-| SFTP transport key | `/etc/odile/backup-ssh/id_ed25519` (0600, generated on the guest); public half registered on the backup box | root on the guest; the backup box sees the public half |
-| R2 transport token (interim — ODL-933; not shipped) | `/etc/odile/backup-s3.env` (0600 root): endpoint, bucket, `AWS_DEFAULT_REGION=auto`, cap and the **Object Read & Write** token scoped to `odile-t-<slug>`; the read-only twin is in the user's recovery file | root on the guest; Cloudflare; HQ holds a copy only to re-seed a rebuild |
+| SFTP transport key | `/etc/odile/backup-ssh/id_ed25519` (0600 root, **written from the seed** since ODL-924/933: the key is generated at provision and the machine has none of its own); its public half is installed on the box at provision. `known_hosts` (0600 root) holds the box's pinned host keys, also from the seed | root on the guest; the backup box sees the public half |
+| R2 transport token (interim — superseded by BX11; the `s3:` branch was never shipped) | `/etc/odile/backup-s3.env` (0600 root): endpoint, bucket, `AWS_DEFAULT_REGION=auto`, cap and the **Object Read & Write** token scoped to `odile-t-<slug>`; the read-only twin is in the user's recovery file | root on the guest; Cloudflare; HQ holds a copy only to re-seed a rebuild |
 | Last status, size, snapshot id | `/var/lib/odile/backup.json` on the guest; the signed heartbeat carries the same fields to HQ | the user, HQ (the fields only) |
 | File names, file contents | inside the encrypted repository | nobody without the password |
 
@@ -95,13 +105,14 @@ reads only the row's `detail.backup`, runs `restic snapshots` as the control
 check (with the user's recovery file when the operator has it, and without it
 otherwise — restic's "wrong password" still proves the directory is a restic
 repository), deletes `/srv/odile-backup/tenants/<slug>` and the guest's
-`authorized_keys` line, and records the purge on the row. **Both of those
-paths are v5 (the SFTP stand-in): on an interim tenant the same command is
-designed to empty `odile-t-<slug>` through the tenant's own token, and the empty
-bucket is then deleted in the Cloudflare dashboard — §3.1, and ADR-004 §8's exit
-row gives that change to **ODL-935**, not shipped at this head; `t_9d6fb595` is
-the shipped v5 command and has no bucket path.** The command reads no file name,
-decrypts nothing, and prints no password.
+`authorized_keys` line, and records the purge on the row. **That is the HQ-root branch, kept byte for
+byte. The BX11 exit shipped with ODL-935 on 2026-11-26:** a row whose URL is the
+pair's account-relative `data/restic` (or a `repo-<4 hex>` start-fresh) is
+pruned over SFTP with the tenant's read-write key and both sub-accounts are
+deleted through the Console API — §7 "Exit" and `docs/runbooks/offboard.md`
+§4.1 carry the measured transcript, the two survivors and the refusals. No
+`s3:` path exists; the R2 bucket sentences are history. The command reads no
+file name, decrypts nothing, and prints no password.
 
 **HQ cannot read the repository.** Measured 2026-11-12T23:24Z on the host that
 stores the bytes (the password is the live tenant's, from the recovery file
@@ -122,11 +133,11 @@ $ strings /srv/odile-backup/tenants/odl-fake01/data/77/77c52743… | grep -c odi
 The control plane's stores — `/root/.odile`, `/etc/odile`, `/opt/odile` — hold
 no copy of the password, which is why the exact-password grep above is `rc=1`;
 a data pack carries no plaintext name. A **rebuild** does not change that: the
-provision that mints the new token seals the old password under it and stores
-ciphertext in `/var/lib/odile/seed-rebuilds.json` (§5.2), so the same grep finds
-nothing there either. The host that *stores* the ciphertext
-does hold the user's own recovery files under `/var/tmp`, because the drill
-acted as the user and kept the download there:
+rebuilt machine has no recovery file until the user pastes theirs at the first
+visit (§2.2), and the paste writes it on the machine, not at HQ — so the same
+grep finds nothing there either, before or after the paste. The host that runs
+the control plane does hold the user's own recovery files under `/var/tmp`,
+because the drill acted as the user and kept the download there:
 `/var/tmp/odile-332-run/recovery-final.txt` opens the live tenant's repository
 and `/var/tmp/odile-215-run/a-recovery.txt` opens the bench one (both mode
 0600). They are not Odile stores: no HQ process reads them, and "HQ cannot read
@@ -139,13 +150,12 @@ none of the three control-plane trees.)
 
 ## 2. The nightly job
 
-**v5 (SFTP).** The block below is the live tenant's unit as `systemctl cat`
-prints it against the SFTP stand-in — `--repo sftp://…` with `--key` and
-`--known-hosts`. On an interim tenant the same program is designed to run
-against the R2 repository (§3.1): an `s3:` URL from the seed, the bucket token
-in `/etc/odile/backup-s3.env`, and no `--key` or `--known-hosts`. That `s3:`
-branch is ADR-004 §8's `backup.py` + installer card, **ODL-933**, and **is not
-shipped at this head**; until it lands, a tenant's unit is the SFTP form below.
+**v5 (SFTP), and since ODL-933 the BX11 form.** The block below is the live
+tenant's unit as `systemctl cat` prints it with `--key` and `--known-hosts`; a
+BX11 tenant's unit is the same shape with the installer's extra
+`--sftp-connections 2` and `ConditionPathExists=/etc/odile/recovery.txt`. The
+R2 `s3:` branch (§3.1) was **never shipped** and is cancelled, not adapted: the
+repository is `sftp:u<box>-sub<N>@u<box>-sub<N>.your-storagebox.de:repo`.
 
 ```
 /usr/local/lib/odile/backup.py run
@@ -162,28 +172,80 @@ ExecStartPost=-/usr/local/lib/odile/backup.py heartbeat --status … --slug odl-
 ```
 
 That is the live tenant's unit as `systemctl cat` prints it (the second
-`--status` path is elided); the timer is
-`OnCalendar=*-*-* 03:00:00`, `Persistent=true`, `RandomizedDelaySec=300`.
-A unit the installer or `backup.py install` writes without `--heartbeat-url`
-is the same body with the production URL:
-`--url https://odile.fyi/heartbeat`.
+`--status` path is elided). A unit the installer or `backup.py install` writes
+without `--heartbeat-url` is the same body with the production URL:
+`--url https://odile.fyi/heartbeat`, plus `--sftp-connections 2` and the
+service's `ConditionPathExists` — see the subsection below for why the timer is
+no longer a constant.
 
-One run does, in order:
+One run does, in order (the order ODL-933 shipped):
 
-1. `restic backup /home/tenant --tag tenant --host odl-fake01 --json`
+1. `restic stats --mode raw-data --json` — the size the run **starts** from.
+   Over `BACKUP_TENANT_CAP_BYTES` (default `2000000000`) the run writes
+   `status: over_cap`, prints `nothing uploaded`, and exits 0 **without
+   uploading**: the cap stops growth instead of measuring it.
+2. `restic backup /home/tenant --tag tenant --host odl-fake01 --json`
    — `--host` is the **slug**, not the kernel hostname, so a rebuilt guest
    keeps one retention group.
-2. `restic stats --mode raw-data --json` — the repository size HQ is allowed
-   to know.
 3. `restic forget --keep-daily 7 --keep-weekly 4 --group-by host --host odl-fake01 --prune`
    — the retention the card specifies.
-4. Writes `/var/lib/odile/backup.json` atomically, mode 0600, the HQ-visible
-   fields only. A failed run writes `status: failed` and keeps the previous
-   `last_success_at`, so a silent failure becomes a freshness alert instead of
-   a lie (the 36-hour alert is ODL-216's, `odilectl health`).
-5. `ExecStartPost` posts a signed heartbeat carrying `last_backup_at` and a
+4. `restic stats --mode raw-data --json` — **after the prune**, so the number
+   is the size the next run starts from; over the cap the record is
+   `status: over_cap` with `repo_bytes`, and the next run uploads nothing. The
+   cap never deletes: the last good snapshot stays until an operator prunes.
+5. Writes `/var/lib/odile/backup.json` atomically, mode 0600, the HQ-visible
+   fields only (`status`, `repo_bytes`, `cap_bytes`, `snapshot`,
+   `last_success_at`). A failed run writes `status: failed` and keeps the
+   previous `last_success_at`, so a silent failure becomes a freshness alert
+   instead of a lie (the 36-hour alert is ODL-216's, `odilectl health`).
+6. `ExecStartPost` posts a signed heartbeat carrying `last_backup_at` and a
    `backup` object (repo, snapshot, status, bytes). HQ stores it in the
    heartbeat database; `odilectl status` renders it.
+
+### The schedule, the cap, and a rebuilt machine (ADR-004 v3 §4.1/§4.3/§7.4)
+
+**The timer is the slug's, not a constant.** The box publishes **10 concurrent
+connections** (25 measured; the 26th refused, box-wide), one restic run asks
+for **2** (`-o sftp.connections=2`, restic's own default is 5), so **five runs
+share the published 10** and twelve share the measured 25. To keep the runs
+apart, the installer renders
+
+```
+OnCalendar=*-*-* <HH:MM>:00     # 02:00 UTC + int(sha256(slug)[:2], 16) % 240
+RandomizedDelaySec=0
+Persistent=true
+```
+
+The offset is stable across a rebuild (same slug, same minute) and needs no
+state at HQ. `RandomizedDelaySec` is 0 because the fixed offset **is** the
+schedule; `Persistent=true` stays, so a machine that was off at its minute still
+gets its snapshot (the stampede after an outage is a bounded failure: some runs
+are refused, the next night retries, the freshness watchdog names the tenant).
+
+**The cap is read twice.** `BACKUP_TENANT_CAP_BYTES` (or `--cap-bytes`) is the
+per-repository envelope; `run` reads `restic stats` before the upload and after
+the prune. Over the cap the status record is `status: over_cap` with the size
+and the cap, and the run exits 0 so the heartbeat still reaches HQ — the
+watchdog reports it, a prune by an operator is what clears it.
+
+**A rebuilt machine has no password until the user pastes.** The backup
+**service** carries `ConditionPathExists=/etc/odile/recovery.txt`; the
+installer's `ensure_recovery` mints the file on a fresh install and **skips it
+when the seed names the previous instance and the file is absent** (a freshly
+minted password would not open the old repository). So a rebuilt machine's
+timer fires, the condition fails, the unit is skipped silently, and no false
+"backup failed" reaches the watchdog. The first-visit paste writes the file;
+once it exists a later installer run keeps its password and refreshes only the
+instance and certificate lines.
+
+**The seed's half.** An `sftp:` seed makes the installer write
+`/etc/odile/backup-repo.txt` (the no-port colon URL), `/etc/odile/backup-ssh/id_ed25519`
+(0600 root) and `/etc/odile/backup-ssh/known_hosts` (0600 root, the box's pinned
+host keys), and **no** `backup-s3.env` and no AWS variable. A converged second
+run prints `same` for all three. The colon form carries **no port**:
+`sftp:user@host:22/path` is the path `22/path` (the drill measured a literal
+`22/` directory), so both `scripts/backup.py` and the installer refuse it **by
+name**; 22 lives in `sftp.command` as `-p 22`.
 
 ### Installing it on a guest
 
@@ -430,21 +492,74 @@ terminals; the account is `odile-backup`, an address, not a secret.)
 `last_backup_at`, `age_seconds`, `snapshot`, `repo`, `repo_bytes`,
 `backup_status`. No file name ever leaves the guest.
 
+### 2.2 The rebuilt machine: the paste, the restore, and the snapshot (ODL-937)
+
+A rebuilt machine's home is empty and its seed names the machine it replaced
+(`backup.previous_instance`), so the installer writes no recovery file and the
+first-visit page asks for one **before** it offers the sign-in (ADR-004 §5.3,
+ADR-backup §7.2). The page's copy is fixed by the card: `Your machine is back.`
+/ `Paste the recovery file you saved at your first sign-in. It opens your
+backup.` / `Recovery file` / `Restore`; while the unit runs it shows
+`Restoring your data…` with a five-second meta refresh (no JavaScript); and on
+success `Your data is back. Snapshot <id> of <time>.` with the first 12 hex
+characters of the snapshot the restore named — the same substring the account
+page shows. The words `Installing upgrades` and `Upgrading` never appear: the
+old machine was replaced, not upgraded.
+
+The paste is refused **before** anything runs: the installer's own
+`RECOVERY_PASSWORD_RE` grammar, the file's `Tenant:` line (another tenant's file
+reads `This file is for a different machine.`) and its `Repository:` line (a
+different repository for the same tenant is the same answer), and a truncated
+paste fails at the page with `This file does not open this backup.` A wrong
+password reaches restic, which exits **12**; `backup.py restore` propagates
+that code, and the page shows the same sentence. The home is untouched on every
+refusal, and a retry converges: restic overwrites into the same target.
+
+`odile-restore.service` is one oneshot, root, admitted only by
+`ConditionPathExists=/etc/odile/recovery.txt` (the paste). It runs
+`/usr/local/lib/odile/first_visit.py --restore`, which, in order: stops
+`odile-backup-tenant.timer` (so a 02:00–06:00 UTC run cannot snapshot a
+half-restored home), stops the agent, resolves the snapshot (the seed's
+`backup_snapshot`, or `latest` when the seed names none — resolved **before**
+the restore, so the id shown is the one restored and not the fresh one), runs
+
+```
+backup.py restore <snapshot> --target / --include <home>
+```
+
+writes the seed's `sign_in_hash` back over the restored `.env` (the backup
+night's copy is the verifier of the password the user may have retired), starts
+the agent, runs one `backup.py run` so the newest snapshot is this machine's,
+and starts the timer. `/etc/odile` is never in the restore. A failure leaves
+the timer stopped — the leaves-the-freshness-watchdog signal ADR-backup §7.4
+names — and a wrong password starts the agent again so the machine is never
+worse than before the paste.
+
+`backup.py snapshot-info <id|latest> --json` is the read-only verb the restore
+uses to resolve the id and its time: it runs `restic snapshots --json
+--no-lock` and prints `{id, short_id, time, host, paths}`; no match is exit 3.
+Its `--no-lock` is the read-only key's rule too: the two commands in the
+recovery file carry it, because a read-only sub-account refuses restic's lock.
+
 ---
 
 ## 3. The repository
 
-The seed gives every tenant one URL:
+Since ODL-924 every tenant's seed carries **its own pair's URL** on the Hetzner
+Storage Box BX11 (ADR-004 v3): `sftp:u<box>-subN@u<box>-subN.your-storagebox.de:data/restic`
+for the read-write half, `…:restic` for the read-only half, SFTP port 22, the
+host key pinned in `/etc/odile/backup-ssh/known_hosts`. The repository lives at
+`tenants/<slug>/data/restic` under the sub-account's home; the box is in `hel1`
+(Helsinki, FI, the EU). Measured by the BX11 drill, 2026-11-28
+(`docs/evidence/a3-bx11-drill.md`): `init` 14.7 s, the first run 23.2 s for 515
+files / 16.4 MB, repository 2,808,994 bytes, and 16.3 MB/s up / 15.9 MB/s down
+for a 1.0 GiB transfer.
 
-```
-sftp:odile-backup@backup.odile.fyi:/tenants/{slug}
-```
-
-`backup.odile.fyi` does **not** resolve yet; the off-site storage box is a
-purchase the card did not name, so the drill used a stand-in on HQ: one
-dedicated `sshd` instance on **port 2222**, one account, chrooted, sftp only,
-no shell and no forwarding. It is kept apart from the system sshd so a mistake
-there cannot lock anyone out of HQ:
+**History — the HQ stand-in (port 2222).** Before the box, the seed named
+`sftp:odile-backup@backup.odile.fyi:/tenants/{slug}`, a name that does not
+resolve: the drill used one dedicated `sshd` instance on **port 2222**, one
+account, chrooted, sftp only, no shell and no forwarding, kept apart from the
+system sshd so a mistake there cannot lock anyone out of HQ:
 
 ```
 /etc/ssh/sshd_odile_backup.conf        Port 2222; AllowUsers odile-backup;
@@ -484,8 +599,15 @@ password against an existing repository is refused by name, never re-initialised
 
 ### 3.1 The interim destination — Cloudflare R2, 19 November 2026
 
-The interim destination until B2 is restored — designed, not yet provisioned
-(**ODL-924**). A tenant repository is an R2 bucket,
+> **Superseded, and never shipped.** On 24 November 2026 the destination became
+> the Hetzner Storage Box BX11 (ADR-004 v3), and the `s3:` branch, the
+> `backup-s3.env` file and the R2 names below are **history**: no code ever
+> loaded them, and ODL-933 adapted nothing — it shipped the `sftp:` shape in §2.
+> Kept because the drill records and the cap arithmetic still read correctly.
+
+The interim destination until B2 is restored — designed for R2 and never built
+(**ODL-924** shipped the BX11 pair instead; see §7 "Exit"). A tenant repository
+is an R2 bucket,
 **one bucket per tenant**, and the URL is the provider's, not ours:
 
 ```
@@ -516,20 +638,25 @@ dashboard step in that branch.
   account** (which already holds HQ's 1.15 GB). `backup.py run` reads
   `R2_TENANT_CAP_BYTES=2000000000` and reports `status: over_cap` with the size
   when the repository after prune exceeds it; a run that starts over cap does not
-  upload. `odilectl backup-usage` lists all four buckets daily and alerts at
-  **8.0 GB (warn) / 9.0 GB (critical)**. The **fourth bucket — the second
-  paying tenant — waits for B2.** The cap check in `backup.py` is **ODL-933**'s
-  and the daily readback **ODL-934**'s; neither is shipped at this head.
+  upload. The R2-era readback was designed to list all four buckets daily and
+  alert at **8.0 GB (warn) / 9.0 GB (critical)**; **ODL-934 shipped at this
+  head as the box's readback instead** (§3.2): two box `GET`s plus each
+  tenant's last restic number, warning at **800 GiB** and critical at
+  **950 GiB**. The **fourth bucket — the second paying tenant — waits for
+  B2.** The cap check is shipped for the **BX11** shape as
+  `BACKUP_TENANT_CAP_BYTES` (§2); the R2 `R2_TENANT_CAP_BYTES` name never
+  shipped.
 - **Verification after minting:** `HeadBucket` on `odile-t-<slug>` must answer,
   and `HeadBucket` on `hermes-hq-backup` with the tenant token must **not** be
   200. Record both codes in the handoff — that is the proof the token is scoped.
-- **Purge (ODL-935; not shipped at this head):** an Object Read & Write token
-  can empty its bucket but **cannot delete the bucket**. At `keep_until`,
-  `odilectl purge` empties `odile-t-<slug>` through the tenant token and records
-  `bucket_emptied_at` — ODL-935's bucket path; not shipped at this head, so the
-  dashboard's **Empty Bucket** is the fallback. The empty bucket
-  is deleted in the Cloudflare dashboard. The 30-day promise and the
-  deletion are unchanged; only the last click is manual.
+- **Purge (ODL-935; shipped 2026-11-26 on the BX11, not on R2):** the R2
+  design emptied the bucket through the tenant token; no `s3:` path shipped
+  and the bucket row is history. The exit is the BX11 one — §7 "Exit" and
+  `docs/runbooks/offboard.md` §4.1 carry the measured transcript: prune with
+  the tenant's read-write key over SFTP, `DELETE` both sub-accounts, record
+  `detail.backup.subaccount_deleted_at`, and state the two survivors (the
+  `tenants/<slug>` directory with no user data, and the box's own 04:30 × 10
+  snapshots, up to about ten days). The 30-day promise is unchanged.
 
 **Init — ODL-933; not shipped at this head.** No code loads
 `/etc/odile/backup-s3.env` today — `git grep -n 'backup-s3' -- '*.py' '*.sh' '*.service'` matches nothing — and `scripts/backup.py`'s `_environment()` sets
@@ -547,6 +674,109 @@ and a second run answers `same`, exactly as in §3.
 The readback that proves HQ's bucket was untouched at the re-cut is in
 `docs/architecture/ADR-backup.md` §4.2 (75 objects / 1,149,539,702 bytes, one
 snapshot `8d521571…`), and the migration back to B2 is that ADR's §10.
+
+### 3.2 The box's usage readback (ODL-934)
+
+**Shipped at this head.** `odilectl backup-usage` reads the box's own `stats`
+and each tenant's last restic `repo_bytes` from its heartbeat, prints one row
+per tenant, and with `--apply` writes the record the watchdog reads. It is a
+command, not a systemd unit: run it **daily**. The watchdog reads whatever the
+last run wrote and prints the box's bytes, share, sub-account count and the
+readback's time; the alert's symptom carries its age, so a readback that
+stopped running is visible as an old time, not a fresh one.
+
+The sample below was measured on 26 November 2026 at 07:28Z, while the drill's
+bench pair still existed; the exit card purged it later the same day (ODL-935),
+so a re-run today prints `unaccounted: 0 sub-account(s)` and
+`sub-accounts: 2 of 100 (1 of 50 tenant pairs)`. The rule is the same either
+way: a sub-account whose slug has no tenant row is printed by name, never
+folded into a tenant's number.
+
+```
+$ python3 -m odilectl backup-usage --apply
+backup usage: box 709870 odile-backups (hel1, HEL1-BX192), 2.0 MiB of 1.0 TiB used (0.0%)
+  stats:     size_data 2097152 bytes, size_snapshots 0 bytes, total 2097152 bytes
+  tenants:   2 row(s); 0 with their own restic number, 0 bytes (0 B)
+    odl-7971a8: no restic number (heartbeat backup status: failed); pair odile-odl-7971a8-ro, odile-odl-7971a8-rw
+    odl-aa3442: no restic number (heartbeat backup status: no backup reported)
+  unaccounted: 2 sub-account(s) on the box with no tenant row
+    odile-odl-bench-ro u728180-sub2 (id 392556, tenants/odl-bench/data)
+    odile-odl-bench-rw u728180-sub1 (id 392550, tenants/odl-bench)
+  sub-accounts: 4 of 100 (2 of 50 tenant pairs)
+  ceiling:   ok (warn at 800.0 GiB = 858993459200 bytes, critical at 950.0 GiB = 1020054732800 bytes)
+  token:     /root/.odile/hetzner-api-token (mode 0600, project-scoped; no new credential)
+  calls:     GET /storage_boxes, GET /storage_boxes/709870/subaccounts
+  readback:  /var/lib/odile/backup/usage.json (wrote, mode 0600)
+```
+
+At 08:49Z the same command read `size_data 1048576 bytes, size_snapshots
+1048576 bytes, total 2097152 bytes`: the purged directory still counted in the
+box's own snapshot, which is why both stats are printed and only their sum is
+the box's usage.
+
+Without `--apply` it prints and writes nothing; `--dry-run` wins when both are
+given. The write is atomic (`os.replace` of a 0600 temp file in the same
+directory) to `/var/lib/odile/backup/usage.json`:
+
+```
+$ stat -c '%a %U:%G %s %n' /var/lib/odile/backup/usage.json
+600 root:root 1685 /var/lib/odile/backup/usage.json
+```
+
+The record's schema is `odile.backup-usage/1`:
+
+- `box{id,name,location,system,size_bytes,size_data,size_snapshots,total_bytes,subaccounts,subaccounts_limit,pairs,pair_limit}`
+- `tenants[{slug,state,subaccounts,repo_bytes,backup_at,status,source}]`
+- `unaccounted[{name,username,id,home_directory,slug}]`
+- `totals{tenants,tenants_with_a_number,tenant_bytes,box_bytes}`
+- `thresholds{warn_bytes,critical_bytes,level}`
+- `credential{token_path,token_mode,api_calls}`
+
+`backup_at` is the time the tenant's own `restic stats` ran, read from the
+heartbeat fact's `last_success_at` (what `scripts/heartbeat.py collect`
+forwards), falling back to the older `at` and then `at_iso` parsed as an epoch,
+so a real heartbeat renders `… from its last restic stats at <time>`. A record
+whose `at` is not an integer epoch is not usable: `odilectl health` prints
+`backup usage: <path> carries at <value>, not an integer epoch` instead of
+dying inside the poll, and the next daily run rewrites the record.
+
+Flags: `--token`, `--box-id`, `--api-base`, `--db`, `--heartbeat-db`, `--out`,
+`--now`.
+
+The box is one fixed 1,024 GiB, and the ceilings are the byte counts the
+record carries: **800 GiB warn = 858,993,459,200 bytes**, **950 GiB critical =
+1,020,054,732,800 bytes**. Both are inclusive (`>=`): unlike the age
+thresholds, the byte line is a place, not a duration. At 2.0 MiB the readback
+prints `ceiling: ok`. A fake box served on `127.0.0.1` answers the same two
+`GET`s at exactly 800.0 GiB; the same command prints `ceiling: warn`, and the
+`odilectl health` poll fed that record prints:
+
+```
+  alert backup_usage backup-box-709870 open at 2026-11-26T07:29:39Z: the backup box 709870 odile-backups uses 800.0 GiB (78.1% of 1.0 TiB); 2 of 100 sub-accounts; readback 0m 0s ago; 800.0 GiB warn line reached
+```
+
+At exactly 950.0 GiB the readback prints `ceiling: critical`; a poll at that
+level resolves the warn row and opens the critical one:
+
+```
+  alert backup_usage backup-box-709870 resolved at 2026-11-26T07:29:39Z: the backup box 709870 odile-backups uses 800.0 GiB (78.1% of 1.0 TiB); 2 of 100 sub-accounts; readback 0m 0s ago; 800.0 GiB warn line reached
+  alert backup_usage_critical backup-box-709870 open at 2026-11-26T07:30:30Z: the backup box 709870 odile-backups uses 950.0 GiB (92.8% of 1.0 TiB); 2 of 100 sub-accounts; readback 0m 0s ago; 950.0 GiB critical line reached
+```
+
+The 2 unaccounted sub-accounts are the bench pair, by name:
+`odile-odl-bench-ro u728180-sub2` (id 392556, `tenants/odl-bench/data`) and
+`odile-odl-bench-rw u728180-sub1` (id 392550, `tenants/odl-bench`). They have
+no tenant row, so the command names them instead of folding their bytes into a
+tenant's. The box counts 4 of 100 sub-accounts (2 of 50 tenant pairs); the
+pair limit is half the sub-account limit because each tenant takes one `-rw`
+and one `-ro`.
+
+The command needs **no new credential** and never writes to the box: the two
+calls are `GET /storage_boxes` and `GET /storage_boxes/709870/subaccounts`,
+with the existing project-scoped token `/root/.odile/hetzner-api-token`
+(0600). Tenant bytes come from the heartbeat database the poll already opens;
+the provider reports the box as one number, so a per-tenant figure can only
+come from the tenant's own last restic stats.
 
 ---
 
@@ -697,11 +927,16 @@ kept from this drill, does not open A's repository (`restic` exit 12,
 `Fatal: wrong password or no key found`), so a rebuilt machine's `backup.py
 init` would meet the old repository with a key it cannot use.
 
-**A rebuild now continues the same repository** (t_fec9f699). The fixture that
-mints the rebuilt machine's setup token takes A's recovery file; the provision
-seals A's password under that token, and the seed carries the sealed value. The
-rebuilt guest's own first boot opens it and writes `/etc/odile/recovery.txt`
-before the installer runs. Measured on the QEMU bench, 2026-11-13:
+**A rebuilt machine continues the same repository — the sealed path this drill
+measured, retired by ODL-937 (t_fec9f699).** Until ODL-937 the fixture that
+minted the rebuilt machine's setup token also took A's recovery file; the
+provision sealed A's password under that token, and the seed carried the sealed
+value. The rebuilt guest's own first boot opened it and wrote
+`/etc/odile/recovery.txt` before the installer ran. That code is gone from the
+tracked tree at this head: the same-repository rebuild is the first-visit paste
+(§2.2), and the transcript below is the 2026-11-13 measurement of the drill —
+`--backup-password-file` and `/var/lib/odile/seed-rebuilds.json` are the
+retired names. Measured on the QEMU bench, 2026-11-13:
 
 ```
 $ firstboot-fixture.py prepare --dir … --instance 45445445-…-000000000699 \
@@ -842,7 +1077,7 @@ recorded before it died.
 | — operator + harness | 23m39s | the gaps between those steps inside the timed run, including the killed first build (7m) and its 1m13s restart |
 | — harness gap before the timed run | 46m10s | 8m48s (A's destroy → B's first visit) + 37m22s (B idle until the timed run began); the worker's 420 s per-call limit, not the machine |
 | RPO | **10m51s** | A died 10m51s after its newest snapshot (22:17:48Z → 22:28:39Z) |
-| RPO worst case | 24 h | the 03:00 timer, if the machine dies just before a run |
+| RPO worst case | 24 h | the nightly timer, if the machine dies just before a run |
 
 The timed run's newest snapshot was already 57m01s old when B died, because B
 had not been backed up; the home restored is A's, so the data-loss window that
@@ -885,8 +1120,18 @@ sentence is quoted (ODL-474 lands it).
 - **Exit:** the encrypted repository is kept 30 days after cancellation, then
   deleted. The user can download it with the password before then; Odile can
   delete it, not read it. The deletion is `odilectl purge <slug>`
-  (`docs/runbooks/offboard.md` §4, **t_9d6fb595**). On an interim tenant the
-  bucket half is **ODL-935**'s and is not shipped at this head (§3.1).
+  (`docs/runbooks/offboard.md` §4.1, **ODL-935**, measured 2026-11-26 on the
+  bench pair). On the BX11 it forgets and prunes every snapshot with the
+  tenant's read-write key over SFTP on port 22 — or, when the user's password
+  is not at hand (the production case), deletes the snapshot objects with that
+  key, leaving the repository's `config` and `keys/` — then deletes **both**
+  sub-accounts through the Console API and records
+  `detail.backup.subaccount_deleted_at`. Two things outlive the deletion: the
+  `tenants/<slug>` directory stays, with no user data but with `.ssh` and the
+  repository's `config` and `keys/` (only the box's main account can delete
+  it, and HQ does not hold that credential), and the box's own snapshots
+  (04:30 UTC, 10 kept) can carry the deleted directory for up to about ten
+  days. The 30-day promise and `keep_until` are unchanged.
 
 ---
 
@@ -903,7 +1148,7 @@ sentence is quoted (ODL-474 lands it).
 | 2026-11-12T19:14:56Z | HQ cannot read | no password in `/root/.odile`, `/etc/odile`, `/opt/odile`; the storing host gets `wrong password`; a pack has no plaintext name |
 | 2026-11-12T22:25:00Z | Nightly unit again (`systemctl start`) | snapshot `fb0f6694` in 1.0 s; heartbeat accepted; `odilectl status` shows `last 22:25:00Z … snapshot fb0f6694` |
 | 2026-11-12T22:28:39Z–23:52:52Z | **Drill 2** (destroy A, rebuild as B and then C, restore A's home with A's recovery file) | PASS: 550 files / 3.630 MiB restored in 0.861 s; `sha256sum -c` OK for all three manifest files; canary `17469543…`; end-to-end RTO 84m13s, of which the timed rebuild-and-restore is 38m03s; RPO 10m51s |
-| 2026-11-13T09:18–09:31Z | **A rebuilt guest continues the repository** (t_fec9f699) | fixture sealed A's password under the new token (no plaintext in `seed-rebuilds.json`); the rebuilt guest's own download carries the same `Backup password:` line as A (`cmp` rc=0), C's pre-fix file differs; `backup.py init` → `same`; `verify` opens 2 snapshots with the guest's file and with A's, and refuses C's (rc 1, restic 12); a `run` writes snapshot `4cf563b0` under `--host odl-bench` beside A's two |
+| 2026-11-13T09:18–09:31Z | **A rebuilt guest continues the repository** (t_fec9f699; the sealed path, retired by ODL-937) | the fixture sealed A's password under the new token (no plaintext in `seed-rebuilds.json`); the rebuilt guest's own download carries the same `Backup password:` line as A (`cmp` rc=0), C's pre-fix file differs; `backup.py init` → `same`; `verify` opens 2 snapshots with the guest's file and with A's, and refuses C's (rc 1, restic 12); a `run` writes snapshot `4cf563b0` under `--host odl-bench` beside A's two |
 
 ## 9. What this card leaves open
 
@@ -913,8 +1158,9 @@ sentence is quoted (ODL-474 lands it).
   the bench `odl-bench`, the first paying tenant) and mints two bucket-scoped
   tokens each; `odilectl provision` records
   them and verifies the scope; the demo and bench repositories are re-initialised
-  against the R2 URL; and the 9 GB readback/alert lands with the usage card.
-  The return to B2 is ADR-004 §10, not a new design.
+  against the R2 URL; and the R2-era 9 GB readback/alert is superseded by the
+  box's readback (**ODL-934**, shipped at this head: §3.2, 800 GiB warn /
+  950 GiB critical). The return to B2 is ADR-004 §10, not a new design.
 - **The repository and its key registration.** The installer now places the
   program and arms the timer (t_19148cba), so a fresh tenant has the job. The
   repository still needs its first `backup.py init`: it generates the SFTP key
@@ -928,36 +1174,34 @@ sentence is quoted (ODL-474 lands it).
   fate. The drill's copy of the user's file under `/var/tmp` is the only
   password beside the ciphertext, and it is the user's own download, not an
   Odile store.
-- **A rebuilt machine continues the same repository** (t_fec9f699). The
-  provision that mints the rebuilt machine's token takes the user's old
-  recovery file:
-
-  ```
-  odilectl provision odl-7f3a2c --key odile-boot.pub \
-      --backup-password-file ~/odile-recovery-odl-7f3a2c.txt --apply
-  ```
-
-  The run seals that file's `Backup password:` line under the token it just
-  minted and writes only ciphertext to `/var/lib/odile/seed-rebuilds.json`
-  (0600, `odile`; §1), so HQ still cannot read it. The seed carries
-  `rebuild: {kdf, sealed, tag}`; `odile-firstboot` opens it with the token from
-  the measured command line and writes `/etc/odile/recovery.txt` through
-  `recovery-seed.py --password-stdin` **before** the installer runs — the value
-  reaches no argv, no `ps` line and no log. A provision *without*
-  `--backup-password-file` removes the slug's entry, so a plain install never
-  carries a stale secret. Measured on the bench (§5.2): the rebuilt guest's own
-  file opens the repository, `backup.py init` prints `same`, and the user's old
-  file still opens it. The live tenant's rebuild is ODL-218's destroy-and-re-provision path
-  (`docs/runbooks/offboard.md` §5), a human step. ADR-007 (`t_ce52bb8d`) makes
-  it the same slug: `destroyed -> claimed` is the one edge back, `provision
-  <slug>` reopens the row before it orders, points the web row and the state
-  row at the new machine and moves the state row to `first_boot` (so the new
-  machine's first boot records itself), and the URL, the recovery file's
-  name and the `tenants/<slug>` repository all survive — so `backup-repo.txt`
-  names the same repository and §5.2's same-repository rebuild is the live
-  path, not a bench-only one. That path's `provision` step must add the flag
-  above with the user's old file — without it the rebuilt machine mints a new
-  password (Drill 2's C).
+- **A rebuilt machine continues the same repository — by the paste, not a seal
+  (t_fec9f699 measured it; ODL-937 made the paste the live path).**
+  `odilectl provision odl-7f3a2c --key odile-boot.pub --pin odile-verify.pin
+  --apply` reopens the destroyed row and orders the machine, and passes no
+  password. The reopen records the dead machine's id in the seed
+  (`backup.previous_instance`); a seed that names the machine it replaces makes
+  the installer write no recovery file, so the rebuilt machine's first visit is
+  the paste (§2.2). The paste writes the user's file back for **this** machine
+  — the same password, the new `Instance:` and certificate, the repository, the
+  pinned host key and the read-only key — and starts the restore, so HQ holds
+  no copy at any point. Measured on the bench (§5.2), on the sealed path this
+  replaces: the rebuilt guest's recovery file opened the repository,
+  `backup.py init` printed `same`, and the user's old file still opened it. The
+  live tenant's rebuild is ODL-218's
+  destroy-and-re-provision path (`docs/runbooks/offboard.md` §5), a human step.
+  ADR-007 (`t_ce52bb8d`) makes it the same slug: `destroyed -> claimed` is the
+  one edge back, `provision <slug>` reopens the row before it orders, points
+  the web row and the state row at the new machine and moves the state row to
+  `first_boot` (so the new machine's first boot records itself), and the URL,
+  the recovery file's name and the `tenants/<slug>` repository all survive — so
+  `backup-repo.txt` names the same repository and the paste is the live path,
+  not a bench-only one. The sealed-password rebuild is retired: ODL-937 removed
+  every writer and reader of `--backup-password-file` and
+  `/var/lib/odile/seed-rebuilds.json` from the tracked tree. `recovery-seed.py
+  --password-stdin` survives as the operator's tool, not as a rebuild step —
+  its own docstring: "Nothing runs it automatically: a rebuild's recovery file
+  comes from the first-visit paste, and this program leaves the machine without
+  one until then (`rebuild_waiting_for_paste`, ODL-937)."
 - **The Servury rebuild.** Drill 2 rebuilds a VM from the same signed recipe;
   destroying and re-provisioning the *live tenant* is ODL-218's path (destroy
   needs the provider API and a new order, i.e. Savio), and it reuses this
@@ -966,12 +1210,14 @@ sentence is quoted (ODL-474 lands it).
   `odilectl purge <slug>` keeps the row's `keep_until`, refuses before
   it, and past it runs `restic snapshots`, deletes the box's directory and
   drops the guest's key line; a second run says `already purged`
-  (`docs/runbooks/offboard.md` §4). The off-site box it will run against is
-  **t_8eb17a54**'s; the drill's chroot is on HQ. On an interim tenant the
-  bucket-emptying half is **ODL-935**'s and is not shipped at this head (§3.1).
+  (`docs/runbooks/offboard.md` §4.2). The BX11 exit is **ODL-935**'s and is
+  shipped (2026-11-26): prune with the read-write key over SFTP, delete both
+  sub-accounts, record `detail.backup.subaccount_deleted_at` — §7 "Exit" and
+  `offboard.md` §4.1. The HQ-root path above is kept for the demo and bench
+  migration; no bucket path shipped.
 
 The follow-ups are board cards, not prose: **t_fec9f699** (rebuild keeps
 the repository), **t_19148cba** (installer places the program and the units,
 heartbeat reachable — this card), **t_8eb17a54** (Savio buys the box and
-sets DNS), **t_9d6fb595** (the v5 30-day purge, §9) and **ODL-935** (the
-interim bucket half, §3.1).
+sets DNS), **t_9d6fb595** (the v5 30-day purge, §9) and **ODL-935** (the BX11
+exit, §7 "Exit" — shipped 2026-11-26; no bucket half exists).

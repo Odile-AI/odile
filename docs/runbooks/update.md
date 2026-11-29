@@ -1115,6 +1115,90 @@ manifest `7031d4a0…`). The id ledger: `-4` is t_509f85e4's support-grant help 
 (15:30Z), `-5` was this card's pre-review cut (16:35Z), and `-6` is later than
 every cut by `generated_at` (17:45Z).
 
+**The `2026.11.23-7` cut (this card's pre-merge cut, superseded before any
+merge).** The ODL-947 follow-up's own pair: release `2026.11.23-5`
+stamped `signin_set_at` on the seed's mere presence, before the installer ran,
+so the first boot kept the image's placeholder `.env` and the first visit served
+a login nobody could pass. The pre-installer state now starts unstamped,
+`install-stack.sh` writes the seed's verifier when the `.env` does not hold it
+and stamps after the write, and `installer.ensure_env` writes it when a run
+finds a placeholder and keeps a hash the owner's own visit recorded. `install.md`
+§12.6 has the full record: installer `44fad8b0…` (1,577,925 bytes), manifest
+`f93f9b6c…` (50,044 bytes; its diff against `-6` is `installer_sha256` alone),
+skills `9a10a63e…` (852,667 bytes, unchanged, so no fresh-root rebuild is
+claimed), `release.json` `04a45212…` (1,384 bytes) naming `2026.11.23-7` at
+`2026-11-25T05:40:00Z`, `--verify-signature` OK on the checkout's installer
+(`signature: OK (sha256 44fad8b0…)`), a one-byte edit `7d55f8b9…` (1,577,926
+bytes) and `signature: BAD`, exit 3, and `tools/recut_release.py --check`
+eleven `ok` lines. Committed, not deployed: measured 2026-11-25T05:37Z, the URL
+serves the deployed `2026.11.23-4` (installer `84860db3…`, 1,576,209 bytes;
+manifest `7a217601…`). The id ledger: `-4` is ODL-929's `/verify`-page and
+installed-help cut (16:45Z); `-5` is t_fc412bd9's `/verify` header-margin cut
+(2026-11-23T21:01:30Z); `-6` is the ODL-925 follow-up's first-run-close cut
+(2026-11-24T01:45:00Z); and `2026.11.23-7` is later than every cut by
+`generated_at` (2026-11-25T05:40:00Z). It was cut on a head whose `main` was
+`3d0ce58`; `main` then took ODL-926's `-8`, whose merge conflicts in the signed
+pair and the runbook rows, so the merged head is re-cut as `-9` and this id
+names no merged tree.
+
+**The `2026.11.23-9` cut (the ODL-947 follow-up on the merged head: the
+seeded first boot writes the seed's verifier before the state says it is
+set).** Release `2026.11.23-5` stamped `signin_set_at` on the seed's mere
+presence, before the installer ran, so the first boot kept the image's
+placeholder `.env` and the first visit served a login nobody could pass. The
+pre-installer state now starts unstamped, `install-stack.sh` writes the seed's
+verifier when the `.env` does not hold it and stamps after the write, and
+`installer.ensure_env` writes it when a run finds a placeholder and keeps a hash
+the owner's own visit recorded. The head merges `main`'s `bdc63e6` (ODL-926's
+`-8`), and the installer re-embeds no surface. `install.md` §12.6 has the full
+record: installer `7501b590…` (1,630,197 bytes), manifest `fcefd9c4…` (50,044
+bytes; its diff against `-8` is `installer_sha256` alone), skills `9a10a63e…`
+(852,667 bytes, unchanged, so no fresh-root rebuild is claimed), `release.json`
+`45fe6828…` (2,840 bytes) naming `2026.11.23-9` at `2026-11-25T09:20:00Z`,
+`--verify-signature` OK on the checkout's installer (`signature: OK (sha256
+7501b590…)`), a one-byte edit `22914d1f…` (1,630,198 bytes) and `signature:
+BAD`, exit 3, and `tools/recut_release.py --check` eleven `ok` lines.
+Committed, not deployed: measured 2026-11-25T09:20Z, the URL serves the
+deployed `2026.11.23-4` (installer `84860db3…`, 1,576,209 bytes; manifest
+`7a217601…`). The id says `-9` is later than every cut by `generated_at`
+(2026-11-25T09:20:00Z).
+
+**The `2026.11.23-8` cut (ODL-926: the one recovery code is stable,
+replaceable from the machine and mirrored at HQ; merged with `main`'s `-6`).**
+A use no longer spends or rotates the code; a signed-in replace mints a new one
+and shows it once, and a five-minute timer pushes its scrypt hash to the account
+over `POST /tenant/recovery`, signed with the machine's heartbeat key and
+retried until the account acknowledges. The installer re-embeds the two
+first-visit surfaces and, new, `scripts/heartbeat.py` (page `801a1303…`,
+47,050 bytes; service `e69d80d7…`, 86,172 bytes; heartbeat `2459ca26…`, 34,075
+bytes), and its push re-reads the state under the service's lock after a 200,
+so a replace that lands while a POST is open stays pending instead of being
+overwritten. `install.md` §12.6 has the full record: installer `ba8268d2…`
+(1,628,513 bytes), manifest `c574552f…` (50,044 bytes; its diff against `-6` is
+`installer_sha256` alone), skills `9a10a63e…` (852,667 bytes, `-6`'s),
+`release.json` `8debc19d…` (2,186 bytes) naming `2026.11.23-8` at
+`2026-11-24T06:12:52Z`, `--verify-signature` OK on the checkout's installer
+(`signature: OK (sha256 ba8268d2…)`), a one-byte edit `3d199940…` (1,628,514
+bytes) and `signature: BAD`, exit 3, and `tools/recut_release.py --check` with
+eleven `ok` lines in a card worktree and a twelfth `ok pin hook_sha256` line on
+HQ, never a `warn` for those rows. It is committed, not deployed: measured
+2026-11-25T11:29Z and again 2026-11-26T19:52Z, the URL serves the deployed
+`2026.11.23-4` (installer `84860db3…`, 1,576,209 bytes; manifest `7a217601…`).
+The id ledger: `-4` is ODL-929's page-and-help re-cut (16:45Z); `-5` is
+t_fc412bd9's `/verify` header cut on `main` (21:01:30Z; installer `580f2ad3…`,
+manifest `e97266f0…`, `release.json` `4e803fdb…`, 1,748 bytes); `-6` is ODL-925's
+first-run-close follow-up, merged to `main` (installer `f8bde596…`, 1,576,241
+bytes, manifest `9d6e3b9e…`); `-7` was cut twice before any merge (this
+follow-up at 2026-11-24T01:15Z, ODL-947 at 2026-11-25T05:40Z) and no ref carries
+it now; `-8` itself was first cut at 2026-11-24T01:55Z
+(`2f2f541e…`/`62a70158…`) on `odl/ODL-926` and re-cut at 06:12:52Z as the pair
+above, which merged as `bdc63e6`. By `generated_at` it is later than `-6`, `-5`
+and `-4` but not the board's newest cuts: the sweep of every `refs/heads` and
+`refs/remotes` at 2026-11-26T19:52Z also carries `2026.11.23-9`
+(2026-11-25T09:20Z), `2026.11.25-1` (26 Nov 00:35Z), `2026.11.25-2` (03:08Z),
+`2026.11.25-4` (`main`, 10:06Z) and `2026.11.26-1` (`odl/ODL-933`, 12:18:06Z),
+all later.
+
 **The `2026.11.23-6` cut (the ODL-925 follow-up: the first-run close names no
 unlock).** The tenant first-run skill's closing sentence said a job "runs when
 you unlock" — false under the sealed boot, where the disk unlocks on the boot the
@@ -1709,11 +1793,16 @@ ODL-332 owns the machine half. It needs to:
   initramfs, cmdline and OS-release changes are rebuild-and-restore; the update
   refuses them with exit 5 rather than half-applying.
 - **A Hermes commit change is narrow by design.** The checkout must already
-  carry the commit, be clean, and the release's `uv.lock`, `package-lock.json`
-  and installed Python pins must equal the machine's. A release that moves the
+  carry the commit, be clean, and the release's `uv.lock`, its JS workspace
+  lock (`package-lock.json` or, on the pnpm workspaces, `pnpm-lock.yaml`) and
+  installed Python pins must equal the machine's. A release that moves the
   environment is a reinstall. A commit change also needs a `webapp` artifact;
   the update does not build on the tenant (a failed build mid-update would serve
-  neither version).
+  neither version). `2026.11.28-1` is the first commit-moving cut with no
+  `webapp` artifact — no checkout of the branch carries the 16 MB bundle — so it
+  is install-only: `apply` on a tenant whose Webapp build differs refuses with
+  `the release changes the Webapp bundle but carries no webapp artifact`
+  (exit 4), and moving a live tenant to it is a re-image (install.md §12.6).
 - **The release manifest is cut on HQ** (`mode: scratch`, `packages.source:
   probe`). Those two fields, and `packages.os`, are the release's provenance,
   not the tenant's dpkg. The machine's own record is `manifest.py build` on the

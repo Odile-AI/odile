@@ -35,6 +35,8 @@ HQ     scripts/heartbeat.py serve        heartbeat_keys + heartbeats
          ├─ GET https://<slug>.odile.fyi/health
          ├─ port 22: read the host key (no session, no login)
          ├─ heartbeat age ≥ 600 s → down (the port-22 answer is the symptom)
+         ├─ no signed heartbeat ever, from `first_visit` on: down only when
+         │  `/health` *and* port 22 both answer nothing (one answer = alive)
          └─ Matrix + email + outbox
 ```
 
@@ -48,11 +50,24 @@ replayed.
 
 | Alert | Fires when | Symptom the alert carries | First command |
 |---|---|---|---|
-| `down` | heartbeat age ≥ 600 s | "heartbeat stopped 10m 0s ago; port 22 answers host key SHA256:… / port 22 did not answer (…); brief missed: yes\|no" | `python3 -m odilectl status <slug> --json` |
-| `brief_missing` | the 07:00 brief is overdue while heartbeats are live | "the 07:00 brief did not arrive; heartbeats are live" | `ssh -i ~/.ssh/odile … 'hermes cron list'` |
+| `down` | heartbeat age ≥ 600 s; or no signed heartbeat ever and neither `/health` nor port 22 answers (polled from `first_visit` on) | "heartbeat stopped 10m 0s ago; port 22 answers host key SHA256:… / port 22 did not answer (…); brief missed: yes\|no" — or, for a never-beating machine, "no signed heartbeat has ever arrived; /health did not answer (…); port 22 did not answer (…); brief missed: yes\|no" | `python3 -m odilectl status <slug> --json` |
+| `brief_missing` | the 07:00 brief is overdue while heartbeats are live, in `ready` / `waiting_for_owner` only — the brief job does not exist before the first visit | "the 07:00 brief did not arrive; heartbeats are live" | `ssh -i ~/.ssh/odile … 'hermes cron list'` |
 | `disk` | latest heartbeat reports disk > 80% | "disk 91.0% used (threshold 80%)" | `ssh -i ~/.ssh/odile … 'df -h /'` |
 | `spend` | a heartbeat reports `facts.spend` above 80% of the `cap_usd` it names | "spend $95.00 of $100.00 cap (95.0%)" | `ssh -i ~/.ssh/odile … 'journalctl -u odile-agent -n 50 --no-pager'` |
 | `backup` | last successful backup > 36 h ago | "last backup 1d 16h ago (threshold 1d 12h)" | `ssh -i ~/.ssh/odile … 'cat /var/lib/odile/backup.json'` |
+| `backup_usage` | the box's `stats.size_data` + `stats.size_snapshots` ≥ 800 GiB (858,993,459,200 bytes) | "the backup box 709870 odile-backups uses 800.0 GiB (78.1% of 1.0 TiB); 2 of 100 sub-accounts; readback 0m 0s ago; 800.0 GiB warn line reached" | `python3 -m odilectl backup-usage --apply --json` |
+| `backup_usage_critical` | the same total ≥ 950 GiB (1,020,054,732,800 bytes) | "the backup box 709870 odile-backups uses 950.0 GiB (92.8% of 1.0 TiB); …; 950.0 GiB critical line reached" | `python3 -m odilectl backup-usage --apply --json` |
+
+`backup_usage` and `backup_usage_critical` are box-level, not a tenant's: the
+ledger slug is `backup-box-<id>` (`backup-box-709870` for the BX11), no tenant
+is named, and `status/status.py`'s `INCIDENT_KINDS` is `('down',)`, so neither
+reaches the public status page. Both are inclusive — `>=` 800 GiB, `>=` 950
+GiB — while disk, spend and backup stay strict `>`: a ceiling is a place the
+bytes reach, an age is a duration that has passed. Their input is the record
+`odilectl backup-usage --apply` writes, run daily; the poll reads whatever the
+last run left and the symptom carries the readback's age. A promotion is a new
+row and a new delivery: the critical kind opens while the warn row is resolved,
+so an operator who saw the warn also gets the critical.
 
 `waiting_for_owner` and `unlock_email` are retired (ODL-467). Under the sealed
 boot a reboot comes back by itself, so a stopped heartbeat is `down`; the
@@ -65,9 +80,17 @@ backup do not alert. The heartbeat threshold is inclusive: a heartbeat age of
 exactly 600 s raises `down`, because "within 10 minutes" means 600 s is already
 ten minutes.
 
-The poll classifies on heartbeat age alone; port 22 is a symptom. A missed 07:00
-brief is folded into the `down` symptom when the heartbeat is stopped, and it is
-its own `brief_missing` alert only while heartbeats are live.
+The poll classifies on heartbeat age; port 22 is a symptom. The exception is a
+tenant that has never sent a signed heartbeat (from `first_visit` on): with no
+age to compare, the poll is `down` only when `/health` *and* port 22 both answer
+nothing — one answer means the machine is alive and the beat is merely not
+written yet. A missed 07:00 brief is folded into the `down` symptom when the
+heartbeat is stopped, and it is its own `brief_missing` alert only while
+heartbeats are live — and only in `ready` / `waiting_for_owner`: the onboarding
+skill creates the `Morning brief` cron job in the tenant's chat after the
+sign-in moves the row out of `first_visit`, so a first-visit machine that
+crossed a 07:00 has missed nothing. A `brief_missing` row left on a
+`first_visit` row (the pre-fix defect) is resolved by the next poll.
 
 ## 3. The unlock email is retired
 
@@ -192,7 +215,14 @@ heartbeat that carries one.
 
 Without `--apply` it is a dry run: it prints what it would raise and send, and
 writes nothing. `--json` is the machine view; the human lines name each tenant
-and alert. A systemd timer every five minutes:
+and alert. `--backup-usage PATH` names the box readback the poll reads
+(default `/var/lib/odile/backup/usage.json`); its units are bytes, and its two
+ceilings are 800 GiB = 858,993,459,200 bytes and 950 GiB = 1,020,054,732,800
+bytes, inclusive. A record that is missing or malformed is printed by name and
+reason (`backup usage: no readback at <path>`) and plans no box alert — never a
+green box. The readback is a separate daily command:
+`python3 -m odilectl backup-usage --apply --json`. The poll's systemd timer
+every five minutes:
 
 ```ini
 # /etc/systemd/system/odile-health.service
@@ -246,9 +276,9 @@ converged machine:
 |---|---|
 | the program | `/usr/local/lib/odile/backup.py` (0755 root, the checkout's `scripts/backup.py`) |
 | the repository | `/etc/odile/backup-repo.txt` — the seed's URL when its host resolves, otherwise `sftp://odile-backup@odile.fyi:2222/tenants/odl-fake01` (the storage box today is HQ's own sftp service, `docs/runbooks/backup.md` §3) |
-| the SFTP key | `/etc/odile/backup-ssh/id_ed25519` (0600) and `known_hosts` (0600, `ssh-keyscan -H`) |
+| the SFTP key | `/etc/odile/backup-ssh/id_ed25519` (0600) and `known_hosts` (0600). On this demo machine the check generates the key with `ssh-keygen` and records the host key with `ssh-keyscan -H`; on a tenant the installer writes both from the seed's pin and the machine generates no key (ODL-924/933) |
 | the heartbeat key | `/etc/odile/heartbeat/heartbeat.key` (0600) and `.pub` |
-| the backup timer | `odile-backup-tenant.service` + `.timer` from the program's own templates (`OnCalendar=*-*-* 03:00:00`, `Persistent=true`) |
+| the backup timer | `odile-backup-tenant.service` + `.timer` from the program's own templates (`OnCalendar=*-*-* <HH:MM>:00` at the slug's own `02:00 + int(sha256(slug)[:2], 16) % 240`, `RandomizedDelaySec=0`, `Persistent=true`) |
 | the heartbeat timer | `odile-heartbeat.service` + `.timer` (`OnCalendar=*:0/5`, `Persistent=true`), running `backup.py heartbeat` |
 
 The HQ half then finishes what only HQ can:
@@ -285,13 +315,22 @@ The HQ half then finishes what only HQ can:
    the slug out of HQ's own `heartbeats` table; a beat newer than ten minutes
    is the line `HQ holds a signed heartbeat for odl-fake01 at <epoch>`.
 
-If the backup fails with `wrong password or no key found`, the rebuild minted a
-new repository password while the repository still holds the old one: a rebuild
-that did not pass `--backup-password-file` to `odilectl provision` gets "no
-sealed password (a first install mints one)" (`odilectl/provision.py`), and the
-old password lives only in the user's recovery file.  Measured on the demo,
-2026-11-15: the machine's recovery file (`2026-11-13T10:29:12Z`) did not open
-the repository created `2026-11-12T19:01Z`.  The check reports the failure and
+If the backup fails with `wrong password or no key found`, the machine's
+`/etc/odile/recovery.txt` and the repository disagree: the file's password does
+not open `tenants/<slug>`. Two live causes — a password rotated on the
+repository (`restic key add` / `key remove`, `docs/runbooks/backup.md` §7)
+without the machine's file re-rendered, and a machine installed as a **fresh**
+install onto a slug whose repository already exists (its seed names no
+`previous_instance`, so the installer mints a new password into the file). A
+rebuild's paste is the third: the file is written before restic reads it, so a
+well-formed file whose password does not open this repository leaves the
+password in place, `wrong_password` in the restore state and the backup timer
+stopped (`docs/runbooks/backup.md` §2.2) — the timer is enabled, so the next
+boot runs the unit against the same wrong file. Measured on the demo,
+2026-11-15, on the sealed rebuild path ODL-937 retired (the rebuilt machine
+minted its own password): the machine's recovery file
+(`2026-11-13T10:29:12Z`) did not open the repository created
+`2026-11-12T19:01Z`. The check reports the failure and
 the remedy — the `FAIL` line carries the error from `backup.json`, or, when the
 unit died before writing one, `systemctl show`'s state and the journal tail —
 and doing it keeps the bytes:
@@ -313,8 +352,10 @@ install -d -m 0700 -o odile-backup -g odile-backup \
 
 Then re-run the check's HQ half (a second `--tenant` run) and the fresh
 repository is backed up against the recovery file the machine actually holds.
-The root cause — a rebuild should seal the old password unless the user says
-otherwise — is ODL-215's provision path, not this check.
+The root cause is a file and a repository that were not written together; a
+rebuild keeps them together with the first-visit paste
+(`docs/runbooks/backup.md` §2.2), which replaced ODL-215's sealed path, and
+this check only reports the mismatch.
 
 A machine that is already converged prints `same` for both keys and skips the
 backup inside twelve hours.  `--local` (serial console, root on the machine)
@@ -358,6 +399,9 @@ The hermetic test module reproduces the card's evidence without a tenant machine
   raises nothing;
 * port 22's answer — the recorded key, a different key, or no answer — is a
   symptom of `down`, never a second classification;
+* a `first_visit` tenant that has never sent a beat is `down` only when
+  `/health` and port 22 both answer nothing (one row across polls, resolved
+  when either answers again), and one answering surface keeps it `ok`;
 * a missed 07:00 brief folded into `down` when the heartbeat is stopped, and its
   own alert while live;
 * disk, spend and backup thresholds, and the exactly-at-threshold no-alert;
@@ -391,12 +435,13 @@ without a stopped VM.
 | `brief_missing` | The machine is up; the 07:00 job did not run. `ssh -i ~/.ssh/odile … 'hermes cron list'` and the gateway journal. |
 | `disk` | `df -h /` on the guest; the usual cause is an agent loop writing files. Delete with the owner's approval; a full disk stops the brief. |
 | `spend` | `journalctl -u odile-agent -n 50` on the guest; the alert carries the `spent_usd` and `cap_usd` the heartbeat reported. There is no local meter or monthly cap to read; this alert is the warning. |
-| `backup` | `cat /var/lib/odile/backup.json`; restic runs at 03:00 local. A stale backup is the one alert with no in-guest recovery; ODL-215 owns the drill. |
+| `backup` | `cat /var/lib/odile/backup.json`; `systemctl list-timers odile-backup-tenant.timer` names the next elapse — once a night in the 02:00–06:00 UTC window, at the slug's own minute. A stale backup is the one alert with no in-guest recovery; ODL-215 owns the drill. |
 
 Alerts clear on their own when the condition is gone; the next poll sets
 `resolved_at`. `down` resolves when a heartbeat newer than the stopping beat
-arrives; a legacy open waiting_for_owner row is resolved by the same poll and
-never re-raised.
+arrives, or — for a tenant that never sent one — when either public surface
+answers again; a legacy open waiting_for_owner row is resolved by the same poll
+and never re-raised.
 
 ## 9. Limits
 
@@ -411,8 +456,9 @@ never re-raised.
    presents", not "this machine is honest"; since ODL-467 it is a symptom line,
    not the classification.
 3. **`/health` is an HTTP liveness check**, not attestation. It is one input to
-   the alert; the heartbeat age decides the classification and the host key is
-   part of the symptom.
+   the alert: the heartbeat age decides the classification, and for a tenant
+   that never sent one the two surfaces decide; the host key is part of the
+   symptom.
 4. **The live stopped-VM check is ODL-332's evidence.** This card's stopped
    tenant is a fixture; the port-22 probe itself is exercised live against
    Odile's own SSH host (`<server:hq>`) and against a fake SSH server.

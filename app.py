@@ -126,6 +126,21 @@ CONFIRM_TTL_HOURS = 24
 # admin, so the console fails closed.
 ADMIN_EMAIL_FILE = os.environ.get("ODILE_ADMIN_EMAIL_FILE",
                                   "/var/lib/odile/admin-email")
+# The provider's credit snapshot (ODL-963). A root timer runs
+# `odilectl keys usage` every five minutes and writes this file; the page only
+# reads it, because odile.service runs as `odile` and may not read the rotating
+# management credential the read needs. `ODILE_KEYS_USAGE` points a test (or a
+# host) at another path.
+KEYS_USAGE_DEFAULT = "/var/lib/odile/keys-usage.json"
+KEYS_USAGE_ENV = "ODILE_KEYS_USAGE"
+# Fifteen minutes: three timer ticks. A missing file, or one older than this,
+# is unknown, never zero.
+KEYS_USAGE_STALE_SECONDS = 15 * 60
+KEYS_USAGE_SOURCE = ("Credit is the provider's own read of each key, "
+                     "taken every five minutes.")
+# The console that holds the keys (odilectl.keys.CONSOLE_URL). The page links
+# to it; the link carries no token and no key.
+NEAR_CONSOLE_URL = "https://cloud.near.ai"
 REPOINT_ACTION = "repoint"
 REPOINT_CONFIRM_SUBJECT = "Confirm your new address"
 REPOINT_NOTICE_SUBJECT = "Your Odile account's address changed"
@@ -152,6 +167,40 @@ The address on your Odile account was changed on {{DATE}}.
 The machine, its sign-in and its recovery code are unchanged.
 
 If you did not ask for this, reply to the email that invited you.
+
+— Odile
+
+Private alpha · Odile pays for the machine and the inference · no price
+"""
+# The owner's own change of address (ODL-962). Two bodies, one to each inbox,
+# composed here like the re-point pair and on the same rules: one action, the
+# sign-off, the alpha footer. The old address is told and confirms the move;
+# the new address confirms it owns the mailbox. Only both together rewrite the
+# account, so a stolen cookie that also guessed the password still has to hold
+# both mailboxes.
+CHANGE_PENDING = ("Confirm the change from both inboxes: the one you are leaving"
+                  " and the one you are moving to.")
+CHANGE_CLOSED = "That confirmation link is no longer valid."
+CHANGE_OLD_SUBJECT = "Confirm the move of your Odile account"
+CHANGE_NEW_SUBJECT = "Confirm your new address"
+CHANGE_OLD_BODY = """Hello,
+
+Confirm the move of your Odile account to
+{{NEW_EMAIL}}.
+If you did not ask for this, ignore this message; nothing
+changes.
+
+{{CONFIRM}}
+
+— Odile
+
+Private alpha · Odile pays for the machine and the inference · no price
+"""
+CHANGE_NEW_BODY = """Hello,
+
+Confirm that this address belongs to your Odile account.
+
+{{CONFIRM}}
 
 — Odile
 
@@ -242,7 +291,39 @@ _lock = threading.Lock()
 # whose private half was never written.
 SCHEMA_VERSION = 4
 SCHEMA_TABLES = ("waitlist", "tenants", "claims", "events", "grants", "accounts",
-                 "admin_log")
+                 "admin_log", "email_changes")
+
+# The log's index and its two append-only triggers, as one text: the schema
+# creates them and `migrate()`'s table rebuild recreates them from the same
+# statements, so the rebuilt table cannot come back without its fence.
+#
+# The UPDATE trigger names every value a line is: only one transition passes —
+# the account link going from an id to NULL, which is exactly what
+# `ON DELETE SET NULL` does when the account is deleted. Any other UPDATE
+# aborts, so the line survives its account and nothing can rewrite it.
+ADMIN_LOG_GUARDS = (
+    "CREATE INDEX IF NOT EXISTS admin_log_account ON admin_log(account_id, id)",
+    """
+CREATE TRIGGER IF NOT EXISTS admin_log_no_update
+BEFORE UPDATE ON admin_log
+WHEN NOT (OLD.account_id IS NOT NULL AND NEW.account_id IS NULL
+          AND NEW.id IS OLD.id
+          AND NEW.actor IS OLD.actor
+          AND NEW.action IS OLD.action
+          AND NEW.previous_email IS OLD.previous_email
+          AND NEW.new_email IS OLD.new_email
+          AND NEW.detail IS OLD.detail
+          AND NEW.created_at IS OLD.created_at)
+BEGIN
+    SELECT RAISE(ABORT, 'the admin log is append-only');
+END""",
+    """
+CREATE TRIGGER IF NOT EXISTS admin_log_no_delete
+BEFORE DELETE ON admin_log
+BEGIN
+    SELECT RAISE(ABORT, 'the admin log is append-only');
+END""",
+)
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -356,9 +437,13 @@ CREATE INDEX IF NOT EXISTS grants_tenant ON grants(tenant_id, expires_at);
 --
 -- `provision_state` is the queue: registration writes 'unverified', the
 -- confirmation POST moves it to 'queued' exactly once, the root worker claims
--- a queued row as 'building' and lands 'ready' with the machine id, the IPv4
--- and the key's label and first characters, or 'failed' with the provider's
--- reason (retryable by the account page's retry action).
+-- a queued row as 'building' and records the machine id, the IPv4 and the
+-- key's label and first characters, or 'failed' with the provider's reason
+-- (retryable by the account page's retry action). 'building' with a
+-- `server_id` is the provider-active state (ODL-947): the machine is ordered
+-- and the row is not ready. A later run of the same worker asks the machine's
+-- own `/attestation` and `/verify`; only then does the row become 'ready', in
+-- the same run that queues the one ready email.
 CREATE TABLE IF NOT EXISTS accounts (
     id                    INTEGER PRIMARY KEY,
     slug                  TEXT    NOT NULL UNIQUE,
@@ -396,35 +481,59 @@ CREATE TABLE IF NOT EXISTS accounts (
 
 CREATE INDEX IF NOT EXISTS accounts_provision ON accounts(provision_state);
 
--- The admin log (ODL-582). The console's first action rewrites an account's
--- address; this table records who did it, from which address to which, and
--- when. It is the only place the previous address survives, so `/forgot` can
--- still take the old address as the account's name while the new one waits to
--- be confirmed. Append-only, like `events`: a log line is evidence.
+-- The admin log (ODL-582, widened by ODL-965). It records every action the
+-- console takes: who did it, to which account, and when. It is the only place
+-- a previous address survives, so `/forgot` can still take the old address as
+-- the account's name while the new one waits to be confirmed. Append-only,
+-- like `events`: a log line is evidence.
+--
+-- A line outlives its account, so `account_id` is nullable with ON DELETE SET
+-- NULL and `detail` carries the JSON that names the account's address once the
+-- row is gone; the two address columns are nullable because an action (a code
+-- mint, say) need not move an address. SQLite cannot relax a NOT NULL or add a
+-- foreign-key action in place, so `migrate()` runs the table-rebuild recipe
+-- once; the index and both triggers below are its constants.
 CREATE TABLE IF NOT EXISTS admin_log (
     id             INTEGER PRIMARY KEY,
-    account_id     INTEGER NOT NULL REFERENCES accounts(id),
+    account_id     INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     actor          TEXT    NOT NULL,
     action         TEXT    NOT NULL,
-    previous_email TEXT    NOT NULL,
-    new_email      TEXT    NOT NULL,
-    created_at     TEXT    NOT NULL
+    previous_email TEXT,
+    new_email      TEXT,
+    created_at     TEXT    NOT NULL,
+    detail         TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(detail))
+);
+-- The owner's change of address (ODL-962). One row per account while a change
+-- is pending: the unique partial index is what makes "one pending change" a
+-- property of the store, not a promise of the handler. `old_token_hash` and
+-- `new_token_hash` are the SHA-256 of the two mailed tokens — the tokens
+-- themselves exist only in their links. Both confirmation times are written by
+-- the confirm route; only when both are set does one transaction move
+-- `accounts.email`, set `email_verified_at`, move `tenants.email` for the same
+-- slug and stamp `completed_at`. A completed row is the record of the move; a
+-- second submit replaces the pending row in place and resets both times.
+CREATE TABLE IF NOT EXISTS email_changes (
+    id               INTEGER PRIMARY KEY,
+    account_id       INTEGER NOT NULL REFERENCES accounts(id),
+    new_email        TEXT    NOT NULL,
+    old_token_hash   TEXT    NOT NULL,
+    new_token_hash   TEXT    NOT NULL,
+    old_confirmed_at TEXT,
+    new_confirmed_at TEXT,
+    expires_at       TEXT    NOT NULL,
+    completed_at     TEXT,
+    created_at       TEXT    NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS admin_log_account ON admin_log(account_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS email_changes_pending
+ON email_changes(account_id) WHERE completed_at IS NULL;
 
-CREATE TRIGGER IF NOT EXISTS admin_log_no_update
-BEFORE UPDATE ON admin_log
-BEGIN
-    SELECT RAISE(ABORT, 'the admin log is append-only');
-END;
+CREATE INDEX IF NOT EXISTS email_changes_old_token
+ON email_changes(old_token_hash);
 
-CREATE TRIGGER IF NOT EXISTS admin_log_no_delete
-BEFORE DELETE ON admin_log
-BEGIN
-    SELECT RAISE(ABORT, 'the admin log is append-only');
-END;
-"""
+CREATE INDEX IF NOT EXISTS email_changes_new_token
+ON email_changes(new_token_hash);
+""" + "\n" + ";\n\n".join(ADMIN_LOG_GUARDS) + ";\n"
 
 # One signup event per waitlist row, with the signup's own timestamp. The WHERE
 # clause is what makes the backfill idempotent on the next migrate.
@@ -461,6 +570,80 @@ def _add_column(con, table: str, column: str, declaration: str) -> bool:
     return True
 
 
+def _needs_admin_log_rebuild(con) -> bool:
+    """True when `admin_log` is still ODL-582's shape (or a half-rebuilt one)."""
+    columns = {row[1]: row for row in con.execute("PRAGMA table_info(admin_log)")}
+    if not columns:
+        return False  # a fresh database: SCHEMA created the widened table
+    keys = {row[3]: row for row in con.execute("PRAGMA foreign_key_list(admin_log)")}
+    account = keys.get("account_id")
+    return (
+        "detail" not in columns
+        or columns["account_id"][3] != 0
+        or columns["previous_email"][3] != 0
+        or columns["new_email"][3] != 0
+        or account is None
+        or account[6] != "SET NULL"
+    )
+
+
+def _rebuild_admin_log(con) -> bool:
+    """Rebuild `admin_log` into ODL-965's shape once; True when it ran.
+
+    SQLite cannot drop a NOT NULL or add `ON DELETE SET NULL` in place, so
+    this is the table-rebuild recipe: a new table under a temporary name,
+    every row copied id for id, the old table dropped, the new one renamed,
+    and the index and both append-only triggers recreated from the same
+    statements the schema uses. Foreign keys are suspended for the copy and
+    checked before the commit, so a line whose account vanished is caught here
+    rather than landing in the table.
+    """
+    if not _needs_admin_log_rebuild(con):
+        return False
+    if con.in_transaction:
+        con.commit()
+    enforcing = con.execute("PRAGMA foreign_keys").fetchone()[0]
+    if enforcing:
+        con.execute("PRAGMA foreign_keys = OFF")
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        con.execute(
+            """
+            CREATE TABLE rebuilt_admin_log (
+                id             INTEGER PRIMARY KEY,
+                account_id     INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+                actor          TEXT    NOT NULL,
+                action         TEXT    NOT NULL,
+                previous_email TEXT,
+                new_email      TEXT,
+                created_at     TEXT    NOT NULL,
+                detail         TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(detail))
+            )
+            """)
+        con.execute(
+            "INSERT INTO rebuilt_admin_log (id, account_id, actor, action,"
+            " previous_email, new_email, created_at)"
+            " SELECT id, account_id, actor, action, previous_email, new_email,"
+            " created_at FROM admin_log")
+        con.execute("DROP TABLE admin_log")
+        con.execute("ALTER TABLE rebuilt_admin_log RENAME TO admin_log")
+        for statement in ADMIN_LOG_GUARDS:
+            con.execute(statement)
+        broken = con.execute("PRAGMA foreign_key_check").fetchall()
+        if broken:
+            raise sqlite3.IntegrityError(
+                "the admin log rebuild left %d foreign-key violation(s)"
+                % len(broken))
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+    finally:
+        if enforcing:
+            con.execute("PRAGMA foreign_keys = ON")
+    return True
+
+
 def migrate(con):
     """Create or upgrade the schema in place, and report what changed.
 
@@ -478,6 +661,8 @@ def migrate(con):
         added.append("tenants.release")
     if _add_column(con, "accounts", "recovery_hash", "TEXT"):
         added.append("accounts.recovery_hash")
+    if _rebuild_admin_log(con):
+        added.append("admin_log.rebuilt")
     backfilled = con.execute(BACKFILL_SIGNUPS).rowcount
     con.execute("PRAGMA user_version = %d" % SCHEMA_VERSION)
     con.commit()
@@ -948,12 +1133,30 @@ def brand_date(stamp: str) -> str:
     return "%d %s %d" % (at.day, MONTHS[at.month - 1], at.year)
 
 
+def admin_log_time(stamp: str) -> str:
+    """An ISO-8601 instant as the console's operator time, in UTC.
+
+    BRAND.md §Voice, dates and times: an operator time carries the zone and
+    is UTC (`09:41 UTC`), and the sheet's only date-and-time composite is
+    time-first — `03:10 UTC on 15 December 2026`. The log keeps the second
+    because two actions can share a minute and the line is evidence.
+    """
+    try:
+        at = datetime.strptime(stamp or "", "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return stamp or ""
+    return "%s UTC on %d %s %d" % (at.strftime("%H:%M:%S"), at.day,
+                                   MONTHS[at.month - 1], at.year)
+
+
 def pinned_measurement() -> str:
     """The 96-hex launch measurement the release pin promises.
 
-    The account page's resend writes the ready email from the rows; the
-    measurement is the same pin the verifier and `odilectl claim` use, so the
-    tester compares one value, not two.
+    The pin is the image's build-time expectation and the value a rebuild is
+    compared with (docs/runbooks/verify.md). ODL-947 retired it from the ready
+    email: that mail prints the machine's own boot-report measurement, because
+    a machine's boot legitimately differs from the pin (its measured command
+    line carries the instance id, the address and the sealed line).
     """
     with open(os.path.join(ROOT, "odile-verify.pin"), encoding="utf-8") as handle:
         value = str(json.load(handle).get("measurement", "")).strip().lower()
@@ -962,137 +1165,63 @@ def pinned_measurement() -> str:
     return value
 
 
-def _atomic_write(path: str, data: bytes) -> None:
-    """Write one queue file at 0600, replaced atomically under the lock."""
-    directory = os.path.dirname(path)
-    os.makedirs(directory, exist_ok=True)
-    try:
-        os.chmod(directory, 0o700)
-    except OSError:
-        pass
-    fd = os.open(path + ".tmp", os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(data)
-    os.replace(path + ".tmp", path)
-
-
-_ready_lock = threading.Lock()
-
-
-def _ready_boundary(slug: str, body: str, kit: bytes) -> str:
-    """The multipart boundary for one ready email: fixed, and absent from its parts.
-
-    The resend's contract is that a second press writes the same bytes, so the
-    boundary may not be drawn at random. It also may not occur in the body or
-    the kit, or the message would split at the wrong line; the suffix loop is
-    deterministic, so two builds from the same facts still hash equal.
-    """
-    base = "odile-ready.%s" % slug
-    kit_text = kit.decode("utf-8", "replace")
-    candidate = base
-    suffix = 0
-    while candidate in body or candidate in kit_text:
-        suffix += 1
-        candidate = "%s-%d" % (base, suffix)
-    return candidate
-
-
-def queue_ready(row: sqlite3.Row, tenant: sqlite3.Row | None) -> str:
+def queue_ready(row: sqlite3.Row, tenant: sqlite3.Row | None, *,
+                measurement: str | None = None, domain: str | None = None,
+                outbox: str | None = None) -> str:
     """Queue the ready email for one ready account, with no setup token.
 
     B-once retires the setup token from the ready email (Savio, 2026-11-20);
     the token keeps its machine-side jobs — the seed badge and the rebuild-seal
-    key — and no link here carries it. The message is rebuilt from the facts
-    sidecar on every press, so a second press re-queues byte-for-byte the same
-    message: same Date, same Message-ID, same body, same attachment and the
-    same multipart boundary (pinned below). That holds on the installed,
-    kit-bearing outbox too, where the recovery kit makes the message
-    multipart. A press after the mailer removed the `.eml` restores those same
-    bytes rather than minting a new message.
+    key — and no link here carries it. The message is built in one place,
+    `odilectl.claim.queue_ready_email`, from the facts sidecar, so a second
+    press re-queues byte-for-byte the same message: same Date, same
+    Message-ID, same body, same attachment and the same multipart boundary.
+    A press after the mailer removed the `.eml` restores those same bytes
+    rather than minting a new message.
+
+    ODL-947: `measurement` is the machine's own boot-report measurement, the
+    value the worker read from the machine's `/attestation` once its `/verify`
+    answered. With a facts sidecar already written, the sidecar's value is the
+    mail's. A sidecar that still carries the release pin is a row or a fact
+    file from before this card (the mail's old value) and is re-cut from the
+    machine itself; so is a legacy account with no sidecar. If the machine has
+    not reported yet the press fails rather than printing the release pin as if
+    it were this machine's. `domain` and `outbox` let the root worker (the
+    account queue) write the same bytes from another process, with the bench's
+    own suffix and queue.
     """
     slug = row["slug"]
-    outbox = claim.ReadyOutbox(OUTBOX)
-    facts_path = str(outbox.facts_path(slug))
-    message_path = str(outbox.message_path(slug))
-    kit_path = outbox.kit_path(slug)
-    with _ready_lock:
-        facts = None
-        if os.path.isfile(facts_path):
-            try:
-                with open(facts_path, encoding="utf-8") as handle:
-                    facts = json.load(handle)
-            except (OSError, ValueError):
-                facts = None
-        if facts is None and os.path.isfile(message_path):
-            # A message with no facts sidecar is already the queued bytes;
-            # re-queue it as it stands and mint nothing.
-            os.utime(message_path, None)
-            return message_path
-        if facts is None:
-            host = "%s.%s" % (slug, TENANT_DOMAIN)
-            url = "https://" + host
-            facts = {
-                "kind": "ready",
-                "slug": slug,
-                "to": row["email"],
-                "subject": claim.READY_SUBJECT,
-                "host": host,
-                "url": url,
-                "first_visit": url + "/first-visit",
-                "guide_url": claim.READY_GUIDE_URL,
-                "measurement": pinned_measurement(),
-                "ipv4": (tenant["ipv4"] if tenant is not None else row["ipv4"]),
-                "server_id": (tenant["server_id"] if tenant is not None
-                              else row["server_id"]),
-                "release": (tenant["release"] if tenant is not None else None),
-                "at": int(time.time()),
-                "message_id": make_msgid(idstring="odile-ready.%s" % slug,
-                                         domain="odile.fyi"),
-            }
-        at = int(facts.get("at") or time.time())
-        # The `tenants` row is the source: a recycle or re-install can move the
-        # release under a sidecar that was written earlier, and a press must
-        # re-print the release HQ holds, not the copy (ODL-947). The release is
-        # not part of the message body, so the bytes a press writes do not move.
-        if tenant is not None:
-            facts["release"] = tenant["release"]
-        message_id = facts.get("message_id") or make_msgid(
-            idstring="odile-ready.%s" % slug, domain="odile.fyi")
-        url = str(facts.get("url") or "https://%s.%s" % (slug, TENANT_DOMAIN))
-        # ODL-925: the ready body names the tokenless first-sign-in page; the
-        # sidecar's `first_visit` is kept for older facts but no longer passed,
-        # because a setup token in a link is what B-once retired.
-        body = claim.ready_body(
-            url=url,
-            measurement=str(facts.get("measurement") or pinned_measurement()),
-            guide_url=str(facts.get("guide_url") or claim.READY_GUIDE_URL),
-        )
-        message = EmailMessage()
-        message["From"] = claim.READY_SENDER
-        message["Reply-To"] = claim.READY_REPLY_TO
-        message["To"] = str(facts.get("to") or row["email"])
-        message["Subject"] = str(facts.get("subject") or claim.READY_SUBJECT)
-        message["Date"] = formatdate(at, usegmt=True)
-        message["Message-ID"] = message_id
-        message.set_content(body)
-        if kit_path.is_file() and kit_path.stat().st_size:
-            filename = "odile-%s-recovery-kit.txt" % slug
-            kit_bytes = kit_path.read_bytes()
-            message.add_attachment(kit_bytes, maintype="text",
-                                   subtype="plain", filename=filename)
-            # Pin the boundary. `add_attachment` leaves it unset, and each
-            # `as_bytes()` would then draw a fresh random one, so the same mail
-            # would be written with different bytes on every press (the
-            # verifier's round-1 must). The installed outbox always has the
-            # kit, so this is the shape that matters.
-            message.set_boundary(_ready_boundary(slug, body, kit_bytes))
-            facts["kit_filename"] = filename
-        facts["at_iso"] = datetime.fromtimestamp(
-            at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        _atomic_write(facts_path, (json.dumps(
-            facts, indent=2, sort_keys=True) + "\n").encode("utf-8"))
-        _atomic_write(message_path, message.as_bytes())
-        return message_path
+    outbox_dir = outbox or OUTBOX
+    suffix = domain or TENANT_DOMAIN
+    host = "%s.%s" % (slug, suffix)
+    url = "https://" + host
+    value = measurement
+    if value is None:
+        staged = claim.ReadyOutbox(outbox_dir).facts(slug)
+        staged_value = str((staged or {}).get("measurement") or "").strip().lower()
+        if not staged_value or staged_value == pinned_measurement():
+            # No sidecar, or one whose value is still the release pin: a row or
+            # a sidecar from before this card, or facts staged at order time,
+            # before the machine reported. The press reads the machine's own
+            # boot-report value. If the machine has not answered, the press
+            # fails rather than printing the pin as if it were this machine's.
+            value = claim.machine_measurement(suffix, slug)
+            if value is None:
+                raise RuntimeError(
+                    "the machine has not reported its measurement yet")
+    return str(claim.queue_ready_email(
+        outbox_dir,
+        slug=slug,
+        to=row["email"],
+        url=url,
+        measurement=value or "",
+        host=host,
+        ipv4=(tenant["ipv4"] if tenant is not None else row["ipv4"]),
+        server_id=(tenant["server_id"] if tenant is not None
+                   else row["server_id"]),
+        release=(tenant["release"] if tenant is not None else None),
+        at=int(time.time()),
+    ))
 
 
 def queue_confirm(account: dict, token: str, *, subject: str = CONFIRM_SUBJECT,
@@ -1174,6 +1303,105 @@ def queue_repoint_notice(account: dict, previous_email: str) -> str:
         handle.write(message.as_bytes())
     os.replace(path + ".tmp", path)
     return path
+
+
+def queue_change_message(account: dict, *, side: str, to: str, token: str,
+                         subject: str, body: str, new_email: str) -> str:
+    """Write one side's change-of-address mail; return its path.
+
+    Two messages make one pending change (ODL-962): `side="old"` goes to the
+    address being left and asks it to confirm the move, `side="new"` goes to
+    the address being moved to and asks it to confirm the mailbox. The path is
+    `<outbox>/change/<account id>-<side>.eml`, so a second submit replaces the
+    pair instead of stacking a third and fourth; the old links stop working
+    because the row's token hashes were replaced, not because a file moved.
+
+    The 0600 file, the atomic replace and the one `.eml` are `queue_confirm`'s
+    discipline; the one link is the only place its token travels.
+    """
+    link = "%s/account/email/confirm?side=%s&t=%s" % (ACCOUNT_HOST, side, token)
+    rendered = body.replace("{{CONFIRM}}", link).replace("{{NEW_EMAIL}}", new_email)
+    if "{{" in rendered:
+        raise RuntimeError("the change-of-address body has an unfilled slot")
+    directory = os.path.join(OUTBOX, "change")
+    os.makedirs(directory, exist_ok=True)
+    try:
+        os.chmod(directory, 0o700)
+    except OSError:
+        pass
+    path = os.path.join(directory, "%d-%s.eml" % (int(account["id"]), side))
+    message = EmailMessage()
+    message["From"] = CONFIRM_SENDER
+    message["To"] = to
+    message["Subject"] = subject
+    message["Date"] = formatdate(usegmt=True)
+    message["Message-ID"] = make_msgid(
+        idstring="odile-change.%s.%s" % (account["slug"], side), domain="odile.fyi")
+    message.set_content(rendered)
+    fd = os.open(path + ".tmp", os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(message.as_bytes())
+    os.replace(path + ".tmp", path)
+    return path
+
+
+def pending_change(con, account_id: int) -> sqlite3.Row | None:
+    """The account's live pending change, or None.
+
+    "One pending change" is the store's rule (the partial unique index on
+    `email_changes`); this read adds the clock, so an expired row blocks a new
+    submit no longer, and the account page stops asking for a confirmation that
+    can no longer arrive.
+    """
+    return con.execute(
+        "SELECT * FROM email_changes WHERE account_id = ? AND completed_at IS NULL"
+        " AND expires_at > ? ORDER BY id DESC LIMIT 1",
+        (int(account_id), now_iso()),
+    ).fetchone()
+
+
+def open_change(con, account_id: int) -> sqlite3.Row | None:
+    """The row that is not completed — expired or not.
+
+    The write path needs the row itself, because the partial unique index still
+    holds the slot of an expired change: a submit after the 24 hours replaces
+    that row in place rather than inserting a second one.
+    """
+    return con.execute(
+        "SELECT * FROM email_changes WHERE account_id = ? AND completed_at IS NULL"
+        " ORDER BY id DESC LIMIT 1", (int(account_id),)).fetchone()
+
+
+def log_admin(con, actor: str, action: str, account_id: int | None = None,
+              previous_email: str | None = None, new_email: str | None = None,
+              detail: dict | None = None) -> int:
+    """Append one line to the admin log; return its id.
+
+    The only writer of `admin_log` in this service (ODL-965): every console
+    action calls it inside its own transaction, and a route added later is
+    expected to call it once on success (``tests/test_admin`` walks the
+    dispatcher table for exactly that). `actor` is the signed-in admin's
+    address and `created_at` is this function's own time, so no action can
+    leave a line that names neither who nor when.
+
+    The line outlives its account — `account_id` becomes NULL when the row is
+    deleted — so `detail` carries `{"email": <the account's address>}`, and
+    whatever an action chose with it (the delete's backup choice, ODL-964), for
+    the console to name the account once the live row is gone.
+    """
+    if not str(actor or "").strip():
+        raise ValueError("an admin log line needs an actor")
+    if not str(action or "").strip():
+        raise ValueError("an admin log line needs an action")
+    payload = "{}" if detail is None else json.dumps(
+        detail, sort_keys=True, separators=(",", ":"))
+    cursor = con.execute(
+        "INSERT INTO admin_log (account_id, actor, action, previous_email,"
+        " new_email, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (account_id, actor, action, previous_email, new_email, payload,
+         now_iso()),
+    )
+    return int(cursor.lastrowid)
 
 
 def is_repoint(con, row: sqlite3.Row) -> bool:
@@ -1277,7 +1505,7 @@ ACCOUNT_FORM = """<!doctype html>
 body{margin:0;background:var(--paper);color:var(--ink);font:400 18px/1.6 var(--text);-webkit-font-smoothing:antialiased}
 main{max-width:680px;margin:0 auto;padding:32px 24px 64px}
 .brand{display:inline-block;padding:12px 0;margin:-12px 0 24px;color:var(--ink);text-decoration:none;font-size:1.5rem;font-weight:500;letter-spacing:-.03em;line-height:.88;font-family:var(--serif)}
-h1{margin:0 0 16px;font-size:clamp(2.2rem,5vw,3.4rem);line-height:1.04;letter-spacing:-.025em;font-weight:500;font-family:var(--serif)}
+h1{margin:0 0 16px;font-size:clamp(2.5rem,5vw,4.1rem);line-height:1.02;letter-spacing:-.025em;font-weight:500;font-family:var(--serif)}
 h2{margin:0 0 12px;font-size:1.34rem;line-height:1.2;font-weight:600}
 p{margin:0 0 16px;max-width:66ch}
 a{color:var(--ink);text-decoration-color:var(--soft);text-underline-offset:2px}
@@ -1349,8 +1577,11 @@ def signin_body(*, email: str = "", error: str = "",
 # browser. `confirm` is the address that is not verified yet; it wins over
 # `provision_state`, which is still `unverified`.
 ACCOUNT_STATE_RE = re.compile(
-    r"<!--(confirm|repoint|building|ready|failed|missing)-->(.*?)<!--/\1-->", re.S)
+    r"<!--(confirm|repoint|building|ready|failed|missing|link-pending|link-changed|link-closed)-->(.*?)<!--/\1-->", re.S)
 ACCOUNT_ACTIONS_RE = re.compile(r"<!--(actions)-->(.*?)<!--/actions-->", re.S)
+# The trial line and the password note are the signed-in page's; a mailed-link
+# answer renders the same paper without them (ODL-962 round 2).
+ACCOUNT_SIGNED_IN_RE = re.compile(r"<!--(signed-in)-->(.*?)<!--/\1-->", re.S)
 ACCOUNT_PAGE_TITLES = {
     "confirm": "Check your email \u2014 Odile",
     "repoint": "Confirm your new address \u2014 Odile",
@@ -1365,6 +1596,10 @@ ACCOUNT_PAGE_TITLES = {
 # verbatim from docs/product/DECISION-one-recovery-code.md §4 in web/account.html
 # — this page does not coin a fourth wording.
 ACCOUNT_PASSWORD_FIELDS = ("current", "password", "password2")
+# The change-of-address form's own fields (ODL-962). They are separate from
+# the password form's so an error lands under the input it names in the right
+# form: the two forms sit on one page and both ask for a current password.
+ACCOUNT_EMAIL_FIELDS = ("new_email", "current_password")
 
 
 def account_state(row: sqlite3.Row, *, repointed: bool = False) -> str:
@@ -1384,7 +1619,9 @@ def account_state(row: sqlite3.Row, *, repointed: bool = False) -> str:
 
 def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
                         state: str | None = None, *, error: str = "",
-                        field: str = "", repointed: bool = False) -> str:
+                        field: str = "", repointed: bool = False,
+                        email_change: str | None = None,
+                        form: str = "password") -> str:
     """The finished account page, server-rendered from the account and tenant.
 
     The machine's address and IPv4 come from the tenant row (the record of the
@@ -1399,6 +1636,12 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
     machine, so the `failed` state (which names no machine, ODL-583) and the
     signed-in 404 drop them; the change form and the lost-code block (D-16)
     carry no machine name and stay in every signed-in state.
+
+    ODL-962 adds the change of address under those actions. `email_change` is
+    `"pending"` while both inboxes still have to confirm, or the new address
+    when the move has just landed — the one line the browser that made the
+    second confirmation sees. `form` says which of the page's two forms owns a
+    page-level error (a rate limit), so it lands beside the form that spent it.
     """
     state = state or account_state(row, repointed=repointed)
     slug = row["slug"]
@@ -1407,8 +1650,16 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
     body = page("account.html", TITLE=html.escape(ACCOUNT_PAGE_TITLES[state]))
     body = ACCOUNT_STATE_RE.sub(
         lambda match: match.group(2) if match.group(1) == state else "", body)
+    body = ACCOUNT_SIGNED_IN_RE.sub(lambda match: match.group(2), body)
     body = ACCOUNT_ACTIONS_RE.sub(
         lambda match: match.group(2) if state != "missing" else "", body)
+    if email_change == "pending":
+        notice = '<p class="note" role="status">%s</p>' % CHANGE_PENDING
+    elif email_change:
+        notice = ('<p class="note" role="status">Your address is changed to'
+                  ' <strong>%s</strong>.</p>' % html.escape(email_change))
+    else:
+        notice = ""
     values = {
         "EMAIL": html.escape(row["email"]),
         "MACHINE": html.escape(host),
@@ -1421,10 +1672,17 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
         "MACHINE_RESET_LINK": "" if state in ("failed", "missing") else
         '<p class="note"><a href="https://%s%s">Reset the sign-in on your machine</a></p>'
         % (html.escape(host, quote=True), MACHINE_RESET_PATH),
-        "ACCOUNT_ERROR": err_slot(error, "account-password-err")
-        if error and field not in ACCOUNT_PASSWORD_FIELDS else "",
     }
-    for name in ACCOUNT_PASSWORD_FIELDS:
+    owner = field if field in ACCOUNT_PASSWORD_FIELDS + ACCOUNT_EMAIL_FIELDS else ""
+    page_level = bool(error) and not owner
+    values["ACCOUNT_ERROR"] = (
+        err_slot(error, "account-password-err")
+        if page_level and form != "email" else "")
+    values["EMAIL_CHANGE_FORM_ERROR"] = (
+        err_slot(error, "account-email-err")
+        if page_level and form == "email" else "")
+    values["EMAIL_CHANGE_NOTICE"] = notice
+    for name in ACCOUNT_PASSWORD_FIELDS + ACCOUNT_EMAIL_FIELDS:
         hit = bool(error) and field == name
         slot_id = "%s-err" % name
         values["%s_INVALID" % name.upper()] = (
@@ -1434,6 +1692,42 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
         body = body.replace("{{%s}}" % key, value)
     if "{{" in body:
         raise RuntimeError("the account page has an unfilled slot")
+    return body
+
+
+# The three answers a mailed change-of-address link can give when the browser
+# is not the account's own (ODL-962). They are the account page's own paper and
+# display face — `web/account.html`, `::selection` and the embedded Cormorant
+# included — with the signed-in furniture (the trial line and the forms)
+# removed. Each answer is one heading and its detail; no answer repeats its
+# heading in the sentence below it.
+CHANGE_TITLES = {
+    "pending": "Confirm the change \u2014 Odile",
+    "changed": "Your address is changed \u2014 Odile",
+    "closed": "Confirm the change \u2014 Odile",
+}
+
+
+def render_change(*, state: str, new_email: str = "") -> str:
+    """One page for a confirmation link opened outside the account's browser.
+
+    The signed-in copy of each answer is the account page itself (the pending
+    note or the success line); this is the same page — its paper, its
+    `::selection` pair and its embedded display face — without the trial line
+    and the two forms, so a link opened on a phone still says what happened in
+    the account's own type. No JavaScript.
+    """
+    key = "link-%s" % state
+    body = page("account.html", TITLE=html.escape(CHANGE_TITLES[state]))
+    body = ACCOUNT_STATE_RE.sub(
+        lambda match: match.group(2) if match.group(1) == key else "", body)
+    body = ACCOUNT_SIGNED_IN_RE.sub("", body)
+    body = ACCOUNT_ACTIONS_RE.sub("", body)
+    body = body.replace("{{NEW_EMAIL}}", html.escape(new_email))
+    body = body.replace("{{CHANGE_PENDING}}", CHANGE_PENDING)
+    body = body.replace("{{CHANGE_CLOSED}}", CHANGE_CLOSED)
+    if "{{" in body:
+        raise RuntimeError("the change answer has an unfilled slot")
     return body
 
 
@@ -1504,18 +1798,191 @@ ADMIN_ERRORS = {
     "shape": "That doesn't look like an email address.",
 }
 
+# Every console action is one POST route under /admin. This table is the one
+# list the router, `tests/test_admin`'s route walk and the next action read: a
+# route that leaves it out is not reachable, and one that joins it without
+# calling `log_admin` on success fails the walk (ODL-965).
+ADMIN_POST_ROUTES = {
+    "/admin/repoint": "_admin_repoint",
+}
 
-def render_admin(*, allowed: bool, actor: str = "", accounts=(),
+# The console's log view: the newest lines, no pagination (ODL-965).
+ADMIN_LOG_LIMIT = 50
+
+
+def _admin_log_account(entry) -> str:
+    """The account a log line names: the live row, else the detail's address.
+
+    A line outlives its account (`account_id` is NULL after the delete), so
+    the address the action wrote into `detail` is what the console shows; a
+    line written before ODL-965 carries no detail and falls back to the two
+    address columns, so an older re-point still reads as it did.
+    """
+    if entry["account_email"]:
+        return entry["account_email"]
+    try:
+        detail = json.loads(entry["detail"] or "{}")
+    except (TypeError, ValueError):
+        detail = {}
+    if isinstance(detail, dict) and isinstance(detail.get("email"), str):
+        return detail["email"]
+    return entry["previous_email"] or entry["new_email"] or ""
+
+
+def keys_usage_path() -> str:
+    """The snapshot the page reads: the environment's path, else the timer's."""
+    return os.environ.get(KEYS_USAGE_ENV) or KEYS_USAGE_DEFAULT
+
+
+def nano_usd(nano) -> str | None:
+    """Nano-USD as the provider prints it (`$0.011749728`), trimmed.
+
+    Nine decimals is the unit the provider bills in (`scale: 9`), so no digit
+    of its figure is lost: the console's own Usage/Limit column reads
+    `$0.011749728 / $10` for the same key, and eight decimals would print
+    `$0.01174973`. Trailing zeros go, so a cap of ten dollars is `$10`.
+    """
+    if not isinstance(nano, int) or isinstance(nano, bool):
+        return None
+    whole, fraction = divmod(nano, 1_000_000_000)
+    text = ("$%d.%09d" % (whole, fraction)).rstrip("0").rstrip(".")
+    return text or "$0"
+
+
+def read_keys_usage(path: str | None = None, now: float | None = None) -> dict:
+    """The provider's last read, and whether it is fresh enough to trust.
+
+    A missing file, malformed JSON, a missing or unreadable `fetched_at`, or a
+    timestamp older than fifteen minutes is `fresh: False` with whatever time
+    the file names. The caller renders that as `unknown — last read HH:MMZ`;
+    it never becomes a zero. A future timestamp (a clock that stepped back) is
+    stale too, because a read from the future cannot be the last five minutes.
+    """
+    empty = {"fresh": False, "fetched_at": None, "last_read": None,
+             "org": None, "keys": {}}
+    chosen = path or keys_usage_path()
+    try:
+        with open(chosen, encoding="utf-8") as handle:
+            document = json.load(handle)
+    except (OSError, ValueError):
+        return empty
+    if not isinstance(document, dict):
+        return empty
+    fetched = document.get("fetched_at")
+    if not isinstance(fetched, str) or len(fetched) < 20 or fetched[10] != "T":
+        return empty
+    try:
+        epoch = datetime.strptime(
+            fetched, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return empty
+    moment = time.time() if now is None else now
+    age = moment - epoch
+    fresh = 0 <= age <= KEYS_USAGE_STALE_SECONDS
+    keys = {}
+    for entry in document.get("keys") or []:
+        if isinstance(entry, dict) and isinstance(entry.get("prefix"), str):
+            keys[entry["prefix"]] = entry
+    org = document.get("org")
+    return {
+        "fresh": fresh,
+        "fetched_at": fetched,
+        "last_read": fetched[11:16] + "Z",
+        "org": org if isinstance(org, dict) else None,
+        "keys": keys,
+    }
+
+
+def _row_field(row, name: str):
+    """One name out of a sqlite3.Row or a plain mapping, absent as `None`."""
+    try:
+        keys = row.keys()
+    except AttributeError:
+        return None
+    return row[name] if name in keys else None
+
+
+def _key_cell(row) -> str:
+    """The key's label and first six characters, or an em dash when none yet."""
+    label = _row_field(row, "key_label")
+    prefix = _row_field(row, "key_prefix")
+    shown = str(prefix).split("*", 1)[0][:6] if prefix else ""
+    parts = [html.escape(str(label))] if label else []
+    if shown:
+        parts.append('<span style="white-space:nowrap">%s</span>' % html.escape(shown))
+    return " \u00b7 ".join(parts) if parts else "\u2014"
+
+
+def _credit_cell(prefix, usage: dict) -> str:
+    """`spent $X of $10 at HH:MMZ`, or unknown with what is known.
+
+    Each half is a nowrap span: the figure never splits from its limit and the
+    read's time never splits inside `HH:MMZ`, so a narrow cell wraps between
+    the two phrases rather than through either (BRAND.md §Typography, the
+    numbers bullet — the same rule the log's Time column carries). With no
+    read at all the cell says `nothing read yet`: there is no time to name and
+    "never" is a claim about the future the page cannot make (Brand gate
+    round 2, should).
+    """
+    if not prefix:
+        return "\u2014"
+    stamp = usage.get("last_read")
+    entry = usage.get("keys", {}).get(str(prefix))
+    unknown = ("unknown <span class=\"when\">\u2014 last read %s</span>" % stamp
+               if stamp else
+               'unknown <span class="when">\u2014 nothing read yet</span>')
+    if not usage.get("fresh") or entry is None:
+        return unknown
+    spent = nano_usd(entry.get("spent_nano"))
+    if spent is None:
+        return unknown
+    limit = nano_usd(entry.get("spend_limit_nano"))
+    if limit is None:
+        return ('<span class="figure">spent %s</span>'
+                ' <span class="when">at %s</span>' % (spent, stamp))
+    return ('<span class="figure">spent %s of %s</span>'
+            ' <span class="when">at %s</span>' % (spent, limit, stamp))
+
+
+def _credit_note(usage: dict) -> str:
+    """The source sentence and the org's remaining figure, once, above the table."""
+    stamp = usage.get("last_read")
+    org = usage.get("org") or {}
+    remaining = nano_usd(org.get("remaining_nano"))
+    limit = nano_usd(org.get("spend_limit_nano"))
+    if usage.get("fresh") and remaining is not None:
+        if limit is not None:
+            held = ("The organization holds %s of %s remaining, read at %s."
+                    % (remaining, limit, stamp))
+        else:
+            held = "The organization holds %s remaining, read at %s." % (
+                remaining, stamp)
+    elif stamp:
+        held = ("The organization's remaining balance is unknown \u2014 "
+                "last read %s." % stamp)
+    else:
+        held = ("The organization's remaining balance is unknown \u2014 "
+                "nothing has been read yet.")
+    return KEYS_USAGE_SOURCE + " " + held
+
+
+def render_admin(*, allowed: bool, actor: str = "", accounts=(), log=(),
                  error: str = "", field: str = "", notice: str = "",
-                 values: dict | None = None) -> str:
+                 values: dict | None = None, usage: dict | None = None) -> str:
     """The console in its two states: the admin's page, or the refusal.
 
-    The accounts table is the console's list (A6's later cards add the key's
-    label and spend); the form is this card's one action. A page-level error
-    sits in its own slot; a field error keeps the ARIA pair on its input. No
-    JavaScript and no third-party request, like every other surface here.
+    The accounts table is the console's list: the address, the machine, the
+    confirmation state, the key's label and first characters (ODL-963), the
+    credit that key has used from the provider's snapshot, and the console that
+    holds it. `usage` is `read_keys_usage()`'s shape; the default is the
+    missing-file state, so a render without the file says `unknown`, never 0.
+    A page-level error sits in its own slot; a field error keeps the ARIA pair
+    on its input. No JavaScript and no third-party request, like every other
+    surface here.
     """
     values = values or {}
+    usage = usage or {"fresh": False, "fetched_at": None, "last_read": None,
+                      "org": None, "keys": {}}
     body = page("admin.html", TITLE=html.escape(
         ADMIN_TITLES["allowed" if allowed else "forbidden"]), ROBOTS="noindex")
     body = ADMIN_BLOCK_RE.sub(
@@ -1529,10 +1996,26 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(),
     rows = []
     for row in accounts:
         state = "confirmed" if row["email_verified_at"] else "waiting to confirm"
+        prefix = _row_field(row, "key_prefix")
         rows.append(
-            "<tr><td>%s</td><td>%s</td><td>%s</td></tr>"
+            "<tr><td>%s</td><td><span style=\"white-space:nowrap\">%s</span></td>"
+            "<td>%s</td><td>%s</td><td>%s</td>"
+            "<td><a href=\"%s\" target=\"_blank\" rel=\"noopener\""
+            " aria-label=\"Open the console for %s\">Open</a></td></tr>"
             % (html.escape(row["email"]), html.escape(row["slug"]),
-               html.escape(state)))
+               html.escape(state), _key_cell(row),
+               _credit_cell(prefix, usage), NEAR_CONSOLE_URL,
+               html.escape(row["email"])))
+    logged = []
+    for entry in log:
+        logged.append(
+            "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
+            % (html.escape(admin_log_time(entry["created_at"])),
+               html.escape(entry["actor"]), html.escape(entry["action"]),
+               html.escape(_admin_log_account(entry))))
+    if not logged:
+        logged.append(
+            '<tr><td colspan="4">No action has been logged yet.</td></tr>')
     # The actor and the two typed values are template slots but their values
     # are addresses; sentinels keep the unfilled-slot check about the
     # template only (the ODL-457 rule — a typed `{{...}}` is data).
@@ -1545,8 +2028,12 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(),
         body = body.replace("{{%s}}" % name.upper(), slot)
     rows_slot = "\x00odile-accounts\x00"
     notice_slot = "\x00odile-notice\x00"
+    log_slot = "\x00odile-log\x00"
+    credit_slot = "\x00odile-credit\x00"
     body = body.replace("{{ACCOUNTS}}", rows_slot)
     body = body.replace("{{ADMIN_NOTICE}}", notice_slot)
+    body = body.replace("{{ADMIN_LOG}}", log_slot)
+    body = body.replace("{{CREDIT_NOTE}}", credit_slot)
     owner = field if field in ADMIN_FIELDS else ""
     body = body.replace(
         "{{ADMIN_ERROR}}",
@@ -1566,6 +2053,8 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(),
     # read back as a slot of ours (the ODL-457 rule). The check above ran on
     # the template only, before any address or account row was inserted.
     body = body.replace(rows_slot, "".join(rows))
+    body = body.replace(log_slot, "".join(logged))
+    body = body.replace(credit_slot, _credit_note(usage))
     body = body.replace(
         notice_slot,
         '<div role="status"><p class="ok">%s</p></div>' % notice if notice else "")
@@ -1964,6 +2453,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._forgot_done(head)
         if path == "/account":
             return self._account_page(head)
+        if path == "/account/email/confirm":
+            # The mailed link's one action (ODL-962). It is answered before the
+            # `/account/<slug>` branch below, which would read the rest of the
+            # path as a machine name.
+            return self._account_email_confirm(head, qs)
         if path == "/admin":
             return self._admin_page(head)
         if path.startswith("/account/"):
@@ -2128,7 +2622,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._tenant_recovery()
         if path not in ("/waitlist", "/claim", "/register", "/confirm", "/signin",
                         "/login", "/account/retry", "/account/resend",
-                        "/account/password", "/forgot", "/admin/repoint"):
+                        "/account/password", "/account/email", "/forgot") + tuple(ADMIN_POST_ROUTES):
             return self._send(405, "method not allowed\n", "text/plain; charset=utf-8")
         if path == "/register" and not register_open():
             # Closed before the form is parsed: no row, no tenant, no mail.
@@ -2168,6 +2662,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/forgot":
                 return self._send(413, render_forgot(
                     error="That request was too large."))
+            if path == "/account/email":
+                return self._send(413, render_account(
+                    title="Change your email \u2014 Odile",
+                    body="<h1>Change your email.</h1>"
+                         '<p class="lede">That request was too large.</p>'))
             return self._send(413, render_account(
                 title="Sign in \u2014 Odile", body=signin_body(
                     action=path if path in ("/login", "/signin") else "/signin",
@@ -2189,10 +2688,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._account_resend()
         if path == "/account/password":
             return self._account_password(fields)
+        if path == "/account/email":
+            return self._account_email_change(fields)
         if path == "/forgot":
             return self._forgot(fields)
-        if path == "/admin/repoint":
-            return self._admin_repoint(fields)
+        if path in ADMIN_POST_ROUTES:
+            return getattr(self, ADMIN_POST_ROUTES[path])(fields)
         email_raw = (fields.get("email") or [""])[0]
 
         # honeypot: filled only by bots. Pretend everything went fine.
@@ -2557,10 +3058,12 @@ class Handler(BaseHTTPRequestHandler):
             tenant = con.execute("SELECT * FROM tenants WHERE slug = ?",
                                  (row["slug"],)).fetchone()
             repointed = is_repoint(con, row)
+            pending = pending_change(con, row["id"])
         finally:
             con.close()
         return self._send(200, render_account_page(
-            row, tenant=tenant, repointed=repointed), head=head)
+            row, tenant=tenant, repointed=repointed,
+            email_change="pending" if pending is not None else None), head=head)
 
     def _repointed(self, row) -> bool:
         con = db()
@@ -2596,8 +3099,23 @@ class Handler(BaseHTTPRequestHandler):
         con = db()
         try:
             return con.execute(
-                "SELECT id, email, slug, email_verified_at, provision_state"
+                "SELECT id, email, slug, email_verified_at, provision_state,"
+                " key_label, key_prefix"
                 " FROM accounts ORDER BY id").fetchall()
+        finally:
+            con.close()
+
+    def _admin_log_rows(self, limit: int = ADMIN_LOG_LIMIT):
+        """The console's log view: the newest lines, live account or detail."""
+        con = db()
+        try:
+            return con.execute(
+                "SELECT l.id, l.created_at, l.actor, l.action,"
+                " l.previous_email, l.new_email, l.detail,"
+                " a.email AS account_email"
+                " FROM admin_log AS l"
+                " LEFT JOIN accounts AS a ON a.id = l.account_id"
+                " ORDER BY l.id DESC LIMIT ?", (limit,)).fetchall()
         finally:
             con.close()
 
@@ -2610,7 +3128,8 @@ class Handler(BaseHTTPRequestHandler):
         if verdict == "forbidden":
             return self._send(403, render_admin(allowed=False), head=head)
         return self._send(200, render_admin(
-            allowed=True, actor=row["email"], accounts=self._admin_rows()), head=head)
+            allowed=True, actor=row["email"], accounts=self._admin_rows(),
+            log=self._admin_log_rows(), usage=read_keys_usage()), head=head)
 
     def _admin_repoint(self, fields):
         """POST /admin/repoint: rewrite the address, log it, queue both notices.
@@ -2639,7 +3158,8 @@ class Handler(BaseHTTPRequestHandler):
         def refused(status, message, field="", values=values):
             return self._send(status, render_admin(
                 allowed=True, actor=row["email"], accounts=self._admin_rows(),
-                error=message, field=field, values=values))
+                log=self._admin_log_rows(), error=message, field=field,
+                values=values, usage=read_keys_usage()))
 
         current = valid_email(current_raw)
         if not current:
@@ -2651,7 +3171,6 @@ class Handler(BaseHTTPRequestHandler):
             return refused(422, ADMIN_ERRORS["same"], "new_email")
 
         token = secrets.token_hex(32)
-        stamp = now_iso()
         con = db()
         try:
             target = con.execute(
@@ -2676,13 +3195,10 @@ class Handler(BaseHTTPRequestHandler):
                     "UPDATE tenants SET email = ? WHERE slug = ? AND email = ?",
                     (new, target["slug"], current),
                 )
-                con.execute(
-                    "INSERT INTO admin_log (account_id, actor, action,"
-                    " previous_email, new_email, created_at)"
-                    " VALUES (?, ?, ?, ?, ?, ?)",
-                    (int(target["id"]), row["email"], REPOINT_ACTION,
-                     current, new, stamp),
-                )
+                log_admin(con, row["email"], REPOINT_ACTION,
+                          account_id=int(target["id"]),
+                          previous_email=current, new_email=new,
+                          detail={"email": new})
                 con.commit()
             except sqlite3.IntegrityError:
                 con.rollback()
@@ -2713,11 +3229,13 @@ class Handler(BaseHTTPRequestHandler):
         if problems:
             return self._send(500, render_admin(
                 allowed=True, actor=row["email"], accounts=self._admin_rows(),
+                log=self._admin_log_rows(), usage=read_keys_usage(),
                 notice="The address is changed.",
                 error="%s could not be queued. The account page can send the"
                       " confirmation again." % " and ".join(problems).capitalize()))
         return self._send(200, render_admin(
             allowed=True, actor=row["email"], accounts=self._admin_rows(),
+            log=self._admin_log_rows(), usage=read_keys_usage(),
             notice="The address is changed. The confirmation goes to %s;"
                    " the notice to %s. The machine is untouched."
                    % (html.escape(new), html.escape(current))))
@@ -2744,7 +3262,7 @@ class Handler(BaseHTTPRequestHandler):
             con.close()
         return self._send(303, "", location="/account")
 
-    def _account_answer(self, row, status, message, field=""):
+    def _account_answer(self, row, status, message, field="", *, form="password"):
         """One refusal in the account page's own paper (429, 422).
 
         A rate limit and a field error both land on the finished page: a bare
@@ -2753,30 +3271,37 @@ class Handler(BaseHTTPRequestHandler):
         mistake — the account-vs-machine sign-in confusion D-12 exists for
         (Brand gate round 2, must 1). The template's `{{ACCOUNT_ERROR}}` slot
         is the page-level one; a field error keeps its own slot under the
-        input it names.
+        input it names. ODL-962's change form is the second form on the page,
+        so `form` picks which page-level slot a page-level error (a 429) lands
+        in: the one beside the form that spent the bucket.
         """
         con = db()
         try:
             tenant = con.execute("SELECT * FROM tenants WHERE slug = ?",
                                  (row["slug"],)).fetchone()
             repointed = is_repoint(con, row)
+            pending = pending_change(con, row["id"])
         finally:
             con.close()
         headers = {"Retry-After": str(RATE_WINDOW)} if status == 429 else None
         return self._send(status, render_account_page(
             row, tenant=tenant, error=message, field=field,
-            repointed=repointed), headers=headers)
+            repointed=repointed, form=form,
+            email_change="pending" if pending is not None else None),
+            headers=headers)
 
     def _account_resend(self):
         """Re-queue the mail the state owns; no new row, no new machine.
 
         In `ready` this is the plain resend (B-once means the ready email
         carries no setup token, so the same bytes, the same machine URL, the
-        same state; a second press is idempotent in effect). In `confirm` it
-        re-sends the confirmation email with a fresh 24 h token — the mailed
-        token is the only copy of its raw value, so the previous link stops
-        working. In `building` and `failed` there is no email to send, so the
-        press answers the page and changes nothing.
+        same state; a second press is idempotent in effect). ODL-947: the mail
+        is queued once by the account queue when the machine answers, so this
+        press restores it from the facts sidecar rather than being its only
+        source. In `confirm` it re-sends the confirmation email with a fresh
+        24 h token — the mailed token is the only copy of its raw value, so the
+        previous link stops working. In `building` and `failed` there is no
+        email to send, so the press answers the page and changes nothing.
         """
         if not self._same_origin():
             return self._send(403, "forbidden: cross-site form\n",
@@ -2801,7 +3326,7 @@ class Handler(BaseHTTPRequestHandler):
             con.close()
         try:
             queue_ready(row, tenant)
-        except (OSError, ValueError, RuntimeError):
+        except (claim.ClaimError, OSError, ValueError, RuntimeError):
             traceback.print_exc(file=sys.stderr)
             return self._send(500, "The ready email could not be queued. Try again?\n",
                               "text/plain; charset=utf-8")
@@ -2889,6 +3414,186 @@ class Handler(BaseHTTPRequestHandler):
             con.close()
         return self._send(303, "", location="/account",
                           headers=self._cookie_pair(fresh))
+
+    def _account_email_change(self, fields):
+        """The owner's own change of address: two mails, no account write yet.
+
+        ODL-962. The current password is the guard a stolen cookie cannot pass;
+        the two mailed links are the proof that both mailboxes agree. This route
+        writes one pending row — replacing a live one, so the store still holds
+        one — and queues exactly two messages. `accounts.email` is untouched
+        until both sides confirm.
+        """
+        if not self._same_origin():
+            return self._send(403, "forbidden: cross-site form\n",
+                              "text/plain; charset=utf-8")
+        row = self._session_account()
+        if row is None:
+            return self._send(303, "", location="/login",
+                              headers={"Set-Cookie": _clear_cookie()})
+        if not allow(self._client_ip(), "account-email"):
+            return self._account_answer(
+                row, 429, "Too many changes. Try again in ten minutes.",
+                form="email")
+        current_password = (fields.get("current_password") or [""])[0]
+        new_raw = (fields.get("new_email") or [""])[0]
+
+        def refused(message, field):
+            return self._account_answer(row, 422, message, field, form="email")
+
+        if not verify_password_or_dummy(current_password, row["password_hash"]):
+            return refused("That password does not match.", "current_password")
+        new = valid_email(new_raw)
+        if not new:
+            return refused("That doesn't look like an email address.", "new_email")
+        if new == row["email"]:
+            return refused("That is already the account's address.", "new_email")
+
+        # A second submit while a change is pending replaces it: the fresh
+        # tokens are the only live ones, so the two older links stop working.
+        old_token = secrets.token_hex(32)
+        new_token = secrets.token_hex(32)
+        stamp = now_iso()
+        expiry = confirm_expiry()
+        con = db()
+        try:
+            taken = con.execute(
+                "SELECT 1 FROM accounts WHERE email = ? AND id != ?"
+                " UNION ALL SELECT 1 FROM tenants WHERE email = ? AND slug != ?",
+                (new, int(row["id"]), new, row["slug"])).fetchone()
+            if taken is not None:
+                return refused("That address already has an account.", "new_email")
+            live = open_change(con, row["id"])
+            if live is None:
+                con.execute(
+                    "INSERT INTO email_changes (account_id, new_email,"
+                    " old_token_hash, new_token_hash, expires_at, created_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (int(row["id"]), new, hash_token(old_token),
+                     hash_token(new_token), expiry, stamp))
+            else:
+                con.execute(
+                    "UPDATE email_changes SET new_email = ?, old_token_hash = ?,"
+                    " new_token_hash = ?, old_confirmed_at = NULL,"
+                    " new_confirmed_at = NULL, expires_at = ?, created_at = ?"
+                    " WHERE id = ?",
+                    (new, hash_token(old_token), hash_token(new_token), expiry,
+                     stamp, int(live["id"])))
+            con.commit()
+        finally:
+            con.close()
+
+        problems = []
+        try:
+            queue_change_message(dict(row), side="old", to=row["email"],
+                                 token=old_token, subject=CHANGE_OLD_SUBJECT,
+                                 body=CHANGE_OLD_BODY, new_email=new)
+        except (OSError, RuntimeError):
+            traceback.print_exc(file=sys.stderr)
+            problems.append("the message to the address you are leaving")
+        try:
+            queue_change_message(dict(row), side="new", to=new,
+                                 token=new_token, subject=CHANGE_NEW_SUBJECT,
+                                 body=CHANGE_NEW_BODY, new_email=new)
+        except (OSError, RuntimeError):
+            traceback.print_exc(file=sys.stderr)
+            problems.append("the message to the new address")
+        if problems:
+            return self._account_answer(
+                row, 500, "The change is recorded, but %s could not be queued."
+                          " Submit it again." % " and ".join(problems), form="email")
+        return self._send(303, "", location="/account")
+
+    def _account_email_confirm(self, head, qs):
+        """GET a mailed change-of-address link: one side, or the whole move.
+
+        Either side may confirm first; the first records only its own time and
+        leaves the account alone. The second runs the change in one transaction
+        — `accounts.email`, `email_verified_at`, the tenant row's email and the
+        row's `completed_at` — so the account never half-moves. The machine,
+        its sign-in, the recovery code and the session epoch are not touched.
+        A token past its expiry, a token from the other side and a token
+        already spent answer the same sentence and write nothing.
+        """
+        token = (qs.get("t") or [""])[0].strip()
+        side = (qs.get("side") or [""])[0].strip()
+        if side not in ("old", "new") or not re.fullmatch(r"[0-9a-f]{64}", token):
+            return self._send(404, render_change(state="closed"), head=head)
+        token_column = "old_token_hash" if side == "old" else "new_token_hash"
+        time_column = "old_confirmed_at" if side == "old" else "new_confirmed_at"
+        stamp = now_iso()
+        account_id = 0
+        changed = None
+        con = db()
+        try:
+            con.execute("BEGIN IMMEDIATE")
+            row = con.execute(
+                "SELECT * FROM email_changes WHERE %s = ?" % token_column,
+                (hash_token(token),)).fetchone()
+            if (row is None or row["completed_at"] is not None
+                    or row["expires_at"] <= stamp):
+                con.rollback()
+                return self._send(404, render_change(state="closed"), head=head)
+            account_id = int(row["account_id"])
+            if row[time_column] is None:
+                con.execute(
+                    "UPDATE email_changes SET %s = ? WHERE id = ?" % time_column,
+                    (stamp, int(row["id"])))
+                row = con.execute("SELECT * FROM email_changes WHERE id = ?",
+                                  (int(row["id"]),)).fetchone()
+            if row["old_confirmed_at"] and row["new_confirmed_at"]:
+                changed = row["new_email"]
+                account = con.execute("SELECT * FROM accounts WHERE id = ?",
+                                      (account_id,)).fetchone()
+                if account is None:
+                    con.rollback()
+                    return self._send(404, render_change(state="closed"), head=head)
+                try:
+                    con.execute(
+                        "UPDATE accounts SET email = ?, email_verified_at = ?"
+                        " WHERE id = ?", (changed, stamp, account_id))
+                    con.execute("UPDATE tenants SET email = ? WHERE slug = ?",
+                                (changed, account["slug"]))
+                    con.execute(
+                        "UPDATE email_changes SET completed_at = ? WHERE id = ?",
+                        (stamp, int(row["id"])))
+                    con.commit()
+                except sqlite3.IntegrityError:
+                    # The new address was taken between the submit and the
+                    # second confirmation. Nothing moved; the person submits
+                    # the change again with another address.
+                    con.rollback()
+                    traceback.print_exc(file=sys.stderr)
+                    return self._send(409, render_change(state="closed"), head=head)
+            else:
+                con.commit()
+        finally:
+            con.close()
+
+        signed = self._session_account()
+        mine = signed is not None and int(signed["id"]) == account_id
+        if changed:
+            if mine:
+                con = db()
+                try:
+                    fresh = con.execute("SELECT * FROM accounts WHERE id = ?",
+                                        (account_id,)).fetchone()
+                    tenant = con.execute("SELECT * FROM tenants WHERE slug = ?",
+                                         (fresh["slug"],)).fetchone() \
+                        if fresh is not None else None
+                    repointed = is_repoint(con, fresh) if fresh is not None else False
+                finally:
+                    con.close()
+                if fresh is not None:
+                    return self._send(200, render_account_page(
+                        fresh, tenant=tenant, repointed=repointed,
+                        email_change=changed), head=head)
+            return self._send(200, render_change(state="changed", new_email=changed),
+                              head=head)
+        if mine:
+            # The account page already carries the pending sentence.
+            return self._send(303, "", head=head, location="/account")
+        return self._send(200, render_change(state="pending"), head=head)
 
     def _register(self, fields):
         """The public registration POST: one account row, one confirmation mail.
@@ -3086,7 +3791,10 @@ class Handler(BaseHTTPRequestHandler):
                     "SELECT server_id, ipv4 FROM tenants WHERE slug = ?", (row["slug"],)
                 ).fetchone()
                 existing = tenant["server_id"] if tenant is not None else None
-                state = "ready" if existing else "queued"
+                # ODL-947: a machine that already exists is not ready until its
+                # own report answers. The row stays `building`; the account
+                # queue's second phase writes `ready` and the one ready mail.
+                state = "building" if existing else "queued"
                 cur = con.execute(
                     "UPDATE accounts SET email_verified_at = ?, provision_state = ?,"
                     " provision_queued_at = ?, server_id = COALESCE(server_id, ?),"

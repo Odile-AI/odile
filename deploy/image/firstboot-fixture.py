@@ -12,9 +12,12 @@ binding are the production code (seed/seed.py), not a stub:
     ./deploy/image/firstboot-fixture.py serve --dir /var/tmp/odile-456-bench --port 8081
     ./deploy/image/firstboot-fixture.py show --dir /var/tmp/odile-456-bench
 
-`prepare` creates a SQLite database with one tenant (`odl-bench`) and a token
-bound to the instance id, a seed config with public bench values (mode 0600),
-a seed signing key and the release key's certificate over its public half.
+`prepare` creates a SQLite database with one tenant (`odl-bench`), the account
+the claim path would have written (its scrypt verifier is what the seed carries
+as `sign_in_hash`, and the first visit signs in with `ODILE_BENCH_PASSWORD`),
+and a token bound to the instance id, a seed config with public bench values
+(mode 0600), a seed signing key and the release key's certificate over its
+public half.
 The seed key defaults to the real one (/root/.odile/seed-signing.pem, mode
 0600) because the image opens seeds with it; the certificate is cut with the
 release key (default /root/.odile/installer-signing.pem) because the image
@@ -34,6 +37,7 @@ import argparse
 import importlib.util
 import json
 import os
+import secrets
 import sqlite3
 import subprocess
 import sys
@@ -49,6 +53,11 @@ DEFAULT_KEY = "/root/.odile/seed-signing.pem"
 DEFAULT_RELEASE_KEY = "/root/.odile/installer-signing.pem"
 FIXTURE_SLUG = "odl-bench"
 FIXTURE_EMAIL = "bench@odile.test"
+# The account's sign-in, written as a scrypt verifier the first visit accepts.
+# It is the same public bench password `install-stack.sh`, `mkdisk.sh`,
+# `sealed-image.sh` and `bench.py` default to (`ODILE_BENCH_PASSWORD`), so the
+# QEMU smoke signs in with the password every bench document already names.
+BENCH_SIGNIN = os.environ.get("ODILE_BENCH_PASSWORD", "odile-bench-not-a-secret")
 
 
 def _openssl(argv: list[str], data: bytes | None = None) -> bytes:
@@ -135,7 +144,7 @@ def fixture_config(slug: str) -> dict:
         "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated",
         "support_public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBenchSupportKey bench@odile.test",
         "backup_repo_url": "sftp:bench@backup.odile.test:/srv/%s" % slug,
-        "hermes_version": "Hermes Agent v0.23.0",
+        "hermes_version": "Hermes Agent v0.23.3",
         "mail_relay": {
             "host": "smtp.odile.test",
             "port": 587,
@@ -163,10 +172,57 @@ def write_public(path: Path, data: bytes) -> None:
         handle.write(data)
 
 
+_PEM_BEGIN = "-----BEGIN " + "OPENSSH PRIVATE KEY-----"
+_PEM_END = "-----END " + "OPENSSH PRIVATE KEY-----"
+
+
+def _fixture_private_key(half: str) -> str:
+    return _PEM_BEGIN + "\nbench-fixture-%s-not-a-real-key\n" % half + _PEM_END + "\n"
+
+
+def fixture_pair(slug: str) -> dict:
+    """The fixture tenant's sub-account pair (ODL-924), shaped like a real one.
+
+    The seed service validates every entry with `seed.validate_backup_pair`, so
+    this has to carry the provider's login shape, the nested homes, the no-port
+    URLs, both private keys and one host-key line. The keys and the login are
+    inert — nothing in the bench connects to a Storage Box — and the host key is
+    a syntactically valid line, not a scanned one.
+    """
+    login = "u728180-sub9"
+    readonly = "u728180-sub10"
+    return {
+        "box_id": 709870,
+        "box_server": "u728180.your-storagebox.de",
+        "subaccount_id": 392599,
+        "subaccount_username": login,
+        "subaccount_home": "tenants/%s" % slug,
+        "readonly_subaccount_id": 392600,
+        "readonly_subaccount_username": readonly,
+        "readonly_subaccount_home": "tenants/%s/data" % slug,
+        "repo_url": "sftp:%s@%s.your-storagebox.de:data/restic" % (login, login),
+        "readonly_repo_url": "sftp:%s@%s.your-storagebox.de:restic" % (readonly, readonly),
+        "ssh_port": 22,
+        # One pinned line per hostname: the entry carries a repository URL for
+        # each login, and a guest with strict host-key checking must be able to
+        # open both (review 1, must 3).
+        "known_hosts": "\n".join(
+            "%s.your-storagebox.de ssh-ed25519 "
+            "AAAAC3NzaC1lZDI1NTE5AAAAIBenchHostKeyFixture" % login_or_readonly
+            for login_or_readonly in (login, readonly)),
+        # Concatenated so `tools/secret_scan.py` does not read a fixture as a
+        # leaked key; the value still has the PEM's begin/end lines.
+        "ssh_private_key": _fixture_private_key("read-write"),
+        "readonly_ssh_private_key": _fixture_private_key("read-only"),
+        "previous_instance": "",
+        "provisioned_at": "2026-11-24T00:00:00Z",
+    }
+
+
 def prepare(directory: Path, instance: str, slug: str, key: str,
-            backup_password: str | None = None,
             token: str | None = None,
-            release_key: str | None = None) -> dict:
+            release_key: str | None = None,
+            previous_instance: str | None = None) -> dict:
     directory.mkdir(parents=True, exist_ok=True)
     os.chmod(directory, 0o700)
     seed = _seed_module()
@@ -190,6 +246,10 @@ def prepare(directory: Path, instance: str, slug: str, key: str,
         if str(ROOT) not in sys.path:
             sys.path.insert(0, str(ROOT))
         from odilectl import state as state_module
+        # The account row the real registration writes. The site module is the
+        # single definition of both the verifier format and the claims the
+        # first visit checks; `seed.ensure_schema` already imported it.
+        import app
 
         con.executescript(state_module.SCHEMA)
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -214,6 +274,23 @@ def prepare(directory: Path, instance: str, slug: str, key: str,
             " release = COALESCE(release, '2026.11.1') WHERE slug = ?",
             (instance, slug),
         )
+        # t_76c2bcde: the account row registration writes. The seed service
+        # reads `accounts.password_hash` into the seed's `sign_in_hash` at
+        # signing time (ODL-341/ODL-925) and `odile-firstboot.validate_seed`
+        # refuses a seed without one, so a fixture that skipped this row made
+        # every fresh bench image fail closed on its first boot. The row is
+        # created once: a re-prepare (a re-armed token) keeps the verifier the
+        # machine may already have been seeded with.
+        if con.execute("SELECT 1 FROM accounts WHERE slug = ?", (slug,)).fetchone() is None:
+            con.execute(
+                "INSERT INTO accounts (slug, email, password_hash,"
+                " confirm_token_hash, confirm_expires_at, trial_started_at,"
+                " trial_ends_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (slug, FIXTURE_EMAIL, app.hash_password(BENCH_SIGNIN),
+                 app.hash_token(secrets.token_hex(32)), app.confirm_expiry(),
+                 now, app.trial_end(now), now),
+            )
+            con.commit()
         store = state_module.StateStore(con)
         try:
             spine = store.get(slug)
@@ -230,6 +307,11 @@ def prepare(directory: Path, instance: str, slug: str, key: str,
             ("SHA256:fixture-initramfs-key", slug),
         )
         con.commit()
+        if previous_instance:
+            # A rebuild's provenance (ODL-924): the row carries the id of the
+            # machine this one replaces, and `seed.build_seed` reads it from
+            # the spine's detail.
+            store.note(slug, detail={"previous_instance": previous_instance})
         if token is None:
             binding = seed.bind(con, slug, instance)
         else:
@@ -269,27 +351,25 @@ def prepare(directory: Path, instance: str, slug: str, key: str,
     write_private(config_path,
                   (json.dumps(config, indent=2, sort_keys=True) + "\n").encode())
 
-    # A rebuild: seal the user's OLD repository password under the token this
-    # fixture just minted, exactly as `odilectl provision --backup-password-file`
-    # does in production. The rebuilds file holds the ciphertext; the guest
-    # opens it with the token from the measured command line.
-    rebuild = "none"
-    rebuild_file = directory / "seed-rebuilds.json"
-    if backup_password is not None:
-        entry = seed.seal_backup_password(backup_password, binding["token"])
-        entry["token_hash"] = binding["token_hash"]
-        entry["created_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        write_private(rebuild_file,
-                      (json.dumps({slug: entry}, indent=2, sort_keys=True) + "\n").encode())
-        rebuild = "sealed"
-
     write_private(directory / "token", (binding["token"] + "\n").encode())
     write_private(directory / "instance", (instance + "\n").encode())
+
+    # The tenant's pair (ODL-924): the entry the seed service reads per
+    # exchange, so the bench proves the seed's `backup` block and the first
+    # boot's `/etc/odile/backup-*.{txt,env}` paths without a Storage Box. The
+    # entry goes through the service's own validator when it is written.
+    pair_file = directory / "seed-backup-pairs.json"
+    pair = fixture_pair(slug)
+    if previous_instance:
+        pair["previous_instance"] = previous_instance
+    seed.set_backup_pair(str(pair_file), slug, pair)
+
     return {
         "dir": str(directory), "db": str(db), "config": str(config_path),
         "key": key, "slug": slug, "instance": instance, "token": binding["token"],
-        "expires_at": binding["expires_at"], "rebuild": rebuild,
-        "rebuilds": str(rebuild_file),
+        "expires_at": binding["expires_at"],
+        "backup_pairs": str(pair_file),
+        "previous_instance": previous_instance or "",
         "certificate": str(directory / "seed-key.crt"),
         "seed_pubkey": str(directory / "seed-key.pub"),
         "release_pubkey": str(directory / "release-key.pub"),
@@ -328,7 +408,7 @@ def serve(directory: Path, port: int) -> int:
     os.environ["ODILE_SEED_RELEASE_PUBKEY"] = str(directory / "release-key.pub")
     os.environ["ODILE_SEED_BIND"] = "127.0.0.1"
     os.environ["ODILE_SEED_PORT"] = str(port)
-    os.environ["ODILE_SEED_REBUILDS"] = str(directory / "seed-rebuilds.json")
+    os.environ["ODILE_SEED_BACKUP_PAIRS"] = str(directory / "seed-backup-pairs.json")
     return seed.serve()
 
 
@@ -344,12 +424,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--release-key", default=DEFAULT_RELEASE_KEY,
                    help="the release key that certifies the seed public key "
                         "(default %s)" % DEFAULT_RELEASE_KEY)
-    p.add_argument("--backup-password-file", metavar="PATH",
-                   help="the user's old recovery file: its 'Backup password:' line is "
-                        "sealed under the token, so the boot keeps the repository")
     p.add_argument("--token-file", metavar="PATH",
                    help="re-arm this token instead of minting one: a bench rerun of "
                         "an image whose measured cmdline already carries it")
+    p.add_argument("--previous-instance", metavar="ID", default=None,
+                   help="record ID as the machine this one replaces (a rebuild's "
+                        "marker; the seed's backup.previous_instance)")
 
     p = sub.add_parser("serve", help="run seed/seed.py serve on the fixture")
     p.add_argument("--dir", required=True)
@@ -369,22 +449,17 @@ def main(argv: list[str] | None = None) -> int:
         with open(args.key, "rb") as source, open(key_copy, "wb") as target:
             target.write(source.read())
         os.chmod(key_copy, 0o600)
-        password = None
-        if args.backup_password_file:
-            seed = _seed_module()
-            try:
-                password = seed.read_recovery_password(args.backup_password_file)
-            except ValueError as error:
-                raise SystemExit("firstboot-fixture: %s" % error) from None
         token = None
         if args.token_file:
             token = Path(args.token_file).read_text(encoding="utf-8").strip()
-        result = prepare(directory, args.instance, args.slug, str(key_copy), password, token,
-                         args.release_key)
+        result = prepare(directory, args.instance, args.slug, str(key_copy), token,
+                         args.release_key, args.previous_instance)
         print("tenant     %s" % result["slug"])
         print("instance   %s" % result["instance"])
         print("expires    %s" % result["expires_at"])
-        print("rebuild    %s (%s)" % (result["rebuild"], result["rebuilds"]))
+        print("backup     %s" % result["backup_pairs"])
+        if result["previous_instance"]:
+            print("previous   %s" % result["previous_instance"])
         print("seed cert  %s (release public key %s)"
               % (result["certificate"], result["release_pubkey"]))
         print("token      %s%s" % (result["token"],

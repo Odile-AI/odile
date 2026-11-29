@@ -523,7 +523,7 @@ for f in config.yaml tenant.service odile-bench-smoke.service \
          odile-verify.service \
          odile-bench-attest.service odile-attest-boot.service odile-access-report.service \
          odile-bench-proxy-manifest.service odile-bench-proxy-manifest.socket \
-         odile-firstboot.service odile-first-visit.service \
+         odile-firstboot.service odile-first-visit.service odile-restore.service \
          odile-webapp-brand.service odile-webapp-brand.path \
          odile-webapp-brand.conf webapp-brand.js \
          webapp-chrome.css webapp-chrome.js \
@@ -542,6 +542,7 @@ for pair in "installer/first_visit.py:first_visit.py:0755" \
             "verify/verify.py:verify.py:0755" \
             "installer/access_report.sh:access_report.sh:0755" \
             "scripts/verify_and_unlock.sh:verify_and_unlock.sh:0755" \
+            "scripts/backup.py:backup.py:0755" \
             "attest.py:attest.py:0755"; do
     src=${pair%%:*}; rest=${pair#*:}; dst=${rest%%:*}; mode=${rest##*:}
     if [ -f "$REPO/$src" ]; then
@@ -826,4 +827,13 @@ DISK_SHA=$(sha256sum "$RAW" | cut -d' ' -f1)
 } > "$SEALD/seal.txt"
 
 say sealed "$BLOB ($(stat -c %s "$BLOB") bytes)"
-say next "./deploy/image/uki.sh --in $(printf '%q' "$OUT") --sign"
+if [ "$PRODUCTION" = 1 ]; then
+    # A production image's UKI step is also its pin step (ODL-947): uki.sh
+    # writes the pin and places it inside this disk, so no fourth command can be
+    # forgotten between them. The disk is opened with its bootstrap key, so the
+    # step needs root.
+    say next "sudo ./deploy/image/uki.sh --in $(printf '%q' "$OUT") --sign --pin $(printf '%q' "$OUT/tenant-image.pin")"
+    say next "  (the pin is written and placed inside the disk; a production build without it is refused)"
+else
+    say next "./deploy/image/uki.sh --in $(printf '%q' "$OUT") --sign"
+fi

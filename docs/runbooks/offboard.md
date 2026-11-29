@@ -265,7 +265,7 @@ live grant still shows the plan.
 ## 3. The destroy — measured on two scratch tenants
 
 The live tenant `odl-fake01` is Savio's own agent and its destroy + rebuild is
-**t_8d50106b** (the $18.99 order and the panel's disk image are his: see §5). The
+**t_8d50106b** (the $47.44 order and the panel's disk image are his: see §5). The
 destroy path itself was measured end to end on two scratch tenants ordered for
 this card, on the host account, at $2.15 each:
 
@@ -360,17 +360,186 @@ a dated step, not a memory:
 - Before the date, nothing touches it. `destroy` never deletes the repository —
   it only prints the date and the path.
 
-**Interim (R2) tenants — ODL-935, not shipped at this head.** On an interim
-tenant the repository is a bucket, `odile-t-<slug>`, and `odilectl/purge.py` has
-no `s3:` path today: the designed step empties the bucket (or the old
-`repo-<4 hex>` prefix) through the tenant's own token and records
-`bucket_emptied_at` on the row, then Savio deletes the empty bucket in the
-Cloudflare dashboard — an Object Read & Write token cannot delete a bucket. The
-30-day promise is unchanged; the bucket half is **ODL-935**'s (ADR-004 §8's exit
-row), and until it lands the dashboard's **Empty Bucket** is the interim
-tenant's only path.
+**The BX11 exit — ODL-935, shipped and measured 2026-11-26.** Every tenant on
+the Hetzner Storage Box (box 709870, `hel1` Helsinki — the EU) has one
+`odile-<slug>-rw`/`-ro` sub-account pair, and the repository sits in the
+read-write account's `data/restic` (ADR-004 v3 §4.1). At `keep_until`,
+`odilectl purge <slug>` prunes that repository with the row's read-write key
+over SFTP on port 22, deletes **both** sub-accounts through the Console API,
+and records `detail.backup.subaccount_deleted_at`. §4.1 is the shipped shape
+and the measured transcript. The HQ-root path below (`t_9d6fb595`) is still
+the branch for a row whose URL names the old stand-in's absolute
+`/tenants/<slug>` — the demo and bench migration — and it is kept byte for
+byte.
 
-### The command — `odilectl purge <slug>`
+### 4.1 The BX11 exit — measured on bench pairs, 2026-11-26
+
+The command is a control-plane verb (`odilectl purge`), deliberately not a
+`scripts/backup.py` verb: that program is embedded byte-for-byte in the signed
+installer, and the fact this command reads (the tenant row) lives on HQ. It
+runs on **HQ**, not on the box. The destination is **the row's repository
+URL**, not a flag:
+
+| The row's `detail.backup.repo` | Branch |
+|---|---|
+| `sftp:` with an **account-relative** path (`data/restic`, `data/repo-<4 hex>`) | the BX11 exit (this section) |
+| `sftp:` with the old stand-in's **absolute** `/tenants/<slug>` | the HQ-root path (§4.2), byte for byte |
+| a local path | the HQ-root path (§4.2) |
+
+For a BX11 row the credentials and ids come from
+`/root/.odile/hetzner/odile-<slug>.env` (0600) — the store of record
+`odilectl provision` writes. A missing file refuses by name and path. The
+read-write private key and the pinned host key are written to 0600 files for
+the length of one call; the token is read from its 0600 file and sent as an
+`Authorization` header. **No password, key or token reaches argv or a log.**
+
+The order is the one the API imposes:
+
+1. `restic snapshots --json` (over `sftp.command=ssh -i <key> … -p 22 <user>@<host> -s sftp`,
+   with the pinned `known_hosts`) with the tenant's read-write key.
+2. `restic forget --prune <id>` for **every** snapshot when a password was
+   supplied; without one (the production case, below) the repository's
+   `snapshots/`, `index/`, `data/` and `locks/` objects are deleted with the
+   read-write key. Both end at the repository's `config` and `keys/` — restic's
+   own prune leaves the four object directories empty, the key-only prune
+   removes them.
+3. `GET /v1/storage_boxes/709870` — the box's own snapshot plan, so the
+   survivor note is measured, not remembered.
+4. `DELETE /v1/storage_boxes/709870/subaccounts/<id>` for the **read-only**
+   half, then the **read-write** half; each write answers an action that is
+   polled to `success`.
+5. `detail.backup.subaccount_deleted_at` on the row, with the per-half ids and
+   results, the prune record and the two survivors. It is a detail, not a new
+   event (`tenant_state_events.kind` is the state vocabulary). `keep_until`,
+   the repository and the snapshot stay where `destroy` wrote them, and so do
+   `dns`, `export`, `grant`, `machine` and `reason`.
+
+**The repository password is the user's** (ADR-004 §3): HQ holds the keys, not
+the password. With `--password-file` (the user's recovery file, or a bare
+password file) the command runs the two restic calls above. Without it — the
+production case at `keep_until` — restic answers "wrong password" (exit 12),
+and the command deletes the repository's `snapshots/`, `index/` and `data/`
+objects with the read-write key instead, which is the same end state: no user
+data, `config` and `keys/` only. The snapshot ids are the snapshot files' own
+names, so the record still names what was pruned. A **supplied** password that
+does not open the repository is exit 4 and nothing is deleted.
+
+**The two things that outlive the deletion, stated and recorded:**
+
+- **`tenants/<slug>` stays, and it is not literally empty.** Measured on the
+  bench pair with the production path (no `--password-file`): after both
+  sub-accounts were deleted, a throwaway sub-account on the surviving home
+  listed `.ssh/authorized_keys`, `data/.ssh`, and the pruned repository's
+  `config` plus one `keys/<id>` file. The four object directories were
+  **gone** (`ls -1 data/restic/data/*/*` and the `index/`, `snapshots/` and
+  `locks/` globs all answer `not found`), because the key-only prune deletes
+  them. Under `--password-file` (restic's own prune, measured on the earlier
+  pair) the same tree keeps `data/`, `index/`, `snapshots/` and `locks/`,
+  **empty**. Either way "empty" means **no user data**; the skeleton and the
+  key files remain. The recorded `survivors.directory_note` is derived from
+  the post-prune listing, so it names the object directories only when restic
+  left them. Hetzner deletes the sub-account, not its home, and only the
+  box's **main account** can delete the directory — which HQ deliberately does
+  not hold (ADR-004 §4.2).
+- **The box's own snapshots** (04:30 UTC, 10 kept — read back from
+  `GET /storage_boxes/709870`) are not deleted by a repository prune, so the
+  surviving directory can be recovered from them until the ten slots roll
+  over: up to about ten days. The 30-day promise is about the repository, and
+  it is unchanged.
+
+**A `repo-<4 hex>` directory** is a lost-recovery-file start-fresh (ADR-004
+§7.4): the old repository is pruned inside the same sub-account and the pair
+**stays**, because the tenant still writes to it — so that branch makes **no
+API call** and records `detail.backup.prunes` (one entry per pruned old
+repository). A second run says `already pruned`.
+
+Dry run and apply on a bench pair at this head — `odl-key935`, both homes under
+`tenants/odl-key935`, one snapshot `593689d1…` written by `restic init` +
+`backup` with a password minted for the drill. **This is the production path:
+no `--password-file`**, so the key-only prune is what runs:
+
+```
+$ /usr/bin/python3 -m odilectl purge odl-key935 --config /var/tmp/odile-ODL-935-r2/config.yaml
+purge: dry run (pass --apply to execute)
+  1. backup.verify: repository="sftp:u728180-sub1@u728180-sub1.your-storagebox.de:data/restic", via="the read-write key over sftp (the password is the user's)", snapshots=1, ids=["593689d15498fe74c9aa3f1a6095f266e39973fa39a38ffce1a5cc665e0440a3"]
+  2. backup.prune: repository="sftp:u728180-sub1@u728180-sub1.your-storagebox.de:data/restic", via="delete snapshots/, index/ and data/ with the read-write key", snapshots=1, ids=["593689d15498fe74c9aa3f1a6095f266e39973fa39a38ffce1a5cc665e0440a3"]
+  3. subaccount.delete: box=709870, id=396187, name="odile-odl-key935-ro"
+  4. subaccount.delete: box=709870, id=396182, name="odile-odl-key935-rw"
+  5. state.record: slug="odl-key935", detail="detail.backup.subaccount_deleted_at", keep_until="2026-11-01T00:00:00Z"
+note: the store of record is /root/.odile/hetzner/odile-odl-key935.env (0600); its read-write key is the only credential used, and it never reaches argv
+note: the repository password is the user's: restic answered wrong-password, so the snapshot objects are deleted with the read-write key and only config and keys/ remain
+note: survives: tenants/odl-key935 (stays, no user data: .ssh and the repository's config and keys/; only the box's main account can delete it, and HQ does not hold it)
+note: the box's own snapshots: 04:30 UTC, 10 kept — the deleted directory can survive up to about ten days
+note: the 30-day promise and keep_until 2026-11-01T00:00:00Z are unchanged
+note: run: odilectl purge odl-key935 --apply
+
+$ /usr/bin/python3 -m odilectl purge odl-key935 --config … --apply
+purge: applied
+  repository: sftp:u728180-sub1@u728180-sub1.your-storagebox.de:data/restic
+  prune:      1 snapshot(s) deleted with the read-write key (the repository password is the user's)
+  left:       config keys
+  subaccount: odile-odl-key935-ro 396187 deleted
+  subaccount: odile-odl-key935-rw 396182 deleted
+  survives:   tenants/odl-key935 (stays, no user data: .ssh and the repository's config and keys/; the box's main account would delete it)
+  box:        the box's own snapshots: 04:30 UTC, 10 kept — the deleted directory can survive up to about ten days
+  unchanged:  keep_until 2026-11-01T00:00:00Z and the 30-day promise
+  state:      detail.backup.subaccount_deleted_at at 2026-11-26T10:48:29Z in /var/tmp/odile-ODL-935-r2/waitlist-copy.db
+
+$ /usr/bin/python3 -m odilectl purge odl-key935 --config … --apply      # the second run
+purge: already deleted
+  deleted_at: 2026-11-26T10:48:29Z
+  repository: sftp:u728180-sub1@u728180-sub1.your-storagebox.de:data/restic
+  subaccount: odile-odl-key935-rw 396182 (deleted)
+  subaccount: odile-odl-key935-ro 396187 (deleted)
+  pruned:     1 snapshot(s) via key-only
+  survives:   tenants/odl-key935 (stays, no user data: .ssh and the repository's config and keys/; the box's main account would delete it)
+  box:        the box's own snapshots (04:30 UTC, 10 kept) are not deleted by this; the deleted directory can survive up to about ten days
+```
+
+With `--password-file` the same command runs the literal `restic forget
+--prune <id>` plan (measured on `odl-exit935` at 95f09ac: `left: config keys
+(data/, index/, locks/, snapshots/ empty)`), which leaves the four object
+directories empty where the key-only prune removes them.
+
+The API readback after the apply: `GET /storage_boxes/709870/subaccounts`
+lists only the demo pair (395540/395542), and `GET …/subaccounts/396187` and
+`…/396182` both answer **404 `Sub Account with ID … not found`**. The same
+`--apply` was run a second time on a fresh pair (`odl-red935`, ids 396209/396214)
+with a 0.05 s `ps` sample beside it: one snapshot deleted with the key, both
+ids deleted, both now 404. The copy of the state store is byte-identical before
+and after the second run (`sha256sum -c` prints `OK`; the run happens with the
+store of record moved aside, because the `already deleted` check runs before
+the env file is read). The same command deleted the earlier bench pair
+(`odl-bench`, 392550/392556) in the dry-run cycle; both ids now answer 404 as
+well. A missing store of record refuses before anything is touched:
+
+```
+$ /usr/bin/python3 -m odilectl purge odl-noenv --config … --apply   # no …/odile-odl-noenv.env
+odilectl purge: odl-noenv's backup store of record is missing: /root/.odile/hetzner/odile-odl-noenv.env; the pair's ids, keys and host key live there
+rc=2
+```
+
+The redaction check: the drill password appears **0** times in the dry-run,
+apply and second-run output, **0** times in a 0.05 s `ps -eo args` sample taken
+across a live apply (1,788 samples), and **0** times in the journal window; the
+read-write key's PEM body and the API token are 0 in all three. The only
+secret-shaped value in argv is a path (`-i …/rw-key`).
+
+Refusals, each with the row's own reason:
+
+| Refusal | Exit | When |
+|---|---|---|
+| the store of record is missing | 2 | `<slug>'s backup store of record is missing: <path>` — before restic and before the API |
+| the store records another slug | 2 | `<path> records 'odl-other', not '<slug>'` |
+| the row's URL is not the read-write account | 2 | `… is not the read-write sub-account in the store of record (…)` |
+| a supplied password does not open it | 4 | restic's `wrong password or no key found`, nothing deleted |
+| the row is not `destroyed` (and not a start-fresh) | 2 | `<slug> is ready, not destroyed; nothing is due` |
+| `keep_until` is in the future | 2 | `not due: keep_until … (… days away)` |
+
+The full transcripts are in the card's evidence, `docs/evidence/a3-bx11-purge.md`.
+
+### 4.2 The HQ-root path — `odilectl purge <slug>` (`t_9d6fb595`, byte for byte)
+
 
 **t_9d6fb595** is the command: `odilectl purge`, a control-plane verb beside
 `destroy` (`odilectl/purge.py`). It is deliberately not a `scripts/backup.py`
@@ -531,8 +700,7 @@ it has two halves.
 ### The mechanics — the same slug comes back (ADR-007)
 
 After a destroy, `odilectl provision <slug> --key <user.pub> --pin
-odile-verify.pin --backup-password-file <the user's old
-odile-recovery-<slug>.txt> --apply` reopens the row and orders the machine.
+odile-verify.pin --apply` reopens the row and orders the machine.
 The reopen is the one edge back (`destroyed -> claimed`, `odilectl/state.py`);
 it appends one `claimed` event with the reason, keeps every earlier event and
 clears the dead machine's columns, so the order records `provisioning` on the
@@ -543,18 +711,26 @@ to `first_boot`, so the machine's own first boot has a row to land on
 `provisioning` spine). **The slug does not change**: the URL, the recovery
 file's name and the `tenants/<slug>` repository survive (ADR-007;
 `docs/CLAIMS.md` §1). A dry run on a destroyed slug lists `state.reopen` as
-its first action and writes nothing. Without the `--backup-password-file` flag
-the rebuilt machine mints a new repository password (Drill 2's C); with it the
-guest's own recovery file carries the old password and `backup.py init` says
-`same` (`docs/runbooks/backup.md` §5.2, §9). The drill's order was **plan 120
-/ 7 days** — the drill config's `default_plan_id: 120` and `default_days: 7`,
-the panel's Blackbox Core (the Netherlands; $9.49 per 31 days, billed $2.15
-for the drill's 7 days), invoice `e0e6fbce` (§3). The live rebuild orders the
-live config's default, **plan 113 / 31 days**: `/root/.odile/config.yaml`
-carries `default_plan_id: 113` and `default_days: 31`, and the live tenant
-itself is on plan 113 (`?action=server&id=0badc0de` → `plan_id: 113`, Blackbox
-Plus, Canada, $18.99 reseller / $19.99 retail per 31 days, active to
-2026-12-10; `evidence/plans.txt`). Plan 121 is also Blackbox Plus at $18.99
+its first action and writes nothing. No password travels on that command: the
+reopen records the dead machine's id as the seed's `backup.previous_instance`,
+and a seed that names the machine it replaces makes the installer write no
+recovery file — the rebuilt machine's first visit is the paste
+(`docs/runbooks/backup.md` §2.2), which writes the user's file back for **this**
+machine with the same password — so `backup.py init` against the surviving
+repository says `same` and the repository continues (the bench drill is §5.2,
+§9). The drill's order was **plan 120 / 7 days** — the drill config's
+`default_plan_id: 120` and `default_days: 7`, the panel's Blackbox Core (the
+Netherlands; $9.49 per 31 days, billed $2.15 for the drill's 7 days), invoice
+`e0e6fbce` (§3). The live rebuild orders the live config's default — **plan
+113 / 31 days at the drill's date**, when `/root/.odile/config.yaml` carried
+`default_plan_id: 113` and `default_days: 31`. Since 2026-11-24 that file
+carries `default_plan_id: 138` and `default_days: 365`, so a rebuild today
+orders a **Blackbox Nano at the annual term** rather than a Plus
+(`docs/runbooks/deploy.md`; the default's measurement is
+`docs/evidence/nano-baseline.md`). The live tenant itself is on
+plan 113 (`?action=server&id=0badc0de` → `plan_id: 113`, Blackbox Plus, Canada,
+$18.99 reseller / $19.99 retail per 31 days, active to 2026-12-10;
+`evidence/plans.txt`). Plan 121 is also Blackbox Plus at $18.99
 per 31 days, but in the Netherlands — it is not what the live config orders.
 The flags differ, the path does not: a same-slug rebuild orders a new machine,
 the row reopens and moves `claimed → provisioning → first_boot` with release
@@ -588,11 +764,12 @@ reopened to `claimed` first, so the order always lands on a row that can record
 it. The re-provision is now:
 
 1. `odilectl provision <slug> --key <the user's public key> --pin
-   odile-verify.pin --backup-password-file <the user's old
-   odile-recovery-<slug>.txt> --apply` — the reopen, the order, the new
-   `server_id` on both the state row and the web row, the release from the
-   pin, and the state row at `first_boot`; the flag above keeps the old
-   password, so the rebuilt machine does not mint a second one.
+   odile-verify.pin --apply` — the reopen, the order, the new `server_id` on
+   both the state row and the web row, the release from the pin, and the state
+   row at `first_boot`. The reopen puts the dead machine's id in the seed's
+   `backup.previous_instance`; that marker, not a flag, is what makes step 4's
+   visit the paste instead of a first install, and the user's recovery file
+   stays with the user until they paste it.
 2. `odilectl dns create <slug> --ip <the machine's address> --apply` — the A
    record the destroy deleted, for the **same** slug (the replay used the
    module entry point `python3 -m odilectl.dns` before **t_1520be38**
@@ -603,8 +780,9 @@ it. The re-provision is now:
    §6 of the spike, `docs/product/SPIKE-servury-reinstall.md`). Arm
    the seed row before the disk write — the first boot exchanges the token the
    image bakes, and an unarmed row fails closed (below; the spike's §5 #3).
-4. First boot → first visit → the sign-in and the recovery file
-   (`docs/runbooks/install.md`, `docs/runbooks/backup.md` §5.2). The first
+4. First boot → first visit → the paste of the user's recovery file, the
+   restore, and then the sign-in (`docs/runbooks/install.md`,
+   `docs/runbooks/backup.md` §2.2; the bench drill is §5.2). The first
    boot's measured line lands because step 1 left `tenants.server_id` naming
    this machine and the state row at `first_boot`; a record from the dead
    machine's instance is refused.
@@ -689,7 +867,8 @@ image is the panel's, not the API's*).
 ### The live tenant
 
 `odl-fake01` is Savio's own agent and was **left running**: destroying it costs
-nothing but rebuilding it needs a **plan 113 / 31-day** order (**$18.99**) and
+nothing but rebuilding it needs a **plan 138 / 365-day** order (**$47.44**, the
+partner price after the term and partner discounts) and
 the panel's two images, which is a human action. **t_8d50106b** asks for that
 one decision (A: destroy and rebuild now, recommended for the M2 exit criterion;
 B: keep it, the scratch drills stand as the evidence). The plan for the live
@@ -702,7 +881,7 @@ tenant is §2 — complete, with the record id, the server id and the backup dat
 | Gap | Why it is not here | Card |
 |---|---|---|
 | ~~a destroyed slug cannot come back~~ **resolved** | ADR-007: `destroyed -> claimed`, the named `reopen()`, and `provision` reopens before the order, points the web row and the state row at the new machine and reaches `first_boot` (so its boot record lands); the slug, the URL and the `tenants/<slug>` repository keep their names | **t_ce52bb8d** |
-| the live tenant's destroy + rebuild | $18.99 and the panel's disk image — a real-world action | **t_8d50106b** |
+| the live tenant's destroy + rebuild | $47.44 (plan 138 / 365 days) and the panel's disk image — a real-world action | **t_8d50106b** |
 | the live tenant's Webapp refuses `/login` (`400 Invalid Host header`) | measured 2026-11-13T05:33Z after a boot-time release install; that boot's release setup ended `rc=1` at `odile-access-report` and the 10:29Z retry ended `rc=4` at the recovery confirmation. It was installer/release work, not the offboard path: the agent is restarted whenever a file the gateway reads at start changed (so a rewritten `webapp.public_url` goes live), a failed access report no longer aborts that restart, and the boot half passes `--i-have-copied-it`. **Recovered on the live tenant 2026-11-15T20:12Z**: `=== rc=0`, `/login?next=%2F` 200, `POST /auth/password-login` 200 with four `__Host-` cookies, `/verify` 200. The machine's own name `odl-fake01.odile.fyi` still answers 400 by design (`demo-public.md` §Host check) | **t_d95b8c13** fixed and recovered 2026-11-15 |
 | the purge on the real box | the command is `odilectl purge` (**t_9d6fb595**, §4), drilled on a scratch repository and a copy of the state store; the off-site box, and how its chroot meets HQ's state store, are the purchase's | **t_8eb17a54** |
 

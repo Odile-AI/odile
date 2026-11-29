@@ -7,6 +7,21 @@ drill were measured on **11 November 2026** against the `hermes-hq-backup`
 bucket, and `docs/runbooks/backup-hq.md` §9 carries the numbers. Savio cut
 retention to the latest snapshot only on 11 November (card `t_4fa3415f`); §3.4
 and §4 state it.
+
+**Amended 2026-11-26, figures re-measured 2026-11-27** (card `t_65690615`): §2
+and §3.3 name the Hermes build HQ actually runs — `edc8a222a8`, five commits
+past the published `v0.23.3` tag and on no remote; §5.2 points a rebuild at the
+ref it installs (`v0.23.3`, `caafe5389a`); §3.3 dates the clone's file bytes
+and allocated size and states which ref is reproducible. The backup set, the
+decision and the trust boundary do not change.
+
+**Corrected 2026-11-28** (card `t_d8979175`): the lineage is now published on
+Odile's fork (`Odile-AI/hermes-agent`, branch `odile/main` at `e89b13c77b`, of
+which `edc8a222a8` is an ancestor), and the release installer pins it
+(`HERMES_REPO_URL` + `HERMES_BRANCH` + `HERMES_COMMIT`). §2's held-by-a-vendor
+paragraph and §3.3's exclusion row say so; the vendor repository still answers
+`422` for `edc8a222a8`.
+
 **Answers:** ODL-450 — "name everything on HQ that exists in exactly one place,
 contract an external copy that survives a Servury wipe, and specify the restore
 drill that proves the copy is real."
@@ -65,12 +80,12 @@ restic repository. This ADR is the factory, and its numbers are internal.
 
 ## 2. What exists in exactly one place
 
-Measured on 2026-11-10 against this machine. **Bytes are file bytes**
-(`du -sb`: the sum of file sizes, the measure restic reports as a snapshot's
-size), not allocated blocks — `/etc` is 2.6 MB here and 6.9 MB on disk, `.git`
-98 MB and 112 MB. The staging manifest and the rehearsal in §8 are the other two
-sources. "Reproducible" means *without this disk*: from the repo, a vendor
-console, or a package archive. A **no** is why the backup exists.
+Measured on 2026-11-10 against this machine. **In this table, bytes are file
+bytes** (`du -sb`: the sum of file sizes, the measure restic reports as a
+snapshot's size), not allocated blocks — `/etc` is 2.6 MB here and 6.9 MB on
+disk, `.git` 98 MB and 112 MB. The staging manifest and the rehearsal in §8 are
+the other two sources. "Reproducible" means *without this disk*: from the repo,
+a vendor console, or a package archive. A **no** is why the backup exists.
 
 | Path | Bytes | What it is | Reproducible? |
 |---|---:|---|---|
@@ -106,8 +121,14 @@ console, or a package archive. A **no** is why the backup exists.
 **Held by a vendor, therefore not a single copy on this box:** the DNS zone
 (Cloudflare: 5 A records — four on HQ, one a Servury tenant guest — 1 AAAA,
 1 CNAME, 2 MX, 3 TXT: SPF, DMARC, DKIM), the tenant VMs (Servury; ODL-215 backs
-up the guest disk), the Hermes source (GitHub, commit `2bd378ed1b8d`, v0.23.0),
-and every Ubuntu package.
+up the guest disk), the Hermes source **at a published ref** (GitHub: the
+vendor's `v0.23.3` tag, `caafe5389a`; and Odile's fork `Odile-AI/hermes-agent`,
+branch `odile/main` at `e89b13c77b`), and every Ubuntu package. HQ's checkout
+is a local build, not that tag: `edc8a222a8` — the commit `hermes --version`
+reported on HQ on 2026-11-26 — is five commits past `v0.23.3`, which the vendor
+repository answers `422` for, and is now an ancestor of the fork's published
+`odile/main` (`e89b13c77b`), so the running build **is** held by a vendor
+(Odile's own fork); §3.3 says what a rebuild gets instead.
 
 **The rule this table states.** A file earns its place in the backup only by
 being *irreplaceable without this disk **and part of the product or its
@@ -124,6 +145,7 @@ cron job or a new skill is captured without a code change:
 ```
 <checkout>  /root/.hermes  /root/.odile  /root/.ssh  /root/bin  /root/.config
 /root/.gitconfig  /etc  /var/lib/caddy  /var/lib/odile  /srv/odile-testing
+/opt/odile-test  /var/lib/odile-test
 ```
 
 **Amendment, 2026-11-14 (t_9d7ee536).** The three HQ-demo roots —
@@ -132,6 +154,48 @@ set with the HQ demo's code; the demo itself was retired on 2026-11-13. The
 per-path rows above are the 2026-11-10
 measurement; a snapshot taken before this amendment still carries them, and
 `run` skips a missing root by design.
+
+**Amendment, 2026-11-26 (t_df30ec09) — two roots in, measured.** The test
+bench behind `test.odile.fyi` was outside the set while the recovery's DNS step
+moved that name: `odile-bench.service` and `odile-bench-seed.service`
+`ExecStart` from `/opt/odile-test/current/…`, so a restored HQ that repointed
+`test.odile.fyi` answered **502** there. Measured on 2026-11-26:
+**298,309,721 bytes in 8,828 files** for the release tree (a `current` and a
+`previous` symlink over **22** release directories — the app and seed source;
+`ls -1 /opt/odile-test/releases | wc -l` → 22, re-measured 2026-11-27) and
+**305,960 bytes** of state (the session-cookie key, the boot report, the test
+databases). That is **~4 %** of the set, and it is carried rather than
+re-deployed because `deploy/bench/deploy_bench.py` would rebuild the tree but
+not the state. `recover.sh` restores both, chowns the state, and starts the two
+units. Two units beside them are deliberately *not* started by name: the
+`odile-bench-register.timer` (it orders the machine a test registration asks
+for) and `odile-bench-probe.timer` are restored enabled and fire on the next
+boot. The recovery's restore already carried `/etc/odile-bench/bench.env` in
+the set; it now names `--include /etc/odile-bench`, which it did not before.
+**Measured after the change:** the first snapshot that carries them (the run at
+2026-11-26T23:59:28Z) processed **35,928 files / 7.888 GiB in
+128.0 s**, with 79 staged databases / 5.475 GB — against 101.7 s, 75 databases
+and 7.505 GiB for the run before the change, which carried neither root. Its copy of
+`/opt/odile-test/releases/91cca19e7fac/app.py` hashes to the live file
+(`25c5431e086e…`), and its `/var/lib/odile-test/account-session.key` is the live
+32 bytes: the bench is in the snapshot, not merely in the roots list.
+
+**`/srv/odile-releases` is measured and excluded — 2026-11-26 (t_df30ec09).**
+The directory Caddy serves at `/releases/*` (`deploy/caddy/releases.caddy`) and
+the Servury panel downloads a machine's boot and disk image from held
+**34,843,229,977 bytes in 15 files**: 32.4 GiB apparent, 30 GiB on disk, the
+bulk of it four 8 GiB disk images (`disks/` × 3, `m1/`) and four ~120 MB UKIs.
+Against a set of 7.5 GiB that is **4.3×**, and it would push the nightly set to
+~40 GiB — past R2's 10 GB-month free tier — for bytes that are build output.
+The recovery therefore names the republish instead of carrying it: `recover.sh`
+prints the four commands when the directory is empty, `deploy/recovery/README.md`
+§5 and `docs/runbooks/release.md` §7 carry them, and `/releases/*` answers 404
+until they run — a **named** 404, not a silent one. Two consequences are stated
+in §7 and not hidden: a rebuild hashes differently (the throwaway boot key and
+the LUKS passphrase are new), so every machine's panel fields need the new pair
+before it can be reinstalled; and the 1.5 MB `webapp/` bundle is the one file
+there with no build command in this repository, copied from the Webapp build.
+`m1/`'s fixed-name pair is not rebuilt.
 
 `/root/.config` is a root because the gateway is a root **user** service: its
 unit file, the GitHub CLI token (`gh/hosts.yml`) and the Caddy/Cloudflare state
@@ -221,11 +285,15 @@ live on 2026-11-11, **14.3 s, 68 databases, 1.22 GB** (runbook §9).
 
 ### 3.3 Exclude — every exclusion with its reason
 
-| Excluded | Bytes (allocated) | Why |
+Sizes are allocated bytes (`du -sh`) unless the cell names another measure; the
+Hermes row leads with `du -sb` file bytes, the measure a snapshot carries (§2),
+and excludes the nested `.worktrees/` its cell names.
+
+| Excluded | Bytes | Why |
 |---|---:|---|
 | `<checkout>/.worktrees` | 1.4 GB | derived worktrees; the branch is the durable unit. Uncommitted work in flight is lost by design — RPO for agent work is its last commit, and the board says what was in flight. |
 | `/root/.hermes/{tools,installs}` | 2.2 GB | pinned toolchains and plugin venvs, reinstalled by the Hermes installer from pins in `config.yaml`. |
-| `/root/.hermes/hermes-agent` | 2.3 GB | a git clone of `NousResearch/hermes-agent` at `2bd378ed1b8d` / v0.23.0 — reproducible from GitHub. |
+| `/root/.hermes/hermes-agent` | 1,639,144,544 B file bytes (`du -sb --exclude=.worktrees`, 2026-11-27; ≈1.6 GB; 1,635,947,733 B on 2026-11-26); 1.9 GiB allocated (`du -sh`, `du -s --block-size=1` = 2,023,272,448 B; both with `.worktrees` excluded); 2.3 GB was the 2026-11-10 allocated reading. The nested `.worktrees/` (320,716,063 B on 2026-11-27) is derived work in flight, excluded like `<checkout>/.worktrees`. | a git clone of `NousResearch/hermes-agent` at `edc8a222a8` — the commit `hermes --version` reports on HQ, measured 2026-11-26 — five commits past the published `v0.23.3` tag (`caafe5389a`) and on no remote (`422` from GitHub), with five modified tracked files, which is the `.dirty` in the version string. **The source is reproducible from a published commit, not from the working tree**: GitHub can supply `v0.23.3` `caafe5389a`; the running `edc8a222a8` is five unpublished commits past it, and the working-tree edits are not in the hash. A rebuild installs the tag and records the difference (runbook §5). **Corrected 2026-11-28 (`t_d8979175`):** the lineage is now published on Odile's own fork, `Odile-AI/hermes-agent` branch `odile/main` at `e89b13c77b`, so `edc8a222a8` is an ancestor of a published branch and a new box can fetch it; the vendor repository still answers `422` for it, and the fork is what the release installer pins (`HERMES_REPO_URL` + `HERMES_BRANCH`). |
 | `/root/.hermes/{cache,images,audio_cache}` and `profiles/*/{cache,lsp,logs,image_cache,audio_cache}` | 3.8 GB | caches, language servers, logs and generated media; deliverables live in the board's `attachments/`, which is included. |
 | `models_dev_cache.json` (root and per profile) | 64 MB | the model catalogue; refetched. |
 | `/root/.hermes/kanban/boards/*/workspaces` | 240 MB | task worktrees, re-created by the dispatcher from the branch. |
@@ -236,6 +304,7 @@ live on 2026-11-11, **14.3 s, 68 databases, 1.22 GB** (runbook §9).
 | `/home/odiledemo/.hermes/{tools,hermes-agent,installs,cache,logs}`, `/home/odiledemo/.npm` | 3.9 GB | the demo's copy of the same toolchains — inside the loop image below |
 | `/var/lib/odile-demo/home.img` | 4.1 GB (6 GiB sparse) | the demo's loop-mounted home image; its unique files are captured from the mount instead. |
 | `/opt/odile` | 345 MB | the deploy target; `./scripts/deploy.sh` recreates it from the repo. |
+| `/srv/odile-releases` | 30 GiB (32.4 GiB apparent, 34,843,229,977 B in 15 files) | the tenant images the Servury panel downloads: build output the restored checkpoint rebuilds (`deploy/image/sealed-image.sh`, `deploy/image/uki.sh`), 4.3× the whole set. The recovery prints the four republish commands instead of carrying the bytes (2026-11-26; §3.1, `docs/runbooks/release.md` §7). `webapp/`'s 1.5 MB bundle is the one file there with no build command, and `--retention` owns the rest. |
 | `/root/.cache`, `/root/.npm`, `/root/.local/share/{uv,zed}` | 400 MB | tool caches. |
 | `/var/tmp` build and scenario roots (`bb`, `odile-sim*`, `odl214-*`, `verifier-odl*`, rehearsal dirs) | 48 GB | disposable scratch: rebuilt by the install, manifest and image runbooks; the evidence they produced is committed in `docs/evidence/`. The largest and most variable item on the disk, and never product state. |
 | `/var/lib/containers` | 4.3 GB | the `localhost/odile-tenant:v0.23.0` release image and the Debian base build — built from `deploy/image/Containerfile`. |
@@ -472,11 +541,15 @@ runbook §9 for the transcript.
 
 The runbook (`docs/runbooks/backup-hq.md` §5) carries every command: a fresh
 Ubuntu 26.04 box, `restic` from apt, the same passphrase, `restic restore
---target /`, the database restore step, the Hermes installer at
-`2bd378ed1b8d`, the selected `/etc` paths, the `/srv` deploy targets the
-snapshot carries (`/srv/odile-demo` today; §3.1 explains the other), the
-systemd units, the demo redeploy and site convergence, and the DNS repoint in
-Cloudflare (the four HQ A records, one AAAA, the SPF `ip4:`/`ip6:` tokens).
+--target /`, the database restore step, the Hermes installer at the commit the
+manifest records — or its published ref when that commit was never pushed
+(§3.3; on 2026-11-26, `v0.23.3` `caafe5389a`; since 2026-11-28 the release
+installer pins the fork's `odile/main` at `e89b13c77b`, which carries it) — the
+selected `/etc` paths,
+the `/srv` deploy targets the snapshot carries (`/srv/odile-demo` today; §3.1
+explains the other), the systemd units, the demo redeploy and site convergence,
+and the DNS repoint in Cloudflare (the four HQ A records, one AAAA, the SPF
+`ip4:`/`ip6:` tokens).
 Expected end state: `https://odile.fyi/` 200, `/attestation` serving,
 `https://demo.odile.fyi/login` 200 with Odile's sign-in page and the gate at
 302/401, `https://testing.odile.fyi/` answering a **301** to
@@ -589,7 +662,7 @@ contract question, not an architecture one.
 
 ## 8. Evidence
 
-All commands run on HQ, 2026-11-10 UTC.
+All commands run on HQ, 2026-11-10 UTC, unless a later date is named.
 
 **The anchor is one-of-one and matches what is published.** Private key
 `/root/.odile/installer-signing.pem`; public half derived locally:
@@ -697,6 +770,40 @@ on the same day: that is what an account with R2 not yet enabled looks like.
 **The first connectivity test is `restic init` once the bucket exists**, not a
 TLS investigation.
 
+**The two recovery-set gaps, measured 2026-11-26 (t_df30ec09).** The surfaces a
+restore used to leave dead, measured on HQ before the change:
+
+```
+$ du -sb /srv/odile-releases; find /srv/odile-releases -type f | wc -l
+34843229977     /srv/odile-releases
+15
+$ du -sh /srv/odile-releases/{disks,m1,uki,webapp}
+21G     /srv/odile-releases/disks
+8.2G    /srv/odile-releases/m1
+345M    /srv/odile-releases/uki
+1.5M    /srv/odile-releases/webapp
+$ du -sb /opt/odile-test; find /opt/odile-test -type f | wc -l
+298309721       /opt/odile-test
+8828
+$ du -sb /var/lib/odile-test
+305960  /var/lib/odile-test
+$ restic ls latest /srv          # header only: no /srv entry in the snapshot
+$ restic ls latest /opt          # header only: no /opt entry either
+$ restic ls latest /etc/odile-bench
+/etc/odile-bench
+/etc/odile-bench/bench.env      # in the set — but recover.sh did not restore it
+$ restic ls latest /var/lib | grep -c odile-test
+0
+```
+
+The nightly status on the snapshot the exclusion is measured against
+(`3d8b55aa`, 2026-11-26T12:01:39Z, 101.7 s) is a 7.505 GiB set with 5.37 GB of
+staged databases. The run after the two roots joined (2026-11-26T23:59:28Z)
+processed **35,928 files / 7.888 GiB in 128.0 s** with
+79 staged databases / 5.475 GB, and the snapshot lists
+`/opt/odile-test /var/lib/odile-test` among its paths. `restic ls latest /srv`
+is still header-only: the release images were not added.
+
 **Live evidence, 2026-11-11.** The first consolidated snapshot `97f6c108`
 (09:51:40 UTC) holds **34,907 files / 2.15 GiB in one snapshot**; the
 repository stores **643 MB**; `restic check --read-data-subset=10%` found no
@@ -705,6 +812,52 @@ errors in 7.5 s; the drill restored it in 16 s and passed every clause — board
 to the manifest, signing key `13e8c2ae…` — in 29.3 s total. After a second
 nightly run, `restic snapshots` shows **one** snapshot: the latest-only
 retention of §3.4. The full transcript is `docs/runbooks/backup-hq.md` §9.
+
+**The Hermes pin, measured on HQ 2026-11-26, re-read on 2026-11-27**
+(card `t_65690615`; runbook §5 chooses the ref from the manifest, and this is
+the fact it records):
+
+```
+$ hermes --version | head -1
+Hermes Agent v0.23.3+5.gedc8a22.dirty (2026.9.24) · stable · local edc8a222a801
+$ git -C /root/.hermes/hermes-agent rev-parse HEAD
+edc8a222a8014b7e60414db02e689e519b46bb24
+$ git -C /root/.hermes/hermes-agent describe --tags
+v0.23.3-5-gedc8a222a8
+$ git -C /root/.hermes/hermes-agent status --porcelain | wc -l
+5
+$ du -sb --exclude=.worktrees /root/.hermes/hermes-agent
+1639144544	/root/.hermes/hermes-agent
+$ du -s --block-size=1 --exclude=.worktrees /root/.hermes/hermes-agent
+2023272448	/root/.hermes/hermes-agent
+$ du -sh --exclude=.worktrees /root/.hermes/hermes-agent
+1.9G	/root/.hermes/hermes-agent
+$ curl -s -o /dev/null -w '%{http_code}\n' \
+    https://api.github.com/repos/NousResearch/hermes-agent/commits/edc8a222a8014b7e60414db02e689e519b46bb24
+422
+$ curl -s -o /dev/null -w '%{http_code}\n' \
+    https://api.github.com/repos/NousResearch/hermes-agent/commits/caafe5389ae585ef77387a962aee05b1bcf17029
+200
+```
+
+`hermes --version` renders the suffix with `git rev-parse --short=7`
+(`hermes_cli/version_info.py:256`), so the string carries `gedc8a22`; the commit
+is `edc8a222a8`. The five modified files are working-tree edits on top of the
+five unpublished commits; neither is in the hash, and neither is in the backup
+(§3.3). `v0.23.3` is the nearest published ref, and the snapshot's `recovery`
+block records the commit, the flag, the ref and the ref's commit, so a rebuild
+does not have to guess. The `du -sb` sum — 1,639,144,544 B at the 2026-11-27
+re-read, the file bytes a snapshot carries — is the figure §3.3's row leads
+with; 1.9 GiB is what the checkout occupies on disk (`2,023,272,448 B`). Both
+exclude `.worktrees`, and that exclusion is part of the claim: at 17:05 UTC on
+2026-11-27 the clone gained a nested worktree,
+`/root/.hermes/hermes-agent/.worktrees/t_2f179540` (320,716,063 B, ignored by
+`.gitignore:96`), which is derived work in flight — the rule §3.3 applies to
+`<checkout>/.worktrees` — so the whole directory reads 2.3 G allocated that
+afternoon, and the figure drops again when the worktree is removed. The
+3,196,811 B the clone proper gained since 2026-11-26 is `.git` growth (that
+worktree's index and the day's objects); no working file outside `.git` and
+`.worktrees` is newer than 2026-11-26 (0 files, measured 2026-11-27T20:03Z).
 
 **The destination prices are vendor pages, read on 2026-11-10:**
 <https://developers.cloudflare.com/r2/pricing/> (10 GB-month storage free,

@@ -1,27 +1,27 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "ba8268d242c282609f4ccc04793ed8cc3156a2aad4ab48c923cfa9d2dc5e0688",
-      "size": 1628513,
+      "sha256": "c5b824e1023e200873b16b5f96c6beeb0142b0004f0dce9595a865e086d04b6a",
+      "size": 1723934,
       "url": "odile_install.py"
     },
     "skills": {
-      "sha256": "9a10a63ee9a813783e719c2bf0e0de8bb9484a5358077a8ea147cfa17cc6c6d4",
-      "size": 852667,
+      "sha256": "db8203b9b0af0840e0c7e2f874616ec77d4cf87a39e8b7a32b20b2c366dfa474",
+      "size": 855727,
       "url": "skills.tar.gz"
     }
   },
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-11-24T06:12:52Z",
+  "generated_at": "2026-11-28T16:05:00Z",
   "manifest": {
-    "sha256": "c574552feb36b5779e58be40a3006efac33e36d2f172e9d66df7308d081b8552",
+    "sha256": "59e1cba910d8e332ccf5b9d064466482d111d4db93ab82c60090285575ab3b4c",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "ODL-926 (A5): the one recovery code is stable \u2014 it does not rotate on use and never expires \u2014 and is replaced only on request, from the machine, which mints a new code, shows it once, and pushes its hash to HQ signed with the machine's heartbeat key; a five-minute timer retries until the account acknowledges. The installer re-embeds installer/first_visit.py (e69d80d7\u2026, 86,172 bytes), web/first-visit.html (801a1303\u2026, 47,050 bytes) and scripts/heartbeat.py (2459ca26\u2026, 34,075 bytes): the reset and recovery pages no longer spend or show the code, /first-visit/replace is new, and the recovery-push unit and timer are written, and the push re-reads the state under the service's lock after a 200 so a replace that lands mid-POST stays pending rather than being overwritten. Brand round (t_029914f6): the sign-in page's false 'replace it' foot is cut (no code exists before the first sign-in), consecutive notes take the sheet's 16 px gap, the replaced page's unlanded account-follow sentence is cut, and the kit prints D-6 once. This cut is 2026.11.23-8 over main's -6 (the ODL-925 follow-up, which carries t_fc412bd9's -5 and ODL-929's -4): the merge re-embeds templates/verify.html (1f5314db\u2026, 42,959 bytes), the odile-help skill (62fac689\u2026), the first-run skill (d95b5061\u2026, the -6 change) and the skills tarball (9a10a63e\u2026, 852,667 bytes) from the merged tree, so the manifest carries -6's rows and moves this card's installer_sha256 only.",
+  "notes": "ODL-938's follow-up (t_b4bcfe7c): a rebuilt machine can finish its paste. Two image-path defects are fixed on top of 2026.11.28-1. The first boot's writer now gives /etc/odile/first-visit.json the seed's restore block (previous_instance, this instance, the repository, the seed's backup_snapshot, the host-key line, the read-only key and the seed's sign_in_hash, status waiting) in the same atomic write as the token hash, before the installer runs, so is_rebuild() is true and the page asks for the recovery file instead of minting a fresh password; install-stack.sh step 8 merges a missing block into an existing state and an existing block wins. odile-restore.service's sandbox now carries ProtectHome=false and ReadWritePaths={home} /home {etc} {var} /var/cache/odile: ProtectHome=read-only does not yield to ReadWritePaths=/home, so restic's restore --target / --include /home/tenant ended 'lchown /home: read-only file system' after copying every file and the unit exited 1 with the data complete on disk; the same directives are in the release installer's template, and both installers create /var/cache/odile. Against 2026.11.28-1 the manifest's diff is installer_sha256 only: no embedded skill, page, template or program changed. Re-cut over 2026.11.28-1 (t_d8979175's Hermes pin move) with the same tree that carries ODL-938's deploy files.",
   "product": "odile",
-  "release": "2026.11.23-8",
+  "release": "2026.11.28-3",
   "schema": 1
 }

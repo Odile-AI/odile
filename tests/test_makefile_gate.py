@@ -106,6 +106,44 @@ def clean_env() -> dict[str, str]:
     return env
 
 
+class GateInterpretersIgnoreTheCallersPythonPath(unittest.TestCase):
+    """Every test runner in the gate is planned with `-E` (t_c36798fd).
+
+    A Hermes worker shell exports
+    `PYTHONPATH=/root/.hermes/installs/<id>/environments/<id>/venv/lib/python3.14/site-packages`,
+    so `/usr/bin/python3` resolved `markdown_it` to the toolchain's 4.2.0 where
+    Debian's `python3-markdown-it` 3.0.0 is the oracle `tests/test_doc_tables.py`
+    names; the `"source is a block tag"` fixture diverges between the two. HQ's
+    `make check` reded that module through the suite, and every card's
+    `make check-hq` reded through `tools/hq_gate.py`'s children, depending on
+    which shell started the gate. Both are planned with `-E`, so the caller's
+    environment cannot choose the answer.
+    """
+
+    def plan(self, target: str) -> str:
+        make = shutil.which("make")
+        if make is None:
+            self.skipTest("make is not installed")
+        env = clean_env()
+        env["PYTHONPATH"] = "/nonexistent/worker-site-packages"
+        result = subprocess.run([make, "--no-print-directory", "-n", target],
+                                cwd=ROOT, env=env, capture_output=True, text=True,
+                                timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def test_the_suite_runs_isolated(self) -> None:
+        for target in ("test-unit", "test-fast"):
+            planned = self.plan(target)
+            self.assertRegex(planned, r"-E -m unittest",
+                             f"make {target} does not isolate its interpreter:\n{planned}")
+
+    def test_the_hq_gate_runs_isolated(self) -> None:
+        planned = self.plan("check-hq")
+        self.assertRegex(planned, r"-E tools/hq_gate\.py",
+                         f"make check-hq does not isolate its interpreter:\n{planned}")
+
+
 class AcceptanceResolvesThePrivateTools(unittest.TestCase):
     """`make acceptance` plans both tools from wherever the tree sits.
 

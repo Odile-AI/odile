@@ -725,8 +725,17 @@ class Flow(unittest.TestCase):
             self.assertEqual(res.getheader("Content-Type"), ctype)
             self.assertEqual(res.getheader("Cache-Control"), "no-store")
             self.assertEqual(res.getheader("X-Content-Type-Options"), "nosniff")
-        self.assertEqual(sorted(seen), sorted(CORE_RELEASE_FILES),
-                         "the committed release is incomplete")
+        # update.md §3 names `webapp.tar.gz` as optional: "present only in a
+        # release that moves the bundle". A cut may carry it — and `apply`
+        # refuses a bundle-changing move without it — or omit it, as
+        # 2026.11.28-1 does (installer and skills only; no checkout of the
+        # branch carries the 16 MB bundle). So the served set is CORE plus at
+        # most that one documented extra — never fewer, never anything else.
+        optional = {"webapp.tar.gz"}
+        self.assertLessEqual(set(CORE_RELEASE_FILES), set(seen),
+                             "the committed release is incomplete")
+        self.assertEqual(sorted(set(seen) - set(CORE_RELEASE_FILES) - optional), [],
+                         "the committed release carries an undocumented artifact")
 
     def test_the_release_document_names_the_bytes_that_are_served(self):
         res, raw = self.request("/release.json", raw=True)
@@ -1172,7 +1181,7 @@ class Migration(unittest.TestCase):
         self.assertEqual(
             self.tables(),
             {"waitlist", "tenants", "claims", "events", "grants", "accounts",
-             "admin_log"})
+             "admin_log", "email_changes"})
         funnel = run_manage(self.db, "funnel")
         self.assertEqual(funnel.returncode, 0, funnel.stderr)
         self.assertIn("signups", funnel.stdout)

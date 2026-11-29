@@ -332,13 +332,16 @@ copy, the allowance is the key's prepaid credit.
 ### 4.1 Machine down (unexpected)
 
 **Detect.** The `down` alert: "heartbeat stopped 10m 0s ago; port 22 answers
-host key … / port 22 did not answer; brief missed: yes|no" (`alerting.md` §2).
-The classification is heartbeat age alone, so a stale heartbeat with a live
-machine is this alert too — check the machine before believing the word "down".
+host key … / port 22 did not answer; brief missed: yes|no" (`alerting.md` §2),
+or — for a tenant that has never sent a signed heartbeat — "no signed heartbeat
+has ever arrived; /health did not answer; port 22 did not answer; …". The
+classification is heartbeat age, or (with no heartbeats at all) both public
+surfaces silent, so a stale heartbeat with a live machine is this alert too —
+check the machine before believing the word "down".
 
 **Blast radius.** One tenant. Chat, the morning brief and the nightly backup all
-stop; the disk is encrypted and untouched. A missed 03:00 backup is the loss that
-compounds.
+stop; the disk is encrypted and untouched. A missed nightly backup is the loss
+that compounds.
 
 **First five commands.**
 
@@ -748,12 +751,16 @@ the user signs in.
 
 ### 5.0 A build that failed before a machine existed
 
-A2's claim worker builds a tenant in one run: order, poll, DNS, seed token,
-recovery kit, ready email. If any step after the order fails, that same run
-terminates the machine it created, removes any DNS record it wrote and any
-queued file, puts the tenant row back to `claimed`, and writes one
-`provision_failed` alert.
-There is no machine to restart and no disk to rebuild; the fix is a retry.
+A2's claim worker builds a tenant in two runs (ODL-947). The first orders the
+machine, polls it, writes the DNS record and mints the seed token, and stages
+the ready mail's facts. If any step before the machine is recorded fails, that
+run terminates the machine it created, removes any DNS record it wrote, puts
+the tenant row back to `claimed`, and writes one `provision_failed` alert.
+There is no machine to restart and no disk to rebuild; the fix is a retry. Once
+the machine is recorded, a later run of the same timer asks its own
+`/attestation` and `/verify`; only an answering machine gets the recovery kit
+and the one ready email, and a failure in that second half keeps the machine and
+retries on the next tick (`claim status` reads `waiting_for_guest`).
 
 ```sh
 1. /usr/bin/python3 -m odilectl.claim status <slug> --json   # provision: "failed"
@@ -797,6 +804,11 @@ tenant).
 # 6. verify: the snapshot count, sha256sum -c against the drill manifest, the
 #    workspace's files
 ```
+
+With no `--plan` / `--days` flags step 2 orders the script's own default, **plan
+138 (Blackbox Nano) for 365 days** — the same tier and term as the live config
+(`docs/runbooks/deploy.md`). Pass explicit flags only to deviate, and name the
+measured reason on the card: Servury cannot downgrade a machine.
 
 The restore runs on the machine that holds the recovery file. From HQ,
 `odilectl restore --apply` needs `--repo`, the backup box's `--ssh-key` and

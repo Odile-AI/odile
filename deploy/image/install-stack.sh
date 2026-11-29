@@ -8,8 +8,8 @@
 #
 # What it installs:
 #   * an unprivileged OS user (default `tenant`; no sudo, own home);
-#   * Hermes Agent v0.23.0 (stable, commit 2bd378ed1b8d) as that user,
-#     Webapp bundle built;
+#   * Hermes Agent v0.23.3 (stable, commit e89b13c77b) from Odile's published
+#     fork (branch odile/main) as that user, Webapp bundle built;
 #   * the tenant config (Webapp on loopback 9130 behind the basic-auth gate)
 #     and the .env allowlist (username, scrypt hash, signing secret only);
 #   * one Hermes cron job, `bench-heartbeat`, every minute, no agent, no
@@ -36,10 +36,11 @@
 # The published image carries no password a stranger can use (ODL-521): its
 # .env holds a scrypt hash of a discarded password, and the first-visit page is
 # the only writer of a usable sign-in. With a seed, the install writes the
-# seed's verifier instead (B-once, ODL-925) and stamps signin_set_at, because
-# that verifier *is* the owner's sign-in. It carries no SSH host private key
-# either (ODL-523): the build removes debootstrap's /etc/ssh/ssh_host_* and
-# fails if a private one survives; the first boot makes this machine's own.
+# seed's verifier instead (B-once, ODL-925) and stamps signin_set_at *after*
+# that write, because the stamp means "the .env holds the owner's sign-in"
+# (ODL-947). It carries no SSH host private key either (ODL-523): the build
+# removes debootstrap's /etc/ssh/ssh_host_* and fails if a private one
+# survives; the first boot makes this machine's own.
 #
 # Exit codes: 0 ok, 1 an apply failed, 2 bad input or a missing prerequisite.
 set -euo pipefail
@@ -52,11 +53,17 @@ export PATH
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 TENANT_USER=${ODILE_TENANT_USER:-tenant}
-EXPECTED_VERSION=${ODILE_HERMES_VERSION:-Hermes Agent v0.23.0}
+EXPECTED_VERSION=${ODILE_HERMES_VERSION:-Hermes Agent v0.23.3}
 # The stable channel moves; the bench and the demo host were verified against
 # this commit, and `--channel stable` alone would silently install a newer
 # patch (measured 2026-11-10: the tip was v0.23.1 and the shell check failed).
-HERMES_COMMIT=${ODILE_HERMES_COMMIT:-2bd378ed1b8d}
+# The commit is on Odile's own fork, on its own branch: the vendor repository
+# has no such object (GitHub answers 422) and install.sh refuses a pin that is
+# not an ancestor of the branch it cloned, so the three travel together
+# (t_d8979175).
+HERMES_REPO_URL=${ODILE_HERMES_REPO_URL:-https://github.com/Odile-AI/hermes-agent.git}
+HERMES_BRANCH=${ODILE_HERMES_BRANCH:-odile/main}
+HERMES_COMMIT=${ODILE_HERMES_COMMIT:-e89b13c77b}
 BENCH_PASSWORD=${ODILE_BENCH_PASSWORD:-odile-bench-not-a-secret}
 WEBAPP_HOST=${ODILE_WEBAPP_HOST:-127.0.0.1}
 WEBAPP_PORT=${ODILE_WEBAPP_PORT:-9130}
@@ -168,7 +175,7 @@ WEBAPP_INDEX=$INSTALL_DIR/apps/desktop/dist-webapp/index.html
 
 as_tenant() {
     runuser -u "$TENANT_USER" -- env HOME="$TENANT_HOME" \
-        HERMES_HOME="$HERMES_HOME" "$@"
+        HERMES_HOME="$HERMES_HOME" HERMES_REPO_URL="$HERMES_REPO_URL" "$@"
 }
 
 # --------------------------------------------------------------------------
@@ -196,7 +203,8 @@ else
     curl -fsSL --max-time 120 "$INSTALLER_URL" -o "$installer"
     chmod 0644 "$installer"
     say install "Hermes as $TENANT_USER into $HERMES_HOME (stable, browser and cua skipped)"
-    as_tenant bash "$installer" --channel stable --commit "$HERMES_COMMIT" \
+    as_tenant bash "$installer" --channel stable --branch "$HERMES_BRANCH" \
+        --commit "$HERMES_COMMIT" \
         --non-interactive --skip-browser --skip-computer-use
     VERSION_LINE=$(installed_version || true)
     [ -n "$VERSION_LINE" ] || { echo "install-stack: Hermes install produced no launcher" >&2; exit 1; }
@@ -315,6 +323,31 @@ raise SystemExit(0 if isinstance(state, dict) and state.get("signin_set_at") els
 PY
 }
 
+first_visit_owner_visited() {  # 0 once the page or a deploy recorded the owner's use
+    # `used_at` (the classic setup and a deploy) or `first_login_at` (the
+    # seeded login) is the record that a hash the .env carries is the owner's
+    # own, not a placeholder. A reset keeps it, so a manual re-run of this
+    # script cannot revert a password the owner chose.
+    [ -f /etc/odile/first-visit.json ] || return 1
+    /usr/bin/python3 - /etc/odile/first-visit.json <<'PY'
+import json, sys
+try:
+    state = json.load(open(sys.argv[1], encoding="utf-8"))
+except (OSError, ValueError):
+    raise SystemExit(1)
+visited = isinstance(state, dict) and (state.get("used_at") or state.get("first_login_at"))
+raise SystemExit(0 if visited else 1)
+PY
+}
+
+env_holds_signin() {  # 0 when $env_file already carries exactly this hash
+    [ -f "$env_file" ] || return 1
+    local current
+    current=$(grep -m1 -F 'HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH=' "$env_file" \
+        | cut -d= -f2-)
+    [ "$current" = "$1" ]
+}
+
 seed_signin_hash() {  # the seed's scrypt verifier, or exit 2 with a reason
     /usr/bin/python3 - "$SEED_FILE" <<'PY'
 import json, re, sys
@@ -409,6 +442,9 @@ SEED_SIGNIN=""
 if [ -n "$SEED_FILE" ]; then
     SEED_SIGNIN=$(seed_signin_hash)
 fi
+# Set when this run ends with the seed's verifier in the .env, so the state's
+# stamp below follows the write and never precedes it (ODL-947).
+ENV_HAS_SEED_SIGNIN=0
 
 if [ -f /etc/odile/production ]; then
     # The published image: no usable sign-in in the bytes, and no rewrite of a
@@ -425,19 +461,34 @@ if [ -f /etc/odile/production ]; then
         if [ -n "$SEED_SIGNIN" ]; then
             write_env "# odile-signin-seeded: 1" "$SEED_SIGNIN" "$(fresh_secret)" \
                 "the password chosen at registration (the seed's verifier)"
+            ENV_HAS_SEED_SIGNIN=1
         else
             write_env "# odile-signin-placeholder: 1" "$(discarded_scrypt_hash)" \
                 "$(fresh_secret)" "a discarded sign-in, no usable password"
         fi
+    elif [ -n "$SEED_SIGNIN" ]; then
+        # ODL-925/ODL-947: the seeded first boot. The seed's verifier is the
+        # owner's sign-in and this machine still generates its own session
+        # secret (ODL-522: the build's secret is shared by every disk from the
+        # image). The state is *not* trusted here: release 2026.11.23-5 stamped
+        # signin_set_at before the installer ran, so a stamp can say the
+        # sign-in is set while this file still holds the image's discarded
+        # hash — and keeping the file then served a login nobody could pass.
+        # Write when the .env does not already hold the seed's verifier, and
+        # keep a hash the owner's own visit recorded (a page setup, a reset, a
+        # deploy set used_at or first_login_at).
+        if env_holds_signin "$SEED_SIGNIN"; then
+            ENV_HAS_SEED_SIGNIN=1
+            say same "$env_file (the seed's verifier; this machine's own secret)"
+        elif first_visit_signin_set && first_visit_owner_visited; then
+            say same "$env_file (the owner's sign-in; this machine's own secret)"
+        else
+            write_env "# odile-signin-seeded: 1" "$SEED_SIGNIN" "$(fresh_secret)" \
+                "first boot: the password chosen at registration, this machine's own secret"
+            ENV_HAS_SEED_SIGNIN=1
+        fi
     elif first_visit_signin_set; then
         say same "$env_file (the owner's sign-in; this machine's own secret)"
-    elif [ -n "$SEED_SIGNIN" ]; then
-        # ODL-925: the seeded first boot. The seed's verifier is the owner's
-        # sign-in and this machine still generates its own session secret
-        # (ODL-522: the build's secret is shared by every disk from the image).
-        # One line, naming the sign-in and never printing a hash or a secret.
-        write_env "# odile-signin-seeded: 1" "$SEED_SIGNIN" "$(fresh_secret)" \
-            "first boot: the password chosen at registration, this machine's own secret"
     elif [ -n "$SEED_FILE" ]; then
         # ODL-522: the first boot of a published image. The build's secret is
         # shared by every disk built from that image, so this machine generates
@@ -455,6 +506,15 @@ else
     # with. It is public on purpose and never reaches a tenant.
     write_env "# bench-password-sha256: $password_sha" "$(scrypt_hash "$BENCH_PASSWORD")" \
         "$(fresh_secret)" "the bench fixture password"
+fi
+
+# The stamp follows the write (ODL-947): `signin_set_at` means "the .env holds
+# the owner's sign-in" (docs/security/DECISION-first-visit-state.md §1), so a
+# seeded run records it only when the file above carries the seed's verifier.
+# A state that already carries the timestamp is left alone (idempotent).
+if [ "$ENV_HAS_SEED_SIGNIN" -eq 1 ] && [ -f /etc/odile/first-visit.json ] \
+        && stamp_signin_state; then
+    say stamp "/etc/odile/first-visit.json (signin_set_at: the .env holds the seed's verifier)"
 fi
 install -d -o "$TENANT_USER" -g "$TENANT_USER" -m 0700 "$HERMES_HOME/scripts" "$HERMES_HOME/cron"
 
@@ -876,42 +936,131 @@ PY
         say write "/etc/odile/seed.json (0600, tenant $SEED_SLUG)"
     fi
 
+    # The backup pair the seed carries (ODL-924/933, ODL-937): the repository
+    # URL, the read-write key and the pinned host-key lines. The restore and the
+    # nightly unit read these three files, never the seed. Idempotent by bytes.
+    /usr/bin/python3 - "$SEED_FILE" <<'PY' || true
+import json, os, pathlib, sys
+try:
+    seed = json.load(open(sys.argv[1], encoding="utf-8"))
+except (OSError, ValueError):
+    raise SystemExit(0)
+pair = seed.get("backup") if isinstance(seed, dict) else None
+if not isinstance(pair, dict) or not pair.get("ssh_private_key"):
+    raise SystemExit(0)
+repo = str(pair.get("repo_url") or seed.get("backup_repo_url") or "").strip()
+if not repo:
+    raise SystemExit(0)
+
+
+def write(path, text, mode):
+    target = pathlib.Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = text.encode("utf-8")
+    if target.is_file() and target.read_bytes() == data and \
+            (target.stat().st_mode & 0o777) == mode:
+        print("same %s" % path)
+        return
+    target.write_bytes(data)
+    os.chmod(target, mode)
+    print("write %s" % path)
+
+
+write("/etc/odile/backup-repo.txt", repo + "\n", 0o644)
+write("/etc/odile/backup-ssh/id_ed25519", str(pair["ssh_private_key"]), 0o600)
+write("/etc/odile/backup-ssh/known_hosts", str(pair.get("known_hosts") or ""), 0o600)
+PY
+
     # The state is written once. A re-run must not re-open a page the user has
     # already spent; that is the one thing an idempotent apply must not repair.
     # B-once (ODL-925): a seeded run writes the seed's verifier into the .env,
-    # so the state is stamped signin_set_at — the page serves a login — and an
-    # older unstamped state is stamped when this run finds it.
-    if [ -f /etc/odile/first-visit.json ]; then
-        if [ -n "$SEED_SIGNIN" ] && stamp_signin_state; then
-            say stamp "/etc/odile/first-visit.json (signin_set_at: the seed's verifier is the owner's sign-in)"
-        else
-            say same "/etc/odile/first-visit.json (written; a spent page stays spent)"
-        fi
-    else
-        state_tmp=$(mktemp)
-        /usr/bin/python3 - "$FIRST_VISIT_TOKEN" \
-            "$([ -n "$SEED_SIGNIN" ] && echo seeded || echo classic)" > "$state_tmp" <<'PY'
+    # so the state says signin_set_at — the page serves a login — and the stamp
+    # is taken in section 4, after that write (ODL-947). A run that finds no
+    # state creates it stamped only when section 4 left the verifier in the
+    # file; a state that already exists keeps its timestamps.
+    #
+    # A rebuild's block (ODL-937, ODL-938 §9.1) is merged into an existing
+    # state when the seed names a previous instance and the state has none: on
+    # the image path odile-firstboot.py writes the block itself before this
+    # script runs, but a state written by any other path must not leave the
+    # page believing the machine is a first install. An existing block wins —
+    # the page may already have pasted.
+    state_path=/etc/odile/first-visit.json
+    state_tmp=$(mktemp)
+    state_verb=$(/usr/bin/python3 - "$state_path" "$FIRST_VISIT_TOKEN" \
+        "$([ "$ENV_HAS_SEED_SIGNIN" -eq 1 ] && echo seeded || echo classic)" \
+        "$SEED_FILE" "$state_tmp" <<'PY'
+# first-visit state: create it, or merge the seed's rebuild block into it.
 import hashlib, json, sys
 from datetime import datetime, timezone
 
-seeded = sys.argv[2] == "seeded"
+state_path, token, mode, seed_path, out_path = sys.argv[1:6]
+seeded = mode == "seeded"
 created = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-print(json.dumps({
-    "version": 1,
-    "token_sha256": hashlib.sha256(sys.argv[1].encode("ascii")).hexdigest(),
-    "created_at": created,
-    "used_at": None,
-    "signin_set_at": created if seeded else None,
-    "first_login_at": None,
-    "recovery_hash": None,
-    "recovery_issued_at": None,
-    "recovery_used_at": None,
-}, indent=2, sort_keys=True))
+# The rebuild's block (ODL-937): the seed names the machine this one replaces,
+# so the first visit asks for the recovery file before the sign-in and the
+# paste comes before any data is offered. No plaintext password travels here.
+# odile-firstboot.py builds the same dict for the state it writes first.
+try:
+    seed = json.load(open(seed_path, encoding="utf-8"))
+except (OSError, ValueError):
+    seed = {}
+pair = seed.get("backup") if isinstance(seed, dict) else None
+pair = pair if isinstance(pair, dict) else {}
+previous = str(pair.get("previous_instance") or "")
+restore = None
+if previous:
+    line = str(pair.get("known_hosts") or "").strip().splitlines()
+    restore = {
+        "previous_instance": previous,
+        "instance_id": str(seed.get("instance_id") or ""),
+        "slug": str(seed.get("slug") or ""),
+        "repo_url": str(pair.get("repo_url") or seed.get("backup_repo_url") or ""),
+        "snapshot": str(pair.get("backup_snapshot") or ""),
+        "host_key_line": line[0].strip() if line else "",
+        "readonly_key": str(pair.get("readonly_ssh_private_key") or ""),
+        "sign_in_hash": str(seed.get("sign_in_hash") or ""),
+        "status": "waiting",
+    }
+try:
+    state = json.load(open(state_path, encoding="utf-8"))
+    if not isinstance(state, dict):
+        raise ValueError("the state is not a JSON object")
+except (OSError, ValueError):
+    state = None
+if state is None:
+    state = {
+        "version": 1,
+        "token_sha256": hashlib.sha256(token.encode("ascii")).hexdigest(),
+        "created_at": created,
+        "used_at": None,
+        "signin_set_at": created if seeded else None,
+        "first_login_at": None,
+        "recovery_hash": None,
+        "recovery_issued_at": None,
+        "recovery_used_at": None,
+    }
+    if restore is not None:
+        state["restore"] = restore
+    changed = True
+else:
+    changed = False
+    if restore is not None and not isinstance(state.get("restore"), dict):
+        state["restore"] = restore
+        changed = True
+with open(out_path, "w", encoding="utf-8") as handle:
+    json.dump(state, handle, indent=2, sort_keys=True)
+    handle.write("\n")
+print("write" if changed else "same")
 PY
+)
+    if [ "$state_verb" = write ]; then
         install -m 0600 "$state_tmp" /etc/odile/first-visit.json
-        rm -f "$state_tmp"
         say write "/etc/odile/first-visit.json (token sha256 only, no plaintext)"
+    else
+        say same "/etc/odile/first-visit.json (written; a spent page stays spent)"
     fi
+    rm -f "$state_tmp"
 
     if [ ! -f "$HERE/first_visit.py" ] || [ ! -f "$HERE/first-visit.html" ]; then
         # A tree where ODL-457 has not merged: the seed is stored and the
@@ -925,6 +1074,14 @@ PY
     # must exist before the page can be answered; the release installer writes
     # it only near the end of its run. The unit's ExecStartPre writes it first.
     install_file "$HERE/recovery-seed.py" /usr/local/lib/odile/recovery-seed.py 0755
+    # The backup program the restore runs (ODL-937): the same file the nightly
+    # unit runs on a release installer, so the restore's `restore <id>` and
+    # `snapshot-info` verbs exist on the image path too.
+    install_file "$HERE/backup.py" /usr/local/lib/odile/backup.py 0755
+    # /var/cache/odile is restic's cache in the restore unit's sandbox
+    # (ODL-938 §9.2): the unit names it in ReadWritePaths=, and a missing
+    # ReadWritePaths= path is a 226/NAMESPACE start failure.
+    install -d -m 0755 /etc/odile/backup-ssh /var/lib/odile /var/cache/odile
 
     unit_tmp=$(mktemp)
     sed -e "s|__TENANT_USER__|$TENANT_USER|g" \
@@ -942,6 +1099,20 @@ PY
     fi
     systemctl enable odile-first-visit.service >/dev/null
     say same "odile-first-visit.service enabled at boot"
+    # The rebuild's restore oneshot (ODL-937): the page starts it by name after
+    # the paste writes the recovery file. Installed, never enabled at boot.
+    unit_tmp=$(mktemp)
+    sed -e "s|__TENANT_HOME__|$TENANT_HOME|g" \
+        -e "s|__UNIT__|$SERVICE_NAME|g" \
+        "$HERE/odile-restore.service" > "$unit_tmp"
+    if cmp -s "$unit_tmp" /etc/systemd/system/odile-restore.service; then
+        say same "/etc/systemd/system/odile-restore.service"
+        rm -f "$unit_tmp"
+    else
+        chmod 0644 "$unit_tmp"
+        mv "$unit_tmp" /etc/systemd/system/odile-restore.service
+        say write "/etc/systemd/system/odile-restore.service"
+    fi
     # In the guest (the first boot) start it now; the first-boot program then
     # proves the page answers before it writes its state. In a build chroot
     # there is no PID 1 to ask.

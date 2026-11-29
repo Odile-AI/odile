@@ -123,6 +123,18 @@ The plan says which mirror it will use without building anything —
 `./deploy/image/sealed-image.sh --dry-run` prints a `mirror` line, and `--help`
 prints the resolved default.
 
+**A production image's pin is placed by the command that writes it (ODL-947).**
+For `sealed-image.sh --production`, the UKI step is the pin step:
+`sudo ./deploy/image/uki.sh --in OUT --sign --pin OUT/tenant-image.pin` writes
+the pin and then opens the sealed disk and installs it at
+`/etc/odile/tenant-image.pin` — there is no fifth command to remember. `uki.sh`
+refuses a production image with no `--pin` (exit 2, naming the `record skipped`
+boot it would otherwise produce), refuses `--no-place-pin` on one, and needs
+root because the disk is opened with its bootstrap key. A bench disk has no
+bootstrap key and its own build (`firstboot-bench.sh build`) places the pin with
+the bench stand-in, so §3's command above still needs neither sudo nor the
+placement.
+
 Every state-changing step refuses to overwrite an existing artefact without
 `--force` (the initrd and the disk) and has a `--dry-run`; the disk build is
 destructive only inside `--out` and its outside-the-repo chroot. `uki.sh` runs
@@ -593,7 +605,7 @@ provision time:
    file pins (ODL-340 follow-up, §12.4 of `install.md`).
    Measured on the bench, 2026-11-19: a `--production` disk built from the
    `release/` of the `2026.11.19-3` cut (installer `00a84542…`, manifest
-   `49850448…`; the tree now cuts `2026.11.21-5`, §12.6 of `install.md`) with
+   `49850448…`; the tree now cuts `2026.11.25-4`, §12.6 of `install.md`) with
    the line above was written over the disposable tenant
    by the panel and booted. The installer logged `site
    odl-340a1e.test.odile.fyi (heartbeat https://test.odile.fyi/heartbeat)`, and
@@ -962,25 +974,37 @@ Four writers, in order, and one state key.
    bench artefact and is not written at all. A bench build (no
    `/etc/odile/production`) keeps the documented fixture password its QEMU
    smoke signs in with, under `# bench-password-sha256:`.
-2. **The first boot.** `odile-firstboot.py` runs `install-stack.sh --seed`; the
-   production branch sees a scrypt hash that rejects the fixture and, because
-   the run carries `--seed` and the page has not set the owner's sign-in,
-   writes this machine's own session secret and — when the seed carries
-   `sign_in_hash`, which every ODL-341 provisioned seed does — **the seed's
-   verifier** (the registration password), stamped `signin_set_at` in the
-   `/etc/odile/first-visit.json` state it writes (ODL-925; §13.4 and §13.5
-   below are the pre-change records, at their recorded heads). Only a classic
-   no-seed run writes another discarded hash (ODL-522, §13.9). Once
-   `signin_set_at` exists the same branch prints
-   `same … (the owner's sign-in; this machine's own secret)` and the file stays
-   byte for byte. A file with no scrypt hash at all (the vendor bootstrap
-   leaves its own `.env.example` copy) or one that *does* accept the fixture is
-   replaced either way.
+2. **The first boot.** `odile-firstboot.py` writes
+   `/etc/odile/first-visit.json` with `signin_set_at` **null** — at that point
+   the `.env` is still the image's placeholder, and the key is a fact about the
+   `.env`, not about the seed — and then runs `install-stack.sh --seed`. The
+   production branch sees a scrypt hash that rejects the fixture and, when the
+   run carries a seed with `sign_in_hash` (every ODL-341 provisioned seed
+   does), writes this machine's own session secret and **the seed's verifier**
+   (the registration password), and only then stamps `signin_set_at` in the
+   state it finds. The branch does not trust that stamp on its own: it writes
+   the verifier whenever the `.env` does not already hold it, and keeps a hash
+   the owner's own visit recorded (`used_at`/`first_login_at`), so a manual
+   re-run cannot revert a reset. Once the `.env` holds the verifier it prints
+   `same … (the seed's verifier; this machine's own secret)` and the file stays
+   byte for byte. Before ODL-947 the state was stamped on the seed's mere
+   presence, before any writer had run, so the branch kept the image's
+   placeholder and the first visit served a login nobody could pass (release
+   `2026.11.23-5`; the cold walk's gate blocker). Only a classic no-seed run
+   writes another discarded hash (ODL-522, §13.9). A file with no scrypt hash
+   at all (the vendor bootstrap leaves its own `.env.example` copy) or one that
+   *does* accept the fixture is replaced either way. §13.4 and §13.5 below are
+   the pre-change records, at their recorded heads.
 3. **Every `--first-visit` run of the release installer.** `ensure_env` reads
-   `/etc/odile/first-visit.json`; while `signin_set_at` is absent it writes the
-   hash the seed carries when the run is seeded (ODL-925), and a discarded one
-   on a classic run, even when the allowlist looks valid, and keeps the session
-   secret. After `signin_set_at` it prints
+   `/etc/odile/first-visit.json`; it writes the hash the seed carries when the
+   run is seeded (ODL-925) and the `.env` does not already hold that verifier —
+   or when `signin_set_at` is absent, as before — and a discarded one on a
+   classic run, even when the allowlist looks valid, and keeps the session
+   secret. It does not trust the stamp alone: a state stamped by the pre-ODL-947
+   order can sit over the image's placeholder, so the seed's verifier being
+   absent from the file is what triggers the write. A hash the owner's own visit
+   recorded (`used_at`/`first_login_at`, a page setup or a reset) is kept. After
+   `signin_set_at` is honest it prints
    `same … (mode 0600, 3 allowlisted keys, allowlist ok)` and keeps the owner's
    hash.
 4. **The page.** In the seeded flow `POST /first-visit` **signs the owner in**:
@@ -1048,7 +1072,13 @@ The build also places the image's own pin inside the sealed root
 (`place-pin.sh`, after `uki.sh`): `/verify`'s access report and the release
 setup read the measurement from `/etc/odile/tenant-image.pin`, and without it
 the first boot says `record skipped` and `/verify` has no 96-hex value to
-print. One line of this head is a main-regression fix rather than the
+print. **Measured at that head.** Since ODL-947 the UKI step is the pin step:
+`uki.sh --in OUT --sign --pin OUT/tenant-image.pin` on a
+`sealed-image.sh --production` disk writes the pin and places it itself, so the
+`place-pin.sh` line is a same-bytes no-op and the production recipe has three
+commands, not four. The transcripts below are the historical runs; running
+their `place-pin.sh` line again prints `pin raw_image_sha256 -> …` and changes
+nothing. One line of this head is a main-regression fix rather than the
 sign-in rule: `deploy/image/odile-manifest.service` names `User=odile-manifest-svc`
 beside `DynamicUser=yes`, because main's meter removal renamed its
 `SupplementaryGroups` to `odile-manifest` — the same name systemd allocates
@@ -1469,11 +1499,19 @@ and after the visit. Three writers now make it the machine's:
 
 1. **The build** writes a random secret, as it must.
 2. **The first boot** (`install-stack.sh --seed` on a production image)
-   replaces it with this machine's own value and a fresh discarded hash. It is
-   the only writer that changes the secret, and it changes it once: when
-   `signin_set_at` exists the same branch prints
-   `same … (the owner's sign-in; this machine's own secret)` and touches
-   nothing, so a reboot never rotates the key under a live session.
+   replaces it with this machine's own value, and replaces the sign-in with
+   the seed's verifier (the password chosen at registration) when the seed
+   carries `sign_in_hash`; without one the file keeps a discarded hash no
+   password accepts (ODL-521/ODL-522). It is the only writer that changes the
+   secret, and it changes it once: when the `.env` already holds the seed's
+   verifier the same branch prints
+   `same … (the seed's verifier; this machine's own secret)`, and when the
+   owner's own visit recorded the hash (`used_at`/`first_login_at`) it prints
+   `same … (the owner's sign-in; this machine's own secret)`; either way it
+   touches nothing, so a reboot never rotates the key under a live session.
+   `signin_set_at` alone is not the keep signal: a state stamped by the
+   pre-ODL-947 order sits over the image's placeholder, and the branch then
+   writes the verifier and a fresh secret (ODL-947).
 3. **Every later writer keeps it.** The release installer's `ensure_env` reads
    the old value and writes it back byte for byte; the page's `write_env_hash`
    replaces the hash line only, and refuses a `.env` with no
@@ -1516,8 +1554,13 @@ re-cut both first-visit surfaces: its `-2` cut (`2026.11.23-2`) carries
 `7ddf42c3…` (76,304 bytes) and `web/first-visit.html` `98208a4c…` (45,248
 bytes), and its `-3` cut at this card's head (`2026.11.23-3`, installer
 `36add6da…`) carries `753417a0…` (78,550 bytes) and `1a9e8615…` (45,743
-bytes); the page's pins are `FIRST_VISIT_SHA256` and
-`FIRST_VISIT_PAGE_SHA256` in the installer.
+bytes). The tree's cut, `2026.11.25-4` (installer `b3678523…`, §12.6 of
+`install.md`), carries `installer/first_visit.py` `5dd8c97a…` (87,140 bytes),
+`web/first-visit.html` `d69f6abb…` (47,046 bytes) and, new since ODL-926,
+`scripts/heartbeat.py` `51981cec…` (34,356 bytes), with `templates/verify.html`
+`1f5314db…` (42,959 bytes) unchanged; the pins are `FIRST_VISIT_SHA256`,
+`FIRST_VISIT_PAGE_SHA256`, `HEARTBEAT_SHA256` and `VERIFY_TEMPLATE_SHA256` in
+the installer.
 
 The build's own head line and the fixture seed the boot uses:
 

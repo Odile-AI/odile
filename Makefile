@@ -44,11 +44,17 @@ endif
 # `make check` is the CPU ceiling on this host: the sealed-image fixture drives
 # `cryptsetup reencrypt` at about four cores, so two suites that overlap take
 # the six vCPUs and a third makes load 13 (measured 2026-11-14). One host-wide
-# lock serializes the gate; a suite started in another worktree queues behind
-# this one and prints why (tools/check_lock.py). Override CHECK_LOCK only to
-# exercise the mechanism: a distinct path stops serializing the host.
+# lock serializes the gate; a suite started in another worktree takes a ticket
+# and queues behind this one, in order, and prints why (tools/check_lock.py).
+# Override CHECK_LOCK only to exercise the mechanism: a distinct path stops
+# serializing the host (its queue is derived from it, `<lock>.queue`).
 CHECK_LOCK ?= /var/lock/odile-check.lock
-CHECK_LOCK_WAIT ?= 3600
+# The queue cap: about one full suite, measured at the shared lock as p50
+# 744.7 s and p90 876.0 s over 84 holds on 2026-11-25/26. A caller still
+# queued at 900 s gets one last lock attempt if it is the head, then exits 69
+# naming its ticket, the live tickets ahead and the holder's elapsed hold —
+# it is never killed at a caller's terminal cap with nothing to show.
+CHECK_LOCK_WAIT ?= 900
 # The wait journal: one JSON line per acquisition, with the exact wait, the
 # holder pid and the outcome. `make check` announces a wait once and is silent
 # until it takes the lock, so this is the only exact per-run wait there is.
@@ -97,7 +103,7 @@ test-fast:
 	if [ -z "$$run" ]; then echo "check-fast: no test module to run" >&2; exit 1; fi; \
 	names=$$(printf '%s\n' $$run | sed 's|/|.|g; s|\.py$$||'); \
 	echo "check-fast: $$(printf '%s ' $$names)"; \
-	$(PYTHON) -m unittest $$names; \
+	$(PYTHON) -E -m unittest $$names; \
 	if [ -n "$$skipped" ]; then \
 	  echo "check-fast: heavy module(s) left to the full gate:$$skipped"; \
 	fi
@@ -153,19 +159,42 @@ acceptance: check-hq
 # index — is the exception: the preview keeps HQ's bytes and drops only the index
 # entry, as HQ's own checkout has it.
 # Outside HQ (a public clone) the tool prints one skip line and passes.
+# `-E` isolates the tool (and, through `hq_gate.run_modules`, its children) from
+# every `PYTHON*` variable: a Hermes worker shell exports `PYTHONPATH` at its
+# toolchain's site-packages, which shadowed Debian's markdown-it 3.0.0 with
+# 4.2.0 and reded `test_doc_tables`' renderer-parity oracle on every card
+# (measured 2026-11-28, t_c36798fd).
 check-hq:
-	@$(CHECK_LOCK_PY) $(PYTHON) tools/hq_gate.py
+	@$(CHECK_LOCK_PY) $(PYTHON) -E tools/hq_gate.py
 
 prereqs:
 	@command -v "$(PYTHON)" >/dev/null 2>&1 || { echo "make check: $(PYTHON) is not executable (set PYTHON=...)" >&2; exit 1; }
 	@command -v "$(SHELLCHECK)" >/dev/null 2>&1 || { echo "make check: $(SHELLCHECK) is not installed (apt-get install shellcheck)" >&2; exit 1; }
 	@command -v openssl >/dev/null 2>&1 || { echo "make check: openssl is not installed (apt-get install openssl)" >&2; exit 1; }
+# The Hetzner pair's key install is the one place `odilectl provision` shells
+# out to OpenSSH: `ssh-keygen`/`ssh-keyscan` pin the host key and `ssh` over
+# port 23 installs the public key, with the one-time password handed to
+# `sshpass` through a 0600 file. A missing binary used to be an uncaught
+# `FileNotFoundError` at the first install (ODL-924 review 1).
+	@command -v ssh-keygen >/dev/null 2>&1 || { echo "make check: ssh-keygen is not installed (apt-get install openssh-client)" >&2; exit 1; }
+	@command -v ssh-keyscan >/dev/null 2>&1 || { echo "make check: ssh-keyscan is not installed (apt-get install openssh-client)" >&2; exit 1; }
+	@command -v sshpass >/dev/null 2>&1 || { echo "make check: sshpass is not installed (apt-get install sshpass)" >&2; exit 1; }
 
 # One suite: every test lives under tests/, so `discover` sees all of them.
+#
+# `-E` isolates both test recipes from every `PYTHON*` variable. A Hermes worker
+# shell exports `PYTHONPATH` at its toolchain's site-packages, where
+# `markdown_it` is 4.2.0; Debian's `python3-markdown-it` 3.0.0 is the oracle
+# `tests/test_doc_tables.py` names, and its `"source is a block tag"` fixture
+# diverges between the two — so HQ's `make check` reded that module depending on
+# which shell started it (measured 2026-11-28, t_c36798fd). The tree's tests are
+# answered by Debian's packages and the tree's own bytes, not by whichever
+# virtualenv the caller exported. `tools/hq_gate.py` isolates its own children
+# the same way; see `check-hq` below.
 test: test-unit
 
 test-unit:
-	@$(CHECK_LOCK_PY) $(PYTHON) -m unittest discover -s tests -v
+	@$(CHECK_LOCK_PY) $(PYTHON) -E -m unittest discover -s tests -v
 
 # The installer's own suite: it verifies the shipped bytes against the
 # detached signature and, in a checkout, the embedded tenant files against
@@ -177,9 +206,14 @@ test-unit:
 # splicing, the DNS way-back line, the lenient YAML read) and of the tenant
 # apply's own self-test: it failed for days with no gate running it, so it runs
 # here too (ODL-901 retired the README table its first check read).
+#
+# The release verb's suite drives publish and the prune over a fixture tree.
+# The prune deletes files from a served directory (the ODL-356 retention rule),
+# so a silent regression there is not caught by any other step: it runs here too.
 self-test: prereqs
 	@$(CHECK_LOCK_PY) $(PYTHON) installer/odile_install.py --self-test
 	@$(CHECK_LOCK_PY) $(PYTHON) deploy/demo-host/deploy_demo_public.py --self-test
+	@$(CHECK_LOCK_PY) $(PYTHON) deploy/caddy/deploy_releases.py --self-test
 
 compile: prereqs
 	@test -n "$(PY_FILES)" || { echo "make compile: no .py files found" >&2; exit 1; }

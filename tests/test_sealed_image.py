@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import fcntl
 import hashlib
 import hmac
 import http.client
@@ -70,6 +71,17 @@ INITRD_HOOK_MISSING = (
 )
 SEED = b"odile-bench-vcek-NOT-a-secret-32"
 IMAGE = ROOT / "deploy" / "image"
+# A rebuild fixture's previous instance. Same shape as a real instance id, and
+# deliberately not one: the HQ leak deny list names the instance the ODL-938
+# drill measured, so a fixture that quoted it failed the primary checkout's
+# gate. No test asserts this value — the state's block is compared to the
+# seed's own `backup.previous_instance` — so a synthetic stand-in loses nothing.
+PREVIOUS_INSTANCE = "deadbeef-0000-4000-8000-00000000dead"
+# The restore unit's sandbox test runs the unit's own ExecStart against a
+# fixture restic repository in a transient systemd unit (ODL-938 §9.2); a host
+# with no PID-1 systemd or no restic skips it instead of failing.
+SYSTEMD_RUN = shutil.which("systemd-run") or ""
+RESTIC = shutil.which("restic") or ""
 
 
 def console_lines(output: str) -> list[str]:
@@ -1013,18 +1025,27 @@ class CopyListTests(unittest.TestCase):
         sealed = image_dir_files(scripts["sealed-image.sh"])
         self.assertNotIn("odile-firstboot.py", bench)
         self.assertIn("odile-firstboot.py", sealed)
-        for name in ("odile-first-visit.service", "first_visit.py", "first-visit.html"):
+        for name in ("odile-first-visit.service", "odile-restore.service",
+                     "first_visit.py", "first-visit.html", "backup.py"):
             self.assertNotIn(name, bench, "the bench image has no first boot")
             self.assertIn(name, sealed)
         self.assertEqual(copy_list_gaps(scripts), [])
         # ...and sealed-image.sh's own need is enforced, not just satisfied:
         # drop the unit its first boot starts and the check names it.
         scripts["sealed-image.sh"] = scripts["sealed-image.sh"].replace(
-            "odile-firstboot.service odile-first-visit.service \\\n",
-            "odile-firstboot.service \\\n")
+            "odile-firstboot.service odile-first-visit.service odile-restore.service \\\n",
+            "odile-firstboot.service odile-restore.service \\\n")
         self.assertEqual(
             copy_list_gaps(scripts),
             [f"sealed-image.sh: {IMAGE_LIB_DIR}/odile-first-visit.service (seed)"],
+        )
+        # The rebuild's restore unit travels with the page it belongs to.
+        scripts = self._scripts()
+        scripts["sealed-image.sh"] = scripts["sealed-image.sh"].replace(
+            " odile-restore.service \\\n", " \\\n")
+        self.assertEqual(
+            copy_list_gaps(scripts),
+            [f"sealed-image.sh: {IMAGE_LIB_DIR}/odile-restore.service (seed)"],
         )
 
 
@@ -1065,6 +1086,378 @@ class PinTests(unittest.TestCase):
         self.assertEqual(pin["seal_key_id"], "key_sha256=" + expected_key(pin["cmdline"]).hex())
 
 
+class RestoreUnitParityTests(unittest.TestCase):
+    """The image's restore unit and the release installer's template agree.
+
+    A production machine runs `odile-release-setup` after the page is up, and
+    that runs the release installer, which rewrites the unit from its own
+    template (ODL-332) — so a sandbox fix in one copy alone is undone at the
+    next boot of the production path. The image's copy is what the bench
+    (`PRODUCTION=0`, no release-setup) runs.
+    """
+
+    SANDBOX = ("ProtectSystem", "ProtectHome", "PrivateTmp", "NoNewPrivileges")
+
+    def sandbox(self, text: str) -> dict[str, str]:
+        found: dict[str, str] = {}
+        for line in text.splitlines():
+            if "=" not in line or line.startswith("#"):
+                continue
+            key, value = line.split("=", 1)
+            if key.strip() in self.SANDBOX or key.strip() == "ReadWritePaths":
+                found[key.strip()] = value.strip()
+        return found
+
+    def test_the_two_copies_carry_the_same_sandbox(self) -> None:
+        installer = _load("odile_install_restore_parity",
+                          ROOT / "installer" / "odile_install.py")
+        rendered = installer.RESTORE_UNIT_TEMPLATE.format(
+            source="/usr/local/lib/odile/first_visit.py",
+            state="/etc/odile/first-visit.json",
+            env_file="/home/tenant/.hermes/.env",
+            recovery="/etc/odile/recovery.txt", home="/home/tenant",
+            repo_file="/etc/odile/backup-repo.txt",
+            backup="/usr/local/lib/odile/backup.py",
+            key="/etc/odile/backup-ssh/id_ed25519",
+            known_hosts="/etc/odile/backup-ssh/known_hosts",
+            status="/var/lib/odile/backup.json", agent="odile-agent",
+            timer="odile-backup-tenant.timer", etc="/etc/odile", var="/var/lib/odile",
+        )
+        image = (IMAGE / "odile-restore.service").read_text(encoding="utf-8")
+        image = image.replace("__TENANT_HOME__", "/home/tenant").replace("__UNIT__", "odile-agent")
+        self.assertEqual(self.sandbox(image), self.sandbox(rendered))
+        # The measured defect, spelled out: /home must be writable and the
+        # cache must be inside a writable path.
+        self.assertEqual(self.sandbox(image)["ProtectHome"], "false")
+        writable = self.sandbox(image)["ReadWritePaths"].split()
+        for path in ("/home/tenant", "/home", "/etc/odile", "/var/lib/odile",
+                     "/var/cache/odile"):
+            self.assertIn(path, writable)
+
+
+@unittest.skipUnless(SYSTEMD_RUN and RESTIC and os.path.isdir("/run/systemd/system"),
+                     "needs a running systemd (PID 1) and restic on the gate host")
+class RestoreUnitSandboxTests(unittest.TestCase):
+    """The restore unit's own sandbox runs a real restic restore (ODL-938 §9.2).
+
+    The measured failure (2026-11-28): `ProtectHome=read-only` kept /home
+    read-only even with `ReadWritePaths=` naming it, so restic's restore of the
+    path chain `--include /home/tenant` ended
+    `lchown /home: read-only file system` after copying every file, and
+    `RESTIC_CACHE_DIR=/var/cache/odile/restic` had no writable path. Every
+    paste ended `failed` with the data already complete on disk.
+
+    The [Service] directives are read from the unit `install-stack.sh` ships
+    and passed to a transient unit unchanged, so a sandbox directive added to
+    the unit is exercised the day it lands. The fixture trees are bind-mounted
+    at the unit's own paths; the one added argv flag is `--systemctl <stub>`,
+    so the test never stops the gate host's units.
+    """
+
+    PASSWORD = "bench-backup-0123"  # 17 chars; the owner's file wants 16 or more
+    SEED_HASH = "scrypt$16384$8$1$" + "A" * 22 + "==$" + "B" * 43 + "="
+    UNITS = {"stop": ["odile-backup-tenant.timer", "odile-agent"],
+             "start": ["odile-agent", "odile-backup-tenant.timer"]}
+
+    def setUp(self) -> None:
+        # /root, not TMPDIR: the unit has PrivateTmp=true, which mounts
+        # private tmpfs on both /tmp and /var/tmp, so a fixture there is a
+        # path the unit's namespace does not share (systemd answers
+        # 226/NAMESPACE on the repository it is told to write).
+        self.tmp = tempfile.TemporaryDirectory(prefix="odl938-restore-", dir="/root")
+        self.addCleanup(self.tmp.cleanup)
+        root = pathlib.Path(self.tmp.name)
+        self.root = root
+        self.home = root / "home"                 # bound to /home
+        self.etc = root / "etc"                   # bound to /etc/odile
+        self.var = root / "var-lib"               # bound to /var/lib/odile
+        self.cache = root / "var-cache" / "odile"  # bound to /var/cache/odile
+        self.lib = root / "lib"                   # bound to /usr/local/lib/odile
+        self.repo = root / "repo"
+        self.bin = root / "bin"
+        self.tenant_home = self.home / "tenant"
+        (self.tenant_home / ".hermes").mkdir(parents=True)
+        for path in (self.etc / "backup-ssh", self.var, self.cache, self.lib,
+                     self.repo, self.bin):
+            path.mkdir(parents=True, exist_ok=True)
+        self.agents = self.tenant_home / ".hermes" / "AGENTS.md"
+        self.agents.write_text("the snapshot's copy\n", encoding="utf-8")
+        self.env = self.tenant_home / ".hermes" / ".env"
+        self.env.write_text(
+            "# Odile tenant .env\n"
+            "HERMES_DASHBOARD_BASIC_AUTH_USERNAME=odile\n"
+            "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH=scrypt$16384$8$1$AAAA$BBBB\n"
+            "HERMES_DASHBOARD_BASIC_AUTH_SECRET="
+            + "c2VjcmV0LXBsYWNlaG9sZGVy\n",
+            encoding="utf-8")
+        (self.etc / "recovery.txt").write_text(
+            "Odile recovery file\n"
+            "Tenant:              odl-bench\n"
+            "Backup password:     %s\n" % self.PASSWORD, encoding="utf-8")
+        (self.etc / "backup-repo.txt").write_text(str(self.repo) + "\n", encoding="utf-8")
+        (self.etc / "backup-ssh" / "id_ed25519").write_text("fixture\n", encoding="utf-8")
+        (self.etc / "backup-ssh" / "known_hosts").write_text("", encoding="utf-8")
+        self.state_path = self.etc / "first-visit.json"
+        # The unit's ExecStart names these two programs at their installed
+        # paths; the bind above puts this checkout's bytes there.
+        for source, name in ((ROOT / "installer" / "first_visit.py", "first_visit.py"),
+                             (ROOT / "scripts" / "backup.py", "backup.py")):
+            copy = self.lib / name
+            copy.write_bytes(source.read_bytes())
+            copy.chmod(0o755)
+        self.systemctl = self.bin / "systemctl"
+        self.systemctl.write_text(
+            '#!/usr/bin/python3\nimport json, sys\n'
+            # The unit's own writable path, not the fixture's host path: under
+            # ProtectSystem=strict the source directory is read-only.
+            'open("/var/lib/odile/systemctl.log", "a").write('
+            'json.dumps(sys.argv[1:]) + "\\n")\n', encoding="utf-8")
+        self.systemctl.chmod(0o755)
+        # BindPaths requires its target to exist; these are the image's own
+        # directories, and a gate host without one gets an empty target — the
+        # bind shadows it for the unit only.
+        for target in ("/etc/odile", "/var/lib/odile", "/var/cache/odile",
+                       "/usr/local/lib/odile"):
+            os.makedirs(target, exist_ok=True)
+
+    # -- fixture repository ---------------------------------------------------
+
+    def transient(self, argv: list[str], *,
+                  binds: list[tuple[pathlib.Path, str]] | None = None,
+                  env: dict[str, str] | None = None,
+                  timeout: int = 600) -> subprocess.CompletedProcess[str]:
+        command = [SYSTEMD_RUN, "--wait", "--pipe", "--collect", "--quiet"]
+        for source, target in binds or []:
+            command += ["-p", "BindPaths=%s:%s" % (source, target)]
+        for key, value in (env or {}).items():
+            command += ["--setenv=%s=%s" % (key, value)]
+        return subprocess.run(command + argv, capture_output=True, text=True,
+                              timeout=timeout)
+
+    def make_repository(self) -> str:
+        """One snapshot of /home/tenant, so the paths are the unit's own."""
+        home = [(self.home, "/home")]
+        # A private cache: concurrent gates each build a fixture repository
+        # in their own worktree, and restic's default cache is shared.
+        env = {"RESTIC_PASSWORD": self.PASSWORD,
+               "RESTIC_CACHE_DIR": str(self.cache / "creator")}
+        init = self.transient([RESTIC, "-r", str(self.repo), "init"],
+                              binds=home, env=env)
+        self.assertEqual(init.returncode, 0, init.stdout + init.stderr)
+        backup = self.transient([RESTIC, "-r", str(self.repo), "backup", "/home/tenant",
+                                 "--host", "odl-bench", "--tag", "tenant"],
+                                binds=home, env=env)
+        self.assertEqual(backup.returncode, 0, backup.stdout + backup.stderr)
+        listed = self.transient([RESTIC, "-r", str(self.repo), "snapshots", "--json"], env=env)
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        return json.loads(listed.stdout)[0]["id"]
+
+    def write_state(self, snapshot: str) -> dict:
+        state = {
+            "version": 1, "token_sha256": "ab" * 32,
+            "created_at": "2026-11-28T01:22:01Z", "used_at": "2026-11-28T01:30:00Z",
+            "signin_set_at": "2026-11-28T01:30:00Z", "first_login_at": None,
+            "recovery_hash": None, "recovery_issued_at": None, "recovery_used_at": None,
+            "restore": {
+                "previous_instance": PREVIOUS_INSTANCE,
+                "instance_id": "45445445-0000-4000-8000-000000000454",
+                "slug": "odl-bench", "repo_url": str(self.repo),
+                "snapshot": snapshot, "host_key_line": "",
+                "readonly_key": "", "sign_in_hash": self.SEED_HASH, "status": "waiting",
+            },
+        }
+        self.state_path.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n",
+                                   encoding="utf-8")
+        return state
+
+    # -- the unit -------------------------------------------------------------
+
+    def unit_text(self) -> str:
+        """The unit as install-stack.sh renders it for this machine's paths."""
+        text = (IMAGE / "odile-restore.service").read_text(encoding="utf-8")
+        return text.replace("__TENANT_HOME__", "/home/tenant").replace("__UNIT__", "odile-agent")
+
+    def directives(self, text: str) -> list[tuple[str, str]]:
+        section = text.split("[Service]", 1)[1].split("\n[", 1)[0]
+        found: list[tuple[str, str]] = []
+        for line in section.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            found.append((key.strip(), value.strip()))
+        return found
+
+    def run_unit(self) -> subprocess.CompletedProcess[str]:
+        properties: list[str] = []
+        exec_line: str | None = None
+        for key, value in self.directives(self.unit_text()):
+            if key == "ExecStart":
+                exec_line = value
+                continue
+            properties += ["-p", "%s=%s" % (key, value)]
+        if exec_line is None:
+            self.fail("the restore unit has no ExecStart=")
+        argv = shlex.split(exec_line) + ["--systemctl", str(self.systemctl)]
+        writable = [item for item in properties if item.startswith("ReadWritePaths=")]
+        self.assertEqual(len(writable), 1, "the restore unit names no writable paths")
+        # The fixture repository is the one tree the unit does not know: the
+        # restore's own post-restore snapshot is written there.
+        properties[properties.index(writable[0])] = writable[0] + " " + str(self.repo)
+        properties += [
+            "-p", "BindPaths=%s:/home" % self.home,
+            "-p", "BindPaths=%s:/etc/odile" % self.etc,
+            "-p", "BindPaths=%s:/var/lib/odile" % self.var,
+            "-p", "BindPaths=%s:/var/cache/odile" % self.cache,
+            "-p", "BindPaths=%s:/usr/local/lib/odile" % self.lib,
+        ]
+        return subprocess.run([SYSTEMD_RUN, "--wait", "--pipe", "--collect", "--quiet",
+                               *properties, *argv],
+                              capture_output=True, text=True, timeout=900)
+
+    def calls(self) -> list[list[str]]:
+        try:
+            return [json.loads(line) for line in
+                    (self.var / "systemctl.log").read_text(encoding="utf-8").splitlines()
+                    if line]
+        except OSError:
+            return []
+
+    def test_the_page_writes_the_restored_snapshot_under_the_units_own_sandbox(self) -> None:
+        snapshot = self.make_repository()
+        self.write_state("")
+        # The local copy differs from the snapshot's: the restore must put the
+        # snapshot's bytes back, not leave the half-restored home.
+        self.agents.write_text("a local edit the restore replaces\n", encoding="utf-8")
+        result = self.run_unit()
+        failed = json.loads(self.state_path.read_text(encoding="utf-8"))["restore"]
+        self.assertEqual(result.returncode, 0,
+                         result.stdout + result.stderr + "\nrestore_error: %s"
+                         % failed.get("restore_error"))
+        self.assertEqual(self.agents.read_text(encoding="utf-8"), "the snapshot's copy\n")
+        state = json.loads(self.state_path.read_text(encoding="utf-8"))
+        self.assertEqual(state["restore"]["status"], "ok", state["restore"])
+        self.assertEqual(state["restore"]["snapshot_id"], snapshot)
+        self.assertTrue(state["restore"]["restored_at"])
+        # The copy of the page's own reader: `paste_needed` is what the status
+        # page refreshes on, and "ok" is what renders "Your data is back".
+        first_visit = _load("odile_first_visit_sandbox", ROOT / "installer" / "first_visit.py")
+        self.assertEqual(first_visit.restore_status(state), "ok")
+        self.assertFalse(first_visit.paste_needed(state))
+        self.assertIn("HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH=" + self.SEED_HASH,
+                      self.env.read_text(encoding="utf-8"))
+        # The restic cache the measured run could not create.
+        self.assertTrue((self.cache / "restic").is_dir(), "restic's cache was not writable")
+        calls = self.calls()
+        for verb, units in self.UNITS.items():
+            for unit in units:
+                self.assertIn([verb, unit], calls, calls)
+
+
+class FirstVisitStateWriteTests(unittest.TestCase):
+    """The state write `install-stack.sh` step 8 runs (ODL-938 §9.1).
+
+    The installer itself is not sourced here — it is the image's script, with
+    apt and systemd calls all through it — so the test runs the exact heredoc
+    the script runs, with the argv it passes. Two things are pinned: an
+    existing state without a block gains the seed's block (and a state that
+    already has one is left byte-identical), and the block is the same dict
+    `odile-firstboot.py` writes, so the two writers cannot drift.
+    """
+
+    TOKEN = "ab" * 32
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory(prefix="odl938-state-")
+        self.addCleanup(self.tmp.cleanup)
+        text = (IMAGE / "install-stack.sh").read_text(encoding="utf-8")
+        marker = ("# first-visit state: create it, or merge the seed's "
+                  "rebuild block into it.\n")
+        opening = "<<'PY'\n" + marker
+        self.assertIn(opening, text)
+        start = text.index(opening) + len(opening)
+        end = text.index("\nPY\n", start)
+        self.program = pathlib.Path(self.tmp.name) / "state-writer.py"
+        self.program.write_text(text[start:end] + "\n", encoding="utf-8")
+
+    def seed_document(self) -> dict:
+        pair = fixture.fixture_pair("odl-bench")
+        pair["previous_instance"] = PREVIOUS_INSTANCE
+        pair["backup_snapshot"] = "4fe10fb2" + "a5" * 28
+        return {"slug": "odl-bench", "instance_id": "45445445-0000-4000-8000-000000000454",
+                "sign_in_hash": "scrypt$16384$8$1$c2FsdA==$ZGs=", "backup": pair}
+
+    def run_writer(self, *, existing: dict | None = None,
+                   seed: dict | None = None,
+                   seeded: bool = False) -> tuple[str, dict, pathlib.Path]:
+        root = pathlib.Path(self.tmp.name)
+        state_path = root / "first-visit.json"
+        if existing is None:
+            state_path.unlink(missing_ok=True)
+        else:
+            state_path.write_text(json.dumps(existing, indent=2, sort_keys=True) + "\n",
+                                  encoding="utf-8")
+        seed_path = root / "seed.json"
+        seed_path.write_text(json.dumps(seed or {}), encoding="utf-8")
+        out = root / "out.json"
+        out.unlink(missing_ok=True)
+        done = subprocess.run(
+            [sys.executable, str(self.program), str(state_path), self.TOKEN,
+             "seeded" if seeded else "classic", str(seed_path), str(out)],
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done.stdout.strip(), json.loads(out.read_text(encoding="utf-8")), state_path
+
+    def test_a_new_state_carries_the_block_the_first_boot_writes(self) -> None:
+        seed = self.seed_document()
+        verb, state, _path = self.run_writer(seed=seed)
+        self.assertEqual(verb, "write")
+        self.assertEqual(state["restore"], firstboot.restore_block(seed))
+        self.assertEqual(state["restore"]["snapshot"], seed["backup"]["backup_snapshot"])
+        self.assertEqual(state["token_sha256"],
+                         hashlib.sha256(self.TOKEN.encode()).hexdigest())
+        self.assertIsNone(state["signin_set_at"])
+
+    def test_a_seeded_run_stamps_the_sign_in_it_wrote(self) -> None:
+        _verb, state, _path = self.run_writer(seeded=True)
+        self.assertEqual(state["signin_set_at"], state["created_at"])
+        self.assertNotIn("restore", state)
+
+    def test_an_existing_state_without_a_block_gains_one(self) -> None:
+        existing = {"version": 1, "token_sha256": "cd" * 32,
+                    "created_at": "2026-11-27T23:13:25Z", "used_at": "2026-11-27T23:20:00Z",
+                    "signin_set_at": "2026-11-27T23:20:00Z", "first_login_at": None,
+                    "recovery_hash": None, "recovery_issued_at": None,
+                    "recovery_used_at": None}
+        seed = self.seed_document()
+        verb, state, path = self.run_writer(existing=existing, seed=seed)
+        self.assertEqual(verb, "write")
+        self.assertEqual(state["restore"]["previous_instance"],
+                         seed["backup"]["previous_instance"])
+        self.assertEqual(state["created_at"], existing["created_at"])
+        self.assertEqual(state["used_at"], existing["used_at"])
+        self.assertEqual(state["signin_set_at"], existing["signin_set_at"])
+        self.assertEqual(state["token_sha256"], existing["token_sha256"])
+        # The shell installs the temp file over the state; nothing else moves.
+        self.assertEqual(json.loads(path.read_text())["token_sha256"], "cd" * 32)
+
+    def test_an_existing_block_wins_and_the_state_is_left_alone(self) -> None:
+        block = {"previous_instance": "srv-old", "status": "ok",
+                 "snapshot_id": "4fe10fb2" + "00" * 28}
+        existing = {"version": 1, "token_sha256": "cd" * 32,
+                    "created_at": "2026-11-27T23:13:25Z", "used_at": None,
+                    "signin_set_at": None, "restore": block}
+        verb, state, _path = self.run_writer(existing=existing, seed=self.seed_document())
+        self.assertEqual(verb, "same")
+        self.assertEqual(state, existing)
+
+    def test_an_existing_state_on_a_first_install_is_left_alone(self) -> None:
+        existing = {"version": 1, "token_sha256": "cd" * 32, "created_at": "x"}
+        verb, state, _path = self.run_writer(existing=existing)
+        self.assertEqual(verb, "same")
+        self.assertEqual(state, existing)
+
+
 class FirstbootUnitTests(unittest.TestCase):
     """The cmdline facts and the state formats the boot writes (ODL-456)."""
 
@@ -1093,6 +1486,44 @@ class FirstbootUnitTests(unittest.TestCase):
         self.assertIsNone(state["used_at"])
         self.assertIsNone(state["recovery_hash"])
         self.assertNotIn(self.TOKEN, json.dumps(state))
+
+    def test_a_rebuild_seed_puts_the_restore_block_in_the_state(self) -> None:
+        """ODL-938 §9.1: the block `install-stack.sh` builds is in this write.
+
+        The state is written before the installer runs, and both later writers
+        (install-stack.sh step 8, the release installer's ensure_first_visit)
+        leave an existing state exactly as it is — so a rebuild's page only
+        learns it is one if the first boot writes the block itself. Without it
+        `is_rebuild()` is false and recovery-seed.py mints a password that
+        cannot open the old repository.
+        """
+        pair = fixture.fixture_pair("odl-bench")
+        pair["previous_instance"] = PREVIOUS_INSTANCE
+        pair["backup_snapshot"] = "4fe10fb2" + "a5" * 28
+        seed = {"slug": "odl-bench", "instance_id": self.IID,
+                "sign_in_hash": "scrypt$16384$8$1$c2FsdA==$ZGs=", "backup": pair}
+        block = firstboot.restore_block(seed)
+        self.assertEqual(block, {
+            "previous_instance": pair["previous_instance"],
+            "instance_id": self.IID,
+            "slug": "odl-bench",
+            "repo_url": pair["repo_url"],
+            "snapshot": pair["backup_snapshot"],
+            "host_key_line": pair["known_hosts"].splitlines()[0],
+            "readonly_key": pair["readonly_ssh_private_key"],
+            "sign_in_hash": seed["sign_in_hash"],
+            "status": "waiting",
+        })
+        state = json.loads(firstboot.first_visit_state(self.TOKEN, restore=block))
+        self.assertEqual(state["restore"], block)
+        self.assertEqual(state["token_sha256"],
+                         hashlib.sha256(self.TOKEN.encode()).hexdigest())
+        # A first install carries no block, exactly as before.
+        self.assertNotIn("restore", json.loads(firstboot.first_visit_state(self.TOKEN)))
+        self.assertIsNone(firstboot.restore_block(
+            {"slug": "odl-bench", "instance_id": self.IID}))
+        self.assertIsNone(firstboot.restore_block(
+            {"instance_id": self.IID, "backup": {"previous_instance": ""}}))
 
     def test_the_state_is_written_once_and_a_spent_page_stays_spent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1127,25 +1558,22 @@ class FirstbootUnitTests(unittest.TestCase):
         with self.assertRaises(firstboot.Refusal):
             firstboot.validate_seed(seed, self.IID)
 
-    def test_the_seed_validator_accepts_a_rebuild_and_refuses_a_broken_one(self) -> None:
+    def test_the_seed_validator_takes_the_backup_block_and_has_no_seal_step(self) -> None:
+        """ODL-937: the surviving block is `backup`; the guest's seal is gone."""
         seed = {
             "slug": "odl-bench", "instance_id": self.IID, "near_api_key": "k",
             "model": "m", "support_public_key": "ssh-ed25519 x",
             "backup_repo_url": "sftp:x", "mail_relay": {
                 "host": "h", "port": 587, "username": "u", "secret": "s"},
             "hermes_version": "v", "sign_in_hash": "scrypt$16384$8$1$c2FsdA==$ZGs=",
-            "rebuild": {"kdf": "hmac-sha256-ctr-v1", "sealed": "00aa",
-                        "tag": "00" * 32},
+            "backup": {"repo_url": "sftp:x", "previous_instance": "",
+                       "backup_snapshot": "d4" * 32},
         }
         self.assertIs(firstboot.validate_seed(seed, self.IID), seed)
-        for broken, reason in (
-            ({"kdf": "aes-256-gcm", "sealed": "00aa", "tag": "00" * 32}, "kdf"),
-            ({"kdf": "hmac-sha256-ctr-v1", "sealed": "0aa", "tag": "00" * 32}, "sealed"),
-            ({"kdf": "hmac-sha256-ctr-v1", "sealed": "00aa", "tag": "00"}, "tag"),
-        ):
-            with self.assertRaises(firstboot.Refusal) as caught:
-                firstboot.validate_seed(dict(seed, rebuild=broken), self.IID)
-            self.assertIn(reason, caught.exception.reason)
+        # The retired unseal path is not in the image's program at all.
+        for removed in ("validate_rebuild", "unseal_rebuild", "write_seeded_recovery"):
+            self.assertFalse(hasattr(firstboot, removed), removed)
+        self.assertNotIn("rebuild", firstboot.SEED_KEYS)
 
     def test_the_boot_record_reads_the_measured_key_and_the_pin_release(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1398,8 +1826,13 @@ class FirstbootExchangeTests(unittest.TestCase):
         self.server, self.token = self._service(self.dir / "seed.db", self.priv,
                                                 self.rpriv, self.rpub)
         self.installer = self.dir / "installer.sh"
+        # The installer records the state it saw, so a test can prove what the
+        # page's ExecStartPre would have read at the moment install-stack.sh
+        # restarted it — not just what the file holds after the whole boot.
         self.installer.write_text(
             '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$FAKE_INSTALLER_LOG"\n'
+            '[ -z "$ODILE_FIRST_VISIT_STATE" ] || '
+            'cp "$ODILE_FIRST_VISIT_STATE" "$FAKE_INSTALLER_LOG.state" || true\n'
             'exit "${FAKE_INSTALLER_RC:-0}"\n')
         self.installer.chmod(0o755)
         self.log = self.dir / "installer.log"
@@ -1526,7 +1959,12 @@ class FirstbootExchangeTests(unittest.TestCase):
         server.daemon_threads = True
         server.config = json.loads(config.read_text())
         server.config_path = str(config)
-        server.rebuilds_path = str(self.dir / "seed-rebuilds.json")
+        # ODL-924: the tenant's sub-account pair, read per exchange. The
+        # fixture pair is the bench's own (inert) one, so the seed's `backup`
+        # block and the first boot's path are proved without a Storage Box.
+        server.backup_pairs_path = str(self.dir / "seed-backup-pairs.json")
+        self.seed.set_backup_pair(server.backup_pairs_path, self.SLUG,
+                                  fixture.fixture_pair(self.SLUG))
         server.signing_key = str(key)
         if release_key is not None:
             # The service carries the pair it would load from disk: the seed
@@ -1551,9 +1989,7 @@ class FirstbootExchangeTests(unittest.TestCase):
 
     def run_boot(self, *, installer: pathlib.Path | None = None,
                  pubkey: pathlib.Path | None = None, first_visit_port: int = 0,
-                 release: pathlib.Path | None = None,
-                 recovery: pathlib.Path | None = None,
-                 recovery_seed: pathlib.Path | None = None) -> tuple[int, str]:
+                 release: pathlib.Path | None = None) -> tuple[int, str]:
         argv = [
             "--cmdline", str(self.cmdline), "--state", str(self.state),
             "--seed-cache", str(self.cache), "--signing-key", str(pubkey or self.rpub),
@@ -1585,12 +2021,9 @@ class FirstbootExchangeTests(unittest.TestCase):
         # The argv the boot actually ran, so a test can assert which paths the
         # program was told to use instead of inferring them from what it wrote.
         self.last_argv = argv
-        if recovery is not None:
-            argv += ["--recovery", str(recovery)]
-        if recovery_seed is not None:
-            argv += ["--recovery-seed", str(recovery_seed)]
         output = io.StringIO()
-        env = {"FAKE_INSTALLER_LOG": str(self.log)}
+        env = {"FAKE_INSTALLER_LOG": str(self.log),
+               "ODILE_FIRST_VISIT_STATE": str(self.first_visit_state)}
         # The gate host is not the image: no unit may be enabled on it.
         with mock.patch.dict(os.environ, env), \
                 mock.patch.object(firstboot, "SYSTEMD_DIR", str(self.dir / "no-systemd")), \
@@ -1605,85 +2038,6 @@ class FirstbootExchangeTests(unittest.TestCase):
             return row["used_at"]
         finally:
             con.close()
-
-    # -- a rebuild: the seed carries the old repository password, sealed ------
-
-    REBUILD_PASSWORD = "test-rebuild-password-2026-0001"
-
-    def seal_rebuild(self, password: str, *, key_token: str | None = None) -> None:
-        """Put a sealed rebuild entry in this fixture's seed config.
-
-        `key_token` seals under another token than the one the cmdline carries;
-        the entry's `token_hash` still matches this boot's token, so the seed
-        is *served* and the guest has to refuse the tag — the stale-seal path.
-        """
-        entry = self.seed.seal_backup_password(password, key_token or self.token)
-        entry["token_hash"] = hashlib.sha256(self.token.encode()).hexdigest()
-        path = self.dir / "seed-rebuilds.json"
-        path.write_text(json.dumps({self.SLUG: entry}), encoding="utf-8")
-        os.chmod(path, 0o600)
-
-    def capture_installer(self, recovery: pathlib.Path) -> pathlib.Path:
-        """An installer that records the recovery file it sees when it starts."""
-        proof = self.dir / "recovery-at-installer.txt"
-        path = self.dir / "capture-installer.sh"
-        path.write_text(
-            "#!/bin/sh\n"
-            "printf '%s\\n' \"$*\" >> \"$FAKE_INSTALLER_LOG\"\n"
-            f"grep '^Backup password:' '{recovery}' > '{proof}' || exit 9\n")
-        path.chmod(0o755)
-        return path
-
-    def test_a_rebuild_seed_writes_the_old_password_before_the_installer(self) -> None:
-        self.write_cmdline(self.token)
-        self.seal_rebuild(self.REBUILD_PASSWORD)
-        recovery = self.dir / "etc" / "recovery.txt"
-        code, output = self.run_boot(
-            installer=self.capture_installer(recovery), recovery=recovery,
-            recovery_seed=IMAGE / "recovery-seed.py")
-        self.assertEqual(code, 0, output)
-        self.assertIn("odile-firstboot: installed %s" % self.SLUG, output)
-        self.assertEqual(recovery.stat().st_mode & 0o777, 0o600)
-        text = recovery.read_text(encoding="utf-8")
-        password = re.search(r"^Backup password:[ \t]*(\S+)[ \t]*$", text, re.M)
-        self.assertIsNotNone(password, text)
-        assert password is not None
-        self.assertEqual(password.group(1), self.REBUILD_PASSWORD)
-        self.assertIn("Tenant:              %s" % self.SLUG, text)
-        self.assertIn("Instance:            %s" % self.IID, text)
-        # The installer saw the old password already in place: the write is
-        # before it runs, not after the first-visit unit's ExecStartPre.
-        self.assertIn(self.REBUILD_PASSWORD,
-                      (self.dir / "recovery-at-installer.txt").read_text(encoding="utf-8"))
-        # The value appears in no argv and no log line.
-        self.assertNotIn(self.REBUILD_PASSWORD,
-                         (self.dir / "installer.log").read_text(encoding="utf-8"))
-        self.assertNotIn(self.REBUILD_PASSWORD,
-                         (self.dir / "installer-run.log").read_text(encoding="utf-8"))
-
-    def test_a_first_install_seed_leaves_the_recovery_file_to_the_unit(self) -> None:
-        self.write_cmdline(self.token)
-        recovery = self.dir / "etc" / "recovery.txt"
-        code, output = self.run_boot(recovery=recovery,
-                                     recovery_seed=IMAGE / "recovery-seed.py")
-        self.assertEqual(code, 0, output)
-        self.assertFalse(recovery.exists(),
-                         "a first install mints its password in recovery-seed.py, not here")
-
-    def test_a_seed_sealed_for_another_token_fails_closed(self) -> None:
-        self.write_cmdline(self.token)
-        self.seal_rebuild(self.REBUILD_PASSWORD, key_token="d4" * 32)
-        recovery = self.dir / "etc" / "recovery.txt"
-        code, output = self.run_boot(recovery=recovery,
-                                     recovery_seed=IMAGE / "recovery-seed.py")
-        self.assertEqual(code, 0, output)
-        self.assertEqual(firstboot_line(output),
-                         "odile-firstboot: fail-closed: the seed's rebuild "
-                         "password does not open with this setup token")
-        self.assertFalse(recovery.exists())
-        self.assertFalse(self.log.exists(), "the installer must not run")
-        state = json.loads(self.state.read_text(encoding="utf-8"))
-        self.assertFalse(state["ok"])
 
     def test_the_first_boot_exchanges_installs_and_records_the_state(self) -> None:
         self.write_cmdline(self.token)
@@ -1796,6 +2150,90 @@ class FirstbootExchangeTests(unittest.TestCase):
         self.assertEqual([(row["kind"], row["from_state"], row["to_state"])
                           for row in events],
                          [("first_visit", "first_boot", "first_visit")])
+
+    def test_the_seed_carries_the_pair_and_the_previous_instance_marker(self) -> None:
+        """ODL-924: the guest gets the repository URL, both keys, the host key.
+
+        `previous_instance` is the seed's only rebuild marker (ODL-937); the
+        retired sealed-rebuild-password block is not in the body at all.
+        """
+        self.write_cmdline(self.token)
+        code, output = self.run_boot()
+        self.assertEqual(code, 0, output)
+        cache = json.loads(self.cache.read_text())
+        pair = fixture.fixture_pair(self.SLUG)
+        self.assertEqual(cache["backup_repo_url"], pair["repo_url"])
+        self.assertEqual(cache["backup"]["repo_url"], pair["repo_url"])
+        self.assertEqual(cache["backup"]["readonly_repo_url"], pair["readonly_repo_url"])
+        self.assertEqual(cache["backup"]["subaccount_username"], pair["subaccount_username"])
+        self.assertEqual(cache["backup"]["readonly_subaccount_id"],
+                         pair["readonly_subaccount_id"])
+        self.assertEqual(cache["backup"]["known_hosts"], pair["known_hosts"])
+        self.assertTrue(cache["backup"]["ssh_private_key"].startswith("-----BEGIN"))
+        self.assertTrue(cache["backup"]["readonly_ssh_private_key"].startswith("-----BEGIN"))
+        self.assertEqual(cache["backup"]["previous_instance"], "")
+        self.assertEqual(cache["backup"]["backup_snapshot"], "")
+        self.assertNotIn("rebuild", cache)
+        self.assertNotIn(":22/", cache["backup_repo_url"])
+
+        # The row's own marker (written at a reopen) wins over the pair's.
+        con = self.seed.connect(str(self.dir / "seed.db"))
+        try:
+            con.execute("UPDATE tenant_state SET detail = ? WHERE slug = ?",
+                        (json.dumps({"previous_instance": "srv-old-0001"}), self.SLUG))
+            con.commit()
+            binding = self.seed.bind(con, self.SLUG, self.IID)
+        finally:
+            con.close()
+        self.write_cmdline(binding["token"])
+        if self.cache.is_file():
+            self.cache.unlink()   # force a fresh exchange, not the first boot's cache
+        code, output = self.run_boot()
+        self.assertEqual(code, 0, output)
+        cache = json.loads(self.cache.read_text())
+        self.assertEqual(cache["backup"]["previous_instance"], "srv-old-0001")
+
+    def test_a_rebuild_seed_reaches_the_state_before_the_installer_runs(self) -> None:
+        """ODL-938 §9.1: the first boot writes the block the page reads.
+
+        The measured rebuild (2026-11-28, image from main c588bce) wrote a
+        state with no `restore` key; install-stack.sh then printed `same` for
+        it, GET /first-visit served the sign-in title and recovery-seed.py
+        minted a fresh password (1028 B) that could not open the old
+        repository. The copy the installer saw is asserted too: the page's
+        ExecStartPre runs when install-stack restarts the unit, not after the
+        whole boot.
+        """
+        pair = dict(fixture.fixture_pair(self.SLUG))
+        pair["previous_instance"] = PREVIOUS_INSTANCE
+        pair["backup_snapshot"] = "4fe10fb2" + "a5" * 28
+        self.seed.set_backup_pair(self.server.backup_pairs_path, self.SLUG, pair)
+        self.write_cmdline(self.token)
+        code, output = self.run_boot()
+        self.assertEqual(code, 0, output)
+        seed = json.loads(self.cache.read_text())
+        self.assertEqual(len(self.log.read_text().splitlines()), 1)
+        seen_by_installer = json.loads(
+            pathlib.Path(str(self.log) + ".state").read_text(encoding="utf-8"))
+        for where, state in (("installer saw", seen_by_installer),
+                             ("after the boot", json.loads(
+                                 self.first_visit_state.read_text(encoding="utf-8")))):
+            block = state.get("restore") or {}
+            self.assertEqual(block.get("snapshot"), pair["backup_snapshot"], where)
+            self.assertEqual(block.get("previous_instance"),
+                             pair["previous_instance"], where)
+            self.assertEqual(block.get("instance_id"), self.IID, where)
+            self.assertEqual(block.get("slug"), self.SLUG, where)
+            self.assertEqual(block.get("repo_url"), pair["repo_url"], where)
+            self.assertEqual(block.get("readonly_key"),
+                             pair["readonly_ssh_private_key"], where)
+            self.assertEqual(block.get("host_key_line"),
+                             pair["known_hosts"].splitlines()[0], where)
+            self.assertEqual(block.get("sign_in_hash"), seed["sign_in_hash"], where)
+            self.assertEqual(block.get("status"), "waiting", where)
+            self.assertEqual(state["token_sha256"],
+                             hashlib.sha256(self.token.encode()).hexdigest(), where)
+            self.assertNotIn(self.token, json.dumps(state), where)
 
     def test_a_reboot_after_the_first_visit_reports_ready_and_keeps_one_line(self) -> None:
         self.write_cmdline(self.token)
@@ -2469,17 +2907,16 @@ class ManifestBenchTests(unittest.TestCase):
 
 
 class FixtureRebuildTests(unittest.TestCase):
-    """`firstboot-fixture.py prepare --backup-password-file`: the bench's writer.
+    """`firstboot-fixture.py prepare`: the bench's seed-service fixture.
 
-    The QEMU rebuild in the card's evidence runs `prepare` with the user's old
-    recovery file; this holds the two properties the guest depends on: the file
-    the service reads holds ciphertext under the token it just minted, and the
-    real exchange serves it so `odile-firstboot` can open it.
+    The QEMU boot in the card's evidence runs `prepare` against the real seed
+    service; this holds the properties the guest depends on: the certificate the
+    image walks, the tenant's pair entry, and a re-armed token that keeps the
+    measured command line's value.
     """
 
     INSTANCE = "45445445-0000-4000-8000-000000000699"
     SLUG = "odl-bench"
-    PASSWORD = "test-rebuild-password-2026-0001"
 
     @staticmethod
     def certified_identity(directory: pathlib.Path, key: pathlib.Path) -> tuple[bytes, bytes]:
@@ -2529,35 +2966,37 @@ class FixtureRebuildTests(unittest.TestCase):
                 capture_output=True, timeout=30)
             self.assertEqual(verified.returncode, 0, verified.stderr)
 
-    def test_prepare_seals_the_old_password_under_the_token_it_mints(self) -> None:
+    def test_prepare_writes_the_pair_and_the_seed_carries_the_snapshot_key(self) -> None:
+        """ODL-937: the pair is the rebuild path now; the seal block is gone."""
         if not shutil.which("openssl"):
             raise unittest.SkipTest("openssl is missing")
-        seed_module = _load("odile_seed_fixture_rebuild", ROOT / "seed" / "seed.py")
-        firstboot_module = _load("odile_firstboot_fixture_rebuild", IMAGE / "odile-firstboot.py")
+        seed_module = _load("odile_seed_fixture_prepare", ROOT / "seed" / "seed.py")
         with tempfile.TemporaryDirectory() as tmp:
             directory = pathlib.Path(tmp) / "bench"
             key = pathlib.Path(tmp) / "k.pem"
             subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(key)],
                            check=True, capture_output=True, timeout=60)
             os.chmod(key, 0o600)
-            result = fixture.prepare(directory, self.INSTANCE, self.SLUG, str(key), self.PASSWORD)
-            self.assertEqual(result["rebuild"], "sealed")
-            rebuilds_file = directory / "seed-rebuilds.json"
-            self.assertEqual(stat.S_IMODE(rebuilds_file.stat().st_mode), 0o600)
-            self.assertNotIn(self.PASSWORD, rebuilds_file.read_text(encoding="utf-8"))
-            rebuilds = seed_module.load_rebuilds(str(rebuilds_file))
-            self.assertEqual(rebuilds[self.SLUG]["token_hash"],
-                             hashlib.sha256(result["token"].encode()).hexdigest())
+            result = fixture.prepare(directory, self.INSTANCE, self.SLUG, str(key))
+            pairs_file = pathlib.Path(result["backup_pairs"])
+            self.assertEqual(stat.S_IMODE(pairs_file.stat().st_mode), 0o600)
+            pairs = seed_module.load_backup_pairs(str(pairs_file))
+            self.assertEqual(pairs[self.SLUG]["previous_instance"], "")
             con = seed_module.connect(str(directory / "seed.db"))
             try:
                 config = json.loads((directory / "seed-config.json").read_text(encoding="utf-8"))
-                served = seed_module.redeem(con, result["token"], self.INSTANCE,
-                                            config, rebuilds,
-                                            identity=self.certified_identity(directory, key))
+                served = seed_module.redeem(con, result["token"], self.INSTANCE, config,
+                                            identity=self.certified_identity(directory, key),
+                                            backup_pairs=pairs)
             finally:
                 con.close()
-            self.assertEqual(firstboot_module.unseal_rebuild(served["rebuild"], result["token"]),
-                             self.PASSWORD)
+            self.assertEqual(served["backup"]["previous_instance"], "")
+            self.assertEqual(served["backup"]["backup_snapshot"], "")
+            self.assertNotIn("rebuild", served)
+            self.assertEqual(sorted(path.name for path in directory.glob("seed-*")),
+                             ["seed-backup-pairs.json", "seed-config.json",
+                              "seed-key.crt", "seed-key.pub"],
+                             "the fixture writes the pair, never a third sealed file")
 
     def test_prepare_rearms_the_token_an_image_already_carries(self) -> None:
         """A bench rerun: the measured line cannot change, so the token must not."""
@@ -2570,14 +3009,10 @@ class FixtureRebuildTests(unittest.TestCase):
             subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(key)],
                            check=True, capture_output=True, timeout=60)
             os.chmod(key, 0o600)
-            first = fixture.prepare(directory, self.INSTANCE, self.SLUG, str(key), self.PASSWORD)
-            before = seed_module.load_rebuilds(str(directory / "seed-rebuilds.json"))[self.SLUG]
+            first = fixture.prepare(directory, self.INSTANCE, self.SLUG, str(key))
             second = fixture.prepare(directory, self.INSTANCE, self.SLUG, str(key),
-                                     self.PASSWORD, first["token"])
+                                     first["token"])
             self.assertEqual(second["token"], first["token"])
-            # The same token seals to the same ciphertext; only created_at moves.
-            after = seed_module.load_rebuilds(str(directory / "seed-rebuilds.json"))[self.SLUG]
-            self.assertEqual((after["sealed"], after["tag"]), (before["sealed"], before["tag"]))
             con = seed_module.connect(str(directory / "seed.db"))
             try:
                 rows = con.execute(
@@ -2588,9 +3023,21 @@ class FixtureRebuildTests(unittest.TestCase):
             self.assertEqual(len(rows), 1, "one row per token, never a duplicate")
             self.assertIsNone(rows[0]["used_at"], "re-armed means live again")
 
-    def test_prepare_without_the_file_carries_no_rebuild(self) -> None:
+    def test_prepare_writes_the_account_the_seed_signs_in_with(self) -> None:
+        """The fixture's seed carries `sign_in_hash`, or the first boot fail-closes.
+
+        `seed.redeem` reads `accounts.password_hash` into the seed's
+        `sign_in_hash`, and `odile-firstboot.validate_seed` refuses a seed
+        without one in the installer's `scrypt$n$r$p$salt$dk` shape. The real
+        flow writes that row at registration; `prepare` used to skip it, so a
+        freshly prepared bench image failed closed on its first boot.
+        """
         if not shutil.which("openssl"):
             raise unittest.SkipTest("openssl is missing")
+        seed_module = _load("odile_seed_fixture_signin", ROOT / "seed" / "seed.py")
+        installer = _load("odile_install_fixture_signin",
+                          ROOT / "installer" / "odile_install.py")
+        waitlist = _load("odile_app_fixture_signin", ROOT / "app.py")
         with tempfile.TemporaryDirectory() as tmp:
             directory = pathlib.Path(tmp) / "bench"
             key = pathlib.Path(tmp) / "k.pem"
@@ -2598,9 +3045,66 @@ class FixtureRebuildTests(unittest.TestCase):
                            check=True, capture_output=True, timeout=60)
             os.chmod(key, 0o600)
             result = fixture.prepare(directory, self.INSTANCE, self.SLUG, str(key))
-            self.assertEqual(result["rebuild"], "none")
-            self.assertFalse((directory / "seed-rebuilds.json").exists())
+            con = seed_module.connect(str(directory / "seed.db"))
+            try:
+                rows = con.execute(
+                    "SELECT slug, email, password_hash, confirm_token_hash,"
+                    " trial_started_at, trial_ends_at FROM accounts").fetchall()
+                config = json.loads((directory / "seed-config.json").read_text(encoding="utf-8"))
+                served = seed_module.redeem(con, result["token"], self.INSTANCE, config,
+                                            identity=self.certified_identity(directory, key))
+            finally:
+                con.close()
+            self.assertEqual(len(rows), 1, "the fixture writes one account, like registration")
+            account = rows[0]
+            self.assertEqual(account["slug"], self.SLUG)
+            self.assertEqual(account["email"], fixture.FIXTURE_EMAIL)
+            self.assertTrue(
+                installer.SIGNIN_SCRYPT_RE.match(account["password_hash"]),
+                "the account verifier is the installer's own scrypt shape: %r"
+                % account["password_hash"])
+            self.assertRegex(account["confirm_token_hash"], r"^[0-9a-f]{64}$")
+            self.assertLess(account["trial_started_at"], account["trial_ends_at"])
+            self.assertIn("sign_in_hash", served,
+                          "the seed has no verifier, so odile-firstboot fail-closes")
+            self.assertEqual(served["sign_in_hash"], account["password_hash"],
+                             "the seed and the account agree byte for byte at signing time")
+            self.assertRegex(served["sign_in_hash"], installer.SIGNIN_SCRYPT_RE.pattern)
+            self.assertTrue(
+                waitlist.verify_password(fixture.BENCH_SIGNIN, served["sign_in_hash"]),
+                "the documented bench sign-in opens the seed's verifier")
 
+    def test_a_reprepare_keeps_the_one_account_row(self) -> None:
+        """Re-arming a bench token must not duplicate or rotate the account.
+
+        `firstboot-fixture.py prepare --token-file` runs against the directory
+        an image already baked, so the account row is there: an unconditional
+        INSERT would hit `accounts.slug UNIQUE` and break every rerun.
+        """
+        if not shutil.which("openssl"):
+            raise unittest.SkipTest("openssl is missing")
+        seed_module = _load("odile_seed_fixture_account_rearm", ROOT / "seed" / "seed.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = pathlib.Path(tmp) / "bench"
+            key = pathlib.Path(tmp) / "k.pem"
+            subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(key)],
+                           check=True, capture_output=True, timeout=60)
+            os.chmod(key, 0o600)
+            first = fixture.prepare(directory, self.INSTANCE, self.SLUG, str(key))
+            second = fixture.prepare(directory, self.INSTANCE, self.SLUG, str(key),
+                                     first["token"])
+            con = seed_module.connect(str(directory / "seed.db"))
+            try:
+                rows = con.execute(
+                    "SELECT slug, password_hash FROM accounts").fetchall()
+                config = json.loads((directory / "seed-config.json").read_text(encoding="utf-8"))
+                served = seed_module.redeem(con, second["token"], self.INSTANCE, config,
+                                            identity=self.certified_identity(directory, key))
+            finally:
+                con.close()
+            self.assertEqual(len(rows), 1, "one account row per slug, never a duplicate")
+            self.assertEqual(served["sign_in_hash"], rows[0]["password_hash"],
+                             "the rerun keeps the verifier the first prepare wrote")
 
 class FirstbootBenchTests(unittest.TestCase):
     """The harness that reads the unit's one line and the page's answer."""
@@ -2797,7 +3301,8 @@ class FirstbootScriptTests(unittest.TestCase):
 
     def test_every_first_visit_placeholder_has_a_substitution(self) -> None:
         installer = (IMAGE / "install-stack.sh").read_text(encoding="utf-8")
-        for name in ("odile-first-visit.service", "odile-bench-proxy-firstvisit.service",
+        for name in ("odile-first-visit.service", "odile-restore.service",
+                     "odile-bench-proxy-firstvisit.service",
                      "odile-bench-proxy-firstvisit.socket"):
             text = (IMAGE / name).read_text(encoding="utf-8")
             for placeholder in sorted(set(re.findall(r"__[A-Z_]+__", text))):
@@ -2987,10 +3492,11 @@ class FirstbootScriptTests(unittest.TestCase):
         The build writes a random secret into the image, so every disk built
         from one image shared it. The first boot (`--seed` is in the argv) of a
         published image must replace it with a secret generated on this
-        machine, and must leave the file alone once the first-visit page has
-        set the owner's sign-in (`signin_set_at`), so a reboot keeps the secret
-        byte for byte. Both halves live in install-stack.sh's production
-        branch; the boot behaviour is measured in docs/runbooks/image.md §13.
+        machine, and must leave the file alone once the .env already holds the
+        seed's verifier or the owner's own visit recorded the sign-in, so a
+        reboot keeps the secret byte for byte. Both halves live in
+        install-stack.sh's production branch; the boot behaviour is measured in
+        docs/runbooks/image.md §13.
         """
         installer = (IMAGE / "install-stack.sh").read_text(encoding="utf-8")
         self.assertIn("fresh_secret", installer)
@@ -3001,12 +3507,23 @@ class FirstbootScriptTests(unittest.TestCase):
         # The first boot is the run that carries --seed; the build has none.
         self.assertIn('[ -n "$SEED_FILE" ]', branch)
         self.assertIn("this machine's own secret", branch)
-        # Keep once the sign-in exists: that check must come before the
-        # rewrite, or a reboot after the visit would rotate the secret and
-        # invalidate every session cookie the owner holds.
-        self.assertLess(branch.index("first_visit_signin_set"),
-                        branch.index("this machine's own secret"),
-                        "the first boot must keep the secret once signin_set_at exists")
+        # Keep once the sign-in exists: both keep-checks — the .env already
+        # carries the seed's verifier, or the owner's own visit recorded the
+        # hash — must come before the rewrite, or a reboot would rotate the
+        # secret and invalidate every session cookie the owner holds. The stamp
+        # is not trusted as the keep signal on its own: release 2026.11.23-5
+        # stamped it before the verifier was written (ODL-947).
+        opened = branch.index('    elif [ -n "$SEED_SIGNIN" ]; then')
+        closed = branch.index("    elif first_visit_signin_set; then", opened)
+        seeded = branch[opened:closed]
+        self.assertIn('if env_holds_signin "$SEED_SIGNIN"; then', seeded)
+        self.assertIn("first_visit_signin_set && first_visit_owner_visited", seeded)
+        write = seeded.index("write_env")
+        self.assertLess(seeded.index('if env_holds_signin "$SEED_SIGNIN"; then'), write,
+                        "the first boot must keep the secret once the verifier is in the .env")
+        self.assertLess(seeded.index("first_visit_signin_set && first_visit_owner_visited"),
+                        write,
+                        "the first boot must keep the secret once the owner has visited")
         # And the rewrite must be a fresh value, never the image's.
         self.assertIn("$(fresh_secret)", branch)
         self.assertIn("$(discarded_scrypt_hash)", branch)
@@ -3239,6 +3756,18 @@ class SerialConsoleTests(unittest.TestCase):
         self.assertIn("unknown argument: --production", result.stderr)
 
 
+# ODL-357: a loop device is owned through a per-device flock, held from the
+# attach to the detach. `losetup -f --show` picks a number but reserves
+# nothing (the kernel hands the next caller a different number, yet any process
+# may still `losetup -d <path>`), so two suites on one box could detach or
+# reattach each other's devices. The lock file lives on the host, not in the
+# checkout, because the suites share /dev. `ODILE_LOOP_LOCK_DIR` and
+# `ODILE_LOOP_CLAIM_WAIT` let a test point the claim at its own directory or
+# shorten the wait; the defaults are the ones the gate runs.
+LOOP_LOCK_DIR = pathlib.Path(os.environ.get("ODILE_LOOP_LOCK_DIR", "/var/lock"))
+LOOP_CLAIM_WAIT = float(os.environ.get("ODILE_LOOP_CLAIM_WAIT", "900"))
+
+
 class FirstBootReKeyTests(unittest.TestCase):
     """ODL-454 follow-up: the first boot must replace the *volume* key.
 
@@ -3266,6 +3795,16 @@ class FirstBootReKeyTests(unittest.TestCase):
     run's mounts by their device source before closing its mapping. Without
     that, a run killed between `mount` and `umount` left both behind and no
     later run could recover the mapping (its opener count never fell).
+
+    The loops get the same treatment (ODL-357). `losetup -f --show` allocates
+    a device but leaves no owner: the ODL-353 merge gate failed with
+    `Cannot use device /dev/loop4 which is in use (already mapped or mounted)`
+    while a sibling suite's cryptsetup held the same device, and a SIGTERMed
+    run left its loops attached because `addCleanup` never ran. Each claim now
+    takes an exclusive flock on the device's lock file and keeps the fd for the
+    life of the test; a sibling skips a claimed device instead of sharing it,
+    and the class detaches what it owns on every path -- including the signal
+    handler -- with a dead-owner sweep for a run that could not.
     """
 
     VOLUME = 64 << 20
@@ -3276,6 +3815,7 @@ class FirstBootReKeyTests(unittest.TestCase):
     RUN_TAG = ""
     _open: set[str] = set()
     _mounts: dict[str, str] = {}
+    _loops: dict[str, tuple[int, str]] = {}
     _seq = 0
     _handlers: dict = {}
 
@@ -3296,12 +3836,14 @@ class FirstBootReKeyTests(unittest.TestCase):
         cls.RUN_TAG = f"{os.getpid()}-{os.urandom(4).hex()}"
         cls._open = set()
         cls._mounts = {}
+        cls._loops = {}
         cls._seq = 0
         cls._install_signal_cleanup()
         # A killed older run must not make this one fail: close what its dead
-        # pid left, and never touch a mapping a live pid owns.
+        # pid left, and never touch a mapping or loop a live pid owns.
         cls.close_stale_mappers()
-        cls.tmp = tempfile.TemporaryDirectory(prefix="odile-rekey-")
+        cls.close_stale_loops()
+        cls.tmp = tempfile.TemporaryDirectory(prefix=f"odile-rekey-{os.getpid()}-")
         cls.dir = pathlib.Path(cls.tmp.name)
         cls.bin = cls.dir / "snpreport-standin"
         subprocess.run(
@@ -3320,6 +3862,7 @@ class FirstBootReKeyTests(unittest.TestCase):
         try:
             cls.close_all()
             cls.close_stale_mappers()
+            cls.close_stale_loops()
         finally:
             cls._restore_signal_cleanup()
             cls.tmp.cleanup()
@@ -3360,11 +3903,13 @@ class FirstBootReKeyTests(unittest.TestCase):
 
     @classmethod
     def close_all(cls) -> None:
-        """Unmount what this run mounted, then close what it opened."""
+        """Unmount what this run mounted, close what it opened, detach its loops."""
         for point in sorted(cls._mounts, key=len, reverse=True):
             cls._umount(point)
         for name in sorted(cls._open):
             cls._close(name)
+        for device in sorted(cls._loops, key=cls._loop_number):
+            cls._release_loop(device)
 
     @classmethod
     def _umount(cls, point: str, retries: int = 20) -> bool:
@@ -3402,15 +3947,18 @@ class FirstBootReKeyTests(unittest.TestCase):
         return field
 
     @classmethod
-    def _mounts_for(cls, name: str) -> list[str]:
-        """Every mount point whose source is this mapping, from mountinfo.
+    def _sourced_mounts(cls, target: str) -> list[str]:
+        """Every mount point whose device source resolves to `target`.
 
         `mount` records the path it was given, so a mapper opened as
         `/dev/mapper/<name>` can appear as that path or as its `/dev/dm-N`
-        node; both resolve to the same realpath.
+        node, and a loop as `/dev/loopN`; both resolve to the same realpath.
         """
         points = []
-        mapper = f"/dev/mapper/{name}"
+        try:
+            wanted = os.path.realpath(target)
+        except OSError:
+            wanted = target
         try:
             rows = pathlib.Path("/proc/self/mountinfo").read_text().splitlines()
         except OSError:
@@ -3424,14 +3972,19 @@ class FirstBootReKeyTests(unittest.TestCase):
             if len(fields) < max(6, separator + 3):
                 continue
             source = cls._unescaped(fields[separator + 2])
-            if source not in (mapper, name):
-                try:
-                    if os.path.realpath(source) != os.path.realpath(mapper):
-                        continue
-                except OSError:
-                    continue
-            points.append(cls._unescaped(fields[4]))
+            try:
+                same = source == target or os.path.realpath(source) == wanted
+            except OSError:
+                same = source == target
+            if same:
+                points.append(cls._unescaped(fields[4]))
         return points
+
+    @classmethod
+    def _mounts_for(cls, name: str) -> list[str]:
+        """Every mount point sourced from the mapping `name`."""
+        return sorted(set(cls._sourced_mounts(f"/dev/mapper/{name}"))
+                      | set(cls._sourced_mounts(name)))
 
     @classmethod
     def _close(cls, name: str) -> bool:
@@ -3509,11 +4062,13 @@ class FirstBootReKeyTests(unittest.TestCase):
         old sweep skipped `openers>0` and so never recovered one: the mount
         kept the count up and every later run inherited the mapping.
 
-        `dead` names pids the caller has proven dead. The tests that fabricate
-        an orphan pass their own pid here (a real, live pid) instead of a
-        numeric dead one: a sibling gate then sees a live owner and leaves the
-        fabricated mapping alone, so two concurrent runs cannot sweep each
-        other's test fixture.
+        `dead` names pids the caller has proven dead. A test that fabricates an
+        orphan names it after its own pid and passes that pid here: a sibling
+        suite declares only its own pid, which is alive to this one, so the two
+        cannot sweep each other's fixture. Never key a synthetic name on
+        `os.getppid()` -- two suites started by one parent share it, so both
+        declare it dead and each sweep closes the other's fixture (ODL-357
+        round 2: measured one red on a same-parent pair, both green apart).
 
         A name without a pid is the old fixed form (`odile-rekey`,
         `odile-rekey-check`): a run still on that code may hold it with zero
@@ -3528,6 +4083,239 @@ class FirstBootReKeyTests(unittest.TestCase):
             if owner is None or (owner not in declared and cls._alive(owner)):
                 continue
             cls._close(name)
+
+    # -- loop ownership (ODL-357) ------------------------------------------
+
+    @staticmethod
+    def _loop_number(device: str) -> int:
+        suffix = pathlib.Path(device).name.removeprefix("loop")
+        return int(suffix) if suffix.isdigit() else 1 << 30
+
+    @classmethod
+    def _loop_devices(cls) -> list[str]:
+        """Every loop device the kernel exposes, in numeric order."""
+        found = []
+        for entry in pathlib.Path("/sys/block").glob("loop*"):
+            suffix = entry.name[len("loop"):]
+            if suffix.isdigit() and pathlib.Path("/dev", entry.name).exists():
+                found.append((int(suffix), f"/dev/{entry.name}"))
+        return [device for _number, device in sorted(found)]
+
+    @staticmethod
+    def _loop_backing(device: str) -> str:
+        """The file `device` is attached to, from sysfs; "" when unbound."""
+        try:
+            return pathlib.Path(
+                f"/sys/block/{pathlib.Path(device).name}/loop/backing_file").read_text().strip()
+        except OSError:
+            return ""
+
+    @classmethod
+    def _loop_lock(cls, device: str) -> int | None:
+        """The device's exclusive host lock, or None when a suite holds it.
+
+        The lock is keyed by device, not by run: two suites share /dev, and a
+        device is only claimed by a process that can prove it holds the token.
+        The kernel releases the flock when the holder dies, so a corpse never
+        blocks recovery -- only its still-attached device has to be swept.
+        """
+        path = LOOP_LOCK_DIR / f"odile-loop-{pathlib.Path(device).name}.lock"
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o666)
+        except OSError:
+            return None
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            return None
+        return fd
+
+    @staticmethod
+    def _drop_loop_lock(fd: int) -> None:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+    @classmethod
+    def _detach(cls, device: str, backing: str = "", retries: int = 50) -> bool:
+        """Detach `device`, unmounting its mounts first; True when it is ours no more.
+
+        A fresh loop device is held open by udev for a moment after it
+        appears, so `losetup -d` can return 0 while sysfs still names the
+        backing file; the retry is what makes "detached" a fact rather than a
+        hope. The lock is the caller's, so a sibling cannot claim the device
+        between the retries. When `backing` is given and sysfs names a
+        different file, another allocator has already taken the number -- the
+        device is not ours to detach, and taking it would be the cross-run
+        detach this card removes.
+        """
+        expected = os.path.realpath(backing) if backing else ""
+        for point in cls._sourced_mounts(device):
+            cls._umount(point)
+        for _ in range(retries):
+            current = cls._loop_backing(device)
+            if current == "":
+                return True
+            if expected:
+                try:
+                    now = os.path.realpath(current.removesuffix(" (deleted)"))
+                except OSError:
+                    now = current
+                if now != expected:
+                    return True
+            subprocess.run(["losetup", "-d", device], capture_output=True,
+                           text=True, timeout=60, env=cls.tool_env())
+            if cls._loop_backing(device) == "":
+                return True
+            time.sleep(0.1)
+        return cls._loop_backing(device) == ""
+
+    @classmethod
+    def _release_loop(cls, device: str) -> None:
+        """Detach the loop this run claimed, then release its lock.
+
+        Safe in a signal handler: best effort, no assertion. The lock is held
+        until the device is detached, so a sibling cannot claim it mid-detach;
+        the unmount comes first because a mounted loop is not free to detach.
+
+        No entry means this run no longer owns the device, and the call is a
+        no-op: `claim_loop` leaves an `addCleanup`, and a test that releases
+        explicitly leaves that cleanup to run again. Detaching then -- with no
+        lock and an empty backing, which skips `_detach`'s ownership test --
+        would tear down whatever run had claimed the number since (ODL-357
+        round 2: measured detaching a device another process had flocked and
+        attached).
+        """
+        entry = cls._loops.get(device)
+        if entry is None:
+            return
+        fd, backing = entry
+        try:
+            cls._detach(device, backing)
+        finally:
+            cls._loops.pop(device, None)
+            cls._drop_loop_lock(fd)
+
+    def live_pid(self) -> int:
+        """A pid that stays alive for this test, standing in for a sibling run.
+
+        A fabricated orphan has to name a pid that no other suite declares
+        dead. `os.getppid()` is the wrong choice: two `unittest` processes
+        started by one parent share it, so both suites declare it dead and each
+        sweep closes the other's fixture (ODL-357 round 2, measured red on a
+        same-parent pair). A spawned sleeper's pid is neither this run's nor
+        the parent's, and it is alive, so every sweep skips it.
+        """
+        proc = subprocess.Popen(["/usr/bin/python3", "-c", "import time; time.sleep(300)"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(self._stop_pid, proc)
+        return proc.pid
+
+    @staticmethod
+    def _stop_pid(proc: subprocess.Popen) -> None:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait(timeout=60)
+
+    def release_loop(self, device: str) -> None:
+        """Give one claimed loop back; idempotent, for addCleanup and tests."""
+        type(self)._release_loop(device)
+
+    def claim_loop(self, backing: pathlib.Path) -> str:
+        """Attach `backing` to a loop this class owns for the test's life.
+
+        The per-device flock is the ownership token: a sibling suite skips a
+        claimed device, and `losetup -d <path>` is only ever run by the owner.
+        The signals are blocked across the attach and the bookkeeping, so a
+        SIGTERM delivered in that window is handled after the device is in
+        `_loops` and the handler detaches it rather than leaking it.
+        """
+        cls = type(self)
+        deadline = time.monotonic() + LOOP_CLAIM_WAIT
+        reason = "no loop device is present"
+        while time.monotonic() < deadline:
+            for device in cls._loop_devices():
+                if device in cls._loops:
+                    continue
+                lock = cls._loop_lock(device)
+                if lock is None:
+                    continue  # a live suite owns this device
+                if cls._loop_backing(device):
+                    cls._drop_loop_lock(lock)  # bound, but nobody claims it
+                    continue
+                previous = signal.pthread_sigmask(signal.SIG_BLOCK, cls.SIGNALS)
+                try:
+                    result = subprocess.run(
+                        ["losetup", device, str(backing)], capture_output=True,
+                        text=True, timeout=60, env=self.env())
+                    if result.returncode != 0:
+                        reason = result.stderr.strip() or result.stdout.strip()
+                        cls._drop_loop_lock(lock)
+                        continue
+                    attached = cls._loop_backing(device)
+                    if os.path.realpath(attached) != os.path.realpath(str(backing)):
+                        # The kernel reports the path it was given; a mismatch
+                        # is this attach gone wrong, so put it back.
+                        subprocess.run(["losetup", "-d", device], capture_output=True,
+                                       text=True, timeout=60, env=self.env())
+                        cls._drop_loop_lock(lock)
+                        reason = f"{device} reported {attached!r} after the attach"
+                        continue
+                    cls._loops[device] = (lock, str(backing))
+                    self.addCleanup(self.release_loop, device)
+                    return device
+                finally:
+                    signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+            time.sleep(0.05)
+        raise RuntimeError(f"no loop device after {LOOP_CLAIM_WAIT:.0f}s: {reason}")
+
+    @staticmethod
+    def _backing_pid(backing: str) -> int | None:
+        """The pid in a temp-dir path: odile-rekey-<pid>-<rand>/...
+
+        The class temp dir and a fixture's directory both carry the prefix,
+        and the child driver nests one in the other, so the owner is the
+        innermost (last) component, not the first.
+        """
+        found = re.findall(r"(?:^|/)odile-rekey-(\d+)-", backing)
+        return int(found[-1]) if found else None
+
+    @classmethod
+    def close_stale_loops(cls, dead: set[int] | None = None) -> None:
+        """Detach loops a killed run left attached; never a live run's.
+
+        A run's temp dir is named `odile-rekey-<pid>-<rand>`, so a loop's
+        backing path names its owner. The device's flock is taken before
+        anything is touched: a sibling on this code holds it for the life of
+        its fixture, so its loops are skipped even while this sweep runs. A
+        loop whose path carries no pid is an old-code run's and is left alone,
+        as the mapper sweep leaves the legacy fixed names.
+
+        A fabricated orphan names this run's own pid and the sweep is told it
+        is dead; its live counterpart names a spawned sleeper (see `live_pid`).
+        Never `os.getppid()`: two suites started by one parent share it.
+        """
+        declared = dead or set()
+        for device in cls._loop_devices():
+            if device in cls._loops:
+                continue
+            backing = cls._loop_backing(device)
+            if not backing or "/odile-rekey-" not in backing:
+                continue
+            owner = cls._backing_pid(backing)
+            if owner is None or (owner not in declared and cls._alive(owner)):
+                continue
+            lock = cls._loop_lock(device)
+            if lock is None:
+                continue
+            try:
+                if cls._loop_backing(device) != backing:
+                    continue
+                cls._detach(device, backing)
+            finally:
+                cls._drop_loop_lock(lock)
 
     def mapper_name(self, purpose: str) -> str:
         """A name no other run, test or retry on this box can be holding."""
@@ -3617,12 +4405,8 @@ class FirstBootReKeyTests(unittest.TestCase):
                           "--key-file", str(fx["build"]), "luksFormat", str(fx["root"]))
         self.assertEqual(made.returncode, 0, made.stderr)
 
-        root_loop = subprocess.run(["losetup", "-f", "--show", str(fx["root"])],
-                                   check=True, capture_output=True, text=True).stdout.strip()
-        self.addCleanup(subprocess.run, ["losetup", "-d", root_loop], capture_output=True)
-        boot_loop = subprocess.run(["losetup", "-f", "--show", str(fx["boot"])],
-                                   check=True, capture_output=True, text=True).stdout.strip()
-        self.addCleanup(subprocess.run, ["losetup", "-d", boot_loop], capture_output=True)
+        root_loop = self.claim_loop(fx["root"])
+        boot_loop = self.claim_loop(fx["boot"])
         fx["root_loop"] = root_loop
         fx["boot_loop"] = boot_loop
 
@@ -3803,17 +4587,119 @@ class FirstBootReKeyTests(unittest.TestCase):
         self.assertNotEqual(self.crypt("status", name).returncode, 0,
                             f"{name} survived a failed test")
 
+    def test_a_claimed_loop_is_owned_until_its_fixture_releases_it(self) -> None:
+        """ODL-357: the device this test attached is not free for a sibling.
+
+        The ownership token is the per-device flock, not the number: a second
+        open of the lock file must fail while the fixture holds it, and a
+        second claim must land on a different device. The old fixture had no
+        way to say "this attached device is mine", which is how another
+        suite's `losetup -d <path>` could take it.
+        """
+        fx = self.fixture()
+        owned = ((fx["root_loop"], fx["root"]), (fx["boot_loop"], fx["boot"]))
+        for device, backing in owned:
+            self.assertIn(device, type(self)._loops)
+            self.assertEqual(os.path.realpath(type(self)._loop_backing(device)),
+                             os.path.realpath(str(backing)))
+        self.assertIsNone(type(self)._loop_lock(fx["root_loop"]),
+                          "the device's host lock did not exclude a second claim")
+        spare = fx["base"] / "spare.img"
+        spare.write_bytes(b"\0" * (1 << 20))
+        other = self.claim_loop(spare)
+        self.assertNotIn(other, (fx["root_loop"], fx["boot_loop"]),
+                         "a claim took a loop this test owns")
+        self.release_loop(other)
+        backing = type(self)._loop_backing(other)
+        self.assertTrue(not backing or os.path.realpath(backing) != os.path.realpath(str(spare)),
+                        f"{other} still carries the fixture's spare file")
+        self.release_loop(other)  # idempotent; addCleanup calls it again
+
+    def test_releasing_a_loop_detaches_it(self) -> None:
+        """ODL-357: the owner detaches its device; nothing is left bound."""
+        fx = self.fixture()
+        device = fx["root_loop"]
+        self.assertNotEqual(type(self)._loop_backing(device), "")
+        self.release_loop(device)
+        backing = type(self)._loop_backing(device)
+        self.assertTrue(
+            not backing or os.path.realpath(backing) != os.path.realpath(str(fx["root"])),
+            f"{device} still carries its fixture's file")
+        self.assertNotIn(device, type(self)._loops)
+
+    def _abandoned_loop(self, image: pathlib.Path) -> str:
+        """Attach `image` and leave it as a killed run does: bound, no owner.
+
+        The device is chosen under its own host lock -- never `losetup -f`,
+        whose number another suite can bind between the pick and the attach, the
+        very race this card removes -- and the lock is dropped after the attach
+        so the sweep sees the shape a SIGKILLed run leaves.
+        """
+        cls = type(self)
+        for device in cls._loop_devices():
+            lock = cls._loop_lock(device)
+            if lock is None:
+                continue
+            result = None
+            try:
+                if cls._loop_backing(device):
+                    continue
+                result = subprocess.run(["losetup", device, str(image)],
+                                        capture_output=True, text=True,
+                                        timeout=60, env=self.env())
+            finally:
+                cls._drop_loop_lock(lock)
+            if result is None or result.returncode != 0:
+                continue
+            if os.path.realpath(cls._loop_backing(device)) == os.path.realpath(str(image)):
+                return device
+            subprocess.run(["losetup", "-d", device], capture_output=True, text=True)
+        self.fail(f"no loop device could be attached to {image}")
+
+    def test_a_dead_runs_loop_is_swept_and_a_live_one_is_left_alone(self) -> None:
+        """ODL-357: the SIGKILL shape -- a loop with no owner process.
+
+        A run's temp dir is named `odile-rekey-<pid>-<rand>`, which is how the
+        sweep tells a corpse from a concurrent fixture without trusting the
+        device number. The live loop's path names a spawned sleeper -- alive,
+        and no suite's parent -- and the dead one names this process, which the
+        sweep is told is dead. A sibling suite declares only its own pid, so it
+        sees both of these alive and leaves them alone. Keying them on
+        `os.getppid()` was the round-2 bug: two suites started by one parent
+        share it, so each declared the other's fixture dead.
+        """
+        base = pathlib.Path(tempfile.mkdtemp(dir=self.dir))
+        live_dir = base / f"odile-rekey-{self.live_pid()}-{os.urandom(4).hex()}"
+        dead_dir = base / f"odile-rekey-{os.getpid()}-{os.urandom(4).hex()}"
+        live_dir.mkdir()
+        dead_dir.mkdir()
+        loops = []
+        for directory in (live_dir, dead_dir):
+            image = directory / "root.img"
+            image.write_bytes(b"\0" * (1 << 20))
+            loops.append(self._abandoned_loop(image))
+        for attached in loops:
+            self.addCleanup(subprocess.run, ["losetup", "-d", attached],
+                            capture_output=True, text=True)
+        type(self).close_stale_loops(dead={os.getpid()})
+        self.assertEqual(type(self)._loop_backing(loops[0]), str(live_dir / "root.img"),
+                         "the sweep detached a live pid's loop")
+        self.assertEqual(type(self)._loop_backing(loops[1]), "",
+                         "the sweep left a declared-dead pid's loop")
+
     def test_an_orphan_mapping_is_swept_and_a_live_run_is_left_alone(self) -> None:
         """A killed run's mapping is closed; a concurrent run's is not.
 
-        `dmsetup create` makes the two mappings a run can leave: one named
-        for this live pid and one the sweep is told is dead. Both carry this
-        run's random tag and a live pid, so a sibling gate sees a live owner
-        and leaves them alone; the sweep is the only thing that closes one.
+        `dmsetup create` makes the two mappings a run can leave: one named for
+        a spawned sleeper (alive, and no suite's parent) and one the sweep is
+        told is dead because it carries this run's own pid. Both pids are alive
+        to a sibling suite, so it leaves them alone; the sweep here is the only
+        thing that closes one. Never `os.getppid()`: suites that share a
+        parent share it too, and each would sweep the other's fixture.
         """
         tag = os.urandom(4).hex()
-        live = f"odile-rekey-check-{os.getpid()}-{tag}-1"
-        orphan = f"odile-rekey-check-{os.getppid()}-{tag}-2"
+        live = f"odile-rekey-check-{self.live_pid()}-{tag}-1"
+        orphan = f"odile-rekey-check-{os.getpid()}-{tag}-2"
         for name in (live, orphan):
             made = subprocess.run(["dmsetup", "create", name, "--table", "0 1 zero"],
                                   capture_output=True, text=True, env=self.env())
@@ -3823,7 +4709,7 @@ class FirstBootReKeyTests(unittest.TestCase):
                             capture_output=True, text=True, env=self.env())
         self.assertEqual(self.crypt("status", live).returncode, 0)
         self.assertEqual(self.crypt("status", orphan).returncode, 0)
-        type(self).close_stale_mappers(dead={os.getppid()})
+        type(self).close_stale_mappers(dead={os.getpid()})
         self.assertEqual(self.crypt("status", live).returncode, 0,
                          "the sweep closed a live pid's mapping")
         self.assertNotEqual(self.crypt("status", orphan).returncode, 0,
@@ -3836,13 +4722,14 @@ class FirstBootReKeyTests(unittest.TestCase):
         the kernel holds the device -- so `openers` stays 1. The old sweep
         read that as "someone is using it" and skipped the orphan forever.
         This is the shape the verifier reproduced: killed while mounted. The
-        name carries a live pid (the parent make) and this run's random tag,
-        and the sweep is told that pid is dead, so a concurrent gate neither
-        creates the same name nor sweeps it.
+        name carries this run's own pid and the sweep is told it is dead; a
+        sibling suite declares only its own pid (alive to this one), so it
+        neither creates the same name nor sweeps ours -- the round-1 failure
+        was `os.getppid()` here, which two suites started by one parent share.
         """
         fx = self.fixture()
         tag = os.urandom(4).hex()
-        name = f"odile-rekey-check-{os.getppid()}-{tag}-1"
+        name = f"odile-rekey-check-{os.getpid()}-{tag}-1"
         opened = self.crypt("--key-file", str(fx["build"]), "luksOpen",
                             fx["root_loop"], name)
         self.assertEqual(opened.returncode, 0, opened.stderr)
@@ -3854,10 +4741,79 @@ class FirstBootReKeyTests(unittest.TestCase):
         self.assertTrue(mnt.is_mount())
         self.assertEqual(self.crypt("status", name).returncode, 0,
                          "the fixture's mapping did not open")
-        type(self).close_stale_mappers(dead={os.getppid()})
+        type(self).close_stale_mappers(dead={os.getpid()})
         self.assertNotEqual(self.crypt("status", name).returncode, 0,
                             "the sweep left a dead run's mounted mapping")
         self.assertFalse(mnt.is_mount(), "the sweep left the dead run's mount")
+
+    def test_a_repeat_release_does_not_detach_the_next_owner(self) -> None:
+        """ODL-357 round 2: a release with no claim is a no-op, not a detach.
+
+        `claim_loop` registers `addCleanup(self.release_loop, device)`, and the
+        tests that release a device explicitly leave that cleanup pending, so
+        every run reaches an entry-less release. It used to call `_detach` with
+        an empty backing -- which skips the ownership test -- after the first
+        release had already dropped the flock, so the second call would
+        `losetup -d` a device another suite had claimed in between. Here the
+        next owner is this process: it takes the device's flock and attaches
+        its own file, and the repeat release must leave that file attached.
+        """
+        fx = self.fixture()
+        device = fx["root_loop"]
+        self.release_loop(device)
+        self.assertNotIn(device, type(self)._loops)
+        sibling = fx["base"] / "sibling.img"
+        sibling.write_bytes(b"\0" * (1 << 20))
+        lock = type(self)._loop_lock(device)
+        self.assertIsNotNone(lock, f"{device} was not free after its release")
+        assert lock is not None  # narrowed for the type checker
+
+        def detached() -> bool:
+            backing = type(self)._loop_backing(device)
+            return not backing or os.path.realpath(backing) != os.path.realpath(str(sibling))
+
+        try:
+            made = subprocess.run(["losetup", device, str(sibling)], capture_output=True,
+                                  text=True, timeout=60, env=self.env())
+            self.assertEqual(made.returncode, 0, made.stderr)
+            self.release_loop(device)  # the pending addCleanup: no entry left
+            self.assertFalse(detached(),
+                             "a release with no claim detached the next owner's loop")
+        finally:
+            if not detached():
+                subprocess.run(["losetup", "-d", device], capture_output=True,
+                               text=True, timeout=60, env=self.env())
+            type(self)._drop_loop_lock(lock)
+
+    def test_two_suites_sharing_a_parent_do_not_sweep_each_other(self) -> None:
+        """ODL-357 round 2: two runs started together share one parent.
+
+        The round-1 orphan named itself after `os.getppid()` and declared that
+        pid dead. Two suites started by the same shell share it, so each sweep
+        closed the other's mapping -- measured: one of the pair red with
+        `mount: special device ... does not exist`, the sweep landing between
+        the sibling's `luksOpen` and its `mount`. Here both children are
+        started by this test process, so they share a parent, and each runs the
+        mounted-orphan case; both must pass. At `bf7a27e` the same pair was
+        red, which is what the names keyed on the run's own pid fix.
+        """
+        env = self.env()
+        env["TMPDIR"] = str(self.dir)
+        command = ["/usr/bin/python3", "-m", "unittest", "-v",
+                   "test_sealed_image.FirstBootReKeyTests."
+                   "test_a_mounted_orphans_mapping_is_unmounted_and_closed"]
+        runs = [subprocess.Popen(command, cwd=str(ROOT / "tests"), env=env,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 text=True, start_new_session=True) for _ in (0, 1)]
+        for proc in runs:
+            self.addCleanup(self._kill_child, proc)
+        outputs = [proc.communicate(timeout=900)[0] for proc in runs]
+        for proc, output in zip(runs, outputs):
+            self.assertEqual(proc.returncode, 0,
+                             f"a same-parent pair was not green (pid {proc.pid}):\n{output}")
+            self.assertIn("Ran 1 test", output)
+            self.assertNotIn("OK (skipped", output,
+                             f"the child skipped instead of running the case:\n{output}")
 
     def _child_driver(self) -> pathlib.Path:
         """The program the SIGTERM test starts: this class's own code, held open."""
@@ -3875,6 +4831,7 @@ class FirstBootReKeyTests(unittest.TestCase):
             "held.mkdir()\n"
             "case.mount(device, held, '-o', 'ro')\n"
             "print(json.dumps({'name': name, 'device': device, 'mount': str(held),\n"
+            "                  'base': str(fx['base']),\n"
             "                  'loops': [fx['root_loop'], fx['boot_loop']]}), flush=True)\n"
             "while True:\n"
             "    time.sleep(1)\n"
@@ -3908,6 +4865,25 @@ class FirstBootReKeyTests(unittest.TestCase):
             if pipe is not None:
                 pipe.close()
 
+    def _detach_if_under(self, devices: list[str], root: str) -> None:
+        """Detach a device only while it still carries a file under `root`.
+
+        The child's temp tree is unique to the run. A loop number another
+        allocator re-used between the kill and this cleanup must not be
+        detached -- that cross-run detach is the very collision this card
+        removes, so the guard is the same ownership test the sweep uses.
+        """
+        wanted = os.path.realpath(root) + os.sep
+        for device in devices:
+            backing = type(self)._loop_backing(device)
+            try:
+                mine = bool(backing) and os.path.realpath(backing).startswith(wanted)
+            except OSError:
+                mine = False
+            if mine:
+                subprocess.run(["losetup", "-d", device], capture_output=True,
+                               text=True, timeout=60)
+
     def test_a_sigterm_held_across_a_mount_leaves_no_mapping(self) -> None:
         """DoD 2: a run interrupted with a mounted mapping leaves nothing.
 
@@ -3925,8 +4901,7 @@ class FirstBootReKeyTests(unittest.TestCase):
                                 text=True, env=env, start_new_session=True)
         self.addCleanup(self._kill_child, proc)
         info = self._child_ready(proc)
-        self.addCleanup(subprocess.run, ["losetup", "-d", *info["loops"]],
-                        capture_output=True, text=True)
+        self.addCleanup(self._detach_if_under, info["loops"], info["base"])
         self.addCleanup(subprocess.run, ["dmsetup", "remove", info["name"]],
                         capture_output=True, text=True)
         self.addCleanup(subprocess.run, ["umount", info["mount"]],
@@ -3943,6 +4918,12 @@ class FirstBootReKeyTests(unittest.TestCase):
         self.assertEqual([name for name, _openers in self._mappings()
                           if name.startswith("odile-rekey-")
                           and f"-{proc.pid}-" in name], [])
+        for device in info["loops"]:
+            backing = type(self)._loop_backing(device)
+            self.assertFalse(
+                backing and os.path.realpath(backing).startswith(
+                    os.path.realpath(info["base"]) + os.sep),
+                f"{device} still carries the killed run's file: {backing!r}")
 
     # -- the behaviour -----------------------------------------------------
 
@@ -4202,13 +5183,13 @@ class RecoverySeedTests(unittest.TestCase):
             capture_output=True, text=True, timeout=60)
 
     def run_seed_stdin(self, password: str) -> subprocess.CompletedProcess:
-        """A rebuild's call: the password on stdin, never on argv."""
+        """An operator's call: the password on stdin, never on argv."""
         return subprocess.run(
             [sys.executable, str(self.SCRIPT), "--path", str(self.path),
              "--tenant", "odl-fake01", "--instance", "0badc0de", "--password-stdin"],
             input=password, capture_output=True, text=True, timeout=60)
 
-    def test_a_seeded_password_replaces_a_generated_one_and_keeps_written(self) -> None:
+    def test_a_password_from_stdin_replaces_a_generated_one_and_keeps_written(self) -> None:
         first = self.run_seed()
         self.assertEqual(first.returncode, 0, first.stderr)
         generated = self.installer.parse_recovery(self.path.read_text(encoding="utf-8"))
@@ -4220,7 +5201,7 @@ class RecoverySeedTests(unittest.TestCase):
         self.assertNotEqual(parsed["backup_password"], generated["backup_password"])
         self.assertEqual(parsed["written"], generated["written"])
         self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
-        self.assertIn("the password from the seed", result.stdout)
+        self.assertIn("the password from stdin", result.stdout)
         self.assertNotIn(password, result.stdout)
         self.assertNotIn(password, result.stderr)
 
@@ -4284,6 +5265,29 @@ class RecoverySeedTests(unittest.TestCase):
         result = self.run_seed()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(self.path.exists())
+
+    def test_a_rebuild_waits_for_the_paste_and_a_first_install_gets_a_file(self) -> None:
+        """ODL-938 §9.1: the state's block is what stops the fresh password.
+
+        This is the page's ExecStartPre on an image built with the fix: the
+        state the first boot writes names the previous instance, so the seed
+        leaves no file for the paste to overwrite (the drill measured 1028
+        bytes minted at install — a password that cannot open the old
+        repository). A first install's state has no block and still gets one.
+        """
+        state = self.dir / "first-visit.json"
+        state.write_text(json.dumps({"version": 1, "token_sha256": "ab" * 32,
+                                     "restore": {"previous_instance": "srv-old"}}),
+                         encoding="utf-8")
+        result = self.run_seed("--state", str(state))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.path.exists(), "a rebuild must wait for the paste")
+        self.assertIn("waits for the paste", result.stdout)
+        state.write_text(json.dumps({"version": 1, "token_sha256": "ab" * 32}),
+                         encoding="utf-8")
+        result = self.run_seed("--state", str(state))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.path.exists(), "a first install still gets its recovery file")
 
     def test_the_first_visit_unit_seeds_before_it_serves(self) -> None:
         unit = (IMAGE / "odile-first-visit.service").read_text(encoding="utf-8")
@@ -4371,6 +5375,91 @@ class BuildMirrorTests(unittest.TestCase):
         self.assertIn("snapshot.debian.org", result.stdout)
         self.assertIn(self.pinned(self.INSTALLER.read_text(encoding="utf-8")), result.stdout)
         self.assertIn("deb.debian.org", result.stdout)
+
+
+class UkiPinTests(unittest.TestCase):
+    """A production image cannot be built without its pin (ODL-947).
+
+    The cold walk's first image was built with the runbook's commands and no
+    `place-pin.sh`: its first boot printed `record skipped (no pinned release at
+    /etc/odile/tenant-image.pin)`, the release half never ran, 443 stayed
+    closed — and nothing failed. `uki.sh` writes the pin, so it owns placing it
+    inside the disk it is given, and it refuses the production shapes that would
+    leave the pin outside.
+    """
+
+    def image_dir(self, production: bool) -> pathlib.Path:
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="odile-uki-pin-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        boot = tmp / "boot"
+        boot.mkdir()
+        for name in ("vmlinuz", "initrd.img"):
+            (boot / name).write_bytes(b"x")
+        newline = chr(10)
+        (boot / "cmdline").write_text(
+            newline.join(["root=/dev/x seal_id=bench", ""]), encoding="utf-8")
+        (boot / "uname").write_text("6.12.0-test" + newline, encoding="utf-8")
+        if production:
+            sealed = tmp / "sealed"
+            sealed.mkdir()
+            (sealed / "seal.txt").write_text(newline.join([
+                "seal_id=bench",
+                "production=yes",
+                "bootstrap_key=/odile/luks-bootstrap.key",
+                "",
+            ]), encoding="utf-8")
+        return tmp
+
+    def run_uki(self, *argv: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["bash", str(IMAGE / "uki.sh")] + list(argv),
+                              capture_output=True, text=True, timeout=120)
+
+    def test_a_production_image_without_a_pin_is_refused(self) -> None:
+        tmp = self.image_dir(production=True)
+        result = self.run_uki("--in", str(tmp), "--sign")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("a production image needs its pin: pass --pin FILE", result.stderr)
+        self.assertIn("no Caddy, no /verify, no /first-visit", result.stderr)
+        self.assertFalse((tmp / "odile-tenant.efi").exists(),
+                         "the refusal must come before the first write")
+
+    def test_a_production_image_refuses_to_leave_its_pin_outside(self) -> None:
+        tmp = self.image_dir(production=True)
+        result = self.run_uki("--in", str(tmp), "--sign",
+                              "--pin", str(tmp / "pin.json"), "--no-place-pin")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("--no-place-pin on a production image", result.stderr)
+        self.assertFalse((tmp / "pin.json").exists())
+
+    def test_a_production_image_with_a_pin_and_no_disk_is_refused(self) -> None:
+        tmp = self.image_dir(production=True)
+        result = self.run_uki("--in", str(tmp), "--sign", "--pin", str(tmp / "pin.json"))
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("no " + str(tmp / "odile-tenant-sealed.raw") + " to carry it",
+                      result.stderr)
+
+    def test_a_production_dry_run_plans_the_placement(self) -> None:
+        tmp = self.image_dir(production=True)
+        result = self.run_uki("--in", str(tmp), "--dry-run", "--sign",
+                             "--pin", str(tmp / "pin.json"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("place it inside " + str(tmp / "odile-tenant-sealed.raw"), result.stdout)
+        self.assertIn("place-pin.sh", result.stdout)
+        self.assertFalse((tmp / "pin.json").exists(), "a dry run writes nothing")
+
+    def test_a_production_dry_run_without_a_pin_plans_the_refusal(self) -> None:
+        tmp = self.image_dir(production=True)
+        result = self.run_uki("--in", str(tmp), "--dry-run", "--sign")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("refuse: a production image needs --pin", result.stdout)
+
+    def test_a_bench_image_leaves_the_pin_outside(self) -> None:
+        """A bench disk has no bootstrap key; firstboot-bench places its pin."""
+        tmp = self.image_dir(production=False)
+        result = self.run_uki("--in", str(tmp), "--dry-run", "--sign",
+                             "--pin", str(tmp / "pin.json"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("leave the pin outside the disk", result.stdout)
 
 
 if __name__ == "__main__":

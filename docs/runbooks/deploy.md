@@ -388,12 +388,18 @@ Run all four; each is also the evidence line for the card.
    EOF
    ```
 
-   Expect the eleven tables `app.init_db()` creates — `accounts, admin_log,
-   claims, events, grants, seed_tokens, tenant_keys, tenant_state,
-   tenant_state_events, tenants, waitlist` — and `user_version: 4`.
-   `admin_log` is the append-only record of the console's re-point action
-   (ODL-582: who moved an account's address, from which address to which, and
-   when; the previous address stays the account's name for `/forgot`).
+   Expect the twelve tables `app.init_db()` creates — `accounts, admin_log,
+   claims, email_changes, events, grants, seed_tokens, tenant_keys,
+   tenant_state, tenant_state_events, tenants, waitlist` — and
+   `user_version: 4`.
+   `admin_log` is the append-only record of the console's actions (ODL-582:
+   who moved an account's address, from which address to which, and when; the
+   previous address stays the account's name for `/forgot`; ODL-965 widened it
+   to every console action, and a line outlives its account — `account_id`
+   becomes null and the JSON `detail` keeps the address).
+   `email_changes` is the owner's pending change of address (ODL-962: one row
+   per account, the new address, one hash of each inbox's token and each
+   side's confirmation time; the address moves only when both sides confirm).
    `tenant_keys` is the inference key's
    record (ODL-242: the label, the first characters and the state; never the
    key), created by `odilectl/state.py`'s additive schema. Schema v2 was the
@@ -406,7 +412,7 @@ Run all four; each is also the evidence line for the card.
    database also holds
    `health_alerts`, `heartbeat_keys` and `heartbeats` once the health ingest
    has run (`odilectl/health.py`); they are not part of `init_db()`, so compare
-   the eleven and the version, not equality of the whole list. Compare the signup count and rows with §1. On 2026-11-06
+   the twelve and the version, not equality of the whole list. Compare the signup count and rows with §1. On 2026-11-06
    both rows were unchanged (same `id`, `email`, `created_at`, `token`,
    `source`, `unsubscribed`) and `migrate` backfilled exactly one `signup`
    event per row.
@@ -427,13 +433,20 @@ Run all four; each is also the evidence line for the card.
 ## 5. The claim worker (`odile-claim.timer`)
 
 ODL-220's claim spine records a claim in the web service; the paid work — adopt
-or order the machine, write the A record, mint the setup token, render the
-recovery kit, queue the ready email — is this root command run from
-`/opt/odile`:
+or order the machine, write the A record, mint the setup token — is this root
+command run from `/opt/odile`:
 
 ```sh
 /usr/bin/python3 -m odilectl.claim run --apply --json
 ```
+
+The ready email is the second half of the same timer (ODL-947): the order
+records the machine and stages the mail's facts, and a later run asks the
+machine's own `/attestation` and `/verify` at `https://<slug>.<tenant domain>`.
+Only a machine that answers gets the one ready email, rendered from the staged
+facts with the machine's own launch measurement (the number its `/verify` page
+prints). Until then `claim status` says `waiting_for_guest`, and the row stays
+`provisioned`.
 
 `scripts/deploy.sh` installs `odile-claim.service` (oneshot) and `odile-claim.timer`
 (every five minutes, `WantedBy=timers.target`) and enables the timer, so no
@@ -446,10 +459,20 @@ exists at mode 0600 with at least:
 | key | value |
 |---|---|
 | `reseller_key` | the Servury reseller key |
-| `default_plan_id` | the numeric plan a machine is ordered on |
+| `default_plan_id` | the numeric plan a machine is ordered on. **138** — Blackbox Nano, Canada (1 vCPU / 2 GB / 25 GB). 139 is the Netherlands Nano and 141 the US Nano; 108/127 are the larger Core and are never the default (Servury cannot downgrade a machine) |
+| `default_days` | the term: **365**, the longest term and the largest discount ($47.44 a year at the partner price, measured 2026-11-24). A shorter term names its measured reason on the card; Nano's own minimum is 31 days, and 7 would be refused |
+| `default_vcpus` | **1** — the Nano's size; the plan id already names the tier, this keeps the order's own record honest |
 | `dns_zone_id` | the Cloudflare zone id for `odile.fyi` |
 | `outbox` | `/var/lib/odile/outbox` |
 | `alert_email` | where a failed provision is reported |
+
+The default new machine is a Blackbox Nano at the 365-day term (Savio, 2026-11-24;
+`docs/ops/evidence/2026-11-24-servury-nano/README.md`). The test bench carries the
+same plan id but a 31-day term (`/root/.odile/config.test.yaml`): Nano's minimum
+term is 31 days and a bench machine is disposable, so a year would cost ten times
+a two-week trial. `tools/servury_panel.py --order` defaults to the same
+138 / 365, and `docs/evidence/nano-baseline.md` records the bench measurement of
+the Nano envelope.
 
 The provider key and the Cloudflare token also exist as their own 0600 files
 (`/root/.odile/servury_reseller_key`, `/root/.odile/cloudflare_dns_token`). HQ's
@@ -458,6 +481,18 @@ config was written for the first-tenant run (ODL-332); it is not in git.
 Because the worker runs as root, a message it queues is `root:root` 0600 inside
 the `odile`-owned outbox. The mailer that sends it (ODL-232) has to run as root
 too, or take ownership of the queued files when it picks them up.
+
+**What it writes outside `/var/lib/odile`.** Before it orders a machine, a claim
+mints the tenant's BX11 backup pair (ODL-924), so the worker also writes the
+pair's store of record `/root/.odile/hetzner/odile-<slug>.env` (0600 root: the
+box id, both sub-account ids and both private halves; ADR-004 §4.2) and the
+pair's keys under `/root/.odile/keys/<slug>/`. `odile-claim.service` keeps its
+sandbox (`ProtectSystem=strict`, `ProtectHome=read-only`) and names all three
+trees in `ReadWritePaths=` — drop a tree from that line and the first key write
+is `EROFS` before the paid order. `scripts/deploy.sh` creates the two
+`/root/.odile` directories `0700 root` before it starts the unit: a
+`ReadWritePaths=` path that does not exist is a `226/NAMESPACE` start failure,
+not a warning.
 
 **The queue rule.** A row in `tenants` is work when all of these hold: `plan`
 is non-empty, `ssh_public_key` is set, `claimed_at` is set, `state` is

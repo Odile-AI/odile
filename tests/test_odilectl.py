@@ -14,6 +14,7 @@ built one.
 from __future__ import annotations
 
 import base64
+import importlib.util
 import io
 import json
 import os
@@ -35,10 +36,31 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import app  # noqa: E402
-from odilectl import bootrecord, cli, config, health, offboard, providers, state  # noqa: E402
+from odilectl import (  # noqa: E402
+    backup_usage, bootrecord, cli, config, health, offboard, provision, providers, state,
+)
 from odilectl.core import Context  # noqa: E402
 from odilectl.errors import ConfigError, ProviderError, ProviderTimeout  # noqa: E402
 from odilectl.providers import base, servury  # noqa: E402
+from tests import box_fixture  # noqa: E402
+
+
+def load_heartbeat_script():
+    """Load `scripts/heartbeat.py` as a module; it is a script, not a package.
+
+    The backup fact has exactly one producer, so it has exactly one dialect.
+    A test that hand-writes the key it expects proves the reader against a shape
+    no machine sends (the defect this loader exists to prevent); using the
+    producer's own `_backup_fact` means the fact under test is the fact a
+    heartbeat carries. Mirrors tests/test_heartbeat.py's loader.
+    """
+    path = ROOT / "scripts" / "heartbeat.py"
+    spec = importlib.util.spec_from_file_location("odile_heartbeat_backup_usage", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
 
 # A real ed25519 public key; the private half was generated for this fixture
 # and thrown away. A public key is not a secret.
@@ -174,6 +196,10 @@ def setUpModule():
     )
     for patcher in _OFFBOARD_PATCHES:
         patcher.start()
+    # ODL-924: a provision mints the tenant's backup sub-account pair. The Box
+    # API, ssh-keygen, the host-key scan and install-ssh-key are the four
+    # seams; a provision in this module never opens a socket or runs a command.
+    _OFFBOARD_PATCHES.extend(box_fixture.start_patchers())
 
 
 def tearDownModule():
@@ -190,6 +216,7 @@ class TempConfigMixin(unittest.TestCase):
     def make_config(self, **overrides) -> Path:
         directory = tempfile.mkdtemp(prefix="odilectl-test-")
         self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        self._directory = Path(directory)
         path = Path(directory) / "config.yaml"
         values = {
             "provider": "servury",
@@ -201,6 +228,12 @@ class TempConfigMixin(unittest.TestCase):
             "dns_token": "fixture-token",
             "dns_zone": "odile.fyi",
             "dns_zone_id": "fixture-zone",
+            # ODL-924: the box, the store of record, the key tree and the seed
+            # handoff all live under this test's own directory.
+            "hetzner_box_id": "709870",
+            "hetzner_dir": str(self._directory / "hetzner"),
+            "hetzner_keys": str(self._directory / "keys"),
+            "seed_backup_pairs": str(self._directory / "seed-backup-pairs.json"),
         }
         values.update(overrides)
         path.write_text(
@@ -1012,6 +1045,51 @@ class FixtureFlowTest(TempConfigMixin):
         self.assertTrue(create["body"]["fde"])
         self.assertTrue(create["body"]["measured"])
         self.assertEqual(transport.calls[2]["id"], SERVER_ID)
+
+    def test_provision_orders_the_nano_default_from_the_config(self):
+        """The shipped config's 138 / 365 / 1 reaches the vendor as the order.
+
+        Measured through the create body, not the source text: a config carrying
+        the Nano defaults must order plan 138 for 365 days with no --plan or
+        --days flag. A Core order (108/113) would fail here.
+        """
+        transport = self._flow_transport(measured_release="2026.09.9")
+        config_path = self.make_config(
+            default_plan_id="138", default_days="365", default_vcpus="1")
+        code, out, err = run_cli(
+            [
+                "provision", SLUG,
+                "--key", str(self.key_file()),
+                "--pin", str(self.pin_file()),
+                "--interval", "0",
+                "--apply", "--json",
+            ],
+            config_path,
+            provider_factory=lambda _config: servury.ServuryProvider(TEST_KEY, transport=transport),
+        )
+        self.assertEqual(code, 0, err)
+        create = transport.calls[1]
+        self.assertEqual(create["body"]["plan_id"], 138)
+        self.assertEqual(create["body"]["days"], 365)
+
+    def test_provision_with_no_plan_in_the_config_refuses_rather_than_defaulting(self):
+        """A missing default_plan_id is an error, never a silent Core order."""
+        transport = self._flow_transport()
+        config_path = self.make_config(default_plan_id=None)
+        code, out, err = run_cli(
+            [
+                "provision", SLUG,
+                "--key", str(self.key_file()),
+                "--pin", str(self.pin_file()),
+                "--interval", "0",
+                "--apply", "--json",
+            ],
+            config_path,
+            provider_factory=lambda _config: servury.ServuryProvider(TEST_KEY, transport=transport),
+        )
+        self.assertNotEqual(code, 0)
+        self.assertIn("default_plan_id", out + err)
+        self.assertEqual([call["action"] for call in transport.calls], [])
 
     def _destroyed_row(self, config_path) -> Path:
         """A tenant that reached ready and was then destroyed (ADR-007)."""
@@ -2042,6 +2120,45 @@ class StatusDestroyTest(TempConfigMixin):
         self.assertEqual(code, 0, err)
         self.assertIn("backup:    no heartbeat yet", out)
 
+    def test_status_table_shows_the_power_state(self):
+        """The printed row says `off` when the provider says `powered_on: false`.
+
+        The drill's machine stayed `state: active` through a forcestop; the
+        power fact lived only in the JSON's `detail`.  A person reading the
+        table has to see it, so the row carries a POWER column.
+        """
+        config_path = self.make_config()
+        for powered_on, label in ((False, "off"), (True, "on")):
+            routes = {
+                ("GET", "servers"): [
+                    (200, servers_response(machine_row(powered_on=powered_on)))
+                ]
+            }
+            code, out, err = run_cli(
+                ["status", "odl-7f3a2c"],
+                config_path,
+                provider_factory=lambda _config: fixture_provider(routes),
+            )
+            self.assertEqual(code, 0, err)
+            self.assertIn("POWER", out)
+            rows = [line for line in out.splitlines() if SERVER_ID in line]
+            self.assertEqual(len(rows), 1, out)
+            self.assertRegex(
+                rows[0],
+                rf"\bactive\b\s+203\.0\.113\.120\s+{label}\b",
+            )
+
+        row = machine_row()
+        row.pop("powered_on")
+        routes = {("GET", "servers"): [(200, servers_response(row))]}
+        code, out, err = run_cli(
+            ["status", "odl-7f3a2c"],
+            config_path,
+            provider_factory=lambda _config: fixture_provider(routes),
+        )
+        self.assertEqual(code, 0, err)
+        self.assertRegex(out, r"\bactive\b\s+203\.0\.113\.120\s+unknown\b")
+
     def test_destroy_dry_run_only_reads(self):
         transport = RecordedTransport({("GET", "servers"): [(200, servers_response())]})
         code, out, err = run_cli(
@@ -2109,6 +2226,751 @@ class StatusDestroyTest(TempConfigMixin):
 # ------------------------------------------------------- no shell, no vendor leak
 
 
+class BackupPairRecordTests(TempConfigMixin):
+    """ODL-924: the recorded pair, the count and the 51st refusal.
+
+    The end-to-end provisioning run lives in `tests/test_seed.py` beside the
+    real seed service; these are the deterministic pieces a stranger can re-run
+    without any provider at all.
+    """
+
+    def pair(self, slug: str = SLUG) -> provision.BackupPair:
+        return provision.BackupPair(
+            slug=slug, box_id=709870, box_server="u728180.your-storagebox.de",
+            subaccount_id=392550, subaccount_username="u728180-sub1",
+            subaccount_server="u728180-sub1.your-storagebox.de",
+            subaccount_home="tenants/%s" % slug,
+            readonly_subaccount_id=392556, readonly_subaccount_username="u728180-sub2",
+            readonly_subaccount_server="u728180-sub2.your-storagebox.de",
+            readonly_subaccount_home="tenants/%s/data" % slug,
+            repo_url="sftp:u728180-sub1@u728180-sub1.your-storagebox.de:data/restic",
+            readonly_repo_url="sftp:u728180-sub2@u728180-sub2.your-storagebox.de:restic",
+            known_hosts=box_fixture.HOST_LINE,
+            rw_private_key=box_fixture.PRIVATE_KEY,
+            ro_private_key=box_fixture.PRIVATE_KEY,
+            previous_instance="", provisioned_at="2026-11-25T00:00:00Z",
+        )
+
+    def test_the_store_of_record_round_trips_both_keys_at_0600(self) -> None:
+        config_path = self.make_config()
+        ctx = Context(config=config.Config.load(config_path))
+        settings = provision._backup_settings(ctx)
+        path = settings.store / ("odile-%s.env" % SLUG)
+        provision._write_store(path, self.pair())
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        recorded = provision.BackupPair.from_env(path.read_text(encoding="utf-8"))
+        self.assertEqual(recorded, self.pair())
+        self.assertNotIn("password", path.read_text(encoding="utf-8").lower())
+
+    def test_the_count_is_complete_pairs_and_the_51st_is_refused_by_name(self) -> None:
+        accounts = []
+        for index in range(50):
+            accounts.append({"name": "odile-odl-%06d-rw" % index})
+            accounts.append({"name": "odile-odl-%06d-ro" % index})
+        self.assertEqual(provision._pair_count(accounts), 50)
+        self.assertEqual(provision._pair_count(accounts + [{"name": "odile-odl-half-rw"}]),
+                         50)
+
+        config_path = self.make_config()
+        ctx = Context(config=config.Config.load(config_path))
+        settings = provision._backup_settings(ctx)
+        settings.store.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with self.assertRaises(ProviderError) as caught:
+            provision._refuse_the_51st(settings, "odl-51st01", 50)
+        self.assertIn("51st", str(caught.exception))
+        self.assertIn("odl-51st01", str(caught.exception))
+        self.assertIn("100 sub-accounts", str(caught.exception))
+        # The store of record alone is enough: no API call is needed to refuse.
+        for index in range(49):
+            (settings.store / ("odile-odl-%06d.env" % index)).write_text(
+                "BACKUP_SLUG=fixture\n", encoding="utf-8")
+        provision._refuse_the_51st(settings, "odl-ok0001", None)
+        (settings.store / "odile-odl-ok0001.env").write_text("BACKUP_SLUG=fixture\n",
+                                                             encoding="utf-8")
+        with self.assertRaises(ProviderError):
+            provision._refuse_the_51st(settings, "odl-51st02", None)
+
+    def test_the_api_pair_is_checked_for_the_nested_homes_and_the_lock(self) -> None:
+        rw = {"id": 392550, "name": "odile-%s-rw" % SLUG,
+              "username": "u728180-sub1", "server": "u728180-sub1.your-storagebox.de",
+              "home_directory": "tenants/%s" % SLUG,
+              "access_settings": {"readonly": False}}
+        ro = {"id": 392556, "name": "odile-%s-ro" % SLUG,
+              "username": "u728180-sub2", "server": "u728180-sub2.your-storagebox.de",
+              "home_directory": "tenants/%s/data" % SLUG,
+              "access_settings": {"readonly": True}}
+        self.assertEqual(provision._pair_from_api(SLUG, rw, ro)["rw"]["id"], 392550)
+        for broken, reason in (
+            (dict(ro, home_directory="tenants/%s" % SLUG), "never the same home"),
+            (dict(ro, home_directory="tenants/another/data"), "data"),
+            (dict(ro, access_settings={"readonly": False}), "not locked"),
+            (dict(ro, username="odl-%s" % SLUG), "u<box>-sub<N>"),
+        ):
+            with self.assertRaisesRegex(ProviderError, reason):
+                provision._pair_from_api(SLUG, rw, broken)
+        # A writable read-write half would starve the nightly backup.
+        with self.assertRaisesRegex(ProviderError, "read-only on the box"):
+            provision._pair_from_api(SLUG, dict(rw, access_settings={"readonly": True}), ro)
+
+    def test_half_a_pair_is_refused_and_a_duplicate_name_is_not_guessed(self) -> None:
+        only_rw = [{"name": "odile-%s-rw" % SLUG, "id": 392550}]
+        with self.assertRaisesRegex(ProviderError, "only the read-write half"):
+            provision._named_pair(only_rw, SLUG)
+        duplicate = only_rw + [{"name": "odile-%s-rw" % SLUG, "id": 392551},
+                               {"name": "odile-%s-ro" % SLUG, "id": 392556}]
+        with self.assertRaisesRegex(ProviderError, "refusing to guess"):
+            provision._named_pair(duplicate, SLUG)
+
+
+class BackupUsageTests(TempConfigMixin):
+    """ODL-934: the box readback, its two ceilings and the watchdog.
+
+    The Box API is the in-memory fake the provisioning tests use, plus the one
+    route this card reads (`GET /storage_boxes`). A command resolves
+    `provision._hetzner_api` at call time, so patching it for the duration of
+    one test keeps the whole check off the network without touching the module
+    under test.
+    """
+
+    NOW = 1_800_100_000
+
+    def box(self, *, size_data: int = 2_097_152, size_snapshots: int = 0,
+            subaccounts_limit: int = 100, **overrides) -> dict:
+        document = {
+            "id": 709870,
+            "name": "odile-backups",
+            "location": {"name": "hel1", "country": "FI", "city": "Helsinki"},
+            "system": "HEL1-BX192",
+            "stats": {"size": size_data + size_snapshots,
+                      "size_data": size_data, "size_snapshots": size_snapshots},
+            "storage_box_type": {"name": "bx11", "size": 1_099_511_627_776,
+                                 "subaccounts_limit": subaccounts_limit},
+        }
+        document.update(overrides)
+        return document
+
+    def fake_box(self, box: dict | None = None,
+                 boxes: list[dict] | None = None) -> box_fixture.FakeBox:
+        fake = box_fixture.FakeBox()
+        listed = boxes if boxes is not None else [box or self.box()]
+
+        def api(settings, method, path, body=None):
+            if method == "GET" and path == "/storage_boxes":
+                fake.calls.append((method, path, dict(body or {})))
+                return 200, {"storage_boxes": listed}
+            return fake.api(settings, method, path, body)
+
+        patcher = mock.patch.object(provision, "_hetzner_api", api)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return fake
+
+    def token(self, mode: int = 0o600) -> Path:
+        path = self._directory / "hetzner-api-token"
+        path.write_text("HETZNER_API_TOKEN=fixture-project-token\n", encoding="utf-8")
+        path.chmod(mode)
+        return path
+
+    def seed_tenants(self, config_path: Path, *, tenants, heartbeats) -> Path:
+        """One state row per slug, and one signed heartbeat where facts are given."""
+        db = Path(config_path).parent / "waitlist.db"
+        store = state.StateStore.open(db)
+        try:
+            for slug in tenants:
+                store.invite(slug)
+                store.claim(slug)
+        finally:
+            store.close()
+        beats = health.HeartbeatStore.open(
+            db, clock=lambda: self.NOW, verifier=lambda *_args: True
+        )
+        try:
+            for slug, facts in heartbeats.items():
+                body = json.dumps(
+                    {
+                        "slug": slug,
+                        "at": self.NOW - 60,
+                        "facts": facts,
+                        "public_key": "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----",
+                    },
+                    sort_keys=True,
+                ).encode()
+                beats.record(body, b"\x00" * 64, now=self.NOW - 60)
+        finally:
+            beats.close()
+        return db
+
+    def record(self, *, size_data: int, size_snapshots: int = 0,
+               subaccounts_limit: int = 100) -> dict:
+        return backup_usage.collect(
+            [],
+            {},
+            self.box(size_data=size_data, size_snapshots=size_snapshots,
+                     subaccounts_limit=subaccounts_limit),
+            [],
+            now=self.NOW,
+            token_path=Path(provision.HETZNER_TOKEN_FILE),
+            token_mode="0600",
+            api_calls=[],
+        )
+
+    def test_the_command_sums_the_tenants_and_names_the_unaccounted_pair(self) -> None:
+        """One row per tenant with its own number, the box total, the strangers."""
+        config_path = self.make_config()
+        token = self.token()
+        fake = self.fake_box(self.box(size_data=1_000_000_000, size_snapshots=500_000_000))
+        self.seed_tenants(
+            config_path,
+            tenants=["odl-alpha1", "odl-beta22"],
+            heartbeats={
+                "odl-alpha1": {
+                    "backup": {"repo_bytes": 750_000_000, "status": "ok",
+                               "at": self.NOW - 3600}
+                }
+            },
+        )
+        fake.add_pair("odl-alpha1")
+        fake.add_pair("odl-bench")  # the drill's pair: on the box, no tenant row
+        out_path = self._directory / "usage.json"
+
+        code, out, err = run_cli(
+            ["backup-usage", "--token", str(token), "--out", str(out_path),
+             "--now", str(self.NOW), "--apply"],
+            config_path,
+        )
+
+        self.assertEqual(code, 0, err)
+        self.assertIn("size_data 1000000000 bytes", out)
+        self.assertIn("size_snapshots 500000000 bytes", out)
+        self.assertIn("total 1500000000 bytes", out)
+        self.assertIn("odl-alpha1: 750000000 bytes", out)
+        self.assertIn("odl-beta22: no restic number", out)
+        self.assertIn("unaccounted: 2 sub-account(s)", out)
+        self.assertIn("odile-odl-bench-rw", out)
+        self.assertIn("odile-odl-bench-ro", out)
+        self.assertIn("sub-accounts: 4 of 100 (2 of 50 tenant pairs)", out)
+        self.assertIn("ceiling:   ok", out)
+
+        self.assertEqual(out_path.stat().st_mode & 0o777, 0o600)
+        record = json.loads(out_path.read_text(encoding="utf-8"))
+        self.assertEqual(record["schema"], backup_usage.SCHEMA)
+        # The box total is the provider's own two stats, never the tenants' sum.
+        self.assertEqual(record["box"]["size_data"], 1_000_000_000)
+        self.assertEqual(record["box"]["size_snapshots"], 500_000_000)
+        self.assertEqual(record["box"]["total_bytes"], 1_500_000_000)
+        self.assertEqual(record["totals"]["tenant_bytes"], 750_000_000)
+        self.assertEqual(record["totals"]["tenants_with_a_number"], 1)
+        self.assertEqual(record["totals"]["tenants"], 2)
+        self.assertEqual(
+            [entry["name"] for entry in record["unaccounted"]],
+            ["odile-odl-bench-ro", "odile-odl-bench-rw"],
+        )
+        self.assertEqual(record["box"]["subaccounts"], 4)
+        self.assertEqual(record["box"]["subaccounts_limit"], 100)
+        self.assertEqual(record["box"]["pair_limit"], 50)
+        self.assertEqual(record["credential"]["token_path"], str(token))
+        self.assertEqual(record["credential"]["token_mode"], "0600")
+        self.assertEqual(
+            record["credential"]["api_calls"],
+            ["GET /storage_boxes", "GET /storage_boxes/709870/subaccounts"],
+        )
+        # No new credential and no write to the box: two GETs, nothing else.
+        self.assertEqual(
+            [(method, path) for method, path, _body in fake.calls],
+            [("GET", "/storage_boxes"), ("GET", "/storage_boxes/709870/subaccounts")],
+        )
+        self.assertEqual(fake.mutating(), [])
+
+    def test_the_tenant_timestamp_renders_from_the_producers_own_keys(self) -> None:
+        """The heartbeat never sends `at`, and the row must still print a time.
+
+        The fact is built by the producer's own `_backup_fact`, so this test
+        cannot agree with a dialect the tenant does not speak.
+        """
+        producer = load_heartbeat_script()
+        self.assertNotIn("at", producer.BACKUP_FACT_KEYS)
+        self.make_config()
+        status_path = self._directory / "backup.json"
+        status_path.write_text(json.dumps({
+            "schema": "odile.backup/1",
+            "slug": "odl-alpha1",
+            "host": "odl-alpha1",
+            "repo": "sftp:odile-backup@backup.example:/tenants/odl-alpha1",
+            "status": "ok",
+            "at": 1_795_683_600,
+            "at_iso": "2026-11-26T09:00:00Z",
+            "last_success_at": 1_795_683_600,
+            "snapshot": "608ef125",
+            "bytes_processed": 1,
+            "repo_bytes": 4096,
+        }), encoding="utf-8")
+        fact = producer._backup_fact(status_path)
+        # The dialect gap itself, asserted: the status file has `at`, the fact
+        # that reaches HQ does not.
+        self.assertNotIn("at", fact)
+        self.assertEqual(fact["last_success_at"], 1_795_683_600)
+
+        tenant = state.Tenant("odl-alpha1", "ready", None, None, None, None, None,
+                              None, None, None, {}, "", "")
+        record = backup_usage.collect(
+            [tenant], {"odl-alpha1": {"backup": fact}}, self.box(), [],
+            now=self.NOW, token_path=Path(provision.HETZNER_TOKEN_FILE),
+            token_mode="0600", api_calls=[],
+        )
+        self.assertEqual(record["tenants"][0]["backup_at"], 1_795_683_600)
+        rendered = "\n".join(
+            backup_usage.lines(record, path=self._directory / "usage.json", wrote=False)
+        )
+        self.assertIn("at 2026-11-26T09:00:00Z", rendered)
+
+    def test_the_timestamp_falls_back_to_at_and_then_to_at_iso(self) -> None:
+        """Both producers' dialects; a junk ISO is no time, not a crash."""
+        tenant = state.Tenant("odl-alpha1", "ready", None, None, None, None, None,
+                              None, None, None, {}, "", "")
+
+        def backup_at(backup: dict) -> int | None:
+            record = backup_usage.collect(
+                [tenant], {"odl-alpha1": {"backup": backup}}, self.box(), [],
+                now=self.NOW, token_path=Path(provision.HETZNER_TOKEN_FILE),
+                token_mode="0600", api_calls=[],
+            )
+            return record["tenants"][0]["backup_at"]
+
+        # `scripts/backup.py heartbeat` sends `at`; scripts/heartbeat.py sends
+        # `last_success_at`/`at_iso`, which is why the first key read is that one.
+        self.assertEqual(
+            backup_at({"repo_bytes": 4096, "status": "ok", "at": 1_795_600_000}),
+            1_795_600_000,
+        )
+        self.assertEqual(
+            backup_at({"repo_bytes": 4096, "status": "ok",
+                       "at_iso": "2026-11-26T09:00:00Z"}),
+            1_795_683_600,
+        )
+        self.assertEqual(
+            backup_at({"last_success_at": 1_795_600_000, "at": 1,
+                       "at_iso": "2026-11-26T09:00:00Z"}),
+            1_795_600_000,
+        )
+        for junk in ("yesterday", "", True, -1, {"at": 1}):
+            self.assertIsNone(
+                backup_at({"repo_bytes": 4096, "status": "ok", "at_iso": junk}), junk
+            )
+
+    def test_a_non_integer_at_is_named_not_crashed(self) -> None:
+        """A schema-valid record with `at: "yesterday"` is unusable, not a traceback."""
+        config_path = self.make_config()
+        db = Path(config_path).parent / "waitlist.db"
+        usage_path = self._directory / "usage.json"
+        record = self.record(size_data=950 * 1024 ** 3)
+        record["at"] = "yesterday"
+        backup_usage.write_record(usage_path, record)
+
+        self.assertIsNone(backup_usage.read_record(usage_path)[0])
+        reason = backup_usage.read_record(usage_path)[1] or ""
+        self.assertIn("yesterday", reason)
+        self.assertIn("not an integer epoch", reason)
+
+        code, out, err = run_cli(
+            ["health", "--db", str(db), "--backup-usage", str(usage_path),
+             "--no-http", "--outbox", str(self._directory / "outbox"),
+             "--now", str(self.NOW), "--apply"],
+            config_path,
+        )
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("backup usage: ", out)
+        self.assertIn("not an integer epoch", out)
+        self.assertNotIn("Traceback", err)
+
+        # The render boundary is total too: a hand-built result whose record has
+        # a string `at` still prints the box's own line, without the timestamp.
+        rendered = "\n".join(health._health_lines(
+            health.HealthResult(
+                now=self.NOW, tenants=(), alerts=(), planned=(), resolved=(),
+                applied=False,
+                box_usage=dict(self.record(size_data=2048), at="yesterday"),
+            ),
+            applied=False,
+        ))
+        self.assertIn("box 709870", rendered)
+        self.assertIn("readback time not an epoch", rendered)
+
+    def test_both_ceilings_are_inclusive_and_the_record_carries_the_level(self) -> None:
+        warn, critical = backup_usage.WARN_BYTES, backup_usage.CRITICAL_BYTES
+        self.assertEqual(warn, 800 * 1024 ** 3)
+        self.assertEqual(critical, 950 * 1024 ** 3)
+        for total, level in (
+            (0, "ok"),
+            (warn - 1, "ok"),
+            (warn, "warn"),
+            (critical - 1, "warn"),
+            (critical, "critical"),
+            (critical + 1, "critical"),
+        ):
+            self.assertEqual(backup_usage.level_for(total), level, total)
+
+        config_path = self.make_config()
+        token = self.token()
+        cases = ((warn, "warn"), (critical, "critical"))
+        for index, (total, level) in enumerate(cases):
+            self.fake_box(self.box(size_data=total))
+            out_path = self._directory / ("usage-%d.json" % index)
+            code, out, err = run_cli(
+                ["backup-usage", "--token", str(token), "--out", str(out_path),
+                 "--now", str(self.NOW), "--apply"],
+                config_path,
+            )
+            self.assertEqual(code, 0, err)
+            self.assertIn("ceiling:   %s" % level, out)
+            record = json.loads(out_path.read_text(encoding="utf-8"))
+            self.assertEqual(record["thresholds"]["level"], level)
+            self.assertEqual(record["thresholds"]["warn_bytes"], warn)
+            self.assertEqual(record["thresholds"]["critical_bytes"], critical)
+
+    def test_the_watchdog_raises_warn_then_critical_then_clears(self) -> None:
+        """The existing poll, fed the record: two kinds, so a promotion delivers."""
+        config_path = self.make_config()
+        db = Path(config_path).parent / "waitlist.db"
+        usage_path = self._directory / "usage.json"
+        store = state.StateStore.open(db)
+        beats = health.HeartbeatStore.open(db)
+        try:
+            backup_usage.write_record(usage_path, self.record(size_data=800 * 1024 ** 3))
+            result = health.check(
+                store, beats, now=self.NOW, apply=True, backup_usage_path=usage_path
+            )
+            warn = beats.open_alert("backup-box-709870", "backup_usage")
+            self.assertIsNotNone(warn)
+            self.assertIn("the backup box 709870 odile-backups uses", warn.symptom)
+            self.assertIn("800.0 GiB warn line reached", warn.symptom)
+            self.assertEqual(warn.detail["level"], "warn")
+            self.assertEqual(warn.detail["threshold_bytes"], 800 * 1024 ** 3)
+            self.assertIsNotNone(result.box_usage)
+            self.assertIn("box 709870", "\n".join(health._health_lines(result, applied=True)))
+
+            backup_usage.write_record(usage_path, self.record(size_data=950 * 1024 ** 3))
+            health.check(store, beats, now=self.NOW + 300, apply=True,
+                         backup_usage_path=usage_path)
+            critical = beats.open_alert("backup-box-709870", "backup_usage_critical")
+            self.assertIsNotNone(critical)
+            self.assertIn("950.0 GiB critical line reached", critical.symptom)
+            self.assertIsNone(beats.open_alert("backup-box-709870", "backup_usage"))
+
+            backup_usage.write_record(usage_path, self.record(size_data=1_000))
+            health.check(store, beats, now=self.NOW + 600, apply=True,
+                         backup_usage_path=usage_path)
+            self.assertIsNone(beats.open_alert("backup-box-709870", "backup_usage"))
+            self.assertIsNone(beats.open_alert("backup-box-709870", "backup_usage_critical"))
+        finally:
+            beats.close()
+            store.close()
+
+    def test_a_missing_or_broken_record_is_named_not_reported_green(self) -> None:
+        config_path = self.make_config()
+        db = Path(config_path).parent / "waitlist.db"
+        store = state.StateStore.open(db)
+        beats = health.HeartbeatStore.open(db)
+        try:
+            result = health.check(
+                store, beats, now=self.NOW, apply=False,
+                backup_usage_path=self._directory / "absent.json",
+            )
+            self.assertIsNone(result.box_usage)
+            self.assertIn("no readback at", result.box_usage_problem or "")
+            self.assertEqual(result.planned, ())
+
+            broken = self._directory / "broken.json"
+            broken.write_text("{not json", encoding="utf-8")
+            self.assertEqual(
+                backup_usage.read_record(broken)[0], None
+            )
+            self.assertIn("is not JSON", backup_usage.read_record(broken)[1] or "")
+        finally:
+            beats.close()
+            store.close()
+
+    def test_an_old_alert_ledger_is_migrated_and_keeps_its_rows(self) -> None:
+        """A live database cut before this card still accepts the new kinds."""
+        self.make_config()
+        db = self._directory / "old-heartbeats.db"
+        connection = sqlite3.connect(str(db))
+        try:
+            connection.executescript(
+                """
+                CREATE TABLE health_alerts (
+                    id            INTEGER PRIMARY KEY,
+                    slug          TEXT    NOT NULL,
+                    kind          TEXT    NOT NULL
+                                  CHECK (kind IN ('down', 'waiting_for_owner',
+                                                  'brief_missing', 'disk', 'spend',
+                                                  'backup')),
+                    tenant        TEXT    NOT NULL DEFAULT '',
+                    symptom       TEXT    NOT NULL,
+                    first_command TEXT    NOT NULL,
+                    detail        TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(detail)),
+                    first_seen_at INTEGER NOT NULL,
+                    last_seen_at  INTEGER NOT NULL,
+                    resolved_at   INTEGER,
+                    deliveries    TEXT    NOT NULL DEFAULT '[]' CHECK (json_valid(deliveries))
+                );
+                CREATE UNIQUE INDEX health_alerts_open
+                    ON health_alerts(slug, kind) WHERE resolved_at IS NULL;
+                INSERT INTO health_alerts (id, slug, kind, symptom, first_command,
+                                           first_seen_at, last_seen_at)
+                    VALUES (17, 'odl-old001', 'backup', 'last backup 2d 0h ago',
+                            'cat /var/lib/odile/backup.json', 1, 1);
+                """
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        beats = health.HeartbeatStore.open(db)
+        try:
+            kept = beats.open_alert("odl-old001", "backup")
+            self.assertIsNotNone(kept)
+            self.assertEqual(kept.id, 17)
+            record, created = beats.raise_alert(
+                health.Alert(
+                    slug="backup-box-709870", kind="backup_usage", tenant="",
+                    symptom="the backup box uses 800.0 GiB", first_command="backup-usage",
+                    at=self.NOW,
+                ),
+                self.NOW,
+            )
+            self.assertTrue(created)
+            self.assertEqual(record.kind, "backup_usage")
+            schema = beats.connection.execute(
+                "SELECT sql FROM sqlite_master WHERE name = 'health_alerts'"
+            ).fetchone()[0]
+            self.assertIn("backup_usage_critical", schema)
+            indexes = {
+                row[0] for row in beats.connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'index'"
+                    " AND tbl_name = 'health_alerts'"
+                )
+            }
+            self.assertIn("health_alerts_open", indexes)
+            self.assertIn("health_alerts_slug", indexes)
+            self.assertIsNone(
+                beats.connection.execute(
+                    "SELECT name FROM sqlite_master WHERE name = 'health_alerts_new'"
+                ).fetchone()
+            )
+        finally:
+            beats.close()
+
+        # A second open is a true no-op: same rows, no error, no second rebuild.
+        again = health.HeartbeatStore.open(db)
+        try:
+            self.assertEqual(len(again.alerts(open_only=False)), 2)
+            self.assertIsNotNone(again.open_alert("odl-old001", "backup"))
+        finally:
+            again.close()
+
+    def test_an_interrupted_rebuild_leaves_the_copy_readable(self) -> None:
+        """Only `health_alerts_new` present: the rows come back, not an empty table."""
+        self.make_config()
+        db = self._directory / "interrupted.db"
+        connection = sqlite3.connect(str(db))
+        try:
+            connection.executescript(
+                """
+                CREATE TABLE health_alerts_new (
+                    id            INTEGER PRIMARY KEY,
+                    slug          TEXT    NOT NULL,
+                    kind          TEXT    NOT NULL,
+                    tenant        TEXT    NOT NULL DEFAULT '',
+                    symptom       TEXT    NOT NULL,
+                    first_command TEXT    NOT NULL,
+                    detail        TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(detail)),
+                    first_seen_at INTEGER NOT NULL,
+                    last_seen_at  INTEGER NOT NULL,
+                    resolved_at   INTEGER,
+                    deliveries    TEXT    NOT NULL DEFAULT '[]' CHECK (json_valid(deliveries))
+                );
+                INSERT INTO health_alerts_new (id, slug, kind, symptom, first_command,
+                                               first_seen_at, last_seen_at)
+                    VALUES (23, 'odl-old002', 'down', 'heartbeat stopped', 'status', 1, 1);
+                """
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        beats = health.HeartbeatStore.open(db)
+        try:
+            kept = beats.open_alert("odl-old002", "down")
+            self.assertIsNotNone(kept)
+            self.assertEqual(kept.id, 23)
+            schema = beats.connection.execute(
+                "SELECT sql FROM sqlite_master WHERE name = 'health_alerts'"
+            ).fetchone()[0]
+            self.assertIn("backup_usage", schema)
+        finally:
+            beats.close()
+
+    def test_the_only_credential_is_the_project_token(self) -> None:
+        """No account-wide key, no main-account password, no per-tenant call."""
+        config_path = self.make_config()
+        ctx = Context(config=config.Config.load(config_path))
+        settings = backup_usage._settings(
+            ctx, mock.Mock(token=None, box_id=None, api_base=None)
+        )
+        self.assertEqual(settings.token, Path(provision.HETZNER_TOKEN_FILE))
+        self.assertEqual(settings.token, Path("/root/.odile/hetzner-api-token"))
+
+        source = (PACKAGE / "backup_usage.py").read_text(encoding="utf-8").lower()
+        for forbidden in ("hetzner_login", "hetzner-account.env", "hetzner_password",
+                          "r2_token", "bucket_token", "aws_access"):
+            self.assertNotIn(forbidden, source)
+        # The module's one mention of a password is the docstring's promise
+        # that there is none; a password argument or file read adds a second.
+        self.assertEqual(source.count("password"), 1)
+        self.assertNotIn("/subaccounts/", source)
+
+        fake = self.fake_box()
+        fake.add_pair("odl-alpha1")
+        code, out, err = run_cli(
+            ["backup-usage", "--token", str(self.token()), "--now", str(self.NOW),
+             "--json", "--apply", "--out", str(self._directory / "usage.json")],
+            config_path,
+        )
+        self.assertEqual(code, 0, err)
+        calls = [(method, path) for method, path, _body in fake.calls]
+        self.assertEqual(
+            calls, [("GET", "/storage_boxes"), ("GET", "/storage_boxes/709870/subaccounts")]
+        )
+        self.assertFalse([path for _method, path in calls if re.search(r"/subaccounts/\d", path)])
+        self.assertEqual(fake.mutating(), [])
+
+    def test_the_operator_poll_reads_the_record_and_opens_the_alert(self) -> None:
+        """The wiring the DoD names: `odilectl health`, not `check()` directly.
+
+        A build where `health.run` forgets `--backup-usage` still passes every
+        unit test that calls `check(..., backup_usage_path=...)`; this one runs
+        the command the operator runs and reads the ledger afterwards.
+        """
+        config_path = self.make_config()
+        db = Path(config_path).parent / "waitlist.db"
+        usage_path = self._directory / "usage.json"
+        outbox = self._directory / "outbox"
+        backup_usage.write_record(usage_path, self.record(size_data=950 * 1024 ** 3))
+
+        code, out, err = run_cli(
+            ["health", "--db", str(db), "--backup-usage", str(usage_path),
+             "--no-http", "--outbox", str(outbox), "--now", str(self.NOW), "--apply"],
+            config_path,
+        )
+        self.assertEqual(code, 0, err)
+        self.assertIn("alert backup_usage_critical backup-box-709870 open", out)
+        self.assertIn("950.0 GiB critical line reached", out)
+        self.assertIn("box 709870 odile-backups: 950.0 GiB used (92.8%)", out)
+
+        store = state.StateStore.open(db)
+        try:
+            self.assertIsNotNone(store)
+        finally:
+            store.close()
+        beats = health.HeartbeatStore.open(db)
+        try:
+            self.assertIsNotNone(
+                beats.open_alert("backup-box-709870", "backup_usage_critical")
+            )
+        finally:
+            beats.close()
+        self.assertEqual(backup_usage.DEFAULT_USAGE_PATH, "/var/lib/odile/backup/usage.json")
+
+    def test_two_boxes_with_one_id_and_a_box_without_stats_are_refused(self) -> None:
+        config_path = self.make_config()
+        token = self.token()
+        duplicate = self.box()
+        self.fake_box(boxes=[duplicate, dict(duplicate, name="another")])
+        code, out, err = run_cli(
+            ["backup-usage", "--token", str(token), "--now", str(self.NOW),
+             "--out", str(self._directory / "usage.json"), "--apply"],
+            config_path,
+        )
+        self.assertEqual(code, 4, out + err)
+        self.assertIn("2 box(es) with id 709870", err)
+
+        self.fake_box(self.box(stats={"size": 0}))
+        code, out, err = run_cli(
+            ["backup-usage", "--token", str(token), "--now", str(self.NOW),
+             "--out", str(self._directory / "usage.json"), "--apply"],
+            config_path,
+        )
+        self.assertEqual(code, 4, out + err)
+        self.assertIn("stats.size_data", err)
+
+    def test_an_http_api_base_off_loopback_is_refused(self) -> None:
+        """The bearer token must not cross a clear-text hop."""
+        config_path = self.make_config()
+        self.fake_box()
+        code, out, err = run_cli(
+            ["backup-usage", "--token", str(self.token()), "--api-base",
+             "http://api.example.invalid/v1", "--now", str(self.NOW),
+             "--out", str(self._directory / "usage.json"), "--apply"],
+            config_path,
+        )
+        self.assertEqual(code, 5, out + err)
+        self.assertIn("clear text", err)
+
+    def test_a_schema_valid_record_without_a_box_id_is_named(self) -> None:
+        self.make_config()
+        path = self._directory / "usage.json"
+        record = self.record(size_data=2048)
+        del record["box"]["id"]
+        backup_usage.write_record(path, record)
+        self.assertEqual(backup_usage.read_record(path)[0], None)
+        self.assertIn("box.id", backup_usage.read_record(path)[1] or "")
+        lines = health._health_lines(
+            health.HealthResult(
+                now=self.NOW, tenants=(), alerts=(), planned=(), resolved=(),
+                applied=False, box_usage=None,
+                box_usage_problem=backup_usage.read_record(path)[1],
+            ),
+            applied=False,
+        )
+        self.assertIn("backup usage: ", "\n".join(lines))
+
+    def test_a_loose_token_is_refused_before_the_first_call(self) -> None:
+        config_path = self.make_config()
+        fake = self.fake_box()
+        code, out, err = run_cli(
+            ["backup-usage", "--token", str(self.token(0o644)), "--now", str(self.NOW),
+             "--out", str(self._directory / "usage.json"), "--apply"],
+            config_path,
+        )
+        self.assertEqual(code, 5, out + err)
+        self.assertIn("must be 0600", err)
+        self.assertEqual(fake.calls, [])
+
+    def test_the_record_is_atomic_and_a_dry_run_writes_nothing(self) -> None:
+        config_path = self.make_config()
+        token = self.token()
+        self.fake_box()
+        out_path = self._directory / "usage.json"
+
+        code, out, err = run_cli(
+            ["backup-usage", "--token", str(token), "--now", str(self.NOW),
+             "--out", str(out_path)],
+            config_path,
+        )
+        self.assertEqual(code, 0, err)
+        self.assertFalse(out_path.exists())
+        self.assertIn("would write; pass --apply", out)
+
+        out_path.write_text("{}", encoding="utf-8")
+        out_path.chmod(0o644)
+        backup_usage.write_record(out_path, self.record(size_data=2048))
+        self.assertEqual(out_path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(json.loads(out_path.read_text(encoding="utf-8"))["box"]["total_bytes"], 2048)
+        left = sorted(path.name for path in self._directory.iterdir()
+                      if path.name.startswith(".usage-"))
+        self.assertEqual(left, [])
+
+
 class BoundaryTest(unittest.TestCase):
     """Two architectural promises, checked on the source as a last resort.
 
@@ -2139,16 +3001,18 @@ class BoundaryTest(unittest.TestCase):
             "os.popen",
             "pty.spawn",
         )
-        # Two deliberate exceptions, both for the local `restic` binary and
-        # neither an operator shell on a tenant: ODL-215's `restore --apply`
-        # runs it on the machine that holds the user's recovery file (the
-        # user's laptop, or a rebuilt guest), and the ODL-218 follow-up's
-        # `purge` runs it on the backup box against the repository it is about
-        # to delete. Neither learns a tenant address or opens a session there;
-        # the SFTP transport is a string restic itself parses. Every other
-        # escape hatch stays banned in these files too, so a later `os.system`
-        # cannot hide behind the exception.
-        local_binary_exceptions = {PACKAGE / "restore.py", PACKAGE / "purge.py"}
+        # Three deliberate exceptions, all for local binaries and none an
+        # operator shell on a tenant: ODL-215's `restore --apply` runs `restic`
+        # on the machine that holds the user's recovery file (the user's
+        # laptop, or a rebuilt guest); the ODL-218 follow-up's `purge` runs it
+        # on the backup box against the repository it is about to delete; and
+        # ODL-924's `provision` runs `ssh-keygen`, `ssh-keyscan` and the
+        # documented `install-ssh-key` over port 23 on the Storage Box, which
+        # has no tenant address and no shell (a restricted command interface).
+        # Every other escape hatch stays banned in these files too, so a later
+        # `os.system` cannot hide behind the exception.
+        local_binary_exceptions = {PACKAGE / "restore.py", PACKAGE / "purge.py",
+                                   PACKAGE / "provision.py"}
         for path in self._package_files():
             for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 for token in forbidden:

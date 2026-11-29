@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <title>{{TITLE}}</title>
-<meta name="description" content="The Odile console: re-point an account's address.">
+<meta name="description" content="The Odile console: re-point an account's address and read the log.">
 <meta name="color-scheme" content="light">
 <meta name="robots" content="noindex">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'">
@@ -24,7 +24,17 @@
 button::selection{background:var(--paper);color:var(--ink)}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 18px/1.6 var(--text);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
-main{max-width:720px;margin:0 auto;padding:32px 24px 64px}
+/* `main` is the stage (BRAND.md §Containers and breakpoints: the stage max
+   1180 px) because the accounts table needs six columns. Everything that is
+   prose or action sits in the page column: one column, max 760 px. The form
+   keeps 66ch of its own 18 px text (755.83 px at 1440), so the field's
+   underline ends inside the page column instead of 460 px past the note;
+   the note is 66ch at 16 px (671.86 px). Only the accounts table takes the
+   stage; the log keeps the page column (its Time cell is 161.23 px there,
+   sized by the timestamp). */
+main{max-width:1180px;margin:0 auto;padding:32px 24px 64px}
+main > header,main > h1,main > .foot,main > div[role=status],
+main > section > h2{max-width:760px}
 .skip{position:absolute;left:-9999px;top:0}
 .skip:focus-visible{left:24px;top:12px;z-index:10;display:inline-block;min-height:44px;padding:12px 16px;
   background:var(--ink);color:var(--paper);text-decoration:none;
@@ -51,7 +61,7 @@ a:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
    table follows as the reference list (Brand gate round 1, must 4). */
 section{margin:48px 0 0;padding-top:24px;border-top:1px solid var(--line)}
 h2{margin:0 0 12px;font-size:1.34rem;line-height:1.2;font-weight:600;font-family:var(--serif)}
-form{display:flex;flex-direction:column;gap:16px;margin:24px 0 16px}
+form{display:flex;flex-direction:column;gap:16px;margin:24px 0 16px;max-width:66ch}
 label{font-weight:600;line-height:1.3}
 form > label{margin-bottom:-8px}
 .err{margin:-8px 0 0;font-size:16px;line-height:1.5;font-style:italic;color:var(--error)}
@@ -74,11 +84,68 @@ input[type=email][aria-invalid=true]{border-bottom-color:var(--error)}
    a 44 px target, not an inline prose link (BRAND.md §Accessibility tokens). */
 p.note a{display:inline-flex;align-items:center;min-height:44px}
 .scroll{overflow-x:auto}
-table.accounts{width:100%;min-width:560px;border-collapse:collapse;margin:6px 0 0;font-size:16px;line-height:1.5}
-table.accounts th{text-align:left;font-weight:600;font-size:.76rem;letter-spacing:.05em;text-transform:uppercase;color:var(--soft);padding:0 14px 7px 0;border-bottom:1px solid var(--line);vertical-align:bottom}
-table.accounts td{vertical-align:top;padding:10px 14px 10px 0;border-bottom:1px solid var(--line-soft);overflow-wrap:anywhere}
+/* The log stays in the page column: at the stage width its Time cell was
+   271.67 px for a seven-character token, three times what the token needs
+   (Brand gate round 2, nit). The wrapper's 66ch is measured in the table's
+   own 16 px body text, so the column is the note's measure (671.86 px) and
+   the Time cell is 161.23 px, sized by the timestamp. */
+.scroll.column{max-width:66ch;font-size:16px}
+/* Fixed columns: the accounts table's widths must not joggle when one
+   row's credit text is longer than another's. At 1440 the fixture's address,
+   key and the credit's two phrases each sit on one line; a legal
+   254-character address wraps inside its own cell. MACHINE is 12 % because a
+   ten-character slug measures 90.19 px and 9 % collided with the next cell
+   in the 901–1040 px band (Brand gate round 2, must 2). The credit column
+   is the widest because "$0.011749728 of $10 at HH:MMZ" is the longest fact
+   the table carries. */
+table.accounts{width:100%;min-width:560px;border-collapse:collapse;margin:6px 0 0;font-size:16px;line-height:1.5;table-layout:fixed}
+table.accounts th:nth-child(1){width:20%}
+table.accounts th:nth-child(2){width:12%}
+table.accounts th:nth-child(3){width:12%}
+table.accounts th:nth-child(4){width:20%}
+table.accounts th:nth-child(5){width:28%}
+table.accounts th:nth-child(6){width:8%}
+/* A header label never overprints the next column. At the sheet's 200 % text
+   test (a 32 px root) these .76rem caps render at 24.32 px inside fixed
+   percentages that were sized for 12.16 px, so MACHINE, ADDRESS CONFIRMED and
+   CONSOLE ran past the neighbouring cell and the table edge (t_b3a11451).
+   `break-word` lets a label break inside its own cell once it cannot fit,
+   and — unlike `anywhere` — it leaves the table's min-content width alone,
+   so the 16 px layout does not move: the auto layout above the stacked
+   breakpoint keeps its columns and both fixed tables keep every label on one
+   line (the fixed layout also drops the last column's 9 px of trailing
+   padding, below, so CONSOLE still fits its own 8 % cell at 12.16 px). */
+table.accounts th{text-align:left;font-weight:600;font-size:.76rem;letter-spacing:.05em;text-transform:uppercase;color:var(--soft);padding:0 9px 7px 0;border-bottom:1px solid var(--line);vertical-align:bottom;overflow-wrap:break-word}
+table.accounts td{vertical-align:top;padding:6px 9px 6px 0;border-bottom:1px solid var(--line-soft);overflow-wrap:anywhere}
 table.accounts tr:last-child td{border-bottom:0}
-@media (max-width:560px){
+/* The row's way to the console is navigation, not an inline prose link: it
+   carries the sheet's 44 x 44 px minimum target, and the 6 px cell padding
+   keeps an 8 px gap between two rows' targets (BRAND.md §Accessibility
+   tokens — the prose-link exception does not reach a table cell). */
+table.accounts td a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px}
+/* The credit's two phrases are each unbreakable: the figure with its limit,
+   and the read's time (BRAND.md §Typography, the numbers bullet). */
+table.accounts td .figure,table.accounts td .when{white-space:nowrap}
+/* Below 980 the fixed percentages are narrower than the header's own
+   "confirmed" and the credit's two phrases; the auto layout (and letting the
+   phrases break) keeps the table inside its column instead of scrolling at
+   901–940 (5 px and 1 px, measured) and instead of painting the slug onto the
+   next cell. 980 is BRAND.md's two-column breakpoint, not a new one. */
+@media (max-width:980px){table.accounts{table-layout:auto}table.accounts td .figure,table.accounts td .when{white-space:normal}}
+/* In the fixed layout CONSOLE is 72.83 px of text in a 74.67 px cell at
+   12.16 px: it fits the cell but not the 9 px of trailing padding, and the
+   `break-word` above would take that as its cue to split the label. Dropping
+   that one padding keeps it on one line at 12.16 px. Scoped to the fixed
+   widths (the other side of the same 980 breakpoint) so the auto layout's
+   column proportions do not shift by the 9 px; the cell is the table's right
+   edge and the text is left-aligned, so the box change moves no pixel. */
+@media (min-width:981px){table.accounts th:last-child{padding-right:0}}
+/* The stacked layout starts at 608 rather than 560: between 561 and 607 the
+   tables' min-width:560 px met a 513-559 px content box, so both wrappers
+   scrolled 1-47 px (8 at 600; t_b3a11451). At 608 the content box is exactly
+   560 px and the table fits without scroll; the page never widened either
+   way. */
+@media (max-width:607px){
   table.accounts{min-width:0}
   table.accounts thead{position:absolute;left:-9999px}
   table.accounts tr{display:block;padding:12px 0;border-bottom:1px solid var(--line-soft)}
@@ -87,6 +154,45 @@ table.accounts tr:last-child td{border-bottom:0}
   table.accounts td:first-child{font-weight:600}
   table.accounts td:nth-child(2)::before{content:"Machine · ";color:var(--soft)}
   table.accounts td:nth-child(3)::before{content:"Address confirmed · ";color:var(--soft)}
+  table.accounts td:nth-child(4)::before{content:"Key · ";color:var(--soft)}
+  table.accounts td:nth-child(5)::before{content:"Credit · ";color:var(--soft)}
+  table.accounts td:nth-child(6)::before{content:"Console · ";color:var(--soft)}
+}
+/* The log is the record, so it is dense and quiet: the time in tabular
+   figures, the four columns aligned with the accounts table above. The
+   layout is fixed and every column has its declared width, because an auto
+   layout lets two legal addresses (254 characters each) claim the row and
+   squeeze the Time column until `overflow-wrap:anywhere` breaks the
+   timestamp inside its own token; the time is a short machine value and
+   never wraps mid-token (BRAND.md §Typography, the numbers bullet). Only the
+   address cells break inside a token. On a narrow screen each line becomes
+   a block with its own labels, like the accounts table (BRAND.md §Spacing
+   Overflow). */
+table.log{width:100%;min-width:560px;border-collapse:collapse;margin:6px 0 0;font-size:16px;line-height:1.5;table-layout:fixed}
+table.log th:nth-child(1){width:24%}
+table.log th:nth-child(2){width:27%}
+table.log th:nth-child(3){width:13%}
+table.log th:nth-child(4){width:36%}
+/* 13 px of trailing padding, not 14: ACTION is 59.24 px of text in a
+   72.80 px cell at 12.16 px (13 % of the table's 560 px minimum), and 14 px
+   of padding left it 0.4 px short, which `break-word` would take as its cue
+   to split the label at the narrowest fixed widths (608-611 px). The header
+   is left-aligned, so the 1 px of extra content width moves no pixel at
+   16 px. */
+table.log th{text-align:left;font-weight:600;font-size:.76rem;letter-spacing:.05em;text-transform:uppercase;color:var(--soft);padding:0 13px 7px 0;border-bottom:1px solid var(--line);vertical-align:bottom;overflow-wrap:break-word}
+table.log td{vertical-align:top;padding:9px 14px 9px 0;border-bottom:1px solid var(--line-soft);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+table.log td:first-child{overflow-wrap:normal}
+table.log tr:last-child td{border-bottom:0}
+@media (max-width:607px){
+  table.log{min-width:0}
+  table.log thead{position:absolute;left:-9999px}
+  table.log tr{display:block;padding:12px 0;border-bottom:1px solid var(--line-soft)}
+  table.log tr:last-child{border-bottom:0}
+  table.log td{display:block;padding:0 0 2px;border:0;width:auto}
+  table.log td:first-child{font-weight:600}
+  table.log td:nth-child(2)::before{content:"Actor · ";color:var(--soft);font-weight:400}
+  table.log td:nth-child(3)::before{content:"Action · ";color:var(--soft);font-weight:400}
+  table.log td:nth-child(4)::before{content:"Account · ";color:var(--soft);font-weight:400}
 }
 .ok{margin:0 0 12px;font-size:19.52px;line-height:1.4;font-style:italic;font-weight:400;overflow-wrap:anywhere}
 </style>
@@ -121,10 +227,22 @@ table.accounts tr:last-child td{border-bottom:0}
 
   <section aria-labelledby="accounts">
     <h2 id="accounts">Accounts</h2>
+    <p class="note">{{CREDIT_NOTE}}</p>
     <div class="scroll">
       <table class="accounts">
-        <thead><tr><th scope="col">Address</th><th scope="col">Machine</th><th scope="col">Address confirmed</th></tr></thead>
+        <thead><tr><th scope="col">Address</th><th scope="col">Machine</th><th scope="col">Address confirmed</th><th scope="col">Key</th><th scope="col">Credit</th><th scope="col">Console</th></tr></thead>
         <tbody>{{ACCOUNTS}}</tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="log">
+    <h2 id="log">Log</h2>
+    <p class="note">The last fifty console actions, newest first.</p>
+    <div class="scroll column">
+      <table class="log">
+        <thead><tr><th scope="col">Time</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Account</th></tr></thead>
+        <tbody>{{ADMIN_LOG}}</tbody>
       </table>
     </div>
   </section>

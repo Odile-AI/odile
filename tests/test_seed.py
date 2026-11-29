@@ -43,6 +43,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEED = os.path.join(ROOT, "seed", "seed.py")
@@ -54,6 +55,7 @@ from odilectl import cli as odilectl_cli  # noqa: E402
 from odilectl.config import Config  # noqa: E402
 from odilectl.providers.base import Machine, Provider  # noqa: E402
 from odilectl.providers.servury import ServuryProvider  # noqa: E402
+from tests import box_fixture  # noqa: E402
 
 EXPECTED_FIELDS = {
     "slug", "instance_id", "near_api_key", "model", "support_public_key",
@@ -211,12 +213,10 @@ class SeedService(unittest.TestCase):
         cls.release_pub = cls.release_key + ".pub"
         cls.cert = os.path.join(d, "seed-key.crt")
         cls.config = os.path.join(d, "seed-config.json")
-        cls.rebuilds = os.path.join(d, "seed-rebuilds.json")
         cls.env = dict(
             os.environ,
             ODILE_DB=cls.db,
             ODILE_SEED_CONFIG=cls.config,
-            ODILE_SEED_REBUILDS=cls.rebuilds,
             ODILE_SEED_SIGNING_KEY=cls.key,
             ODILE_SEED_CERT=cls.cert,
             ODILE_SEED_RELEASE_PUBKEY=cls.release_pub,
@@ -891,42 +891,22 @@ class SeedService(unittest.TestCase):
         self.assertEqual(status, 409, body)
         self.assertEqual(json.loads(body)["reason"], "not_redeemed")
 
-    def test_a_rebuild_secret_travels_signed_and_only_with_its_own_token(self):
-        seed_module = load_seed_module()
+    def test_a_seed_carries_no_rebuild_block_and_the_signature_verifies(self):
+        # ODL-937: the old sealed-rebuild-password path is gone, so the seed's
+        # field set is exactly the surviving contract — no `rebuild` key.
         token, _ = self.issue("odl-alpha")
-        entry = seed_module.seal_backup_password(REBUILD_PASSWORD, token)
-        entry["token_hash"] = hashlib.sha256(token.encode()).hexdigest()
-        entry["created_at"] = iso(now())
-        seed_module.set_rebuild(self.rebuilds, "odl-alpha", entry)
-        self.addCleanup(seed_module.set_rebuild, self.rebuilds, "odl-alpha", None)
-        self.assertNotIn(REBUILD_PASSWORD, Path(self.rebuilds).read_text(encoding="utf-8"))
-
         status, headers, body = self.exchange(token, "srv-alpha")
         self.assertEqual(status, 200, body)
         parsed = json.loads(body)
-        self.assertIn("rebuild", parsed)
-        self.assertEqual(load_firstboot_module().unseal_rebuild(parsed["rebuild"], token),
-                         REBUILD_PASSWORD)
+        self.assertEqual(EXPECTED_FIELDS, set(parsed))
+        self.assertNotIn("rebuild", parsed)
         signature = headers["x-odile-signature"].split("=", 1)[1]
         self.assertTrue(self.openssl_verify(body, signature))
 
         other, _ = self.issue("odl-beta")
         status, _, body = self.exchange(other, "srv-beta")
         self.assertEqual(status, 200, body)
-        self.assertNotIn("rebuild", json.loads(body))
-
-    def test_a_rebuild_secret_keeps_the_rest_of_the_seed_contract(self):
-        seed_module = load_seed_module()
-        token, _ = self.issue("odl-alpha")
-        entry = seed_module.seal_backup_password(REBUILD_PASSWORD, token)
-        entry["token_hash"] = hashlib.sha256(token.encode()).hexdigest()
-        seed_module.set_rebuild(self.rebuilds, "odl-alpha", entry)
-        self.addCleanup(seed_module.set_rebuild, self.rebuilds, "odl-alpha", None)
-        status, _, body = self.exchange(token, "srv-alpha")
-        self.assertEqual(status, 200, body)
-        parsed = json.loads(body)
-        self.assertEqual(EXPECTED_FIELDS | {"rebuild"}, set(parsed))
-        self.assertEqual(set(parsed["rebuild"]), {"kdf", "sealed", "tag"})
+        self.assertEqual(EXPECTED_FIELDS, set(json.loads(body)))
 
     def test_the_record_after_the_seed_writes_the_measured_row_once(self):
         token, _ = self.issue("odl-boot")
@@ -1122,116 +1102,6 @@ def exchange(port: int, token: str, instance: str) -> tuple[int, dict]:
     return res.status, json.loads(data)
 
 
-FIRSTBOOT = os.path.join(ROOT, "deploy", "image", "odile-firstboot.py")
-
-
-def load_firstboot_module():
-    """The guest's half of the rebuild seal, loaded by path as the image runs it."""
-    spec = importlib.util.spec_from_file_location("firstboot_under_test_seal", FIRSTBOOT)
-    if spec is None or spec.loader is None:
-        raise RuntimeError("cannot load %s" % FIRSTBOOT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-REBUILD_PASSWORD = "test-rebuild-password-2026-0001"
-SEAL_TOKEN = "ab" * 32
-
-
-class RebuildSeal(unittest.TestCase):
-    """ODL-215 follow-up: the old repository password travels sealed under the token.
-
-    The writer is `seed.seal_backup_password` on HQ; the reader is
-    `odile-firstboot.unseal_rebuild` in the image. They are two files in two
-    trees, so this class runs one against the other: a drift in either is a
-    failure here, not a rebuilt machine that meets its old repository with a
-    new key.
-    """
-
-    def setUp(self) -> None:
-        self.seed = load_seed_module()
-        self.firstboot = load_firstboot_module()
-
-    def test_the_guest_opens_what_the_service_sealed(self) -> None:
-        entry = self.seed.seal_backup_password(REBUILD_PASSWORD, SEAL_TOKEN)
-        self.assertEqual(set(entry), {"kdf", "sealed", "tag"})
-        self.assertEqual(entry["kdf"], "hmac-sha256-ctr-v1")
-        self.assertNotIn(REBUILD_PASSWORD, json.dumps(entry))
-        self.assertEqual(self.firstboot.unseal_rebuild(entry, SEAL_TOKEN), REBUILD_PASSWORD)
-        self.assertEqual(self.seed.unseal_backup_password(entry, SEAL_TOKEN), REBUILD_PASSWORD)
-
-    def test_another_token_does_not_open_it(self) -> None:
-        entry = self.seed.seal_backup_password(REBUILD_PASSWORD, SEAL_TOKEN)
-        with self.assertRaisesRegex(self.firstboot.Refusal, "does not open"):
-            self.firstboot.unseal_rebuild(entry, "b2" * 32)
-        with self.assertRaisesRegex(ValueError, "does not open"):
-            self.seed.unseal_backup_password(entry, "b2" * 32)
-
-    def test_one_flipped_byte_fails_the_tag(self) -> None:
-        entry = self.seed.seal_backup_password(REBUILD_PASSWORD, SEAL_TOKEN)
-        first = "0" if entry["sealed"][0] != "0" else "1"
-        tampered = dict(entry, sealed=first + entry["sealed"][1:])
-        with self.assertRaisesRegex(self.firstboot.Refusal, "does not open"):
-            self.firstboot.unseal_rebuild(tampered, SEAL_TOKEN)
-        with self.assertRaisesRegex(ValueError, "does not open"):
-            self.seed.unseal_backup_password(tampered, SEAL_TOKEN)
-
-    def test_a_malformed_entry_is_refused_before_any_crypto(self) -> None:
-        entry = self.seed.seal_backup_password(REBUILD_PASSWORD, SEAL_TOKEN)
-        for broken, reason in (
-            (dict(entry, kdf="aes-256-gcm"), "kdf"),
-            (dict(entry, sealed=entry["sealed"][:-1]), "sealed"),
-            (dict(entry, sealed=entry["sealed"] + "zz"), "hex|sealed"),
-            (dict(entry, tag=entry["tag"][:16]), "tag"),
-        ):
-            with self.assertRaisesRegex(self.firstboot.Refusal, reason):
-                self.firstboot.unseal_rebuild(broken, SEAL_TOKEN)
-
-    def test_the_rebuilds_file_refuses_a_plaintext_password_by_name(self) -> None:
-        entry = self.seed.seal_backup_password(REBUILD_PASSWORD, SEAL_TOKEN)
-        entry["token_hash"] = hashlib.sha256(SEAL_TOKEN.encode()).hexdigest()
-        entry["backup_password"] = REBUILD_PASSWORD
-        with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "seed-rebuilds.json")
-            with open(path, "w", encoding="utf-8") as handle:
-                json.dump({"odl-bench": entry}, handle)
-            os.chmod(path, 0o600)
-            with self.assertRaisesRegex(self.seed.ConfigError, "plaintext backup_password"):
-                self.seed.load_rebuilds(path)
-            with self.assertRaisesRegex(self.seed.ConfigError, "plaintext backup_password"):
-                self.seed.set_rebuild(path, "odl-bench", entry)
-
-    def test_a_stale_entry_does_not_travel_with_a_new_token(self) -> None:
-        entry = self.seed.seal_backup_password(REBUILD_PASSWORD, SEAL_TOKEN)
-        entry["token_hash"] = hashlib.sha256(SEAL_TOKEN.encode()).hexdigest()
-        rebuilds = {"odl-bench": entry}
-        self.assertIsNone(self.seed.rebuild_for(rebuilds, "odl-bench", "c3" * 32))
-        self.assertIsNone(self.seed.rebuild_for({}, "odl-bench",
-                                               hashlib.sha256(SEAL_TOKEN.encode()).hexdigest()))
-        served = self.seed.rebuild_for(
-            rebuilds, "odl-bench", hashlib.sha256(SEAL_TOKEN.encode()).hexdigest())
-        self.assertEqual(set(served), {"kdf", "sealed", "tag"})
-        self.assertEqual(self.firstboot.unseal_rebuild(served, SEAL_TOKEN), REBUILD_PASSWORD)
-
-    def test_set_rebuild_writes_ciphertext_and_removes_it(self) -> None:
-        entry = self.seed.seal_backup_password(REBUILD_PASSWORD, SEAL_TOKEN)
-        entry["token_hash"] = hashlib.sha256(SEAL_TOKEN.encode()).hexdigest()
-        with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "seed-rebuilds.json")
-            self.seed.set_rebuild(path, "odl-bench", entry)
-            text = Path(path).read_text(encoding="utf-8")
-            self.assertNotIn(REBUILD_PASSWORD, text)
-            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
-            self.assertEqual(self.seed.load_rebuilds(path), {"odl-bench": entry})
-            # A second run is byte-identical: the write is idempotent.
-            self.seed.set_rebuild(path, "odl-bench", entry)
-            self.assertEqual(Path(path).read_text(encoding="utf-8"), text)
-            self.seed.set_rebuild(path, "odl-bench", None)
-            self.assertEqual(self.seed.load_rebuilds(path), {})
-            self.assertEqual(Path(path).read_text(encoding="utf-8").strip(), "{}")
-
-
 class RecordedProvision:
     """A recorded provider transport that checks the ledger at the first poll.
 
@@ -1393,8 +1263,7 @@ def _tenant_files(directory: str, slug: str) -> tuple[str, str]:
     return key_file, pin
 
 
-def _odilectl_config(directory: str, slug: str, db: str,
-                     seed_rebuilds: str | None = None) -> str:
+def _odilectl_config(directory: str, slug: str, db: str) -> str:
     """A 0600 odilectl config whose state and seed ledgers are one file."""
     path = os.path.join(directory, slug + "-odilectl.yaml")
     lines = [
@@ -1404,13 +1273,198 @@ def _odilectl_config(directory: str, slug: str, db: str,
         "default_days: 31",
         "state_db: " + db,
         "seed_db: " + db,
+        # ODL-924: the pairing's four paths, under this test's directory.
+        "hetzner_box_id: 709870",
+        "hetzner_dir: " + os.path.join(directory, "hetzner"),
+        "hetzner_keys: " + os.path.join(directory, "keys"),
+        "seed_backup_pairs: " + os.path.join(directory, "seed-backup-pairs.json"),
     ]
-    if seed_rebuilds is not None:
-        lines.append("seed_rebuilds: " + seed_rebuilds)
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     os.chmod(path, 0o600)
     return path
+
+
+class BackupPairs(unittest.TestCase):
+    """ODL-924: one shape for the per-tenant pair the seed service reads.
+
+    The file at `/var/lib/odile/seed-backup-pairs.json` carries both private
+    halves, so every rule here is one the guest's first boot depends on. The
+    validator is the service's own, run on the way in and on the way out.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        # ODL-360-FU1: `build_seed` takes its identity from the environment
+        # when the caller passes none, so this class mints its own throwaway
+        # chain — a seed key, a release key and the certificate over the seed
+        # public half — as SeedService and ProvisionBinding do. Before this,
+        # the test read /root/.odile/seed-signing.pem, a host path only HQ
+        # has, and CI passed only because the workflow minted one for it.
+        cls.tmp = tempfile.TemporaryDirectory()
+        directory = cls.tmp.name
+        cls.key = os.path.join(directory, "seed-signing.pem")
+        cls.cert = os.path.join(directory, "seed-key.crt")
+        keygen = subprocess.run(
+            [sys.executable, SEED, "keygen"],
+            env=dict(os.environ, ODILE_SEED_SIGNING_KEY=cls.key),
+            capture_output=True, text=True, timeout=30)
+        if keygen.returncode != 0:
+            raise RuntimeError(keygen.stderr)
+        os.chmod(cls.key, 0o600)
+        _release_key, cls.release_pub, cls.cert = seed_certificate(directory, cls.key)
+        cls.env = mock.patch.dict(os.environ, {
+            "ODILE_SEED_SIGNING_KEY": cls.key,
+            "ODILE_SEED_CERT": cls.cert,
+            "ODILE_SEED_RELEASE_PUBKEY": cls.release_pub,
+        })
+        cls.env.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.env.stop()
+        cls.tmp.cleanup()
+
+    def setUp(self) -> None:
+        self.seed = load_seed_module()
+        self.slug = "odl-7f3a2c"
+        self.entry = {
+            "box_id": 709870,
+            "box_server": "u728180.your-storagebox.de",
+            "subaccount_id": 392550,
+            "subaccount_username": "u728180-sub1",
+            "subaccount_home": "tenants/%s" % self.slug,
+            "readonly_subaccount_id": 392556,
+            "readonly_subaccount_username": "u728180-sub2",
+            "readonly_subaccount_home": "tenants/%s/data" % self.slug,
+            "repo_url": "sftp:u728180-sub1@u728180-sub1.your-storagebox.de:data/restic",
+            "readonly_repo_url": "sftp:u728180-sub2@u728180-sub2.your-storagebox.de:restic",
+            "ssh_port": 22,
+            "known_hosts": ("u728180-sub1.your-storagebox.de ssh-ed25519 "
+                            "AAAAC3NzaC1lZDI1NTE5AAAAIFixtureHostKey\n"
+                            "u728180-sub2.your-storagebox.de ssh-ed25519 "
+                            "AAAAC3NzaC1lZDI1NTE5AAAAIFixtureHostKey"),
+            "ssh_private_key": box_fixture.PRIVATE_KEY,
+            "readonly_ssh_private_key": box_fixture.PRIVATE_KEY,
+            "previous_instance": "",
+            "provisioned_at": "2026-11-25T00:00:00Z",
+        }
+
+    def test_the_entry_round_trips_at_0600_and_a_rerun_is_byte_identical(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "seed-backup-pairs.json")
+            self.seed.set_backup_pair(path, self.slug, self.entry)
+            text = Path(path).read_text(encoding="utf-8")
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+            self.assertEqual(self.seed.load_backup_pairs(path), {self.slug: self.entry})
+            self.seed.set_backup_pair(path, self.slug, self.entry)
+            self.assertEqual(Path(path).read_text(encoding="utf-8"), text)
+            self.seed.set_backup_pair(path, self.slug, None)
+            self.assertEqual(self.seed.load_backup_pairs(path), {})
+
+    def test_the_optional_backup_snapshot_travels_but_is_not_required(self) -> None:
+        """ADR-005 §5.4: the T-0 restic id is optional, string-typed, full-length."""
+        # Absent (an older pair) and "" (`latest`) both validate.
+        self.seed.validate_backup_pair(self.entry, "fixture")
+        self.seed.validate_backup_pair(dict(self.entry, backup_snapshot=""), "fixture")
+        snapshot = "d4" * 32
+        accepted = self.seed.validate_backup_pair(
+            dict(self.entry, backup_snapshot=snapshot), "fixture")
+        self.assertEqual(accepted["backup_snapshot"], snapshot)
+        # Optional means optional: a pair written before the window existed
+        # must not be refused for the missing key.
+        self.assertNotIn("backup_snapshot", self.seed.BACKUP_PAIR_KEYS)
+        for broken, reason in ((1234, "must be a string"),
+                               ("not-hex", "restic snapshot id"),
+                               ("d4" * 16, "restic snapshot id")):
+            with self.assertRaisesRegex(self.seed.ConfigError, reason):
+                self.seed.validate_backup_pair(
+                    dict(self.entry, backup_snapshot=broken), "fixture")
+
+    def test_a_plaintext_subaccount_password_is_refused_by_name(self) -> None:
+        for plaintext in ("password", "passphrase"):
+            with self.assertRaisesRegex(self.seed.ConfigError, "plaintext %s" % plaintext):
+                self.seed.validate_backup_pair(dict(self.entry, **{plaintext: "hunter2"}),
+                                               "fixture")
+
+    def test_the_two_homes_must_nest_and_never_be_the_same_home(self) -> None:
+        with self.assertRaisesRegex(self.seed.ConfigError, "one home"):
+            self.seed.validate_backup_pair(
+                dict(self.entry, readonly_subaccount_home=self.entry["subaccount_home"]),
+                "fixture")
+        with self.assertRaisesRegex(self.seed.ConfigError, "not a subdirectory"):
+            self.seed.validate_backup_pair(
+                dict(self.entry, readonly_subaccount_home="tenants/another/data"), "fixture")
+
+    def test_the_url_has_no_port_and_the_login_is_the_providers(self) -> None:
+        with self.assertRaisesRegex(self.seed.ConfigError, "port in the URL"):
+            self.seed.validate_backup_pair(
+                dict(self.entry, repo_url="sftp:u728180-sub1@u728180-sub1"
+                                          ".your-storagebox.de:22/data/restic"), "fixture")
+        with self.assertRaisesRegex(self.seed.ConfigError, "provider login"):
+            self.seed.validate_backup_pair(
+                dict(self.entry, subaccount_username=self.slug), "fixture")
+
+    def test_the_keys_and_the_pinned_host_lines_are_checked(self) -> None:
+        rw_host = "u728180-sub1.your-storagebox.de"
+        ro_host = "u728180-sub2.your-storagebox.de"
+        rw_line = self.entry["known_hosts"].splitlines()[0]
+        ro_line = self.entry["known_hosts"].splitlines()[1]
+        for broken, reason in (
+            (dict(self.entry, ssh_private_key="not-a-key"), "not a private key"),
+            (dict(self.entry, readonly_ssh_private_key=""), "not a private key"),
+            (dict(self.entry, known_hosts=rw_line + "\nnot a host key line"),
+             "not a pinned host key"),
+            # The read-only URL's hostname, unpinned: the guest's strict check
+            # fails on the restore path (review 1, must 3).
+            (dict(self.entry, known_hosts=rw_line),
+             "no pinned line for %s" % ro_host),
+            (dict(self.entry, ssh_port=2222), "ssh_port must be 22"),
+            (dict(self.entry, subaccount_id=self.entry["readonly_subaccount_id"]),
+             "one sub-account twice"),
+        ):
+            with self.assertRaisesRegex(self.seed.ConfigError, reason):
+                self.seed.validate_backup_pair(broken, "fixture")
+        # One line per hostname is the shape; the second line is not an error,
+        # and the order does not matter.
+        self.seed.validate_backup_pair(
+            dict(self.entry, known_hosts=ro_line + "\n" + rw_line), "fixture")
+
+    def test_build_seed_carries_the_pair_and_overrides_the_config_template(self) -> None:
+        seed = self.seed.build_seed({"slug": self.slug}, "srv-fixture", CONFIG,
+                                    backup_pair=self.entry)
+        # ODL-360-FU1: the identity is this class's own throwaway pair, so no
+        # host seed key is involved and a runner needs no fixture.
+        self.assertEqual(seed["signing_key"],
+                         self.seed.public_key_bytes(self.key).decode("ascii"))
+        self.assertEqual(seed["backup_repo_url"], self.entry["repo_url"])
+        self.assertEqual(seed["backup"]["repo_url"], self.entry["repo_url"])
+        self.assertEqual(seed["backup"]["subaccount_id"], 392550)
+        self.assertEqual(seed["backup"]["subaccount_username"], "u728180-sub1")
+        self.assertEqual(seed["backup"]["ssh_port"], 22)
+        self.assertIn("PRIVATE KEY", seed["backup"]["ssh_private_key"])
+        self.assertEqual(seed["backup"]["previous_instance"], "")
+        # ADR-005 §5.4: the pair's optional T-0 snapshot id rides the seed
+        # block; absent or empty means `latest` and the installer's fallback.
+        self.assertEqual(seed["backup"]["backup_snapshot"], "")
+        with_snapshot = self.seed.build_seed(
+            {"slug": self.slug}, "srv-fixture", CONFIG,
+            backup_pair=dict(self.entry, backup_snapshot="d4" * 32))
+        self.assertEqual(with_snapshot["backup"]["backup_snapshot"], "d4" * 32)
+        # ODL-937: the retired seal is gone — build_seed has no `rebuild` key.
+        self.assertNotIn("rebuild", seed)
+        self.assertNotIn("rebuild", with_snapshot)
+        # A row's own marker wins over the pair's (a rebuild).
+        rebuilt = self.seed.build_seed({"slug": self.slug}, "srv-fixture", CONFIG,
+                                       backup_pair=self.entry,
+                                       previous_instance="srv-old-0001")
+        self.assertEqual(rebuilt["backup"]["previous_instance"], "srv-old-0001")
+        # Without a pair the config's template is what the bench and a manual
+        # seed still get, and no `backup` block appears.
+        plain = self.seed.build_seed({"slug": self.slug}, "srv-fixture", CONFIG)
+        self.assertNotIn("backup", plain)
+        self.assertEqual(plain["backup_repo_url"],
+                         CONFIG["backup_repo_url"].replace("{slug}", self.slug))
 
 
 class ProvisionBinding(unittest.TestCase):
@@ -1424,12 +1478,12 @@ class ProvisionBinding(unittest.TestCase):
         cls.key = os.path.join(d, "seed-signing.pem")
         cls.pub = cls.key + ".pub"
         cls.seed_config = os.path.join(d, "seed-config.json")
-        cls.seed_rebuilds = os.path.join(d, "seed-rebuilds.json")
+        cls.backup_pairs = os.path.join(d, "seed-backup-pairs.json")
         cls.env = dict(
             os.environ,
             ODILE_DB=cls.db,
             ODILE_SEED_CONFIG=cls.seed_config,
-            ODILE_SEED_REBUILDS=cls.seed_rebuilds,
+            ODILE_SEED_BACKUP_PAIRS=cls.backup_pairs,
             ODILE_SEED_SIGNING_KEY=cls.key,
             ODILE_SEED_CERT=os.path.join(d, "seed-key.crt"),
             ODILE_SEED_RELEASE_PUBKEY=os.path.join(d, "release-signing.pem.pub"),
@@ -1472,8 +1526,15 @@ class ProvisionBinding(unittest.TestCase):
         self.slug = "odl-%06x" % type(self)._counter
         self.server_id = "%08x" % (0x31A60000 + type(self)._counter)
         self.key_file, self.pin = _tenant_files(self.tmp.name, self.slug)
-        self.config = _odilectl_config(self.tmp.name, self.slug, self.db,
-                                       self.seed_rebuilds)
+        self.config = _odilectl_config(self.tmp.name, self.slug, self.db)
+        # ODL-924: the box API, ssh-keygen, the host-key scan and the key
+        # install are seams; this class proves the wiring end to end without a
+        # socket or a command.
+        box_fixture.patchers(self)
+
+    def box(self) -> box_fixture.FakeBox:
+        """The fake box this test's store-of-record directory owns."""
+        return box_fixture.box_for(Path(self.tmp.name) / "hetzner")
 
     def add_tenant(self) -> None:
         con = sqlite3.connect(self.db)
@@ -1495,68 +1556,6 @@ class ProvisionBinding(unittest.TestCase):
             lambda _cfg: ServuryProvider("fixture-reseller-key", transport=transport),
         )
         return code, out, err, transport
-
-    def test_a_rebuild_seals_the_old_password_under_the_bound_token(self):
-        self.add_tenant()
-        recovery = os.path.join(self.tmp.name, self.slug + "-recovery.txt")
-        with open(recovery, "w", encoding="utf-8") as handle:
-            handle.write("Odile recovery file\n"
-                         "===================\n"
-                         "Tenant:              %s\n\n"
-                         "Backup password:     %s\n" % (self.slug, REBUILD_PASSWORD))
-        os.chmod(recovery, 0o600)
-        transport = RecordedProvision(self.db, self.slug, self.server_id)
-        code, out, err = run_odilectl(
-            ["provision", self.slug, "--key", self.key_file, "--pin", self.pin,
-             "--interval", "0", "--apply", "--json",
-             "--backup-password-file", recovery],
-            self.config,
-            lambda _cfg: ServuryProvider("fixture-reseller-key", transport=transport),
-        )
-        self.assertEqual(code, 0, err)
-        binding = json.loads(out)["seed"]
-        self.assertEqual(binding["rebuild"], "sealed")
-        text = Path(self.seed_rebuilds).read_text(encoding="utf-8")
-        self.assertNotIn(REBUILD_PASSWORD, text)
-        entry = json.loads(text)[self.slug]
-        self.assertEqual(os.stat(self.seed_rebuilds).st_mode & 0o777, 0o600)
-        self.assertEqual(entry["token_hash"], binding["token_hash"])
-        self.assertEqual(entry["token_hash"],
-                         hashlib.sha256(binding["token"].encode()).hexdigest())
-
-        # The real service hands the secret to the machine the token is bound
-        # to, and the guest's own code opens it.
-        status, seed = exchange(self.port, binding["token"], self.server_id)
-        self.assertEqual(status, 200, seed)
-        self.assertEqual(
-            load_firstboot_module().unseal_rebuild(seed["rebuild"], binding["token"]),
-            REBUILD_PASSWORD)
-
-        # A later provision without the file clears the entry: a token never
-        # carries the previous attempt's secret. The provider lists the machine
-        # the first run ordered, so this run records it rather than ordering a
-        # second one (a live row takes no new machine; see provision's guard).
-        code, out, err, _transport = self.provision(listed=True)
-        self.assertEqual(code, 0, err)
-        document = json.loads(Path(self.seed_rebuilds).read_text(encoding="utf-8"))
-        self.assertNotIn(self.slug, document)
-
-    def test_a_recovery_file_without_the_line_orders_nothing(self):
-        self.add_tenant()
-        bad = os.path.join(self.tmp.name, self.slug + "-not-a-recovery.txt")
-        with open(bad, "w", encoding="utf-8") as handle:
-            handle.write("this file is not the user's recovery file\n")
-        os.chmod(bad, 0o600)
-        transport = RecordedProvision(self.db, self.slug, self.server_id)
-        code, out, err = run_odilectl(
-            ["provision", self.slug, "--key", self.key_file, "--pin", self.pin,
-             "--apply", "--backup-password-file", bad],
-            self.config,
-            lambda _cfg: ServuryProvider("fixture-reseller-key", transport=transport),
-        )
-        self.assertNotEqual(code, 0)
-        self.assertIn("Backup password:", err)
-        self.assertEqual(transport.calls, [])
 
     def ledger(self) -> list[tuple]:
         con = sqlite3.connect(self.db)
@@ -1664,9 +1663,9 @@ class ProvisionBinding(unittest.TestCase):
     def test_the_claim_path_mints_after_activation_and_the_mail_never_shows_it(self):
         """The fallback: no create-time binding, so the claim worker mints.
 
-        B-once (ODL-925): the token is the machine's seed badge and the
-        rebuild-seal key; the ready email and the kit name the tokenless page
-        and never print it. The minted token still opens the seed exchange.
+        B-once (ODL-925): the token is the machine's seed badge; the ready email
+        and the kit name the tokenless page and never print it. The minted token
+        still opens the seed exchange.
         """
         con = claim_module.open_db(self.db)
         captured: dict[str, str] = {}
@@ -1685,6 +1684,15 @@ class ProvisionBinding(unittest.TestCase):
                 "release": PROVISION_RELEASE,
                 "default_plan_id": "113",
                 "default_days": "31",
+                # ODL-924 follow-up: the claim path mints the pair before the
+                # order, and this Config replaces the file's values wholesale —
+                # without these four the recorder would use the live host's
+                # store of record and seed handoff.
+                "hetzner_box_id": "709870",
+                "hetzner_dir": os.path.join(self.tmp.name, "hetzner"),
+                "hetzner_keys": os.path.join(self.tmp.name, "keys"),
+                "seed_backup_pairs": os.path.join(self.tmp.name,
+                                                  "seed-backup-pairs.json"),
             })
 
             def recording_rotate(*args, **kwargs):
@@ -1697,6 +1705,12 @@ class ProvisionBinding(unittest.TestCase):
                 con, self.slug, provider=FixtureProvider(), config=config,
                 dns_client=FakeDNS(), outbox=claim_module.ReadyOutbox(outbox),
                 now=int(time.time()), interval=0.0,
+                # ODL-947: the mail is queued when the machine answers at its
+                # own name; this test is about the token, so the machine
+                # answers on the first run.
+                guest_probe=lambda domain, slug: SimpleNamespace(
+                    measurement="c0" * 48, release=PROVISION_RELEASE,
+                    verify_bytes=50000, checked_at="2026-11-24T08:49:07Z"),
             )
         finally:
             claim_module._SEED.rotate = original_rotate
@@ -1770,6 +1784,303 @@ class ProvisionBinding(unittest.TestCase):
         finally:
             con.close()
 
+    # ------------------------------------------------- the pair (ODL-924)
+
+    def store_path(self) -> Path:
+        return Path(self.tmp.name) / "hetzner" / ("odile-%s.env" % self.slug)
+
+    def pairs_path(self) -> Path:
+        return Path(self.tmp.name) / "seed-backup-pairs.json"
+
+    def test_a_provision_mints_the_pair_in_the_measured_order(self):
+        """Create, update settings, key install, readback, then readonly: true."""
+        self.add_tenant()
+        code, out, err, _transport = self.provision()
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        backup = payload["backup"]
+        self.assertEqual(backup["state"], "created")
+        # Two resets per account: one to make the password live for the key
+        # install, one to discard it.
+        self.assertEqual(backup["password_resets"], 4)
+        box = self.box()
+        # This class shares one fake box, so a sibling test's pair is also in
+        # the list: assert this slug's pair, in creation order.
+        pair = [account for account in box.accounts
+                if re.fullmatch(r"odile-%s-(rw|ro)" % re.escape(self.slug),
+                                account["name"])]
+        self.assertEqual([account["name"] for account in pair],
+                         ["odile-%s-rw" % self.slug, "odile-%s-ro" % self.slug])
+        rw, ro = pair
+        # The nested homes: never the same home (shared homes share keys).
+        self.assertEqual(rw["home_directory"], "tenants/%s" % self.slug)
+        self.assertEqual(ro["home_directory"], "tenants/%s/data" % self.slug)
+        self.assertFalse(rw["access_settings"]["readonly"])
+        self.assertTrue(ro["access_settings"]["readonly"])
+        # The lock came after both key installs, and a readback preceded it.
+        lock = next(index for index, (what, detail) in enumerate(box_fixture.EVENTS)
+                    if what.endswith("update_access_settings") and detail == "readonly=True")
+        installs = [index for index, (what, _detail) in enumerate(box_fixture.EVENTS)
+                    if what == "install"]
+        self.assertEqual(len(installs), 2)
+        self.assertLess(max(installs), lock)
+        readbacks = [index for index, (what, _detail) in enumerate(box_fixture.EVENTS)
+                     if re.match(r"^GET /storage_boxes/\d+/subaccounts/\d+$", what)]
+        self.assertTrue(readbacks and min(readbacks) < lock)
+        # The logins are the provider's, recorded from the API.
+        self.assertEqual(backup["subaccount_username"], rw["username"])
+        self.assertRegex(rw["username"], r"^u728180-sub\d+$")
+        self.assertEqual(backup["readonly_subaccount_username"], ro["username"])
+        # The store of record: 0600, both private halves, no password.
+        env = self.store_path()
+        self.assertEqual(os.stat(env).st_mode & 0o777, 0o600)
+        text = env.read_text(encoding="utf-8")
+        self.assertIn("BACKUP_RW_PRIVATE_KEY=", text)
+        self.assertIn("BACKUP_RO_PRIVATE_KEY=", text)
+        self.assertIn("BACKUP_REPOSITORY=sftp:%s@%s:data/restic"
+                      % (rw["username"], rw["server"]), text)
+        for password in box.passwords:
+            self.assertNotIn(password, text)
+        # The seed handoff: 0600, one entry, the no-port URL, both keys.
+        pairs = json.loads(self.pairs_path().read_text(encoding="utf-8"))
+        entry = pairs[self.slug]
+        self.assertEqual(os.stat(self.pairs_path()).st_mode & 0o777, 0o600)
+        self.assertEqual(entry["subaccount_id"], rw["id"])
+        self.assertEqual(entry["readonly_subaccount_id"], ro["id"])
+        self.assertEqual(entry["repo_url"],
+                         "sftp:%s@%s:data/restic" % (rw["username"], rw["server"]))
+        self.assertNotIn(":22", entry["repo_url"])
+        self.assertIn("ssh_private_key", entry)
+        # The seed's pin opens every URL it carries: one line per hostname
+        # (review 1, must 3 — one line failed the read-only URL under strict
+        # checking).
+        pinned = entry["known_hosts"].splitlines()
+        self.assertEqual([line.split(" ")[0] for line in pinned],
+                         [rw["server"], ro["server"]])
+        self.assertEqual(entry["known_hosts"].count("\n"), 1)
+        # The row's cache names both ids and both logins.
+        con = sqlite3.connect(self.db)
+        try:
+            detail = json.loads(con.execute(
+                "SELECT detail FROM tenant_state WHERE slug = ?", (self.slug,)
+            ).fetchone()[0])
+        finally:
+            con.close()
+        for key in ("backup_box_id", "backup_subaccount_id",
+                    "backup_readonly_subaccount_id", "backup_subaccount_username",
+                    "backup_readonly_subaccount_username", "previous_instance"):
+            self.assertIn(key, detail)
+        self.assertEqual(detail["backup_subaccount_id"], rw["id"])
+        self.assertEqual(detail["backup_readonly_subaccount_username"], ro["username"])
+        # The seed the guest gets carries the whole pair, and no password.
+        status, seed = exchange(self.port, payload["seed"]["token"], self.server_id)
+        self.assertEqual(status, 200, seed)
+        self.assertEqual(seed["backup_repo_url"], entry["repo_url"])
+        self.assertEqual(seed["backup"]["repo_url"], entry["repo_url"])
+        self.assertEqual(seed["backup"]["subaccount_username"], rw["username"])
+        self.assertEqual(seed["backup"]["known_hosts"], entry["known_hosts"])
+        self.assertTrue(seed["backup"]["ssh_private_key"].startswith("-----BEGIN"))
+        self.assertEqual(seed["backup"]["previous_instance"], "")
+        self.assertEqual(seed["backup"]["backup_snapshot"], "")
+        self.assertNotIn("rebuild", seed)
+        self.assertNotIn("password", json.dumps(seed).lower())
+
+    def test_the_existing_pair_is_adopted_and_a_second_run_prints_same(self):
+        self.add_tenant()
+        box = self.box()
+        rw, ro = box.add_pair(self.slug)
+        keys = Path(self.tmp.name) / "keys" / self.slug
+        keys.mkdir(parents=True, exist_ok=True)
+        (keys / ("odile-%s-rw" % self.slug)).write_text(box_fixture.PRIVATE_KEY,
+                                                         encoding="utf-8")
+        (keys / ("odile-%s-ro" % self.slug)).write_text(box_fixture.PRIVATE_KEY,
+                                                         encoding="utf-8")
+        (keys / "known_hosts").write_text(box_fixture.HOST_LINE + "\n", encoding="utf-8")
+        before = len(box.calls)
+
+        code, out, err, _transport = self.provision()
+        self.assertEqual(code, 0, err)
+        backup = json.loads(out)["backup"]
+        self.assertEqual(backup["state"], "adopted")
+        self.assertEqual(backup["subaccount_id"], rw["id"])
+        self.assertEqual(backup["readonly_subaccount_id"], ro["id"])
+        # An adopted pair pins both hostnames too (the drill's own file was
+        # kept; the seed must open both URLs it carries).
+        entry = json.loads(self.pairs_path().read_text(encoding="utf-8"))[self.slug]
+        self.assertEqual([line.split(" ")[0] for line in entry["known_hosts"].splitlines()],
+                         [rw["server"], ro["server"]])
+        self.assertEqual([call for call in box.calls[before:] if call[0] == "POST"], [],
+                         "an adopted pair is never re-created")
+
+        # The idempotent second run reads the pair back and prints `same`.
+        before = len(box.calls)
+        transport = RecordedProvision(self.db, self.slug, self.server_id, listed=True)
+        code, out, err = run_odilectl(
+            ["provision", self.slug, "--key", self.key_file, "--pin", self.pin,
+             "--interval", "0", "--apply"],
+            self.config,
+            lambda _cfg: ServuryProvider("fixture-reseller-key", transport=transport),
+        )
+        self.assertEqual(code, 0, err)
+        self.assertIn("same", out)
+        self.assertEqual([call for call in box.calls[before:] if call[0] == "POST"], [])
+
+    def test_a_reopen_records_the_dead_machine_in_the_row_the_seed_and_the_store(self):
+        """Review 1, must 1: a rebuilt machine's seed carries the dead id.
+
+        The slug is adopted, then the row goes `destroyed` (the machine is
+        gone). The second run takes the read-back path — the store exists and
+        the box's pair is intact — and must record the dead machine's id as
+        `previous_instance` in the row's `detail`, the seed entry and the store
+        of record: that field is what makes ODL-937's first visit a restore.
+        """
+        self.add_tenant()
+        box = self.box()
+        box.add_pair(self.slug)
+        keys = Path(self.tmp.name) / "keys" / self.slug
+        keys.mkdir(parents=True, exist_ok=True)
+        (keys / ("odile-%s-rw" % self.slug)).write_text(box_fixture.PRIVATE_KEY,
+                                                         encoding="utf-8")
+        (keys / ("odile-%s-ro" % self.slug)).write_text(box_fixture.PRIVATE_KEY,
+                                                         encoding="utf-8")
+        (keys / "known_hosts").write_text(box_fixture.HOST_LINE + "\n", encoding="utf-8")
+        code, out, err, _transport = self.provision()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["backup"]["state"], "adopted")
+
+        # The machine is gone. The slug reopens; the dead id is the marker.
+        con = sqlite3.connect(self.db)
+        try:
+            con.execute("UPDATE tenant_state SET state = 'destroyed', server_id = ?"
+                        " WHERE slug = ?", ("srv-old-0001", self.slug))
+            con.commit()
+        finally:
+            con.close()
+        code, out, err, _transport = self.provision()
+        self.assertEqual(code, 0, out + err)
+        backup = json.loads(out)["backup"]
+        self.assertEqual(backup["state"], "same")
+        self.assertEqual(backup["previous_instance"], "srv-old-0001")
+
+        con = sqlite3.connect(self.db)
+        try:
+            detail = json.loads(con.execute(
+                "SELECT detail FROM tenant_state WHERE slug = ?", (self.slug,)
+            ).fetchone()[0])
+        finally:
+            con.close()
+        self.assertEqual(detail["previous_instance"], "srv-old-0001")
+        entry = json.loads(self.pairs_path().read_text(encoding="utf-8"))[self.slug]
+        self.assertEqual(entry["previous_instance"], "srv-old-0001")
+        self.assertIn("BACKUP_PREVIOUS_INSTANCE=srv-old-0001",
+                      self.store_path().read_text(encoding="utf-8"))
+
+        # A third run with no dead machine keeps the recorded marker: the
+        # read-back is idempotent, not a reset. The provider lists the machine
+        # the reopen ordered, so this run records it rather than ordering again.
+        code, out, err, _transport = self.provision(listed=True)
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(json.loads(out)["backup"]["previous_instance"], "srv-old-0001")
+
+    def test_at_the_ceiling_a_recorded_slug_still_reads_back_as_same(self):
+        """Review 1, must 2: 50 pairs recorded, one of them this slug.
+
+        The 51st refusal counts pairs; a slug the store already records is not
+        an additional pair, so re-running it at the ceiling must print `same`
+        rather than be refused as number 51. Its own store directory, so the
+        fifty fillers never leak into another test's pairing.
+        """
+        directory = tempfile.mkdtemp(prefix="odl924-ceiling-")
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        self.add_tenant()
+        box = box_fixture.box_for(Path(directory) / "hetzner")
+        box.add_pair(self.slug)
+        keys = Path(directory) / "keys" / self.slug
+        keys.mkdir(parents=True, exist_ok=True)
+        (keys / ("odile-%s-rw" % self.slug)).write_text(box_fixture.PRIVATE_KEY,
+                                                         encoding="utf-8")
+        (keys / ("odile-%s-ro" % self.slug)).write_text(box_fixture.PRIVATE_KEY,
+                                                         encoding="utf-8")
+        (keys / "known_hosts").write_text(box_fixture.HOST_LINE + "\n", encoding="utf-8")
+        config = _odilectl_config(directory, self.slug, self.db)
+
+        def run(slug: str, *, listed: bool) -> tuple[int, str, str]:
+            transport = RecordedProvision(self.db, slug, self.server_id, listed=listed)
+            return run_odilectl(
+                ["provision", slug, "--key", self.key_file, "--pin", self.pin,
+                 "--interval", "0", "--apply"],
+                config,
+                lambda _cfg: ServuryProvider("fixture-reseller-key", transport=transport),
+            )
+
+        code, out, err = run(self.slug, listed=False)
+        self.assertEqual(code, 0, err)
+        self.assertIn("adopted", out)
+
+        store = Path(directory) / "hetzner"
+        for index in range(49):
+            (store / ("odile-odl-fill%04d.env" % index)).write_text(
+                "BACKUP_SLUG=filler\n", encoding="utf-8")
+        self.assertEqual(len(list(store.glob("odile-*.env"))), 50)
+
+        before = len(box.calls)
+        code, out, err = run(self.slug, listed=True)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("same", out)
+        self.assertEqual([call for call in box.calls[before:] if call[0] == "POST"], [],
+                         "the recorded slug re-reads, it never re-creates")
+
+        # A slug that is *not* one of the 50 is still refused, by name.
+        other = "odl-fresh51"
+        code, out, err = run(other, listed=False)
+        self.assertEqual(code, 4, out + err)
+        self.assertIn("51st", err)
+        self.assertIn(other, err)
+
+    def test_the_51st_pair_is_refused_by_name_before_any_provider_call(self):
+        directory = tempfile.mkdtemp(prefix="odl924-51st-")
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        store = Path(directory) / "hetzner"
+        store.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for index in range(50):
+            (store / ("odile-odl-%06x.env" % index)).write_text(
+                "BACKUP_SLUG=fixture\n", encoding="utf-8")
+        slug = "odl-51st01"
+        config = _odilectl_config(directory, slug, self.db)
+        transport = RecordedProvision(self.db, slug, self.server_id)
+        code, out, err = run_odilectl(
+            ["provision", slug, "--key", self.key_file, "--pin", self.pin,
+             "--interval", "0", "--apply"],
+            config,
+            lambda _cfg: ServuryProvider("fixture-reseller-key", transport=transport),
+        )
+        self.assertEqual(code, 4, out + err)
+        self.assertIn("51st", err)
+        self.assertIn(slug, err)
+        self.assertIn("100 sub-accounts", err)
+        box = box_fixture.box_for(Path(directory) / "hetzner")
+        self.assertEqual(box.calls, [], "the count is the store's; no API call was made")
+        self.assertEqual(transport.calls, [], "no machine was ordered")
+
+    def test_the_ro_home_must_nest_and_the_ro_key_must_be_locked(self):
+        self.add_tenant()
+        box = self.box()
+        rw, ro = box.add_pair(self.slug)
+        ro["home_directory"] = "tenants/%s" % self.slug
+        keys = Path(self.tmp.name) / "keys" / self.slug
+        keys.mkdir(parents=True, exist_ok=True)
+        (keys / ("odile-%s-rw" % self.slug)).write_text(box_fixture.PRIVATE_KEY,
+                                                         encoding="utf-8")
+        (keys / ("odile-%s-ro" % self.slug)).write_text(box_fixture.PRIVATE_KEY,
+                                                         encoding="utf-8")
+        (keys / "known_hosts").write_text(box_fixture.HOST_LINE + "\n", encoding="utf-8")
+        code, out, err, _transport = self.provision()
+        self.assertEqual(code, 4, out + err)
+        self.assertIn("data", out + err)
+        self.assertIn("never the same home", out + err)
+        self.assertFalse(self.store_path().exists(),
+                         "a refused pair writes no store of record")
+
 
 def transcript() -> None:
     """Print the ODL-455 evidence from a disposable database and service.
@@ -1782,6 +2093,13 @@ def transcript() -> None:
         /usr/bin/python3 tests/test_seed.py --transcript
     """
     directory = tempfile.mkdtemp(prefix="odile-455-")
+    # The Box API, ssh-keygen, the host-key scan and install-ssh-key are
+    # seams, and §4's claim now mints the tenant's pair (ODL-924 follow-up):
+    # start the fake box for the whole run, so neither §1's provision nor §4's
+    # claim can dial the live API or create a real sub-account. The temp
+    # config's hetzner_* keys keep the store of record and the seed handoff in
+    # `directory` as well.
+    box_patchers = box_fixture.start_patchers()
     proc = None
     try:
         db = os.path.join(directory, "waitlist.db")
@@ -1898,6 +2216,14 @@ def transcript() -> None:
             "state_db": db, "seed_db": db, "outbox": outbox,
             "release": PROVISION_RELEASE, "default_plan_id": "113",
             "default_days": "31",
+            # ODL-924 follow-up: the claim path mints the pair before the
+            # order, and this Config replaces the file's values wholesale, so
+            # the four paths must be named here or the recorder writes the
+            # live host's store and seed handoff.
+            "hetzner_box_id": "709870",
+            "hetzner_dir": os.path.join(directory, "hetzner"),
+            "hetzner_keys": os.path.join(directory, "keys"),
+            "seed_backup_pairs": os.path.join(directory, "seed-backup-pairs.json"),
         })
         captured = {}
         original_rotate = claim_module._SEED.rotate
@@ -1942,6 +2268,8 @@ def transcript() -> None:
         print("$ make check                                       # output in the handoff")
         con.close()
     finally:
+        for patcher in box_patchers:
+            patcher.stop()
         if proc is not None:
             proc.terminate()
             try:

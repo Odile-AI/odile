@@ -177,7 +177,10 @@ if [ "$DRY" -eq 1 ]; then
   echo "would install, enable and probe the seed service and its /seed route:"
   /usr/bin/python3 deploy/seed/deploy_seed.py --dry-run --previous-seed-sha "$PREV_SEED"
   echo "would install odile-claim.service and odile-claim.timer"
+  echo "would create /root/.odile/hetzner and /root/.odile/keys (0700 root) for the worker"
   echo "would enable and start odile-claim.timer"
+  echo "would install odile-keys-usage.service and odile-keys-usage.timer"
+  echo "would enable and start the provider credit read (odile-keys-usage.timer, every five minutes)"
   echo "would install, enable and run odile-roadmap.service and odile-roadmap.timer"
   echo "(every fifteen minutes; the page is written to /var/lib/odile/roadmap.html)"
   echo "would record the checkout's short sha at /var/lib/odile/roadmap-source"
@@ -218,6 +221,21 @@ install -m 644 deploy/claim-worker/odile-claim.service \
   /etc/systemd/system/odile-claim.service
 install -m 644 deploy/claim-worker/odile-claim.timer \
   /etc/systemd/system/odile-claim.timer
+# The console's provider credit read (ODL-963). Root, because the read needs
+# the rotating management credential; its snapshot at /var/lib/odile is 0644
+# for the web service. No path needs creating: /var/lib/odile is the web
+# service's and /root/.odile exists before any config lives there.
+install -m 644 deploy/keys-usage/odile-keys-usage.service \
+  /etc/systemd/system/odile-keys-usage.service
+install -m 644 deploy/keys-usage/odile-keys-usage.timer \
+  /etc/systemd/system/odile-keys-usage.timer
+# The claim path mints the tenant's backup pair (ODL-924) and writes the store
+# of record (/root/.odile/hetzner/odile-<slug>.env) and the pair's keys
+# (/root/.odile/keys/<slug>/). The unit's ReadWritePaths names both trees; a
+# ReadWritePaths= path that does not exist is a 226/NAMESPACE start failure, so
+# create them before the timer can run the worker. /var/lib/odile is the web
+# service's and already exists.
+install -d -o root -g root -m 0700 /root/.odile/hetzner /root/.odile/keys
 install -m 644 deploy/roadmap/odile-roadmap.service \
   /etc/systemd/system/odile-roadmap.service
 install -m 644 deploy/roadmap/odile-roadmap.timer \
@@ -241,6 +259,11 @@ systemctl start odile-attest-refresh.service
 systemctl enable --now odile-claim.timer
 systemctl start odile-claim.service
 
+# The provider credit read (ODL-963). The timer is what keeps the console's
+# snapshot fresh; one run now proves the credential, the join and the write.
+systemctl enable --now odile-keys-usage.timer
+systemctl start odile-keys-usage.service
+
 # The roadmap page (ODL-490). /opt/odile carries no .git — the rsync excludes
 # it — so the footer's source sha is recorded here, from the checkout this
 # deploy ran from, and the generator reads it. The page is generated state:
@@ -253,6 +276,7 @@ sleep 1
 systemctl is-active odile
 systemctl is-active odile-attest-refresh.timer
 systemctl is-active odile-claim.timer
+systemctl is-active odile-keys-usage.timer
 systemctl is-active odile-roadmap.timer
 curl -s -o /dev/null -w "page %{http_code}\n" https://odile.fyi/
 curl -s -o /dev/null -w "verify %{http_code}\n" https://odile.fyi/verify
