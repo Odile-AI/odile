@@ -558,8 +558,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--hold", default=None, help="override the hold marker path")
     parser.add_argument("--unit", default=None, help="override the user unit name")
     parser.add_argument("--dry-run", action="store_true", help="observe and print; start/send/write nothing")
+    parser.add_argument("--scan", action="store_true",
+                        help="print the strict argv-adjacent `gateway run` scan as JSON and exit")
     parser.add_argument("--status", action="store_true", help="print the state file and exit")
     args = parser.parse_args(argv)
+
+    if args.scan:
+        found = scan_gateway_processes()
+        print(json.dumps([{"pid": process.pid, "argv": " ".join(process.argv)}
+                          for process in found], indent=1))
+        return 0
 
     try:
         config = load_config(Path(args.config) if args.config else None)
