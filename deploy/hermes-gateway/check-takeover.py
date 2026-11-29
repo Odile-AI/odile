@@ -49,6 +49,9 @@ PATCH_PATHS = frozenset({
     "gateway/run_shutdown.py",
     "gateway/session_managed_worker.py",
     "gateway/session_kanban.py",
+    # Added with 0003 (ADR-008 §3.5, resume_after_restart): the cron funnel every failed fire
+    # reaches is the only file the re-fire artifact may touch.
+    "cron/jobs.py",
 })
 
 DEFAULT_CHECKOUT = "/root/.hermes/hermes-agent"
