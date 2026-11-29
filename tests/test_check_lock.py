@@ -815,6 +815,8 @@ class GateScratchTest(unittest.TestCase):
                          "a sub-make replaced the enclosing run's scratch with the bare root")
         self.assertEqual(run(None, f"TMPDIR={run_scratch}"), str(run_scratch),
                          "a command-line TMPDIR no longer wins over the Makefile")
+
+
 class StoppedWhileQueuedTest(unittest.TestCase):
     """A waiter killed while it queues says so, frees its ticket and exits.
 
