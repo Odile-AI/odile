@@ -353,7 +353,9 @@ upgrade), and `ProtectHome=read-only` made that open raise
 `inaccessible` — for every host, for ever. With an owner present the probe is
 never consulted (`processes` decides first), so no hermetic test had exercised
 it. The page worked (an `ambiguous` tick stops the ping), which is why the loss
-was visible at all; the repair did not.
+was visible at all; the repair did not. The check's own flips name it: down at
+15:35:00Z, five minutes after the last owner died, and up at 15:46:03Z when the
+driver's cleanup brought the unit back — no ping in between.
 
 Three changes, all in this card:
 
