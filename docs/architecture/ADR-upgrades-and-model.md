@@ -1,9 +1,13 @@
 # ADR-005 — Upgrade inventory and the default-model switch
 
-**Status:** Proposed, with the trigger for rows 1–5 confirmed by Savio on 24
+**Status:** Proposed. The trigger for rows 1–5 is confirmed by Savio on 24
 November 2026 (`t_ce72ed5b`): a rebuild is a prompted, clicked, windowed event,
-and §5.3–§5.4 are its flow. The inventory (§3) and the app-layer timer default
-still wait on A4's exit criterion 2. Savio's 27 November 2026 rulings
+and §5.3–§5.4 are its flow. §3's fifteen-row inventory is confirmed as written
+by Savio on 29 November 2026 (`t_0b3e1cc2`), on his condition that the five
+rebuild-and-restore rows ship with the seamless flow agreed on 24 November —
+prompt, backup, rebuild, automatic restore, minimal input — and ODL-951,
+ODL-954, ODL-956 and ODL-957 are judged against it. The app-layer timer default
+still waits on A4's exit criterion 2. Savio's 27 November 2026 rulings
 (`t_7f88e278`): the heartbeat's one new fact and its one-sentence privacy row
 are approved (the row lands as ODL-955, `t_62dd6f8a`), and the booking email is
 a notification only — no consent, no reject, no reply-to-decline; booking,
