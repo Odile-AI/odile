@@ -23,7 +23,9 @@ organised around the cases a second supervisor would get wrong.
   * the process scan counts argv-adjacent `gateway run` tokens, not a shell
     that greps for the string;
   * the tracked unit and timer carry the contract (system unit, root's bus,
-    hardening, every-minute cadence).
+    hardening, every-minute cadence), including the sandbox facts the probe
+    needs: write access to the lock the CLI opens `r+`, and the `--self-check`
+    canary that fails the tick (and so pages) when that lock is not writable.
 
     /usr/bin/python3 -m unittest tests.test_gateway_deadman -v
 """
@@ -38,6 +40,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 DEPLOY = ROOT / "deploy" / "hermes-gateway"
@@ -383,6 +386,13 @@ class UnitArtifactTest(unittest.TestCase):
         self.assertIn("NoNewPrivileges=yes", lines)
         self.assertIn("StateDirectory=odile-gateway-deadman", lines)
         self.assertIn("ExecStart=/usr/bin/python3 /opt/odile-gateway-deadman/gateway-deadman.py", lines)
+        # The third signal opens `gateway.lock` r+ (flock probe + 0644→0600
+        # upgrade); a read-only home makes discovery answer `inaccessible` for
+        # ever, and the dead-man then never starts anything. Measured in drill 1.
+        self.assertIn("ReadWritePaths=/root/.hermes /root/.local/state/hermes", lines)
+        # The canary: a probe that cannot answer fails the tick (no ping → page).
+        self.assertIn("ExecStartPre=/usr/bin/python3 /opt/odile-gateway-deadman/gateway-deadman.py --self-check",
+                      lines)
         # A system unit must not try to order after a user unit of the same name.
         self.assertFalse([line for line in lines if line == "After=hermes-gateway.service"])
 
@@ -401,6 +411,73 @@ class UnitArtifactTest(unittest.TestCase):
         self.assertEqual(2, config["confirmations"])
         self.assertEqual(300, config["retry_interval_s"])
         self.assertEqual(3, config["max_attempts"])
+
+
+class SandboxTest(unittest.TestCase):
+    """The probe runs inside the unit's filesystem view, not the operator's shell.
+
+    Drill 1 (2026-11-29) failed here: as root in a normal shell the probe works,
+    but the unit mounts `/root` read-only, `_is_gateway_runtime_lock_active_strict`
+    opens `gateway.lock` `r+`, the open raised EROFS, discovery answered
+    `inaccessible`, and sixteen zero-owner ticks never started the unit.
+    """
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.home = Path(self.temp.name)
+        self.config = deadman.load_config(None)
+        self.config["hermes_home"] = str(self.home)
+
+    def test_a_fresh_home_passes(self):
+        code, message = deadman.self_check(self.config)
+        self.assertEqual(0, code, message)
+        self.assertIn("fresh home", message)
+
+    def test_a_writable_lock_passes(self):
+        lock = self.home / "gateway.lock"
+        lock.write_text("", encoding="utf-8")
+        lock.chmod(0o600)
+        code, message = deadman.self_check(self.config)
+        self.assertEqual(0, code, message)
+        self.assertIn("writable", message)
+        self.assertIn("0600", message)
+
+    def test_a_lock_the_sandbox_cannot_open_fails_the_tick(self):
+        lock = self.home / "gateway.lock"
+        lock.write_text("", encoding="utf-8")
+        lock.chmod(0o600)
+        code, message = deadman.self_check(self.config, access_fn=lambda _path, _mode: False)
+        self.assertEqual(1, code)
+        self.assertIn("ReadWritePaths=", message)
+        self.assertIn("0600", message)
+
+    def test_the_tick_line_names_the_lock_when_the_probe_is_not_an_owner(self):
+        state = dict(deadman.STATE_DEFAULTS)
+        state["last_tick_at"] = "2026-11-29T15:31:00Z"
+        state["last_classification"] = "ambiguous"
+        line = deadman.describe(stopped_unreachable(), state, self.config, None)
+        self.assertIn("probe=inaccessible", line)
+        self.assertIn("lock=none", line)
+
+        (self.home / "gateway.lock").write_text("", encoding="utf-8")
+        (self.home / "gateway.lock").chmod(0o600)
+        line = deadman.describe(stopped_unreachable(), state, self.config, None)
+        self.assertIn("lock=0600/rw", line)
+
+    def test_the_probe_report_names_all_three_signals_and_the_lock(self):
+        self.config["state_file"] = str(self.home / "state.json")
+        stream = io.StringIO()
+        with mock.patch.object(deadman, "observe", lambda _config: stopped_unreachable()):
+            self.assertEqual(0, deadman.probe_report(self.config, stream=stream))
+        report = json.loads(stream.getvalue())
+        self.assertEqual("ambiguous", report["classification"])
+        self.assertEqual("inaccessible", report["probe"])
+        self.assertEqual("authorization", report["probe_reason"])
+        self.assertEqual("inactive", report["unit"]["active_state"])
+        self.assertEqual([], report["processes"])
+        self.assertFalse(report["lock"]["exists"])
+        self.assertIsNone(report["action_would_be"])
 
 
 if __name__ == "__main__":

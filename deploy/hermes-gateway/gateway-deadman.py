@@ -13,7 +13,14 @@ signals, and acts only when all three say no:
     strict form of ``pgrep -af '[g]ateway run'``);
   * **answer** — the CLI's own read-only discovery, ``discover_gateway_endpoint``,
     returns ``absent``; any owner state (``ready``/``starting``/``draining``) is
-    an owner.
+    an owner.  The discovery does not change the gateway's state, but it opens
+    ``<home>/gateway.lock`` with ``r+`` (a non-blocking flock to tell a
+    reservation from an absence, and the 0644→0600 upgrade for an old home), so
+    this unit grants write to exactly ``/root/.hermes`` and
+    ``/root/.local/state/hermes`` and keeps the rest of ``/root`` read-only.
+    Measured 2026-11-29: without that grant the probe raised
+    ``OSError [Errno 30] Read-only file system`` and answered ``inaccessible``
+    on every tick, so a zero-owner host never left ``ambiguous``.
 
 When all three hold the script starts ``hermes-gateway.service`` — the only way
 a gateway starts on this host (ADR-008 §3.1) — and records the attempt.  It
@@ -42,6 +49,8 @@ untouched, and a loss the script cannot repair reaches Savio.**
     gateway-deadman.py            # one tick (the timer runs this)
     gateway-deadman.py --dry-run  # observe, print the decision; start/send/write nothing
     gateway-deadman.py --status   # print the state file as JSON
+    gateway-deadman.py --probe    # print the three signals, the verdict and the lock view
+    gateway-deadman.py --self-check  # exit 1 when the probe's lock is not writable here
 
 A planned stop of the gateway is marked by creating
 ``/etc/odile-gateway-deadman/hold`` (any content); the script then leaves the
@@ -54,6 +63,7 @@ import argparse
 import fcntl
 import json
 import os
+import stat
 import subprocess
 import sys
 import time
@@ -319,6 +329,82 @@ def probe_gateway(config: dict) -> tuple[str, str]:
     return state, reason
 
 
+def lock_view(config: dict, access_fn: Callable[[str, int], bool] = os.access) -> dict:
+    """What this unit's filesystem view says about the lock discovery opens.
+
+    ``discover_gateway_endpoint`` opens ``<home>/gateway.lock`` with ``r+`` to
+    probe the reservation, so a read-only home makes it answer ``inaccessible``
+    for every host — a silent dead end.  The tick line and ``--probe`` print
+    this view, and ``--self-check`` refuses the tick when it is not writable.
+    """
+    lock = Path(str(config["hermes_home"])) / "gateway.lock"
+    try:
+        node = lock.lstat()
+    except OSError:
+        return {"path": str(lock), "exists": False, "mode": None, "writable": None}
+    return {
+        "path": str(lock),
+        "exists": True,
+        "mode": f"{stat.S_IMODE(node.st_mode):04o}",
+        "writable": bool(access_fn(str(lock), os.W_OK)),
+    }
+
+
+def self_check(config: dict,
+               access_fn: Callable[[str, int], bool] = os.access) -> tuple[int, str]:
+    """The canary: a probe that cannot answer must fail the tick, not go quiet.
+
+    Runs as ``ExecStartPre``.  A fresh home has no lock and is fine; a lock that
+    exists but is not writable in this unit's filesystem view (``ProtectHome=``
+    or ``ProtectSystem=`` too tight, an immutable file, a foreign owner) makes
+    ``_is_gateway_runtime_lock_active_strict`` raise and discovery answer
+    ``inaccessible`` forever, which would leave every zero-owner host
+    ``ambiguous``.  A failing pre-start stops the Healthchecks ping, so the
+    silence pages Savio within five minutes, and names the unit in
+    ``systemctl --failed``.
+    """
+    view = lock_view(config, access_fn)
+    if not view["exists"]:
+        return 0, f"self-check ok: no {view['path']} yet (a fresh home reads `absent`)"
+    if not view["writable"]:
+        return 1, (
+            f"self-check failed: {view['path']} exists (mode {view['mode']}) but is not writable "
+            "in this unit's filesystem view; the CLI's discovery opens it r+ and would answer "
+            "`inaccessible` on every tick. Grant ReadWritePaths= for the gateway home."
+        )
+    return 0, f"self-check ok: {view['path']} writable (mode {view['mode']})"
+
+
+def probe_report(config: dict, stream=sys.stdout) -> int:
+    """One tick's observation, printed: no lock, no state write, no start, no ping."""
+    observation = observe(config)
+    classification = classify(observation)
+    state = load_state(Path(str(config["state_file"])))
+    _, action = apply_tick(state, classification, time.time(), config)
+    unit = observation.unit
+    report = {
+        "classification": classification,
+        "action_would_be": action,
+        "unit": {
+            "active_state": unit.active_state,
+            "sub_state": unit.sub_state,
+            "main_pid": unit.main_pid,
+            "result": unit.result,
+            "exec_main_status": unit.exec_main_status,
+            "error": unit.error or None,
+        },
+        "processes": [{"pid": process.pid, "argv": process.display()}
+                      for process in observation.processes],
+        "probe": observation.probe,
+        "probe_reason": observation.probe_error or None,
+        "update": observation.update,
+        "hold": observation.hold,
+        "lock": lock_view(config),
+    }
+    print(json.dumps(report, indent=1), file=stream)
+    return 0
+
+
 def update_owns_install(config: dict) -> tuple[bool, str]:
     """`hermes update` is mid-flight: its marker or its checkout lock is live.
 
@@ -510,6 +596,15 @@ def describe(observation: Observation, state: dict, config: dict, action: str | 
         parts.append(f"attempts={state.get('attempts') or 0}/{config['max_attempts']}")
     if observation.probe_error:
         parts.append(f"probe_reason={json.dumps(observation.probe_error)}")
+    if (not observation.hold and not observation.unit.active
+            and observation.probe not in OWNER_STATES):
+        # The one token that names the 2026-11-29 drill failure: a lock this
+        # unit cannot open r+ makes discovery answer `inaccessible` for ever.
+        view = lock_view(config)
+        if not view["exists"]:
+            parts.append("lock=none")
+        else:
+            parts.append(f"lock={view['mode']}/{'rw' if view['writable'] else 'ro'}")
     if unit.error:
         parts.append(f"unit_error={json.dumps(unit.error)}")
     if state.get("last_error"):
@@ -592,6 +687,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--scan", action="store_true",
                         help="print the strict argv-adjacent `gateway run` scan as JSON and exit")
     parser.add_argument("--status", action="store_true", help="print the state file and exit")
+    parser.add_argument("--self-check", action="store_true",
+                        help="fail when the lock discovery opens is not writable in this sandbox")
+    parser.add_argument("--probe", action="store_true",
+                        help="print the three signals, the lock view and the decision; change nothing")
     args = parser.parse_args(argv)
 
     if args.scan:
@@ -615,6 +714,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.status:
         print(json.dumps(load_state(state_path), indent=1, sort_keys=True))
         return 0
+
+    if args.self_check:
+        code, message = self_check(config)
+        print(message, file=sys.stdout if code == 0 else sys.stderr)
+        return code
+
+    if args.probe:
+        return probe_report(config)
 
     lock_handle = None
     if not args.dry_run:
