@@ -1,0 +1,19 @@
+# Odile — run the gateway dead-man every minute (ODL-972).
+#
+# Committed source of truth for /etc/systemd/system/odile-gateway-deadman.timer.
+# One minute, not five: the card's detection bound is five minutes and a
+# five-minute cadence has no margin against it, and four consecutive missed
+# pings are what makes the Healthchecks check (timeout 60 s, grace 240 s) go
+# down.  A healthy tick is silent in the journal; the ping is its proof.
+[Unit]
+Description=Run the Odile gateway dead-man every minute
+
+[Timer]
+OnCalendar=*:0/1
+AccuracySec=5s
+RandomizedDelaySec=0
+Persistent=true
+Unit=odile-gateway-deadman.service
+
+[Install]
+WantedBy=timers.target

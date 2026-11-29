@@ -1,0 +1,65 @@
+# Odile — the gateway dead-man (ODL-972).
+#
+# Committed source of truth for /etc/systemd/system/odile-gateway-deadman.service.
+# A SYSTEM unit, deliberately: the gateway is a user unit, and the check that
+# brings it back must live outside that unit's cgroup and outside the user
+# manager it belongs to.  It runs every minute (odile-gateway-deadman.timer)
+# and starts hermes-gateway.service only when the unit is inactive/failed, no
+# `gateway run` process exists and the CLI's discovery answers `absent`.
+#
+# Install:
+#   install -D -m 0755 deploy/hermes-gateway/gateway-deadman.py \
+#     /opt/odile-gateway-deadman/gateway-deadman.py
+#   install -D -m 0644 deploy/hermes-gateway/odile-gateway-deadman.service \
+#     /etc/systemd/system/odile-gateway-deadman.service
+#   install -D -m 0644 deploy/hermes-gateway/odile-gateway-deadman.timer \
+#     /etc/systemd/system/odile-gateway-deadman.timer
+#   systemctl daemon-reload && systemctl enable --now odile-gateway-deadman.timer
+#
+# The page is Healthchecks.io: the script pings /etc/odile-deadman/gateway.ping
+# (0600 root) through /usr/local/sbin/odile-deadman-ping gateway while a
+# gateway serves, and the check's silence emails Savio when none does.
+[Unit]
+Description=Odile gateway dead-man — start the unit only when zero owners serve
+Documentation=file:///var/lib/odile-gateway-deadman/state.json
+# Linger starts the user manager at boot (ADR-008 §3.4); order after it, but do
+# not pull it: with no user manager the check logs `ambiguous` and pages Savio.
+After=user@0.service
+# A boot that loses the race with the unit's own start is not an outage: the
+# check reads `ActiveState=activating` and leaves it alone.
+
+[Service]
+Type=oneshot
+User=root
+# The third signal (the CLI's discovery) opens this home's `gateway.lock` with
+# `r+`: `gateway.status._is_gateway_runtime_lock_active_strict` takes a
+# non-blocking flock to tell a reservation from an absence, and
+# `gateway_runtime_discovery._private_lock` narrows an upgraded 0644 lock to
+# 0600.  On a read-only `/root` that open raises EROFS, `missing_owner_state`
+# answers `inaccessible`, and the dead-man classifies every zero-owner host as
+# `ambiguous` — it can then never prove absence and never starts the unit.
+# Measured in drill 1 (2026-11-29): `open r+ raised: OSError [Errno 30]
+# Read-only file system` -> `missing_owner_state: inaccessible`, 16 ticks, no
+# start.  Grant write to exactly these two paths and keep the rest of `/root`
+# read-only; both are needed because `gateway.lock` may be a symlink into the
+# host lock directory.
+ReadWritePaths=/root/.hermes /root/.local/state/hermes
+# A loud canary for the same class of defect: a probe that cannot answer must
+# page, not go quiet.  A failing tick stops the Healthchecks ping (page within
+# five minutes) and shows up in `systemctl --failed`.
+ExecStartPre=/usr/bin/python3 /opt/odile-gateway-deadman/gateway-deadman.py --self-check
+ExecStart=/usr/bin/python3 /opt/odile-gateway-deadman/gateway-deadman.py
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=HOME=/root
+# The user manager's bus; ProtectSystem=strict makes /run read-only, which
+# still permits connect() to the bus socket (measured in this unit's sandbox).
+Environment=XDG_RUNTIME_DIR=/run/user/0
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/0/bus
+StateDirectory=odile-gateway-deadman
+TimeoutStartSec=180
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
