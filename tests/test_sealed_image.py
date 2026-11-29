@@ -3023,6 +3023,89 @@ class FixtureRebuildTests(unittest.TestCase):
             self.assertEqual(len(rows), 1, "one row per token, never a duplicate")
             self.assertIsNone(rows[0]["used_at"], "re-armed means live again")
 
+    def test_prepare_writes_the_account_the_seed_signs_in_with(self) -> None:
+        """The fixture's seed carries `sign_in_hash`, or the first boot fail-closes.
+
+        `seed.redeem` reads `accounts.password_hash` into the seed's
+        `sign_in_hash`, and `odile-firstboot.validate_seed` refuses a seed
+        without one in the installer's `scrypt$n$r$p$salt$dk` shape. The real
+        flow writes that row at registration; `prepare` used to skip it, so a
+        freshly prepared bench image failed closed on its first boot.
+        """
+        if not shutil.which("openssl"):
+            raise unittest.SkipTest("openssl is missing")
+        seed_module = _load("odile_seed_fixture_signin", ROOT / "seed" / "seed.py")
+        installer = _load("odile_install_fixture_signin",
+                          ROOT / "installer" / "odile_install.py")
+        waitlist = _load("odile_app_fixture_signin", ROOT / "app.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = pathlib.Path(tmp) / "bench"
+            key = pathlib.Path(tmp) / "k.pem"
+            subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(key)],
+                           check=True, capture_output=True, timeout=60)
+            os.chmod(key, 0o600)
+            result = fixture.prepare(directory, self.INSTANCE, self.SLUG, str(key))
+            con = seed_module.connect(str(directory / "seed.db"))
+            try:
+                rows = con.execute(
+                    "SELECT slug, email, password_hash, confirm_token_hash,"
+                    " trial_started_at, trial_ends_at FROM accounts").fetchall()
+                config = json.loads((directory / "seed-config.json").read_text(encoding="utf-8"))
+                served = seed_module.redeem(con, result["token"], self.INSTANCE, config,
+                                            identity=self.certified_identity(directory, key))
+            finally:
+                con.close()
+            self.assertEqual(len(rows), 1, "the fixture writes one account, like registration")
+            account = rows[0]
+            self.assertEqual(account["slug"], self.SLUG)
+            self.assertEqual(account["email"], fixture.FIXTURE_EMAIL)
+            self.assertTrue(
+                installer.SIGNIN_SCRYPT_RE.match(account["password_hash"]),
+                "the account verifier is the installer's own scrypt shape: %r"
+                % account["password_hash"])
+            self.assertRegex(account["confirm_token_hash"], r"^[0-9a-f]{64}$")
+            self.assertLess(account["trial_started_at"], account["trial_ends_at"])
+            self.assertIn("sign_in_hash", served,
+                          "the seed has no verifier, so odile-firstboot fail-closes")
+            self.assertEqual(served["sign_in_hash"], account["password_hash"],
+                             "the seed and the account agree byte for byte at signing time")
+            self.assertRegex(served["sign_in_hash"], installer.SIGNIN_SCRYPT_RE.pattern)
+            self.assertTrue(
+                waitlist.verify_password(fixture.BENCH_SIGNIN, served["sign_in_hash"]),
+                "the documented bench sign-in opens the seed's verifier")
+
+    def test_a_reprepare_keeps_the_one_account_row(self) -> None:
+        """Re-arming a bench token must not duplicate or rotate the account.
+
+        `firstboot-fixture.py prepare --token-file` runs against the directory
+        an image already baked, so the account row is there: an unconditional
+        INSERT would hit `accounts.slug UNIQUE` and break every rerun.
+        """
+        if not shutil.which("openssl"):
+            raise unittest.SkipTest("openssl is missing")
+        seed_module = _load("odile_seed_fixture_account_rearm", ROOT / "seed" / "seed.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = pathlib.Path(tmp) / "bench"
+            key = pathlib.Path(tmp) / "k.pem"
+            subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(key)],
+                           check=True, capture_output=True, timeout=60)
+            os.chmod(key, 0o600)
+            first = fixture.prepare(directory, self.INSTANCE, self.SLUG, str(key))
+            second = fixture.prepare(directory, self.INSTANCE, self.SLUG, str(key),
+                                     first["token"])
+            con = seed_module.connect(str(directory / "seed.db"))
+            try:
+                rows = con.execute(
+                    "SELECT slug, password_hash FROM accounts").fetchall()
+                config = json.loads((directory / "seed-config.json").read_text(encoding="utf-8"))
+                served = seed_module.redeem(con, second["token"], self.INSTANCE, config,
+                                            identity=self.certified_identity(directory, key))
+            finally:
+                con.close()
+            self.assertEqual(len(rows), 1, "one account row per slug, never a duplicate")
+            self.assertEqual(served["sign_in_hash"], rows[0]["password_hash"],
+                             "the rerun keeps the verifier the first prepare wrote")
+
 class FirstbootBenchTests(unittest.TestCase):
     """The harness that reads the unit's one line and the page's answer."""
 
