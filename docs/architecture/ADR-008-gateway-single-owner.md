@@ -348,7 +348,7 @@ failure is recorded and the page follows.
 (`/etc/odile-deadman/gateway.ping`, mode 0600 root, through
 `/usr/local/sbin/odile-deadman-ping gateway`); while it is `zero-owner` or
 `ambiguous` the ping stops. The check is `timeout=60, grace=240` in the existing
-project, so four consecutive missed pings email Savio. No Matrix token lives on
+project, so five minutes without a ping email Savio. No Matrix token lives on
 HQ for this, and the path does not depend on the gateway, on Hermes, or on this
 script. A dead host is still the existing `HQ alive` check's.
 
@@ -443,7 +443,7 @@ artifact, and re-apply it after an update if the autostash conflicts.
 | `deploy/hermes-gateway/check-takeover.py` | `t_542ba140` | exit 1 when the hook or the exit contract is absent from the checkout, or when a patch touches a path outside this table |
 | `deploy/hermes-gateway/gateway-deadman.py`, `odile-gateway-deadman.service`, `odile-gateway-deadman.timer` | `t_64f74e30` | §3.6: a *system* timer outside the gateway and its user manager, the three-signal decision, the start and the dead-man ping |
 | `tests/test_gateway_deadman.py` | `t_64f74e30` | the decision table, the two-tick confirmation, the 300 s retry and three-attempt cap, the hold, the ping rule, the argv-adjacent process scan, and the tracked unit/timer contract |
-| Healthchecks.io check `HQ gateway` + `/etc/odile-deadman/gateway.ping` | `t_64f74e30` | the page: `timeout=60, grace=240` in the existing project, pinged only while an owner serves; no Matrix token on HQ |
+| Healthchecks.io check `HQ gateway` + `/etc/odile-deadman/gateway.ping` | `t_64f74e30` | the page: `timeout=60, grace=240` in the existing project, pinged while an owner serves or a hold/update explains its absence, silent on `zero-owner` and `ambiguous`; no Matrix token on HQ |
 | `tests/test_gateway_unit_dropins.py` | `t_542ba140` | `restart.conf`, the no-drop-in-overrides-identity rule, and the lock-held start path with the exit-code contract (lifted from `odl/ODL-355` and extended) |
 
 The two patches touch disjoint files, so the cards run in parallel. Apply order
