@@ -317,11 +317,16 @@ asks three independent questions and acts only when all three say no:
 | process | the argv-adjacent `gateway run` scan, the strict form of `pgrep -af '[g]ateway run'` | no pid |
 | answer | `discover_gateway_endpoint('/root/.hermes')` — the CLI's own read-only discovery | `absent` (`ready`/`starting`/`draining` is an owner; `inaccessible`/`incompatible`/`conflict` is an owner a human must repair) |
 
-The decision is a four-way classification:
+The decision is a five-way classification:
 
 - `owned` — a `gateway run` process exists, or discovery answers
   `ready`/`starting`/`draining`: nothing; ping the dead-man.
 - `supervised` — the unit is `active`/`activating`/`deactivating`: nothing; ping.
+- `updating` — `hermes update` owns the install; the CLI's own fence
+  `hermes_cli.update_lock.update_in_progress` says its marker is live or the
+  checkout lock is held: nothing; ping. The update stopped or drained the gateway on purpose and starts
+  it again with the new checkout; a dead-man that started the unit here would
+  run `gateway run` against a half-written tree.
 - `zero-owner` — all three signals say no: after **two consecutive ticks** (the
   debounce against a restart's `inactive` instant) start
   `hermes-gateway.service`, at most three attempts, 300 s apart, then stop and

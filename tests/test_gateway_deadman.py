@@ -186,6 +186,16 @@ class StateMachineTest(unittest.TestCase):
         self.assertEqual("ambiguous", result["classification"])
         self.assertEqual(0, self.recorder.starts)
 
+    def test_an_update_in_progress_is_left_alone_and_still_pings(self):
+        observation = deadman.Observation(unit=deadman.UnitObservation(active_state="inactive"),
+                                          processes=(), probe="absent", update=True)
+        result = None
+        for index in range(5):
+            result = self.tick(observation, index)
+        self.assertEqual(0, self.recorder.starts, "a dead-man must not start into a live update")
+        self.assertEqual("updating", result["classification"])
+        self.assertEqual(5, self.recorder.pings)
+
     def test_a_held_host_is_left_alone_and_still_pings(self):
         Path(self.config["hold_file"]).write_text("drill\n", encoding="utf-8")
         observation = deadman.Observation(unit=deadman.UnitObservation(active_state="inactive"),
@@ -316,8 +326,15 @@ class ClassificationTest(unittest.TestCase):
             probe="absent", hold=True)
         self.assertEqual("held", deadman.classify(observation))
 
+    def test_an_update_does_not_outrank_a_serving_owner(self):
+        unit = deadman.UnitObservation(active_state="active", main_pid=1)
+        observation = deadman.Observation(
+            unit=unit, processes=(deadman.Process(1, ("hermes", "gateway", "run")),),
+            probe="ready", update=True)
+        self.assertEqual("owned", deadman.classify(observation))
+
     def test_ping_rule(self):
-        for name in ("owned", "supervised", "held"):
+        for name in ("owned", "supervised", "held", "updating"):
             self.assertTrue(deadman.pings_dead_man(name), name)
         for name in ("zero-owner", "ambiguous"):
             self.assertFalse(deadman.pings_dead_man(name), name)

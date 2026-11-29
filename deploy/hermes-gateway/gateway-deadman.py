@@ -107,6 +107,7 @@ STATE_DEFAULTS: dict = {
 HELD = "held"
 OWNED = "owned"
 SUPERVISED = "supervised"
+UPDATING = "updating"
 ZERO_OWNER = "zero-owner"
 AMBIGUOUS = "ambiguous"
 
@@ -214,6 +215,7 @@ class Observation:
     probe: str = "unknown"
     probe_error: str = ""
     hold: bool = False
+    update: bool = False
 
 
 def user_manager_env() -> dict[str, str]:
@@ -317,6 +319,25 @@ def probe_gateway(config: dict) -> tuple[str, str]:
     return state, reason
 
 
+def update_owns_install(config: dict) -> tuple[bool, str]:
+    """`hermes update` is mid-flight: its marker or its checkout lock is live.
+
+    An update stops or drains the gateway on purpose and starts it again when
+    the new checkout is in place.  A dead-man that started the unit here would
+    run `gateway run` against a half-written tree; the CLI's own fence
+    (`hermes_cli.update_lock.update_in_progress`) is the authority, read-only
+    and the same one every launcher consults.
+    """
+    checkout = str(config["checkout"])
+    if checkout not in sys.path:
+        sys.path.insert(0, checkout)
+    try:
+        from hermes_cli.update_lock import update_in_progress
+        return bool(update_in_progress(checkout)), ""
+    except Exception as error:  # noqa: BLE001 - an unreadable fence is reported, not fatal
+        return False, f"update fence: {error}"[:300]
+
+
 def observe(config: dict) -> Observation:
     unit = observe_unit(config)
     processes = scan_gateway_processes()
@@ -325,8 +346,12 @@ def observe(config: dict) -> Observation:
         # A held host is deliberately stopped: no probe (which may be absent)
         # and no start.  The classification below decides.
         return Observation(unit=unit, processes=processes, probe="held", hold=True)
+    updating, update_error = update_owns_install(config)
     probe, probe_error = probe_gateway(config)
-    return Observation(unit=unit, processes=processes, probe=probe, probe_error=probe_error)
+    if update_error and not probe_error:
+        probe_error = update_error
+    return Observation(unit=unit, processes=processes, probe=probe,
+                       probe_error=probe_error, update=updating)
 
 
 def classify(observation: Observation) -> str:
@@ -344,6 +369,10 @@ def classify(observation: Observation) -> str:
         return OWNED
     if observation.unit.active:
         return SUPERVISED
+    if observation.update:
+        # An update owns the install: it stopped the gateway on purpose and
+        # will start it again with the new checkout.  Do not race it.
+        return UPDATING
     if observation.unit.error:
         return AMBIGUOUS
     if observation.probe in OWNER_STATES:
@@ -361,7 +390,7 @@ def pings_dead_man(classification: str) -> bool:
     host stops pinging on purpose: the check has lost the ability to prove a
     gateway serves, and that is exactly what Savio must hear about.
     """
-    return classification in (OWNED, SUPERVISED, HELD)
+    return classification in (OWNED, SUPERVISED, HELD, UPDATING)
 
 
 def apply_tick(state: dict, classification: str, now: float, config: dict) -> tuple[dict, str | None]:
@@ -376,7 +405,7 @@ def apply_tick(state: dict, classification: str, now: float, config: dict) -> tu
     new["ticks_total"] = int(new.get("ticks_total") or 0) + 1
     new["last_classification"] = classification
 
-    if classification in (OWNED, HELD):
+    if classification in (OWNED, HELD, UPDATING):
         had_window = bool(new.get("zero_owner_since"))
         new["zero_owner_since"] = None
         new["zero_owner_epoch"] = None
@@ -487,6 +516,8 @@ def describe(observation: Observation, state: dict, config: dict, action: str | 
         parts.append(f"last_error={json.dumps(state['last_error'])}")
     if state.get("last_start_result"):
         parts.append(f"start={json.dumps(state['last_start_result'])}")
+    if observation.update:
+        parts.append("update=yes")
     if state.get("last_ping_ok") is False:
         parts.append(f"ping={json.dumps(state.get('last_ping_error') or 'failed')}")
     if action:
