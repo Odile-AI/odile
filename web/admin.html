@@ -85,10 +85,14 @@ input[type=email][aria-invalid=true]{border-bottom-color:var(--error)}
 p.note a{display:inline-flex;align-items:center;min-height:44px}
 /* The accounts table asks its own column whether six columns fit at the
    reader's text size (the container query below), so the wrapper is a query
-   container. `container-type:inline-size` does not change its width — a block
+   container. It is named, not implicit: `@container tablecol` asks the
+   nearest container *with that name*, so a later wrapper added around the
+   table cannot silently answer for it — without a match the query never
+   fires and the table simply stays a table, which the ≤607 handset block
+   still covers. `container:` does not change the wrapper's width — a block
    already fills its parent — and the log's wrapper keeps the page column's
    66ch. */
-.scroll{overflow-x:auto;container-type:inline-size}
+.scroll{overflow-x:auto;container:tablecol / inline-size}
 /* The log stays in the page column: at the stage width its Time cell was
    271.67 px for a seven-character token, three times what the token needs
    (Brand gate round 2, nit). The wrapper's 66ch is measured in the table's
@@ -180,13 +184,14 @@ table.accounts td .figure,table.accounts td .when{white-space:nowrap}
      double while the table body stays 16 px — so the auto layout below 980
      gave the table that width inside a 513-933 px content box and the
      wrapper scrolled 297 px at 608, 205 at 700, 145 at 760, 55 at 850, 5 at
-     900 (t_036dd607). 1120 px clears 856.94 px with room to spare that does
-     not depend on the platform's face, so the table stacks before it can
-     scroll; the fixed layout returns at 1168, where it was measured clean.
+     900 (t_036dd607). 1120 px clears 856.94 px with room to spare that
+     does not depend on the platform's face, so the table stacks before it can
+     scroll; the six-column fixed table returns at 1168, where it was measured
+     clean.
    A container query's rem follows the page's root font size; a media query's
    does not, which is why this question is asked of the wrapper (.scroll is
    the query container, above) rather than of the viewport. */
-@container (max-width:calc(35rem - 1px)){
+@container tablecol (max-width:calc(35rem - 1px)){
   table.accounts{min-width:0}
   table.accounts thead{position:absolute;left:-9999px}
   table.accounts tr{display:block;padding:12px 0;border-bottom:1px solid var(--line-soft)}
