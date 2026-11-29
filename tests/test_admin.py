@@ -106,6 +106,19 @@ if mode == "fail":
 choice = "keep7"
 if "--backup-choice" in sys.argv:
     choice = sys.argv[sys.argv.index("--backup-choice") + 1]
+if mode == "purge-failed":
+    # The machine and the key are gone; the backup's exit failed after them,
+    # so the destroy stands and the report carries the reason (ODL-935's exit).
+    print(json.dumps({
+        "ok": True,
+        "command": "destroy",
+        "dry_run": False,
+        "slug": sys.argv[1] if len(sys.argv) > 1 else "",
+        "backup_choice": choice,
+        "backup": {},
+        "purge_failed": "the backup box answered 503",
+    }))
+    sys.exit(0)
 print(json.dumps({
     "ok": True,
     "command": "destroy",
@@ -918,7 +931,8 @@ class DeleteTests(AdminBase):
         self.mark_destroyed(target, choice="purge")
         status, _headers, body = self.delete(target, "purge")
         self.assertEqual(status, 200, body[:400])
-        self.assertIn("its backup are gone", body.decode("utf-8"))
+        self.assertIn("its NEAR AI key and its backup are gone",
+                      body.decode("utf-8"))
         argv = self.destroy_calls()[-1]["argv"]
         self.assertEqual(argv[0], account["slug"])
         self.assertEqual(argv[argv.index("--backup-choice") + 1], "purge")
@@ -1005,6 +1019,37 @@ class DeleteTests(AdminBase):
         self.assertGreater(page.index('id="delete-err"'), page.index("<fieldset>"))
         self.assertLess(page.index('id="delete-err"'),
                         page.index(">Delete the account</button>"))
+
+    def test_a_purge_failure_after_the_machine_is_gone_is_a_notice_with_a_stop(self):
+        """The provider's reason may carry no terminal stop; the notice adds
+        one so the sentence does not run into the timer clause (brand nit)."""
+        target = self.email()
+        self.seed_account(target)
+        self.destroy_mode_file.write_text("purge-failed", encoding="utf-8")
+        try:
+            status, _headers, body = self.delete(target, "purge")
+        finally:
+            self.destroy_mode_file.write_text("ok", encoding="utf-8")
+        self.assertEqual(status, 200, body[:400])
+        page = body.decode("utf-8")
+        self.assertIn(
+            "The backup purge failed: the backup box answered 503."
+            " The daily timer retries it.", page)
+        self.assertIsNone(self.account(target), "the account row survived")
+
+    def test_the_error_line_breaks_an_unbroken_token(self):
+        """BRAND §Product test: no horizontal overflow in the long-error state.
+
+        The failed destroy's reason is unmoderated provider text, so the line
+        breaks at any character (Brand gate round 4)."""
+        status, _headers, body = request(
+            self.port, "GET", "/admin", cookie=self.admin_cookie)
+        self.assertEqual(status, 200)
+        sheet = re.search(r"<style>(.*?)</style>", body.decode("utf-8"), re.S)
+        assert sheet is not None
+        rule = re.search(r"\.err\{([^}]*)\}", sheet.group(1))
+        assert rule is not None, "the error line has no rule"
+        self.assertIn("overflow-wrap:anywhere", rule.group(1))
 
     def test_a_failed_destroy_leaves_the_row_and_shows_the_step(self):
         target = self.email()

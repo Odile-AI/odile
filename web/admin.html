@@ -65,7 +65,10 @@ h2{margin:0 0 12px;font-size:1.34rem;line-height:1.2;font-weight:600;font-family
 form{display:flex;flex-direction:column;gap:16px;margin:24px 0 16px;max-width:66ch}
 label{font-weight:600;line-height:1.3}
 form > label{margin-bottom:-8px}
-.err{margin:-8px 0 0;font-size:16px;line-height:1.5;font-style:italic;color:var(--error)}
+/* The destroy's failing step prints the provider's own reason, and a request
+   id inside it is one unbroken token; the line breaks at any character rather
+   than widening the page (BRAND.md §Spacing Overflow, Brand gate round 4). */
+.err{margin:-8px 0 0;font-size:16px;line-height:1.5;font-style:italic;color:var(--error);overflow-wrap:anywhere}
 /* The console's one action carries the sheet's primary values; without a
    fill it was the browser's native outset control (Brand gate round 1,
    must 2). */

@@ -1810,9 +1810,10 @@ DELETE_ACTION = "delete"
 DELETE_FIELDS = ("delete_email", "backup_choice")
 DELETE_CHOICES = ("purge", "keep7")
 DELETE_NOTICES = {
-    "purge": "Deleted. The machine, its DNS name, its key and its backup are gone.",
-    "keep7": ("Deleted. The machine, its DNS name and its key are gone; the encrypted "
-              "backup is deleted by the daily timer after {purge_after}."),
+    "purge": ("Deleted. The machine, its DNS name, its NEAR AI key and its backup "
+              "are gone."),
+    "keep7": ("Deleted. The machine, its DNS name and its NEAR AI key are gone; the "
+              "encrypted backup is deleted by the daily timer after {purge_after}."),
 }
 # The one root verb, as argv: no shell, so no argument the console builds can
 # become a second command. `ODILE_DESTROY_CMD` is the operator's seam (and the
@@ -3330,8 +3331,13 @@ class Handler(BaseHTTPRequestHandler):
 
         purge_failed = outcome["payload"].get("purge_failed")
         if purge_failed:
+            # The reason is the provider's own sentence and may carry no
+            # terminal stop; without one it runs into the timer clause.
+            reason = str(purge_failed).rstrip()
+            if not reason.endswith((".", "!", "?")):
+                reason += "."
             notice = ("Deleted. The backup purge failed: %s The daily timer retries it."
-                      % purge_failed)
+                      % reason)
         else:
             purge_at = backup.get("purge_after")
             notice = DELETE_NOTICES[choice].format(
