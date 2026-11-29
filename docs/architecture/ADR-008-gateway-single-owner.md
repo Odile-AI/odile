@@ -3,6 +3,12 @@
 **Status:** Accepted · 27 November 2026 · Architect · card `t_1d677e3b` (ODL-355)
 **Amended:** 28 November 2026 · `t_542ba140` · §3.2, §6 and §10: a unit systemd marked `failed`
 is state `S` — the client starts it; the service probe no longer answers `service_failed`.
+**Amended:** 29 November 2026 · `t_64f74e30` · §1 I5, §3.6, §4 state `Z`, §5, §6, §7 and §10:
+the zero-owner case — a system timer outside the gateway starts the unit only when no owner
+serves, and its silence pages Savio.
+**Amended:** 29 November 2026 · `t_64f74e30` · §3.6: drill 1 measured that the third signal
+needs write access to the home's `gateway.lock` inside the unit's sandbox, and added the
+`--self-check` canary so a probe that cannot answer pages instead of going quiet.
 **Answers:** ODL-355 — after a boot or `systemctl --user restart hermes-gateway`,
 which process serves the host gateway; what a `hermes` CLI call does when the unit
 is stopped; and what `ExecStart` must do when the host lock is held by another pid.
@@ -24,10 +30,14 @@ lives outside the unit's cgroup, where the unit's stop cannot reach it.
 `gateway/status.py`, `gateway/runtime_contract.py`, `gateway/session_kanban.py`,
 `gateway/lifecycle_ledger.py`); cards ODL-355, `t_542ba140`, `t_436574a6`,
 `t_e45873ef`, `t_8b331a57`.
-**Decision owner:** Architect. This ADR adds no provider, network path, trust
-boundary or standing credential, and it strengthens no sentence in
-`docs/CLAIMS.md`: it makes an operating rule true on one host. Savio is not
-escalated.
+**Decision owner:** Architect. This ADR adds no new provider, network path, trust
+boundary or standing credential: the page is one more check in the existing
+Healthchecks.io project, pinged from HQ through the existing
+`/usr/local/sbin/odile-deadman-ping` helper to the same host (`hc-ping.com`)
+`HQ alive` already reaches, with a ping URL (not a token) at
+`/etc/odile-deadman/gateway.ping`. It strengthens no sentence in
+`docs/CLAIMS.md`: it makes an existing operating rule true on one host. Savio is
+not escalated.
 
 ---
 
@@ -54,12 +64,22 @@ The invariant, as sentences that can be falsified:
   never leaves a gateway outside it.
 - **I4 — no storm.** A steady host writes 0 `Scheduled restart job` rows in any
   ten-minute window.
+- **I5 — zero owners is repaired from outside the gateway.** When the unit is
+  stopped (`inactive` or `failed`), no `gateway run` process exists and the CLI's
+  discovery answers `absent`, a system timer outside the unit's cgroup starts
+  `hermes-gateway.service` within fifteen minutes. A live unit, an `activating`
+  one and a console owner are left untouched; a probe that cannot prove absence
+  starts nothing; and a loss the timer cannot repair reaches Savio from outside
+  HQ.
 
 I2 is the strong form: it includes the state the previous design left open — the
 unit stopped while a foreign pid serves (drill 2 C3) — and its parked branch
 covers a foreign owner the start may not signal, so the state cannot loop in
 either shape. I3 is the form the parent card's second Definition-of-Done bullet
-tests.
+tests. I5 is the state I2's parked branch leaves to a human: §3.6 records the
+14 h 37 m between 2026-11-28T22:06:11Z and 2026-11-29T12:43:16Z, when the park
+and the foreign owner's death left the host in `S` and every client that could
+have started the unit was a child of the dead gateway.
 
 ## 2. What was measured
 
@@ -271,19 +291,159 @@ stop drain is `draining` with no reason and is not.
   leaves a clean previous life and a reclaim, never `exited UNCLEANLY (no exit
   path ran)`.
 
+### 3.6 Zero owners: a dead-man outside the gateway
+
+Every state in §4 assumes a client exists to ask. `S` is repaired by a CLI call;
+`F′` parks the unit while an unprovable owner keeps serving. The missing state is
+the one between them: the unit parked at 78, the console owner died, and no
+client is left — because the board, the dispatcher, the cron scheduler and the
+five-minute watchdog were all children of the gateway that is gone.
+
+Measured 2026-11-28/29. The unit stopped at 22:04:39Z, started at 22:04:44 and
+attached to the console owner ("The host gateway already serves profile
+'default' — nothing to start"), stopped again at 22:05:17, and at 22:06:11 the
+next start printed `gateway_takeover_refused: PID 624470 holds this home's
+gateway lock and cannot be proved ours` and exited 78.
+`RestartPreventExitStatus=78` parked it (`ActiveState=failed`, `MainPID=0`). The
+console owner — the ODL-355 verify drill's (`t_e45873ef`) — served until its
+transient scope ended at 22:16, then nothing served. The next `Started
+hermes-gateway.service` row is 2026-11-29T12:43:16Z, a root SSH start: 14 h
+37 m. Eight live card runs were lost (the watchdog reclaimed them at 12:43:35),
+the 00/03/06/09 pulses never fired (`hermes cron list` records the 00:00 run at
+12:43:16, 12 h 43 m late), and the off-host watcher could not see it: it probes
+`https://odile.fyi/health`, which `odile.service` kept answering.
+
+**The check.** `odile-gateway-deadman.timer` is a *system* timer on HQ:
+`OnCalendar=*:0/1`, outside the gateway's cgroup and outside the user manager
+the unit belongs to. It runs `deploy/hermes-gateway/gateway-deadman.py`, which
+asks three independent questions and acts only when all three say no:
+
+| Signal | Command | "No owner" |
+|---|---|---|
+| unit | `systemctl --user show hermes-gateway -p ActiveState -p MainPID` | `ActiveState` is `inactive` or `failed` (`activating`/`deactivating` is systemd supervising) |
+| process | the argv-adjacent `gateway run` scan, the strict form of `pgrep -af '[g]ateway run'` | no pid |
+| answer | `discover_gateway_endpoint('/root/.hermes')` — the CLI's own read-only discovery | `absent` (`ready`/`starting`/`draining` is an owner; `inaccessible`/`incompatible`/`conflict` is an owner a human must repair) |
+
+The decision is a five-way classification:
+
+- `owned` — a `gateway run` process exists, or discovery answers
+  `ready`/`starting`/`draining`: nothing; ping the dead-man.
+- `supervised` — the unit is `active`/`activating`/`deactivating`: nothing; ping.
+- `updating` — `hermes update` owns the install; the CLI's own fence
+  `hermes_cli.update_lock.update_in_progress` says its marker is live or the
+  checkout lock is held: nothing; ping. The update stopped or drained the gateway on purpose and starts
+  it again with the new checkout; a dead-man that started the unit here would
+  run `gateway run` against a half-written tree.
+- `zero-owner` — all three signals say no: after **two consecutive ticks** (the
+  debounce against a restart's `inactive` instant) start
+  `hermes-gateway.service`, at most three attempts, 300 s apart, then stop and
+  let the silence page.
+- `ambiguous` — no unit and no process, but discovery cannot prove `absent`
+  (`inaccessible`, `incompatible`, `conflict`, an import or bus failure):
+  nothing, and **no ping** — the check has lost the ability to prove a gateway
+  serves, and that is what Savio must hear.
+
+**The first drill failed, and that is the most useful line in this section.**
+2026-11-29, `t_64f74e30`: the unit was parked exactly as on 11-28 (console owner
+serving, `systemctl --user start` → exit 78, `ActiveState=failed`,
+`MainPID=0`), then the console owner was killed at 15:30:03Z. The host was
+zero-owner for 905 s. The dead-man ticked sixteen times and never started it:
+every tick classified `ambiguous` with `probe=inaccessible`. Cause, measured in a
+transient unit carrying the dead-man's own properties: the CLI's
+`_is_gateway_runtime_lock_active_strict` opens `<home>/gateway.lock` with `r+`
+(a non-blocking flock to tell a reservation from an absence, plus the 0644→0600
+upgrade), and `ProtectHome=read-only` made that open raise
+`OSError [Errno 30] Read-only file system`; `missing_owner_state` then answered
+`inaccessible` — for every host, for ever. With an owner present the probe is
+never consulted (`processes` decides first), so no hermetic test had exercised
+it. The page worked (an `ambiguous` tick stops the ping), which is why the loss
+was visible at all; the repair did not. The check's own flips name it: down at
+15:35:00Z, five minutes after the last owner died, and up at 15:46:03Z when the
+driver's cleanup brought the unit back — no ping in between.
+
+Three changes, all in this card:
+
+- the unit grants write to exactly the two paths the CLI's lock probe touches —
+  `ReadWritePaths=/root/.hermes /root/.local/state/hermes` — and keeps the rest
+  of `/root` read-only. The third signal now runs with the CLI's own authority;
+  there is no vendored reimplementation of the lock verdict to drift;
+- `ExecStartPre=… --self-check` is a canary: a tick whose home lock exists but
+  is not writable in the unit's filesystem view fails *before* the ping, so a
+  structurally dead probe pages Savio within five minutes and shows in
+  `systemctl --failed` instead of holding a silent `ambiguous`;
+- the tick line names the lock (`lock=0600/ro`) whenever the probe is not an
+  owner, and `--probe` prints all three signals, the verdict and the lock view.
+  The failure above took twenty minutes to explain from `probe=inaccessible`
+  alone.
+
+`inaccessible` stays `ambiguous`. Treating "no process, no unit, discovery
+refuses" as absence would start the unit on a genuinely foreign lock — the
+exit-78 park-then-fail loop, three attempts, then a page — and would hide a
+broken third signal instead of repairing it.
+
+**The repair is `systemctl --user start hermes-gateway.service`** — the same
+command §3.1 makes the only start. The dead-man does not call `hermes gateway
+ensure`: with a unit installed the CLI starts the unit anyway (§3.2), but on a
+host whose unit file is missing `ensure` falls back to `spawn-unmanaged`, which
+would break I1. `systemctl start` either starts the installed unit or fails; a
+failure is recorded and the page follows.
+
+**The page is a dead-man too.** While the classification is `owned`,
+`supervised`, `updating` or `held`, the script pings a Healthchecks.io check
+(`/etc/odile-deadman/gateway.ping`, mode 0600 root, through
+`/usr/local/sbin/odile-deadman-ping gateway`); while it is `zero-owner` or
+`ambiguous` the ping stops. The check is `timeout=60, grace=240` in the existing
+project, so five minutes without a ping email Savio. No Matrix token lives on
+HQ for this, and the path does not depend on the gateway, on Hermes, or on this
+script. A dead host is still the existing `HQ alive` check's.
+
+**A planned stop is held, not raced.** `systemctl --user stop` is a legitimate
+operation (drills, maintenance), and the dead-man would undo it within two
+minutes. The operator creates `/etc/odile-gateway-deadman/hold` first; the
+script then leaves the unit alone and keeps pinging, and `rm` resumes
+supervision. A forgotten hold hides a real loss — the price of an explicit
+operator hold, and the reason it is named here rather than inferred from
+`Result=`.
+
+**Why this is not the timer §5 rejects.** That alternative starts the unit every
+N minutes *whatever the host is doing* — a second supervisor, and it papers over
+ownership. This timer's steady-state action is nothing: it reads the unit, the
+process table and the CLI's discovery, and it starts the unit only in the one
+state where every other owner is provably absent. It cannot restart a healthy
+unit, cannot fight systemd's own `Restart=` handling, and cannot appear beside a
+console owner. The predicate, not the cadence, is the decision.
+
+**What it does not cover.** A unit that is `active` but whose gateway never
+answers is left to systemd and the in-process shutdown watchdog (exit 75
+relaunches it); a dead user manager is `ambiguous` and pages; a dead host is the
+`HQ alive` check; a `held` host is uncovered by construction; and a home whose
+`gateway.lock` the unit cannot open `r+` is covered by the `--self-check` canary,
+not by the decision — it pages, it does not start.
+
+The artifacts are `deploy/hermes-gateway/gateway-deadman.py`,
+`odile-gateway-deadman.service` and `odile-gateway-deadman.timer` (installed at
+`/opt/odile-gateway-deadman/` and `/etc/systemd/system/`, §6). State lives at
+`/var/lib/odile-gateway-deadman/state.json` — the last tick, the zero-owner
+window, the attempts and the last start result — and
+`gateway-deadman.py --status` prints it.
+
 ## 4. Behaviour matrix
 
 `R` = unit active and owns; `S` = unit stopped, no serving gateway; `F` = unit
 stopped, a foreign pid holds the host lock and serves; `F′` = the same kind of
 foreign pid holds this home's `gateway.lock` / `gateway.pid` but publishes no
 usable host record — the state `gateway/run_bootstrap.py:44-45` names (“an older
-build, or an unwritable lock directory”). “CLI” is any `hermes` client entrypoint
-that needs a gateway (chat, TUI, cron, `gateway ensure`).
+build, or an unwritable lock directory”); `Z` = `S` observed with no client —
+the unit is stopped, no `gateway run` process exists and the CLI's discovery
+answers `absent`, so the dead-man of §3.6 is the only actor left. “CLI” is any
+`hermes` client entrypoint that needs a gateway (chat, TUI, cron, `gateway
+ensure`).
 
 | State | CLI call | `systemctl --user start` | `systemctl --user restart` |
 |---|---|---|---|
 | **R** | discovery is `ready`; attaches; no start; exit 0 | no-op (already active); MainPID unchanged | planned-stop marker, drain ≤ 300 s inside `TimeoutStopSec=420`, new ExecStart owns; 0 restart rows |
 | **S** | `start-service` → `systemctl … start`; waits; `ready`; MainPID owns; 0 rows | starts; claims lock; MainPID owns; 0 rows | stop is a no-op, then start; MainPID owns; 0 rows |
+| **Z** | if any client calls, it is `S`; with no client the dead-man of §3.6 does the same after two ticks | starts; claims lock; MainPID owns; 0 rows | stop is a no-op, then start; MainPID owns; 0 rows |
 | **F** | discovery is `ready` (the foreign owner serves); attaches; **creates no second gateway**; the unit stays inactive until an explicit start | takeover: marker, SIGTERM, drain ≤ 330 s, SIGKILL if needed, claim; MainPID owns after the handover; 0 rows | same as start (inactive stop is a no-op); takeover; MainPID owns; 0 rows |
 | **F′** | `ready` when the owner answers its own control socket, `starting` (wait-owner) when it does not; either way it attaches or waits, **creates no second gateway**, and the unit stays inactive | takeover by lock pid: proof, marker, SIGTERM, drain ≤ 330 s, SIGKILL if needed, claim; MainPID owns; an unprovable record exits 78, unit parked, foreign owner serving; 0 rows | same as start (inactive stop is a no-op); 0 rows |
 
@@ -308,7 +468,11 @@ refuses by the same fail-closed rule.
 | `ExecStartPre=hermes gateway stop` | the identity verifier rejects any `ExecStartPre`; same exit 7 |
 | `PIDFile=` / `Type=forking` adoption | §3.2: outside the cgroup, no accounting, SIGKILL misses it, invisible to the CLI check |
 | A blocking `ExecStart` that waits for the lock | MainPID would name a waiter, not the serving gateway; `pgrep -af 'gateway run'` would show two; `is-active` would claim a service the host does not have |
-| A timer that starts the unit every N minutes | a second supervisor, and it papers over ownership instead of deciding it |
+| A timer that starts the unit every N minutes | a second supervisor, and it papers over ownership instead of deciding it. **Kept as the rejection for that shape only:** §3.6's timer runs every minute and acts only when the unit is stopped, no `gateway run` process exists and discovery answers `absent`; its steady-state action is nothing, so it cannot restart a healthy unit or fight systemd's own restart |
+| `OnFailure=` on the user unit, starting the unit again | fires only on a transition to `failed`, so a plain `inactive` stop (and the `S` half of the incident) is invisible; it lives in the same user manager as the unit it repairs; and an `OnFailure` job that starts its own unit is a job-ordering knot |
+| A user timer (`systemctl --user`) instead of a system timer | the same user manager whose unit parked — the check must outlive the manager, not share its failure domain |
+| The off-host watcher plus a public gateway probe | a new public surface, or an inbound path from `hqrecover` with a standing credential, to answer "does the gateway serve" — and it can only page, not start the unit. It is a trust-boundary change this ADR may not make |
+| `hermes gateway ensure` as the repair | with a unit installed it starts the unit (§3.2), but on a host whose unit file is missing it falls back to `spawn-unmanaged` and breaks I1. `systemctl --user start` either starts the installed unit or fails |
 | Park-only (ATTACH exits 0, no takeover) | stops the storm but leaves I2 false in state `F`; kept as the fallback layer inside §3.3, not as the decision |
 
 ## 6. Deployment, reversibility, and the post-update check
@@ -324,6 +488,9 @@ artifact, and re-apply it after an update if the autostash conflicts.
 | `deploy/hermes-gateway/patches/0002-drain-and-reclaim.patch` | `t_436574a6` | `gateway/run_shutdown.py`, `gateway/session_managed_worker.py`, `gateway/session_kanban.py` — the reclaim and cron contract of §3.5 |
 | `deploy/hermes-gateway/apply-patches.sh` | `t_542ba140` | applies `patches/*.patch` in name order after `git apply --check`; `--reverse` reverts; idempotent |
 | `deploy/hermes-gateway/check-takeover.py` | `t_542ba140` | exit 1 when the hook or the exit contract is absent from the checkout, or when a patch touches a path outside this table |
+| `deploy/hermes-gateway/gateway-deadman.py`, `odile-gateway-deadman.service`, `odile-gateway-deadman.timer` | `t_64f74e30` | §3.6: a *system* timer outside the gateway and its user manager, the three-signal decision, the start and the dead-man ping; the unit's `ReadWritePaths=` grant for the lock the CLI's probe opens `r+`, and the `--self-check` canary that fails the tick (and so pages) when that lock is not writable |
+| `tests/test_gateway_deadman.py` | `t_64f74e30` | the decision table, the two-tick confirmation, the 300 s retry and three-attempt cap, the hold, the ping rule, the argv-adjacent process scan, the sandbox contract (`ReadWritePaths=`, `ExecStartPre=… --self-check`, the `lock=` token, `--probe`), and the tracked unit/timer contract |
+| Healthchecks.io check `HQ gateway` + `/etc/odile-deadman/gateway.ping` | `t_64f74e30` | the page: `timeout=60, grace=240` in the existing project, pinged while an owner serves or a hold/update explains its absence, silent on `zero-owner` and `ambiguous`; no Matrix token on HQ |
 | `tests/test_gateway_unit_dropins.py` | `t_542ba140` | `restart.conf`, the no-drop-in-overrides-identity rule, and the lock-held start path with the exit-code contract (lifted from `odl/ODL-355` and extended) |
 
 The two patches touch disjoint files, so the cards run in parallel. Apply order
@@ -338,13 +505,31 @@ restores local changes; after every update, run `check-takeover.py` and
 `systemctl --user show hermes-gateway -p ExecStart` (still `… gateway run` with
 no flag), then `hermes gateway ensure --json` (`state: ready`).
 
+The dead-man's install is four files and one check: the script at
+`/opt/odile-gateway-deadman/gateway-deadman.py` (0755), the two units at
+`/etc/systemd/system/` (0644), `systemctl daemon-reload && systemctl enable
+--now odile-gateway-deadman.timer`, and the Healthchecks ping URL at
+`/etc/odile-deadman/gateway.ping` (0600 root). Its state is
+`/var/lib/odile-gateway-deadman/state.json`; `--dry-run` prints the decision
+without starting or sending anything, `--status` prints the state, `--probe`
+prints the three signals, the verdict and the lock view (what a failed drill
+needs), and `--self-check` is the unit's `ExecStartPre` canary. A
+`systemctl --user stop` that an operator means is marked by
+`/etc/odile-gateway-deadman/hold` (see §3.6).
+
 **Reversibility.** Two-way. Remove `restart.conf` and `systemctl --user
 daemon-reload` restores `Restart=always`; `apply-patches.sh --reverse` plus a
-unit restart restores the attach behaviour. The unit file itself is never edited
-(Hermes rewrites it on update; drop-ins survive, the same rule as `drain.conf`
-and `oom.conf`). The decision stops being cheap only if a future Hermes release
-changes `_attach_to_host_gateway_or_guard` or the identity allowlist; the patch
-artifact and `check-takeover.py` name exactly what to re-verify.
+unit restart restores the attach behaviour; `systemctl disable --now
+odile-gateway-deadman.timer` and removing the two unit files stops the dead-man
+(one more `daemon-reload`), and nothing else reads its state. The unit file
+itself is never edited (Hermes rewrites it on update; drop-ins survive, the same
+rule as `drain.conf` and `oom.conf`). The decision stops being cheap only if a
+future Hermes release changes `_attach_to_host_gateway_or_guard` or the identity
+allowlist; the patch artifact and `check-takeover.py` name exactly what to
+re-verify. The dead-man's one dependency on the checkout is
+`discover_gateway_endpoint`; a release that removes it makes every tick
+`ambiguous` (no start, no ping) — a page, not a silent failure, and the exact
+signal to re-verify after an update.
 
 ## 7. Definition of Done mapped to runnable checks
 
@@ -356,6 +541,8 @@ artifact and `check-takeover.py` name exactly what to re-verify.
 | Restart with a card running is graceful | run a drill card whose worker sleeps; `systemctl --user restart hermes-gateway`; `hermes kanban show <task>`; before/after `hermes cron history <pulse>`; `state/gateway.lifecycle.json` | the run ends `worker_lost` and the card is re-claimed, the pulse line reads `completed` (not `interrupted`), `phase=exited`, no `gateway.previous_unclean_exit` for that pid |
 | The unit is the command the CLI can verify | `systemctl --user show hermes-gateway -p Restart -p RestartForceExitStatus -p RestartPreventExitStatus -p ExecStart -p TimeoutStopUSec -p OOMPolicy -p KillMode`; `python3 deploy/hermes-gateway/check-takeover.py` | `Restart=on-failure`, `75`, `78`, `ExecStart=… gateway run`, `7min`, `continue`, `mixed`; the checker exits 0 |
 | OPERATING.md records the rule | `grep -n 'systemctl --user show hermes-gateway -p MainPID' docs/ops/OPERATING.md`; `grep -n 'systemctl --user restart hermes-gateway' docs/ops/OPERATING.md`; `grep -n 'hermes gateway ensure' docs/ops/OPERATING.md`; `grep -ni 'takeover' docs/ops/OPERATING.md`; `! grep -q 're-runs the same attach and parks' docs/ops/OPERATING.md` | the three commands are present with their expected output; the page names the takeover and the 78 park fallback, and the pre-0001 sentence `re-runs the same attach and parks` is gone |
+| A parked unit with no owner returns by itself | drill 1 (transcript `docs/ops/evidence/2026-11-29-gateway-deadman/`): park the unit as on 2026-11-28 — an `F′` console owner with no host record and an unprovable pid record, then a start that exits 78 — then kill the owner and wait for the timer | within fifteen minutes `ActiveState=active`, a non-zero `MainPID`, one `pgrep -af '[g]ateway run'` line equal to it, and one dead-man journal line `zero-owner … action=start`; the before rows show `ActiveState=failed`, `MainPID=0`, the console pid |
+| A healthy unit is not restarted | drill 2, 30 one-minute samples of `systemctl show` and `pgrep -af '[g]ateway run'` | `MainPID` unchanged, exactly one `gateway run` line, 0 `Scheduled restart job` rows since the drill start, and the dead-man's `starts_total` unchanged |
 
 The drills restart the gateway, so the driver runs from a transient
 `systemd-run --user --scope` outside the unit's cgroup (the ODL-355 drill's
@@ -420,6 +607,7 @@ assertion, is an acceptance failure for the verifier, not a documentation gap.
 |---|---|---|
 | `tests/test_gateway_unit_dropins.py` | `t_542ba140` | `restart.conf` sets `Restart=on-failure` and leaves `RestartForceExitStatus` and `RestartPreventExitStatus` to the base unit; no drop-in sets `ExecStart`, an identity-changing directive or `--replace`; the lock-held start path and the 0/1/75/78 contract of §3.4 hold. The pre-ADR copy (five tests over the two drop-ins) is on `odl/ODL-355` at `0580d2a`; it must be lifted to `main` and extended. |
 | `deploy/hermes-gateway/check-takeover.py` | `t_542ba140` | the takeover hook and the exit contract are present in the checkout, a `failed` unit is started rather than refused, and every path the patch files touch is a row of §6's table; skipped when the checkout is absent, so a public clone stays green |
+| `deploy/hermes-gateway/gateway-deadman.py`, `odile-gateway-deadman.service`, `odile-gateway-deadman.timer`, `tests/test_gateway_deadman.py` | `t_64f74e30` | the timer is a *system* unit with `OnCalendar=*:0/1`; the classification starts only on `zero-owner` (unit stopped **and** no `gateway run` process **and** discovery `absent`), never on a live/activating unit or a console owner; the start is `systemctl --user start` and the page is the Healthchecks ping's absence; a held host is left alone; the retry interval and the three-attempt cap mean a park cannot loop |
 | Drill transcripts in `docs/ops/evidence/2026-11-25-gateway-unit/` | `t_e45873ef` | the four states of §4 — `R` (restart), `S` (drill 2 A2), `F` (drill 2 C3) and `F′` ordered as §7 row 3 says — each with `systemctl show`, `pgrep`, the journal rows, the ledger line and the cron history. Already on file: `S` (A2), `F` (C3) and the C4 repair. Still unwritten: `R`, `F′` and the restart-with-a-card run. |
 | `docs/ops/OPERATING.md` § “One gateway — the unit owns it” | `t_8b331a57` | the operator commands and the expected output of §7; the page names the takeover and the 78 park fallback, and the pre-0001 sentence (“re-runs the same attach and parks”) is gone |
 
