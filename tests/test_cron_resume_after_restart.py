@@ -2,8 +2,9 @@
 """`resume_after_restart` (ADR-008 §3.5): one re-fire of the occurrence a planned drain cut.
 
 Measured 2026-11-29: the gateway's 300 s stop envelope bounds shutdown latency, not job length.
-The longest scheduled run is 57 m 8 s and the CoS pulse's own max is 43 m 7 s, so a restart
-mid-run cuts the occurrence. A job that declares ``resume_after_restart: true`` gets ONE re-fire
+The longest completed run is 57 m 8 s (observed max 65 m 3 s, cut by an ownership loss) and the
+CoS pulse's own max is 43 m 7 s, so a restart mid-run cuts the occurrence. A job that declares
+``resume_after_restart: true`` gets ONE re-fire
 of the cut occurrence by the successor, for the same ``scheduled_instant``, counted once.
 Other jobs must fit the envelope or accept the cut.
 
