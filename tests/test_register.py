@@ -1024,6 +1024,23 @@ class SessionTests(FlowBase):
         self.assertEqual(again["provision_state"], "queued")
         self.assertIsNone(again["provision_reason"])
 
+    #: Every POST that carries the cross-site guard, and the page whose form it
+    #: refuses (ODL-978's nit-later card). `/login` and `/signin` are one form
+    #: under two names; the four console routes are the console page's forms.
+    CROSS_SITE_FORMS = (
+        ("/login", "/login", "Go to sign in"),
+        ("/signin", "/login", "Go to sign in"),
+        ("/forgot", "/forgot", "Go to the reset page"),
+        ("/account/retry", "/account", "Go to your account"),
+        ("/account/resend", "/account", "Go to your account"),
+        ("/account/password", "/account", "Go to your account"),
+        ("/account/email", "/account", "Go to your account"),
+        ("/admin/repoint", "/admin", "Go to the console"),
+        ("/admin/delete", "/admin", "Go to the console"),
+        ("/admin/codes", "/admin", "Go to the console"),
+        ("/admin/codes/revoke", "/admin", "Go to the console"),
+    )
+
     def test_a_cross_site_post_is_refused_and_its_own_origin_is_not(self):
         import http.client
         email, _account = self.confirmed()
@@ -1039,9 +1056,76 @@ class SessionTests(FlowBase):
             connection.request("POST", path, body=form(email=email, password=SIGN_IN),
                                headers=headers)
             response = connection.getresponse()
-            response.read()
+            body = response.read()
+            answered = dict(response.getheaders())
             connection.close()
             self.assertEqual(response.status, expected, (path, origin))
+            if expected == 403:
+                # The refusal is the page's paper, not a bare text/plain line
+                # (ODL-978's nit-later card): a title, one sentence, one way back.
+                self.assertEqual(answered.get("Content-Type"),
+                                 "text/html; charset=utf-8", (path, origin))
+                self.assertIn(b"<h1>That form came from another site.</h1>",
+                              body, (path, origin))
+        # The guard changes nothing: a refused retry leaves the row `failed`.
+        connection = self.connect()
+        try:
+            connection.execute(
+                "UPDATE accounts SET provision_state = 'failed',"
+                " provision_reason = 'create: HTTP 404: Plan not found.'"
+                " WHERE email = ?", (email,))
+            connection.commit()
+        finally:
+            connection.close()
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        connection.request("POST", "/account/retry", body="",
+                           headers=dict(good, Origin="https://evil.example"))
+        response = connection.getresponse()
+        response.read()
+        connection.close()
+        self.assertEqual(response.status, 403)
+        connection = self.connect()
+        try:
+            states = [row["provision_state"] for row in connection.execute(
+                "SELECT provision_state FROM accounts WHERE email = ?", (email,))]
+        finally:
+            connection.close()
+        self.assertEqual(states, ["failed"],
+                         "a cross-site retry re-queued the machine")
+
+    def test_every_cross_site_form_gets_one_designed_refusal(self):
+        """One designed answer for the whole guard, not one per handler.
+
+        The guard is unchanged — a cross-site origin is refused 403 before a
+        field is read, so nothing is written — but the body is now the account
+        page's paper: a title, the sentence that names the refusal, and the
+        link back to the page whose form was refused. This walks every route
+        that carries the guard, so a handler added later with a fresh
+        `text/plain` line fails here rather than shipping.
+        """
+        for path, back, label in self.CROSS_SITE_FORMS:
+            with self.subTest(path=path):
+                connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+                connection.request(
+                    "POST", path,
+                    body=form(email="nobody@example.com", password=SIGN_IN),
+                    headers={"Origin": "https://evil.example",
+                             "Content-Type": "application/x-www-form-urlencoded",
+                             "Connection": "close"})
+                response = connection.getresponse()
+                body = response.read()
+                answered = dict(response.getheaders())
+                connection.close()
+                self.assertEqual(response.status, 403, (path, body[:200]))
+                self.assertEqual(answered.get("Content-Type"),
+                                 "text/html; charset=utf-8", path)
+                text = body.decode("utf-8")
+                self.assertIn("<title>That form came from another site \u2014 Odile</title>",
+                              text, path)
+                self.assertIn("<h1>That form came from another site.</h1>", text, path)
+                self.assertIn('href="%s"' % back, text, path)
+                self.assertIn(">%s</a>" % label, text, path)
+                self.assertNotIn("forbidden: cross-site form", text, path)
 
 
 class RateLimitTests(unittest.TestCase):

@@ -1631,7 +1631,7 @@ def signin_body(*, email: str = "", error: str = "",
 # browser. `confirm` is the address that is not verified yet; it wins over
 # `provision_state`, which is still `unverified`.
 ACCOUNT_STATE_RE = re.compile(
-    r"<!--(confirm|repoint|building|ready|failed|missing|link-pending|link-changed|link-closed)-->(.*?)<!--/\1-->", re.S)
+    r"<!--(confirm|repoint|building|ready|failed|missing|refused|link-pending|link-changed|link-closed)-->(.*?)<!--/\1-->", re.S)
 ACCOUNT_ACTIONS_RE = re.compile(r"<!--(actions)-->(.*?)<!--/actions-->", re.S)
 # The trial line and the password note are the signed-in page's; a mailed-link
 # answer renders the same paper without them (ODL-962 round 2).
@@ -1782,6 +1782,44 @@ def render_change(*, state: str, new_email: str = "") -> str:
     body = body.replace("{{CHANGE_CLOSED}}", CHANGE_CLOSED)
     if "{{" in body:
         raise RuntimeError("the change answer has an unfilled slot")
+    return body
+
+
+# The cross-site form refusal (ODL-978's nit-later card). Every guarded POST in
+# this service refuses another site's origin with 403 before it reads a field,
+# so nothing is written; what the handler answers is this page instead of a bare
+# `text/plain` line — the only undesigned answer left on a form. The paper and
+# the way back are the account page's own: a heading that names the refusal, one
+# sentence, and the page whose form was refused.
+REFUSAL_TITLE = "That form came from another site \u2014 Odile"
+# The page each guarded form belongs to, and the one action on its refusal.
+# `/login` and `/signin` are one form under two names; the console's four
+# routes are that page's forms.
+REFUSAL_BACK = {
+    "signin": ("/login", "Go to sign in"),
+    "forgot": ("/forgot", "Go to the reset page"),
+    "account": ("/account", "Go to your account"),
+    "admin": ("/admin", "Go to the console"),
+}
+
+
+def render_refusal(*, back: str, label: str) -> str:
+    """The one 403 body for a form POST whose Origin is another site.
+
+    Built from `web/account.html` the way a mailed-link answer is: the same
+    paper, the signed-in furniture and the forms removed, and only the
+    `refused` block kept. The two slots are the link back to the page whose
+    form was refused, so the answer always names a way forward. No JavaScript.
+    """
+    body = page("account.html", TITLE=html.escape(REFUSAL_TITLE))
+    body = ACCOUNT_STATE_RE.sub(
+        lambda match: match.group(2) if match.group(1) == "refused" else "", body)
+    body = ACCOUNT_SIGNED_IN_RE.sub("", body)
+    body = ACCOUNT_ACTIONS_RE.sub("", body)
+    body = body.replace("{{REFUSAL_BACK}}", html.escape(back, quote=True))
+    body = body.replace("{{REFUSAL_LABEL}}", html.escape(label))
+    if "{{" in body:
+        raise RuntimeError("the refusal has an unfilled slot")
     return body
 
 
@@ -3417,6 +3455,19 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return bool(host) and named == host
 
+    def _cross_site_refused(self, surface: str):
+        """The one 403 body for a form POST that names another site's Origin.
+
+        The guard is `_same_origin`, and every caller runs it before it reads a
+        field, so the refusal changes no state. This only gives the refusal a
+        designed answer: the account page's paper, the sentence that names it,
+        and the link back to the page whose form was refused. `surface` names
+        that page, so no handler invents a second wording (ODL-978's nit-later
+        card).
+        """
+        back, label = REFUSAL_BACK[surface]
+        return self._send(403, render_refusal(back=back, label=label))
+
     def _cookie_pair(self, row) -> dict:
         return {"Set-Cookie": cookie_header(int(row["id"]), int(row["session_epoch"]),
                                             secure=self._secure())}
@@ -3594,8 +3645,7 @@ class Handler(BaseHTTPRequestHandler):
         the daily timer retries it.
         """
         if not self._same_origin():
-            return self._send(403, "forbidden: cross-site form\n",
-                              "text/plain; charset=utf-8")
+            return self._cross_site_refused("admin")
         row, verdict = self._admin_account()
         if verdict == "login":
             return self._send(303, "", location="/login",
@@ -3726,8 +3776,7 @@ class Handler(BaseHTTPRequestHandler):
         event and cannot undo the change.
         """
         if not self._same_origin():
-            return self._send(403, "forbidden: cross-site form\n",
-                              "text/plain; charset=utf-8")
+            return self._cross_site_refused("admin")
         row, verdict = self._admin_account()
         if verdict == "login":
             return self._send(303, "", location="/login",
@@ -3829,8 +3878,7 @@ class Handler(BaseHTTPRequestHandler):
         is why the console only ever prints the prefix afterwards.
         """
         if not self._same_origin():
-            return self._send(403, "forbidden: cross-site form\n",
-                              "text/plain; charset=utf-8")
+            return self._cross_site_refused("admin")
         row, verdict = self._admin_account()
         if verdict == "login":
             return self._send(303, "", location="/login",
@@ -3890,8 +3938,7 @@ class Handler(BaseHTTPRequestHandler):
         still finds its row.
         """
         if not self._same_origin():
-            return self._send(403, "forbidden: cross-site form\n",
-                              "text/plain; charset=utf-8")
+            return self._cross_site_refused("admin")
         row, verdict = self._admin_account()
         if verdict == "login":
             return self._send(303, "", location="/login",
@@ -3961,8 +4008,7 @@ class Handler(BaseHTTPRequestHandler):
     def _account_retry(self):
         """Re-queue a failed provision: the retryable state's one move."""
         if not self._same_origin():
-            return self._send(403, "forbidden: cross-site form\n",
-                              "text/plain; charset=utf-8")
+            return self._cross_site_refused("account")
         row = self._session_account()
         if row is None:
             return self._send(303, "", location="/login",
@@ -4022,8 +4068,7 @@ class Handler(BaseHTTPRequestHandler):
         email to send, so the press answers the page and changes nothing.
         """
         if not self._same_origin():
-            return self._send(403, "forbidden: cross-site form\n",
-                              "text/plain; charset=utf-8")
+            return self._cross_site_refused("account")
         row = self._session_account()
         if row is None:
             return self._send(303, "", location="/login",
@@ -4096,8 +4141,7 @@ class Handler(BaseHTTPRequestHandler):
         no password-changed notice, decision §6).
         """
         if not self._same_origin():
-            return self._send(403, "forbidden: cross-site form\n",
-                              "text/plain; charset=utf-8")
+            return self._cross_site_refused("account")
         row = self._session_account()
         if row is None:
             return self._send(303, "", location="/login",
@@ -4143,8 +4187,7 @@ class Handler(BaseHTTPRequestHandler):
         until both sides confirm.
         """
         if not self._same_origin():
-            return self._send(403, "forbidden: cross-site form\n",
-                              "text/plain; charset=utf-8")
+            return self._cross_site_refused("account")
         row = self._session_account()
         if row is None:
             return self._send(303, "", location="/login",
@@ -4583,8 +4626,7 @@ class Handler(BaseHTTPRequestHandler):
     def _signin(self, fields):
         """Email and password in, one session cookie out (no user enumeration)."""
         if not self._same_origin():
-            return self._send(403, "forbidden: cross-site form\n",
-                              "text/plain; charset=utf-8")
+            return self._cross_site_refused("signin")
         action = urlparse(self.path).path
         if action not in ("/login", "/signin"):
             action = "/signin"
@@ -4625,8 +4667,7 @@ class Handler(BaseHTTPRequestHandler):
         is queued: a code-only reset sends no mail.
         """
         if not self._same_origin():
-            return self._send(403, "forbidden: cross-site form\n",
-                              "text/plain; charset=utf-8")
+            return self._cross_site_refused("forgot")
         email_raw = (fields.get("email") or [""])[0]
         code = (fields.get("code") or [""])[0].strip()
         password = (fields.get("password") or [""])[0]
