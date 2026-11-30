@@ -569,7 +569,7 @@ refuses by the same fail-closed rule.
 | The off-host watcher plus a public gateway probe | a new public surface, or an inbound path from `hqrecover` with a standing credential, to answer "does the gateway serve" — and it can only page, not start the unit. It is a trust-boundary change this ADR may not make |
 | `hermes gateway ensure` as the repair | with a unit installed it starts the unit (§3.2), but on a host whose unit file is missing it falls back to `spawn-unmanaged` and breaks I1. `systemctl --user start` either starts the installed unit or fails |
 | Extend the stop envelope to the longest job (`restart_drain_timeout` ≈ 10,200 s, `TimeoutStopSec` ≈ 10,300 s) | the longest observed and completed execution is 10,135 s (2 h 48 m 55 s, the default profile's `Odile upskill session`, `1492465f2043`), not the 3,903 s the first sweep found nor the 1,413 s the follow-up card quoted; every `systemctl --user restart` and takeover could then wait up to 2 h 50 m, the shutdown-watchdog leash (drain + 60 s) and the unit's stop envelope grow with it, and a wedged gateway is unkillable for that long. `cron_drain_timeout` is clamped under the leash, so raising it alone buys at most 50 s. The envelope is a shutdown bound, not a function of the slowest job (§2, §3.5) |
-| Bound every long job under 300 s (option 3) | fifteen jobs have a retained run over 300 s and five over an hour (2 h 49 m, 65 m, 58 m, 57 m, 43 m); a 300 s cap cuts near-complete runs and loses their output by design, and an LLM turn cannot be given a hard runtime without a product redesign that turns it into a script job. It also re-introduces the same maintenance rule with a smaller number |
+| Bound every long job under 300 s (option 3) | fifteen jobs have a retained run over 300 s, the five longest 2 h 49 m, 65 m, 58 m, 57 m and 43 m; a 300 s cap cuts near-complete runs and loses their output by design, and an LLM turn cannot be given a hard runtime without a product redesign that turns it into a script job. It also re-introduces the same maintenance rule with a smaller number |
 | Resume the cut agent session (`resume_pending` semantics) | the transcript is resumable, but the tail tool call can re-execute and the canonical cron path deliberately pauses an unknown admission rather than replaying it (`cron/scheduler_authority.py::reconcile_pending`). The re-fire is the smaller, testable contract; a session-level resume is a later upgrade if a re-fire's duplicate side effects prove unacceptable |
 | Park-only (ATTACH exits 0, no takeover) | stops the storm but leaves I2 false in state `F`; kept as the fallback layer inside §3.3, not as the decision |
 
@@ -711,11 +711,12 @@ the gate's verdict.
 - **A job without the flag is still cut at 300 s.** I6 is conditional by
   design: the job owner either fits the envelope or accepts a named cut. Fifteen
   jobs have at least one retained run over 300 s (`37-all-stores-sweep.txt`);
-  the ones over an hour must declare the flag or accept a named cut, and the
-  longest — the default profile's `Odile upskill session (9-day rotation)`
-  (`1492465f2043`, `30 6 * * *`), 10,135 s (2 h 48 m 55 s) completed and
-  7,307 s (2 h 1 m 47 s) cut `interrupted` — **must declare the flag** (or be
-  shortened); it is active, `deliver: local`, and carries no flag today, so a
+  the two over an hour (2 h 49 m and 65 m) must declare the flag or accept a
+  named cut, and the longest — the default profile's
+  `Odile upskill session (9-day rotation)` (`1492465f2043`, `30 6 * * *`),
+  10,135 s (2 h 48 m 55 s) completed and 7,307 s (2 h 1 m 47 s) cut
+  `interrupted` — **must declare the flag** (or be shortened); it is active,
+  `deliver: local`, and carries no flag today, so a
   restart inside its 06:30–09:20Z window loses the seat's session. Its re-fire
   must be unit-stable first (a cut run that wrote its `Landed` cell but did not
   commit would make the re-fire pick the next unit); card `t_69f6e778` fixes the
