@@ -1,8 +1,8 @@
 diff --git a/cron/jobs.py b/cron/jobs.py
-index 04286a6fc1..827ec1e2a7 100644
+index 04286a6fc1..530a8420d4 100644
 --- a/cron/jobs.py
 +++ b/cron/jobs.py
-@@ -2357,6 +2357,101 @@ def note_fire_forward_failure(job_id: str, detail: str) -> bool:
+@@ -2357,6 +2357,151 @@ def note_fire_forward_failure(job_id: str, detail: str) -> bool:
      return _with_job(job_id, apply, False)
  
  
@@ -44,36 +44,80 @@ index 04286a6fc1..827ec1e2a7 100644
 +    return None
 +
 +
++def _rearm_outstanding(
++    job: dict[str, Any], consumed: str, execution_id: Optional[str],
++) -> bool:
++    """True when this failed mark is a second mark of the cut already re-armed.
++
++    One drain marks the same cut twice: the dying gateway's worker-exit mark carries no
++    execution id, and the successor's receipt recovery then names the execution for the same
++    consumed slot. ``next_run_at`` is the discriminator — the re-arm leaves it on the cut
++    occurrence and the successor's claim advances it — so a later mark for a *different*
++    execution at the same slot is a re-fire that was itself cut, and earns its own attempt.
++    """
++    previous = job.get("last_resume")
++    if not isinstance(previous, dict) or previous.get("slot") != consumed:
++        return False
++    if job.get("next_run_at") != consumed:
++        return False
++    of = previous.get("of")
++    return execution_id is None or of is None or execution_id == of
++
++
 +def _plan_resume(
 +    job: dict[str, Any], *, success: bool, extra: bool, status: Optional[str],
-+    delivery_queued: bool, consumed: Optional[str],
-+) -> bool:
-+    """True when this mark must re-arm the cut occurrence for one successor re-fire."""
++    delivery_queued: bool, consumed: Optional[str], execution_id: Optional[str],
++) -> Optional[str]:
++    """``"plan"`` to re-arm the cut occurrence, ``"same"`` when it is already re-armed, else None.
++
++    One cut is one ``resume_attempt``: a second mark of the same cut (no execution id first,
++    then the successor's id-carrying reconcile, or the same id twice) plans no further re-arm,
++    so the cap of three counts cuts — up to three actual re-fires.
++    """
 +    if success or extra or status == "cancelled" or consumed is None:
-+        return False
++        return None
 +    if not _resume_applies(job, extra=extra):
-+        return False
++        return None
 +    if delivery_queued:
-+        return False  # the cut run's send is queued/delivered; a re-fire would duplicate it
-+    return int(job.get("resume_attempts") or 0) < RESUME_AFTER_RESTART_ATTEMPTS
++        return None  # the cut run's send is queued/delivered; a re-fire would duplicate it
++    if _rearm_outstanding(job, consumed, execution_id):
++        return "same"
++    if int(job.get("resume_attempts") or 0) >= RESUME_AFTER_RESTART_ATTEMPTS:
++        return None
++    return "plan"
 +
 +
 +def _settle_resume(
-+    job: dict[str, Any], *, success: bool, planned: bool, extra: bool, status: Optional[str],
-+    delivery_queued: bool, consumed: Optional[str], execution_id: Optional[str], now: str,
++    job: dict[str, Any], *, success: bool, decision: Optional[str], extra: bool,
++    status: Optional[str], delivery_queued: bool, consumed: Optional[str],
++    execution_id: Optional[str], now: str,
 +) -> None:
-+    """Apply the re-fire plan — or name its exhaustion — after ``_advance_after_run``."""
-+    if planned:
++    """Apply the re-fire plan — or coalesce a second mark, or name the exhaustion."""
++    if decision == "plan":
 +        attempts = int(job.get("resume_attempts") or 0) + 1
 +        job["next_run_at"] = consumed
 +        job["resume_attempts"] = attempts
-+        job["last_resume"] = {"of": execution_id, "at": now, "attempt": attempts}
++        job["last_resume"] = {"of": execution_id, "slot": consumed, "at": now,
++                              "attempt": attempts}
 +        if job.get("state") != "paused":
 +            job["state"] = "scheduled"
 +        logger.warning(
 +            "Job '%s': fire %s failed; re-armed occurrence %s for one re-fire (resume %d/%d).",
 +            job.get("name", job.get("id", "?")), execution_id or "?", consumed,
 +            attempts, RESUME_AFTER_RESTART_ATTEMPTS)
++        return
++    if decision == "same":
++        # The single cut is already armed: adopt the id the second mark names, keep the counter
++        # and the re-armed instant, and undo the natural advance made for a completed run.
++        previous = job.get("last_resume") or {}
++        job["last_resume"] = {**previous, "of": execution_id or previous.get("of"),
++                              "slot": consumed}
++        job["next_run_at"] = consumed
++        logger.warning(
++            "Job '%s': fire %s is the same cut already re-armed as occurrence %s "
++            "(resume %d/%d, not counted again).",
++            job.get("name", job.get("id", "?")), execution_id or "?", consumed,
++            int(job.get("resume_attempts") or 0), RESUME_AFTER_RESTART_ATTEMPTS)
 +        return
 +    if success:
 +        if not extra:
@@ -89,8 +133,14 @@ index 04286a6fc1..827ec1e2a7 100644
 +            job.get("name", job.get("id", "?")), execution_id or "?", consumed)
 +        return
 +    if int(job.get("resume_attempts") or 0) >= RESUME_AFTER_RESTART_ATTEMPTS:
-+        detail = (f"resume_exhausted: {RESUME_AFTER_RESTART_ATTEMPTS} re-fire(s) of "
-+                  f"occurrence {consumed} failed")
++        if consumed is None:
++            # The cap is spent and this mark cannot even name its occurrence: say that, rather
++            # than stamping "occurrence None failed" for a cut that was never re-armed.
++            detail = (f"resume_exhausted: {RESUME_AFTER_RESTART_ATTEMPTS} re-fire(s) spent; "
++                      f"this failed mark named no occurrence")
++        else:
++            detail = (f"resume_exhausted: {RESUME_AFTER_RESTART_ATTEMPTS} re-fire(s) of "
++                      f"occurrence {consumed} failed")
 +        base = job.get("last_error")
 +        job["last_error"] = f"{detail}: {base}" if base else detail
 +        failure = job.get("last_failure")
@@ -104,7 +154,7 @@ index 04286a6fc1..827ec1e2a7 100644
  def _record_run_outcome(
      job: dict[str, Any], success: bool, error: Optional[str], delivery_error: Optional[str],
      status: Optional[str], now: str,
-@@ -2497,6 +2592,13 @@ def mark_job_run(
+@@ -2497,6 +2642,13 @@ def mark_job_run(
          now = _hermes_now().isoformat()
          extra = extra_fire.is_extra(job)  # read before the outcome clears the claim
          held = extra_fire.held_markers(job) if extra else {}
@@ -112,22 +162,23 @@ index 04286a6fc1..827ec1e2a7 100644
 +        # rewrite every field it needs (next_run_at, state, last_error).
 +        delivery_queued = bool(job.get("last_delivery_queued"))
 +        consumed = _consumed_occurrence(job)
-+        resume_planned = _plan_resume(
++        resume = _plan_resume(
 +            job, success=success, extra=extra, status=status,
-+            delivery_queued=delivery_queued, consumed=consumed)
++            delivery_queued=delivery_queued, consumed=consumed, execution_id=execution_id)
          _record_run_outcome(job, success, error, delivery_error, status, now)
          job.update(held)  # a run-now queued mid-run is its own fire, not this one
          if execution_id is not None:  # retire ids recovery can no longer replay; latest stays last
-@@ -2505,7 +2607,13 @@ def mark_job_run(
+@@ -2505,7 +2657,14 @@ def mark_job_run(
          if extra:  # a manual run: repeat budget and pending occurrence untouched
              extra_fire.settle(job, now)
          else:
 -            _advance_after_run(job, now, ladder_rung=ladder_rung)
-+            # A cut attempt whose occurrence is re-armed must not count as completed: the
-+            # successful re-fire counts it once (ladder_rung's meaning, kept local to this mark).
-+            _advance_after_run(job, now, ladder_rung=ladder_rung or resume_planned)
++            # A cut attempt whose occurrence is re-armed (or whose second mark coalesces onto the
++            # standing re-arm) must not count as completed: the successful re-fire counts it
++            # once (ladder_rung's meaning, kept local to this mark).
++            _advance_after_run(job, now, ladder_rung=ladder_rung or resume is not None)
 +        _settle_resume(
-+            job, success=success, planned=resume_planned, extra=extra, status=status,
++            job, success=success, decision=resume, extra=extra, status=status,
 +            delivery_queued=delivery_queued, consumed=consumed,
 +            execution_id=execution_id, now=now)
          from cron import quota_hold
