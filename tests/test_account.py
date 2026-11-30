@@ -18,7 +18,9 @@ What is pinned here, in the card's own words:
   second press leaves the same bytes and the same state — measured on the
   installed, kit-bearing outbox, where the recovery kit makes the message
   multipart and an unpinned boundary would move on every serialization;
-* the failed state carries the retry copy and no machine id;
+* the failed state carries the true retry sentence, one same-origin form that
+  reaches `POST /account/retry`, and no machine id; the POST re-queues a failed
+  row once and changes nothing from a non-failed state;
 * no state carries JavaScript or a third-party request.
 
     /usr/bin/python3 -m unittest tests.test_account -v
@@ -56,6 +58,9 @@ TRIAL_END = "2026-12-04T09:00:00Z"
 BRAND_TRIAL = "4 December 2026"
 D17 = "Your Odile password opens your machine too."
 WAIT = "You can close this page. We email you when the machine is ready."
+#: ODL-978: the failed state's one true sentence. The old copy promised a
+#: retry no code performed; the form below it is now the retry.
+FAILED_LEDE = "The build failed. Try again."
 #: The value a provisioner writes after ODL-947: the machine's own boot-report
 #: measurement, distinct from the release pin on purpose (the two differ).
 MACHINE_MEASUREMENT = "c0" * 48
@@ -208,6 +213,14 @@ class AccountBase(unittest.TestCase):
         finally:
             connection.close()
 
+    def account(self, account_id: int) -> sqlite3.Row:
+        connection = self.connect()
+        try:
+            return connection.execute(
+                "SELECT * FROM accounts WHERE id = ?", (int(account_id),)).fetchone()
+        finally:
+            connection.close()
+
     def sign_in(self, email: str) -> str:
         status, headers, body = request(
             self.port, "POST", "/signin",
@@ -222,6 +235,10 @@ class AccountBase(unittest.TestCase):
 
     def resend(self, cookie: str, *, origin: str | None = None):
         return request(self.port, "POST", "/account/resend", body="",
+                       cookie=cookie, origin=origin)
+
+    def retry(self, cookie: str, *, origin: str | None = None):
+        return request(self.port, "POST", "/account/retry", body="",
                        cookie=cookie, origin=origin)
 
     def queued_ready(self, slug: str) -> Path:
@@ -435,10 +452,19 @@ class FourStateTests(AccountBase):
         self.assertIn("Send the email again", text)
         self.assertNotIn("Send the ready email again", text)
 
-    def test_the_failed_state_shows_the_retry_copy_and_no_machine_id(self):
+    def test_the_failed_state_shows_the_true_retry_copy_and_no_machine_id(self):
         email, row, cookie = self.state_account("failed")
         _headers, text = self.page(cookie)
-        self.assertIn("The build failed. We are retrying. You do not need to do anything.", text)
+        # ODL-978: the sentence is true and the one action is the retry the
+        # endpoint performs — no automatic retry is claimed.
+        self.assertIn(FAILED_LEDE, text)
+        self.assertNotIn("We are retrying. You do not need to do anything.", text)
+        self.assertNotIn("We are retrying", text)
+        # Exactly one form reaches the endpoint, same-origin and fieldless.
+        self.assertEqual(text.count('action="/account/retry"'), 1)
+        self.assertIn('<form method="post" action="/account/retry">', text)
+        self.assertIn('<button class="secondary" type="submit">Try again</button>',
+                      text)
         self.assertIn("help@odile.fyi", text)
         self.assertNotIn("Your machine is", text)
         self.assertNotIn(row["slug"], text)
@@ -446,6 +472,10 @@ class FourStateTests(AccountBase):
         self.assertNotIn("203.0.113.", text)
         self.assertNotIn("Open your machine", text)
         self.assertNotIn("Send the ready email again", text)
+        self.assertNotIn("<script", text.lower())
+        self.assertIsNone(
+            re.search(r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', text),
+            "a third-party asset request")
 
     def test_the_confirm_state_offers_one_press_to_send_the_email_again(self):
         _email, _row, cookie = self.state_account("confirm")
@@ -468,6 +498,67 @@ class FourStateTests(AccountBase):
         self.assertNotIn("19 December 2026", text)
         _headers, text = self.page(self.sign_in(second))
         self.assertIn("Your trial ends on 19 December 2026.", text)
+
+
+class RetryTests(AccountBase):
+    """ODL-978: the failed state's one action, proven on the row it rewrites."""
+
+    def test_the_retry_requeues_a_failed_row_once(self):
+        email = self.email()
+        row = self.seed_account(
+            email, "failed", reason="create: HTTP 404: Plan not found.")
+        # A row that was queued on the way to failing keeps its old instant;
+        # the retry writes one new one.
+        with self.connect() as connection:
+            connection.execute(
+                "UPDATE accounts SET provision_queued_at = ? WHERE id = ?",
+                ("2026-11-20T09:00:00Z", row["id"]))
+            connection.commit()
+        cookie = self.sign_in(email)
+        before = dict(self.account(row["id"]))
+        self.assertEqual(before["provision_state"], "failed")
+        self.assertEqual(before["provision_reason"],
+                         "create: HTTP 404: Plan not found.")
+
+        status, headers, body = self.retry(cookie)
+        self.assertEqual(status, 303, body[:200])
+        self.assertEqual(headers.get("Location"), "/account")
+
+        after = dict(self.account(row["id"]))
+        self.assertEqual(after["provision_state"], "queued")
+        self.assertIsNone(after["provision_reason"])
+        self.assertIsNone(after["provision_finished_at"])
+        self.assertGreater(after["provision_queued_at"],
+                           before["provision_queued_at"])
+        # The queue move is the whole change.
+        self.assertEqual(
+            {key for key in before if before[key] != after[key]},
+            {"provision_state", "provision_queued_at", "provision_reason"})
+
+        # The person lands on the Building state, and the retry is gone.
+        _headers, text = self.page(cookie)
+        self.assertIn("<h1>Building.</h1>", text)
+        self.assertNotIn('action="/account/retry"', text)
+
+        # A second press from the now-queued state changes nothing.
+        status, headers, _body = self.retry(cookie)
+        self.assertEqual(status, 303)
+        self.assertEqual(headers.get("Location"), "/account")
+        self.assertEqual(after, dict(self.account(row["id"])))
+
+    def test_the_retry_changes_nothing_from_a_non_failed_state(self):
+        for state in ("queued", "building", "ready"):
+            with self.subTest(state=state):
+                email = self.email()
+                row = self.seed_account(
+                    email, state,
+                    tenant_ipv4="203.0.113.42" if state == "ready" else None)
+                cookie = self.sign_in(email)
+                before = dict(self.account(row["id"]))
+                status, headers, _body = self.retry(cookie)
+                self.assertEqual(status, 303)
+                self.assertEqual(headers.get("Location"), "/account")
+                self.assertEqual(before, dict(self.account(row["id"])))
 
 
 class ResendTests(AccountBase):
