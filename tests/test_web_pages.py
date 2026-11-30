@@ -137,7 +137,10 @@ class KeyboardContractTests(unittest.TestCase):
         # three mailed-link answers (pending, changed, closed — one visible per
         # render) and the change-of-address form as a second named region
         # (`account-email`), so the change form is not a nameless sibling.
-        "account.html": (9, ["account-password", "account-email"], 0),
+        # ODL-978's nit-later card adds the cross-site form refusal: the same
+        # paper without the signed-in furniture, a tenth heading in the file
+        # (one visible per render) and no region of its own.
+        "account.html": (10, ["account-password", "account-email"], 0),
         # ODL-582: the console is two states (the admin's page and the
         # refusal), one visible per render; the admin's page names the one
         # action and the account table as two regions, in that order — the
