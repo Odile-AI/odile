@@ -20,8 +20,13 @@ What is pinned here, in the card's own words:
   `accounts.password_hash`, and no forbidden/password key;
 * the session cookie carries the row's epoch, and a bump refuses a second
   browser on its next request;
-* the registration page carries one approved sentence, four fields, one button,
-  no JavaScript and no third-party request;
+* one invitation code makes exactly one account and one trial: a missing,
+  unknown, revoked, expired or already-redeemed code answers one sentence and
+  writes no row, and the code's redemption is in the same transaction as the
+  two inserts (ODL-967);
+* the registration page carries one approved sentence, five fields (the
+  invitation code first), one button, no JavaScript and no third-party
+  request;
 * a host whose unit does not say `open` answers 302 to `/register` for GET and
   POST, writes no row and no mail, and both units pin their side of the gate
   (ODL-949);
@@ -48,6 +53,7 @@ import tempfile
 import time
 import unittest
 import urllib.parse
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -154,6 +160,68 @@ def form(**fields) -> str:
     return urllib.parse.urlencode(fields)
 
 
+def input_tag(text: str, name: str) -> str:
+    """The one `<input name="…">` tag in a rendered page."""
+    found = re.findall(r'<input\b[^>]*\bname="%s"[^>]*>' % re.escape(name), text)
+    if len(found) != 1:
+        raise AssertionError("%d input tags named %r" % (len(found), name))
+    return found[0]
+
+
+def described_by(text: str, name: str) -> list[str]:
+    """The ids the control's `aria-describedby` names, in order, resolved.
+
+    A screen reader hears a description only when the attribute names an
+    element that exists, so every token is checked against an `id="…"` in the
+    same page: an id that is merely present proves nothing (Brand gate round
+    2, must 1).
+    """
+    tag = input_tag(text, name)
+    match = re.search(r'aria-describedby="([^"]*)"', tag)
+    if match is None:
+        return []
+    ids = match.group(1).split()
+    for value in ids:
+        if 'id="%s"' % value not in text:
+            raise AssertionError("%r describes an absent #%s" % (name, value))
+    return ids
+
+
+
+#: The one sentence every bad code answers (ODL-967), so `/register` cannot be
+#: asked which of unknown/revoked/expired/redeemed a code is.
+INVITATION_SENTENCE = "That invitation code is not valid, or it has been used."
+
+#: `register(code=MINT)` mints one for the post; `code=None` omits the field.
+MINT = object()
+
+
+def mint_code(db_path: Path, *, days: int = 14,
+              generated: datetime | None = None) -> str:
+    """One outstanding invitation code in `db_path`; returns its plaintext.
+
+    The one helper every registration in this file posts with (ODL-967): the
+    code is the door's own credential, so a test that posts without one is
+    testing the refusal, not the flow. The row is written the way
+    `POST /admin/codes` writes it — hash, prefix, the two instants, who minted
+    it — and the plaintext is only ever returned to the caller.
+    """
+    plain, code_hash, prefix = app.new_invitation_code()
+    start = generated or datetime.now(timezone.utc)
+    connection = sqlite3.connect(db_path, timeout=10)
+    try:
+        connection.execute(
+            "INSERT INTO invitation_codes (code_hash, code_prefix, generated_at,"
+            " expires_at, days, created_by) VALUES (?, ?, ?, ?, ?, ?)",
+            (code_hash, prefix, app.iso_stamp(start),
+             app.iso_stamp(start + timedelta(days=days)), days,
+             "tests@example.com"))
+        connection.commit()
+    finally:
+        connection.close()
+    return plain
+
+
 class FlowBase(unittest.TestCase):
     """One real service per class, one throwaway database and outbox."""
 
@@ -228,11 +296,51 @@ class FlowBase(unittest.TestCase):
             connection.close()
 
     def register(self, email: str, password: str = SIGN_IN, repeat: str | None = None,
-                 consent: str = "yes", hp: str = ""):
-        return request(self.port, "POST", "/register", form(
+                 consent: str = "yes", hp: str = "", code=MINT):
+        fields = dict(
             email=email, password=password,
             password2=password if repeat is None else repeat,
-            consent=consent, hp=hp))
+            consent=consent, hp=hp)
+        if code is MINT:
+            code = self.mint()
+        if code is not None:
+            fields["code"] = code
+        return request(self.port, "POST", "/register", form(**fields))
+
+    def mint(self, **kwargs) -> str:
+        """A fresh outstanding code in this service's store (ODL-967)."""
+        return mint_code(self.db, **kwargs)
+
+    def counts(self) -> tuple[tuple[int, int], tuple[int, int]]:
+        """(accounts (count, max id), tenants (count, max id)) — the no-write pin."""
+        connection = self.connect()
+        try:
+            return tuple(
+                tuple(connection.execute(
+                    "SELECT count(*), max(id) FROM %s" % table).fetchone())
+                for table in ("accounts", "tenants"))
+        finally:
+            connection.close()
+
+    def code_row(self, plain: str):
+        connection = self.connect()
+        try:
+            return connection.execute(
+                "SELECT * FROM invitation_codes WHERE code_hash = ?",
+                (app.hash_invitation_code(plain),)).fetchone()
+        finally:
+            connection.close()
+
+    def set_code(self, plain: str, **values) -> None:
+        assignments = ", ".join("%s = ?" % name for name in values)
+        connection = self.connect()
+        try:
+            connection.execute(
+                "UPDATE invitation_codes SET %s WHERE code_hash = ?" % assignments,
+                tuple(values.values()) + (app.hash_invitation_code(plain),))
+            connection.commit()
+        finally:
+            connection.close()
 
     def confirmation_token(self, account_id: int) -> str:
         path = self.outbox / "confirm" / ("%d.eml" % account_id)
@@ -304,9 +412,12 @@ class RegistrationTests(FlowBase):
         self.assertEqual(end - start, timedelta(days=14))
         self.assertEqual(account["created_at"], account["trial_started_at"])
 
-    def test_the_four_fields_own_their_errors(self):
+    def test_the_five_fields_own_their_errors(self):
         email = self.email()
         cases = [
+            # ODL-967: the invitation code is a field with its own slot, and
+            # its one sentence is the same for every bad state.
+            ("code", dict(code="ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ")),
             ("email", dict(email="not an address")),
             ("password", dict(password="short")),
             ("password2", dict(repeat="something else entirely")),
@@ -317,11 +428,16 @@ class RegistrationTests(FlowBase):
             self.assertEqual(status, 422, (field, body[:200]))
             text = body.decode("utf-8")
             self.assertIn('id="%s"' % field, text)
-            self.assertIn('aria-describedby="%s-err"' % field, text)
+            # The code control answers to its help in every state, so the
+            # instruction is its description and the error is appended
+            # (Brand gate round 2, must 1).
+            self.assertEqual(
+                described_by(text, field),
+                ["code-help", "code-err"] if field == "code" else ["%s-err" % field])
             self.assertIn('id="%s-err"' % field, text)
             # Only the field named by the message carries the ARIA pair.
-            others = [name for name in ("email", "password", "password2", "consent")
-                      if name != field]
+            others = [name for name in ("code", "email", "password", "password2",
+                                        "consent") if name != field]
             for name in others:
                 self.assertNotIn('aria-describedby="%s-err"' % name, text)
             # A field's message owns its own slot; the page-level slot stays
@@ -338,13 +454,13 @@ class RegistrationTests(FlowBase):
         self.assertRegex(text, r'name="consent"[^>]* checked')
         self.assertIn('value="%s"' % email, text)
 
-    def test_the_page_carries_one_approved_sentence_four_fields_and_no_script(self):
+    def test_the_page_carries_one_approved_sentence_five_fields_and_no_script(self):
         status, headers, body = request(self.port, "GET", "/register")
         self.assertEqual(status, 200)
         text = body.decode("utf-8")
         self.assertIn(SENTENCE, text)
-        for name in ('name="email"', 'name="password"', 'name="password2"',
-                     'name="consent"'):
+        for name in ('name="code"', 'name="email"', 'name="password"',
+                     'name="password2"', 'name="consent"'):
             self.assertIn(name, text)
         self.assertEqual(text.count("<button type=\"submit\">"), 1)
         self.assertNotIn("<script", text.lower())
@@ -366,13 +482,14 @@ class RegistrationTests(FlowBase):
         the reads now land in the same page-level slot.
         """
         email = self.email()
+        plain = self.mint()
         moved = self.db.with_name(self.db.name + ".moved")
         if moved.exists():
             moved.unlink()
         os.replace(self.db, moved)
         self.db.mkdir()
         try:
-            status, _headers, body = self.register(email)
+            status, _headers, body = self.register(email, code=plain)
         finally:
             self.db.rmdir()
             os.replace(moved, self.db)
@@ -387,6 +504,167 @@ class RegistrationTests(FlowBase):
         # The service is healthy again: the same POST now makes the row.
         self.assertEqual(self.register(email)[0], 200)
         self.assertIsNotNone(self.account(email))
+
+
+# ------------------------------------------------- the invitation gate (ODL-967)
+
+
+class InvitationGateTests(FlowBase):
+    """One code, one account, one trial — and no row without a code."""
+
+    def assert_nothing_written(self, before, email) -> None:
+        """The two tables are the same table: same counts, same maximum ids."""
+        self.assertIsNone(self.account(email))
+        self.assertEqual(self.counts(), before)
+
+    def test_a_missing_code_is_refused_with_the_one_sentence_and_writes_nothing(self):
+        email = self.email()
+        before = self.counts()
+        status, _headers, body = self.register(email, code=None)
+        self.assertEqual(status, 422, body[:300])
+        text = body.decode("utf-8")
+        self.assertIn(INVITATION_SENTENCE, text)
+        self.assertIn('id="code-err"', text)
+        # The refusal appends the error to the help it already describes,
+        # and the control never carries two `aria-describedby` attributes.
+        self.assertEqual(described_by(text, "code"), ["code-help", "code-err"])
+        self.assertEqual(input_tag(text, "code").count("aria-describedby="), 1)
+        self.assertEqual(text.count('role="alert"'), 1)
+        self.assertIn("Create account", text)
+        self.assert_nothing_written(before, email)
+
+    def test_an_unknown_code_is_refused_with_the_one_sentence_and_writes_nothing(self):
+        email = self.email()
+        before = self.counts()
+        unknown = "ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ"
+        status, _headers, body = self.register(email, code=unknown)
+        self.assertEqual(status, 422, body[:300])
+        text = body.decode("utf-8")
+        self.assertIn(INVITATION_SENTENCE, text)
+        self.assertIn('id="code-err"', text)
+        # The typed code survives the refusal, so a reader fixes one character.
+        self.assertIn('value="%s"' % unknown, text)
+        self.assert_nothing_written(before, email)
+
+    def test_a_revoked_code_is_refused_with_the_one_sentence_and_writes_nothing(self):
+        plain = self.mint()
+        self.set_code(plain, revoked_at=app.now_iso(), revoked_by="admin@example.com")
+        email = self.email()
+        before = self.counts()
+        status, _headers, body = self.register(email, code=plain)
+        self.assertEqual(status, 422, body[:300])
+        self.assertIn(INVITATION_SENTENCE, body.decode("utf-8"))
+        self.assert_nothing_written(before, email)
+
+    def test_an_expired_code_is_refused_with_the_one_sentence_and_writes_nothing(self):
+        # One day old with fourteen days to run is outstanding; fifteen is
+        # expired. The row is written on the fixture clock, so the refusal is
+        # the row's instant and not a test that sleeps.
+        outstanding = self.mint(generated=datetime.now(timezone.utc) - timedelta(days=13))
+        expired = self.mint(generated=datetime.now(timezone.utc) - timedelta(days=15))
+        self.assertEqual(app.code_state(self.code_row(outstanding)), "outstanding")
+        self.assertEqual(app.code_state(self.code_row(expired)), "expired")
+        email = self.email()
+        before = self.counts()
+        status, _headers, body = self.register(email, code=expired)
+        self.assertEqual(status, 422, body[:300])
+        self.assertIn(INVITATION_SENTENCE, body.decode("utf-8"))
+        self.assert_nothing_written(before, email)
+
+    def test_a_redeemed_code_is_refused_the_second_time_and_creates_nothing(self):
+        plain = self.mint()
+        first = self.email()
+        self.assertEqual(self.register(first, code=plain)[0], 200)
+        second = self.email()
+        before = self.counts()
+        status, _headers, body = self.register(second, code=plain)
+        self.assertEqual(status, 422, body[:300])
+        text = body.decode("utf-8")
+        self.assertIn(INVITATION_SENTENCE, text)
+        self.assertEqual(text.count('role="alert"'), 1)
+        self.assert_nothing_written(before, second)
+        # The one account the code made is untouched, and the code keeps its
+        # single redemption.
+        self.assertEqual(self.counts(), before)
+        self.assertEqual(self.code_row(plain)["redeemed_by_account_id"],
+                         self.account(first)["id"])
+
+    def test_a_valid_code_registers_one_account_one_tenant_and_one_redemption(self):
+        plain = self.mint()
+        email = self.email()
+        before = self.counts()
+        status, _headers, body = self.register(email, code=plain)
+        self.assertEqual(status, 200, body[:400])
+        after = self.counts()
+        self.assertEqual(after[0][0], before[0][0] + 1, "accounts")
+        self.assertEqual(after[1][0], before[1][0] + 1, "tenants")
+        account = self.account(email)
+        self.assertIsNotNone(account)
+        assert account is not None
+        self.assertEqual(self.tenant(account["slug"])["email"], email)
+        code = self.code_row(plain)
+        self.assertEqual(code["redeemed_by_account_id"], account["id"])
+        self.assertEqual(code["redeemed_at"], account["trial_started_at"])
+        # The trial starts at the redemption and ends fourteen days later.
+        start = datetime.strptime(account["trial_started_at"], "%Y-%m-%dT%H:%M:%SZ")
+        end = datetime.strptime(account["trial_ends_at"], "%Y-%m-%dT%H:%M:%SZ")
+        self.assertEqual(end - start, timedelta(days=14))
+        self.assertIn(email, code["detail"])
+
+    def test_the_events_row_for_the_invite_names_the_code_prefix(self):
+        plain = self.mint()
+        email = self.email()
+        self.assertEqual(self.register(email, code=plain)[0], 200)
+        account = self.account(email)
+        connection = self.connect()
+        try:
+            rows = connection.execute(
+                "SELECT e.kind, e.detail FROM events AS e"
+                " JOIN tenants AS t ON t.id = e.tenant_id WHERE t.email = ?",
+                (email,)).fetchall()
+        finally:
+            connection.close()
+        self.assertEqual([row["kind"] for row in rows], ["invited"])
+        detail = json.loads(rows[0]["detail"])
+        prefix = self.code_row(plain)["code_prefix"]
+        self.assertEqual(detail["code_prefix"], prefix)
+        self.assertEqual(self.code_row(plain)["code_prefix"],
+                         app.normalise_invitation_code(plain)[:8])
+
+    def test_the_account_page_states_the_trial_end_from_the_row(self):
+        email = self.email()
+        self.assertEqual(self.register(email)[0], 200)
+        account = self.account(email)
+        status, headers, body = request(self.port, "POST", "/signin", form(
+            email=email, password=SIGN_IN))
+        self.assertEqual(status, 303, body[:300])
+        cookie = headers["Set-Cookie"].split(";")[0]
+        status, _headers, body = request(self.port, "GET", "/account", cookie=cookie)
+        self.assertEqual(status, 200, body[:300])
+        text = body.decode("utf-8")
+        line = "Your trial ends on %s." % app.brand_date(account["trial_ends_at"])
+        self.assertIn(line, text)
+        self.assertNotIn("Your trial ends on {{", text)
+
+    def test_the_code_field_leads_the_form_with_its_label_and_help(self):
+        status, _headers, body = request(self.port, "GET", "/register")
+        self.assertEqual(status, 200)
+        text = body.decode("utf-8")
+        self.assertLess(text.index('name="code"'), text.index('name="email"'))
+        self.assertIn('<label for="code">Invitation code</label>', text)
+        self.assertIn("The code from your invitation.", text)
+        # The help is the control's own description in the ordinary form, not
+        # a paragraph that merely sits under it: an id nothing references is
+        # silent to a screen reader (Brand gate round 2, must 1).
+        self.assertEqual(described_by(text, "code"), ["code-help"])
+        self.assertNotIn("aria-invalid", input_tag(text, "code"))
+
+    def test_a_literal_slot_in_the_code_field_is_not_read_back(self):
+        """A pasted `{{CODE}}` is the reader's text, not a slot of the render."""
+        email = self.email()
+        status, _headers, body = self.register(email, code="{{CODE}}")
+        self.assertEqual(status, 422, body[:300])
+        self.assertIn('value="{{CODE}}"', body.decode("utf-8"))
 
 
 # ------------------------------------------------- production's closed door (ODL-949)
@@ -773,11 +1051,12 @@ class RateLimitTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.tmp = tempfile.TemporaryDirectory(prefix="odile-register-rate-")
         directory = Path(cls.tmp.name)
+        cls.db = directory / "waitlist.db"
         cls.port = free_port()
         env = dict(
             os.environ,
             ODILE_BIND="127.0.0.1", ODILE_PORT=str(cls.port), ODILE_RATE_LIMIT="2",
-            ODILE_DB=str(directory / "waitlist.db"),
+            ODILE_DB=str(cls.db),
             ODILE_OUTBOX=str(directory / "outbox"),
             ODILE_SESSION_KEY_FILE=str(directory / "session.key"),
             ODILE_ATTEST=str(directory / "a.json"),
@@ -805,6 +1084,7 @@ class RateLimitTests(unittest.TestCase):
         bodies = []
         for index in range(4):
             status, _headers, body = request(self.port, "POST", "/register", form(
+                code=mint_code(self.db),
                 email="burst%d@example.com" % index, password=SIGN_IN,
                 password2=SIGN_IN, consent="yes"))
             statuses.append(status)
