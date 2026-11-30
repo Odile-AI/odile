@@ -63,6 +63,16 @@ def host_zone() -> dt.tzinfo | None:
     return dt.datetime.now().astimezone().tzinfo
 
 
+def log_wall(moment: dt.datetime) -> str:
+    """``moment`` as the wall clock `scan_logs` will read it in.
+
+    A log record carries a naive local time, so a fixture that formats a UTC
+    instant with `log_time` lands hours away from the record it means to write
+    on any host not at UTC+0 — the parsed instant falls outside the window.
+    """
+    return log_time(moment.astimezone(host_zone()))
+
+
 @contextlib.contextmanager
 def frozen_clock(instant: dt.datetime):
     """Pin the tool's clock: ``watch.dt`` is the datetime module itself.
@@ -192,16 +202,17 @@ class LogScanTests(unittest.TestCase):
             (root / "profiles" / "builder" / "logs").mkdir(parents=True)
             now = dt.datetime.now(dt.timezone.utc)
             earlier = now - dt.timedelta(minutes=5)
+            stamp = log_wall(earlier)
             (root / "logs" / "gateway.log").write_text(
-                f"{log_time(earlier)} ERROR gateway.session_cron: cron execution failed\n"
+                f"{stamp} ERROR gateway.session_cron: cron execution failed\n"
                 "Traceback (most recent call last):\n"
                 "RuntimeError: RuntimeError: HTTP 402: Credit limit exceeded. "
                 f"{SENTENCE}. Please purchase more credits.\n"
-                f"{log_time(earlier)} INFO gateway.run: next record\n",
+                f"{stamp} INFO gateway.run: next record\n",
                 encoding="utf-8",
             )
             (root / "profiles" / "builder" / "logs" / "agent.log").write_text(
-                f"{log_time(earlier)} WARNING agent.conversation_loop: API call failed "
+                f"{stamp} WARNING agent.conversation_loop: API call failed "
                 f"summary=HTTP 402: Credit limit exceeded. {SENTENCE}.\n",
                 encoding="utf-8",
             )
@@ -220,7 +231,7 @@ class LogScanTests(unittest.TestCase):
             (root / "logs").mkdir()
             old = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=2)
             (root / "logs" / "gateway.log").write_text(
-                f"{log_time(old)} ERROR gateway.session_cron: HTTP 402: Credit limit "
+                f"{log_wall(old)} ERROR gateway.session_cron: HTTP 402: Credit limit "
                 f"exceeded. {SENTENCE}.\n",
                 encoding="utf-8",
             )
@@ -301,7 +312,7 @@ class JobTests(unittest.TestCase):
     def test_a_wall_whose_workers_died_between_probes_is_named_from_the_log(self) -> None:
         now = dt.datetime.now(dt.timezone.utc)
         (self.hermes / "logs" / "gateway.log").write_text(
-            f"{log_time(now - dt.timedelta(minutes=3))} ERROR gateway.session_cron: failed\n"
+            f"{log_wall(now - dt.timedelta(minutes=3))} ERROR gateway.session_cron: failed\n"
             "Traceback (most recent call last):\n"
             f"RuntimeError: RuntimeError: HTTP 402: Credit limit exceeded. {SENTENCE}.\n",
             encoding="utf-8",
@@ -381,7 +392,7 @@ class InProcessTests(unittest.TestCase):
         now = dt.datetime.now(dt.timezone.utc)
         log = self.dir / "hermes" / "logs" / "agent.log"
         log.write_text(
-            f"{log_time(now - dt.timedelta(minutes=1))} WARNING HTTP 402: Credit limit "
+            f"{log_wall(now - dt.timedelta(minutes=1))} WARNING HTTP 402: Credit limit "
             f"exceeded. {SENTENCE}.\n",
             encoding="utf-8",
         )
@@ -396,9 +407,8 @@ class InProcessTests(unittest.TestCase):
 
     def write_wall(self, at: dt.datetime, name: str = "gateway.log") -> None:
         """A 402 record at ``at`` (UTC), written in the log's own wall clock."""
-        local = at.astimezone(host_zone())
         (self.dir / "hermes" / "logs" / name).write_text(
-            f"{log_time(local)} ERROR gateway.session_cron: failed\n"
+            f"{log_wall(at)} ERROR gateway.session_cron: failed\n"
             "Traceback (most recent call last):\n"
             f"RuntimeError: RuntimeError: HTTP 402: Credit limit exceeded. {SENTENCE}.\n",
             encoding="utf-8",
