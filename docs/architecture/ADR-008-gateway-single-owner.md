@@ -700,32 +700,35 @@ the gate's verdict.
   and the cut/re-fire pair delivered nothing (`delivery_outcome=suppressed`).
   A job that posts, charges or sends a one-off message does not declare it. The
   flag does not cover an arbitrary external side effect.
-- **The coalescing misses the successor's claim-first order.** `t_52624112`
-  merged it (`main` `7f5c449`; `0003-cron-resume-after-restart.patch`, blob
-  `2b3a3648edbe9f9b616d42b3a0a07d4c295dcdd2`), and the patch's intent is that
-  the dying gateway's restart-safe worker exit (`fire ?`, no execution id) and
-  the successor's receipt recovery of the same execution spend one
-  `resume_attempt`, not two.
-  The dedupe keys on `next_run_at` — the re-arm leaves the record on the
-  consumed occurrence, and a second mark coalesces only while `next_run_at`
-  still equals that occurrence (`cron/jobs.py::_rearm_outstanding`). A real
-  successor claims first: its due scan calls `claim_job_for_fire`, which
-  advances `next_run_at` to the natural next slot under the store lock, and the
-  receipt-recovery mark then reads the advanced record, so the dedupe misses and
-  the second mark is planned as a new cut. On the 2026-11-30T06:30Z
-  drill that is what happened — `resume 1/3` at 06:40:40 from the dying gateway
-  (`fire ?`, no execution id) and `resume 2/3` at 06:42:24 from the successor
-  naming the same cut execution `f15e2d5f…`, the same `scheduled_instant`
-  (README §7.15). One cut again spent two of the three attempts — the limit
-  §7.14 recorded on the 21:00Z pulse, which the coalescing was merged to close.
-  The occurrence still completed once: the re-fire ran 1 h 32 m 03 s and success
-  cleared the counter. But the measured `resume 2/3` leaves one attempt: on this
-  path the normal post-cut budget is one more re-fire, not three — a second cut
-  spends the last attempt, and the next mark records `resume_exhausted`. The fix
-  card is `resume_after_restart — one drain cut is still two resume_attempts
-  when the successor's claim advances next_run_at first` (`t_1fb13746`, parented
-  to `t_69f6e778`); it keys the coalescing on `(last_resume.slot,
-  last_resume.of)`, not `next_run_at`.
+- **The cap counts cuts; the coalescing keys on the previous mark's audit
+  pair.** `t_52624112` merged a coalescing (`main` `7f5c449`;
+  `0003-cron-resume-after-restart.patch`, blob
+  `2b3a3648edbe9f9b616d42b3a0a07d4c295dcdd2`) intended to make the dying
+  gateway's restart-safe worker exit (`fire ?`, no execution id) and the
+  successor's receipt recovery of the same execution spend one
+  `resume_attempt`. It keyed on `next_run_at` still naming the consumed
+  occurrence. A real successor claims first: `claim_job_for_fire` advances
+  `next_run_at` to the natural next slot before the receipt-recovery mark reads
+  the record, so that key missed. On the 2026-11-30T06:30Z drill `resume 1/3`
+  was written at 06:40:40 by the dying gateway and `resume 2/3` at 06:42:24 by
+  the successor, naming the same cut execution `f15e2d5f…` for the same
+  `scheduled_instant` (README §7.15) — one cut again spent two of the three
+  attempts, the limit §7.14 recorded on the 21:00Z pulse that `7f5c449` was
+  merged to close. The occurrence still completed once: the re-fire ran
+  1 h 32 m 03 s and success cleared the counter. The measured `resume 2/3` left
+  one attempt, though — a cut re-fire would have spent the third and the next
+  mark would record `resume_exhausted`, so on that path the normal post-cut
+  budget was one more re-fire, not three. The re-cut merged at `main` `25d3307c`
+  (patch blob `0bd1162732daa37136673ff5d2066734b80acf2e`) keys the coalescing
+  on `(last_resume.slot, last_resume.of)`, the previous mark's own audit pair,
+  which the successor's claim cannot advance. Its test reproduces the measured
+  order and pins one cut to one attempt
+  (`tests/test_cron_resume_after_restart.py`); a different execution at the
+  same slot, a re-fire that was itself cut, earns its own attempt, so three
+  failed fires of an occurrence each earn a re-fire and the fourth mark records
+  `resume_exhausted`. A first mark that named no execution coalesces whichever
+  execution reaches that slot next; that bound errs toward a re-fire
+  (`t_1fb13746`).
 - **A job without the flag is still cut at 300 s.** I6 is conditional by
   design: the job owner either fits the envelope or accepts a named cut. Fifteen
   jobs have at least one retained run over 300 s (`37-all-stores-sweep.txt`);
