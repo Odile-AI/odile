@@ -91,9 +91,30 @@ balance 20.65 -> 1.66 USD after the order.
 ```
 
 That transcript is the 2026-11-09 run: `plan 113 … 31 days` was the script's
-default then. Since 2026-11-24 the defaults are **plan 138 (Blackbox Nano,
-Canada) and 365 days** — the same pair as the live config
-(`docs/runbooks/deploy.md`); the transcript below keeps its dated values.
+default then, and its lines stay here as history.
+
+**The live rule since 2026-11-24: plan 138 (Blackbox Nano, Canada — 1 vCPU /
+2 GB / 25 GB NVMe) for 365 days.** It is the pair the live config carries
+(`/root/.odile/config.yaml`: `default_plan_id: 138`, `default_days: 365`, mode
+0600) and the pair in the copyable template (`odilectl/config.example.yaml`);
+`docs/runbooks/deploy.md`'s config table is the reference. At the account's
+partner price a 365-day term is **$47.44**: `4.99 / 31 × 365 = 58.75`, less the
+vendor's 15% 365-day term discount (`49.94`), less the 5% partner discount —
+the provider's own create quote (`402 … this costs $47.44`), read 2026-11-30 in
+`docs/evidence/a7-first-tester-machine.md` §2 and
+`docs/ops/evidence/2026-11-24-servury-nano/README.md` §2–§3.
+
+This is **A7's exit criterion 5** (card ODL-968, `t_7f8740e8`): the first human
+tester's machine is a Nano at the annual term, and
+`docs/evidence/a7-first-tester-machine.md` records the measured sufficiency, the
+falsifier and the Core fallback. The bench config is the one deliberate
+exception — `default_days: 31` for a disposable bench machine, Nano's minimum
+term (`docs/runbooks/deploy.md`).
+
+`odilectl provision <slug> --dry-run` prints the order shape from the same
+config — `provider.create … plan_id=138 … days=365 … snp/fde/measured` — and
+spends nothing. It prints the create body, not a price; the price is the
+provider's quote above.
 
 The equivalent `curl`, with the key line abridged here — the script sends the
 file's line byte for byte:
