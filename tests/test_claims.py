@@ -240,8 +240,9 @@ class ClaimsDeckTests(unittest.TestCase):
         # sign-in window (ODL-925) and the M2 drills; CLAIMS.md §1a
         # holds them from the public pages until their card lands. The deck
         # keeps the row, the page does not quote the clause. ODL-474 landed the
-        # backup and grant rows as v3.10 and t_5f10dd14 landed the 30-day
-        # retention row on 19 November 2026; t_66fcaa02 landed the place row's
+        # backup and grant rows as v3.10 and t_5f10dd14 landed the retention
+        # row on 19 November 2026; t_6d23b7ce re-cut it to A6's two choices on
+        # 30 November 2026 (ODL-964); t_66fcaa02 landed the place row's
         # "Backups are off-site" on 28 November 2026 once ODL-938's BX11 drill
         # measured the destination, so what is left is the disk-custody and
         # sign-in clusters and the dropped timing. ODL-521/522/523 cleared the
@@ -605,18 +606,21 @@ class PrivacyTests(unittest.TestCase):
         self.assertIn(self.PAGE.resolve(), scanned, "the claims lint does not scan the privacy page")
 
     def test_the_backup_retention_row_is_verbatim_on_both_pages(self):
-        # t_5f10dd14: the 30-day retention row is a §1 row and lands verbatim.
-        # The privacy page's retention list is its home; the FAQ's place answer
-        # carries it beside the Montreal sentence, so a reader asking "where is
-        # the machine?" is told what happens to the copy after cancellation.
+        # t_6d23b7ce: A6 exit criterion 3 gives the delete path two choices
+        # (ODL-964, merged 7dee0ac); the 30-day cancellation wording is
+        # retired. The privacy page's retention list is the row's home; the
+        # FAQ's place answer carries it beside the Montreal sentence, so a
+        # reader asking "where is the machine?" is told what happens to the
+        # copy when the account is deleted.
         row = (
-            "The encrypted backup is kept 30 days after cancellation, "
-            "then deleted. Odile can delete it, not read it."
+            "When your account is deleted, you choose: the encrypted backup "
+            "is deleted with the account, or kept seven more days and then "
+            "deleted. Odile can delete it, not read it."
         )
         privacy = self.PAGE.read_text(encoding="utf-8")
         faq = FAQ.read_text(encoding="utf-8")
-        self.assertIn(row, privacy, "web/privacy.html does not carry the 30-day retention row")
-        self.assertIn(row, faq, "web/faq.html does not carry the 30-day retention row")
+        self.assertIn(row, privacy, "web/privacy.html does not carry the retention row")
+        self.assertIn(row, faq, "web/faq.html does not carry the retention row")
         # t_66fcaa02: the place row's second sentence landed once ODL-938's
         # drill measured the destination; the FAQ carries the whole row verbatim.
         self.assertIn(
