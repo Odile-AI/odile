@@ -97,8 +97,9 @@ The invariant, as sentences that can be falsified:
 - **I6 — the occurrence survives.** A scheduled cron occurrence is either
   completed inside the stop envelope or, for a job that declares
   `resume_after_restart: true`, re-fired by the successor for the same
-  `scheduled_instant` (one completion; up to three `resume_attempts` — a drain
-  cut measured two, so one re-fire in the normal case, README §7.14); the cut
+  `scheduled_instant` (one completion; up to three `resume_attempts`, one per
+  drain cut — three failed fires of the occurrence can each earn a re-fire, and
+  a re-fire that is itself cut earns its own, README §7.14/§7.15); the cut
   attempt delivers nothing and counts no completion. A job that does not declare
   the flag must fit the envelope or accept a named cut.
 
@@ -362,13 +363,15 @@ stop drain is `draining` with no reason and is not.
   idempotent declares it, a post or a charge does not. The cap is three
   `resume_attempts` per occurrence, so a restart storm cannot multiply a
   20-minute job; after the cap the natural next slot runs and the job records
-  `resume_exhausted`. A planned drain can mark the same cut twice — the dying
-  gateway's restart-safe worker exit and the successor's reconcile — so the
-  21:00Z drill was at 2/3 before its re-fire; the normal post-cut budget is one
-  re-fire, not three (README §7.14). A successor does not need a new hook: the
-  cut mark puts `next_run_at` back to the consumed occurrence and the ordinary
-  due scan fires it, with the existing fire claim fencing the cut worker's
-  release (a killed worker's 300 s claim TTL is the bound).
+  `resume_exhausted`. A planned drain marked the same cut twice before the
+  re-cut — the dying gateway's restart-safe worker exit and the successor's
+  reconcile — so the 21:00Z drill was at 2/3 before its re-fire; the fix merged
+  at `25d3307c` keys the coalescing on the previous mark's audit pair, so one
+  cut spends one attempt and the post-cut budget is three re-fires, not one
+  (README §7.14/§7.15). A successor does not need a new hook: the cut mark puts
+  `next_run_at` back to the consumed occurrence and the ordinary due scan fires
+  it, with the existing fire claim fencing the cut worker's release (a killed
+  worker's 300 s claim TTL is the bound).
 - **The lifecycle ledger** is the forensic proof: the single graceful-exit funnel
   calls `mark_exited` — `gateway/run.py::_exit_after_graceful_shutdown` →
   `_mark_exited` → `gateway/lifecycle_ledger.py`, and the two watchdog exits
@@ -700,14 +703,35 @@ the gate's verdict.
   and the cut/re-fire pair delivered nothing (`delivery_outcome=suppressed`).
   A job that posts, charges or sends a one-off message does not declare it. The
   flag does not cover an arbitrary external side effect.
-- **The cap counts marks, not cuts.** One planned drain marked the same cut
-  twice — the dying gateway's restart-safe worker exit (`fire ?`, no execution
-  id) and the successor's reconcile (`85c816ea…`) — so the 21:00Z drill was at
-  2/3 before its re-fire; that re-fire completed and cleared the counter. The
-  normal post-cut budget is one re-fire, not three; a second cut spends the last
-  attempt, and the next mark records `resume_exhausted`. Coalescing the two
-  marks on `(execution id, consumed slot)` is a later refinement, not part of
-  the merged patch; card `t_52624112` (README §7.14).
+- **The cap counts cuts; the coalescing keys on the previous mark's audit
+  pair.** `t_52624112` merged a coalescing (`main` `7f5c449`;
+  `0003-cron-resume-after-restart.patch`, blob
+  `2b3a3648edbe9f9b616d42b3a0a07d4c295dcdd2`) intended to make the dying
+  gateway's restart-safe worker exit (`fire ?`, no execution id) and the
+  successor's receipt recovery of the same execution spend one
+  `resume_attempt`. It keyed on `next_run_at` still naming the consumed
+  occurrence. A real successor claims first: `claim_job_for_fire` advances
+  `next_run_at` to the natural next slot before the receipt-recovery mark reads
+  the record, so that key missed. On the 2026-11-30T06:30Z drill `resume 1/3`
+  was written at 06:40:40 by the dying gateway and `resume 2/3` at 06:42:24 by
+  the successor, naming the same cut execution `f15e2d5f…` for the same
+  `scheduled_instant` (README §7.15) — one cut again spent two of the three
+  attempts, the limit §7.14 recorded on the 21:00Z pulse that `7f5c449` was
+  merged to close. The occurrence still completed once: the re-fire ran
+  1 h 32 m 03 s and success cleared the counter. The measured `resume 2/3` left
+  one attempt, though — a cut re-fire would have spent the third and the next
+  mark would record `resume_exhausted`, so on that path the normal post-cut
+  budget was one more re-fire, not three. The re-cut merged at `main` `25d3307c`
+  (patch blob `0bd1162732daa37136673ff5d2066734b80acf2e`) keys the coalescing
+  on `(last_resume.slot, last_resume.of)`, the previous mark's own audit pair,
+  which the successor's claim cannot advance. Its test reproduces the measured
+  order and pins one cut to one attempt
+  (`tests/test_cron_resume_after_restart.py`); a different execution at the
+  same slot, a re-fire that was itself cut, earns its own attempt, so three
+  failed fires of an occurrence each earn a re-fire and the fourth mark records
+  `resume_exhausted`. A first mark that named no execution coalesces whichever
+  execution reaches that slot next; that bound errs toward a re-fire
+  (`t_1fb13746`).
 - **A job without the flag is still cut at 300 s.** I6 is conditional by
   design: the job owner either fits the envelope or accepts a named cut. Fifteen
   jobs have at least one retained run over 300 s (`37-all-stores-sweep.txt`);
