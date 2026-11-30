@@ -58,6 +58,29 @@ def log_time(moment: dt.datetime) -> str:
     return moment.strftime("%Y-%m-%d %H:%M:%S,") + f"{moment.microsecond // 1000:03d}"
 
 
+def host_zone() -> dt.tzinfo | None:
+    """The zone `scan_logs` reads a log record's wall clock in."""
+    return dt.datetime.now().astimezone().tzinfo
+
+
+@contextlib.contextmanager
+def frozen_clock(instant: dt.datetime):
+    """Pin the tool's clock: ``watch.dt`` is the datetime module itself.
+
+    The job reads ``dt.datetime.now(...)`` twice, so the fixed instant replaces
+    the class on the module the tool imported rather than a copy of it.
+    """
+    real = dt.datetime
+
+    class Frozen(real):
+        @classmethod
+        def now(cls, tz=None):
+            return instant.astimezone(tz)
+
+    with mock.patch.object(watch.dt, "datetime", Frozen):
+        yield
+
+
 class Stub:
     """A local endpoint that answers one status, and records each request."""
 
@@ -370,6 +393,46 @@ class InProcessTests(unittest.TestCase):
         self.assertEqual(len(first.splitlines()), 1)
         self.assertIn(SENTENCE, first)
         self.assertEqual(second, "")
+
+    def write_wall(self, at: dt.datetime, name: str = "gateway.log") -> None:
+        """A 402 record at ``at`` (UTC), written in the log's own wall clock."""
+        local = at.astimezone(host_zone())
+        (self.dir / "hermes" / "logs" / name).write_text(
+            f"{log_time(local)} ERROR gateway.session_cron: failed\n"
+            "Traceback (most recent call last):\n"
+            f"RuntimeError: RuntimeError: HTTP 402: Credit limit exceeded. {SENTENCE}.\n",
+            encoding="utf-8",
+        )
+
+    def test_a_first_run_just_after_midnight_sees_a_record_three_minutes_old(self) -> None:
+        """00:00:30 must still see 23:57:30: the window is an interval, not midnight."""
+        instant = dt.datetime(2026, 11, 30, 0, 0, 30, tzinfo=dt.timezone.utc)
+        self.write_wall(instant - dt.timedelta(minutes=3))
+        with frozen_clock(instant):
+            with Stub(200, {"choices": []}) as stub:
+                line = self.run_main(stub)
+        self.assertEqual(len(line.splitlines()), 1, line)
+        self.assertIn(SENTENCE, line)
+        self.assertIn("between probes", line)
+
+    def test_a_first_run_just_after_midnight_is_silent_for_a_record_older_than_the_interval(
+        self,
+    ) -> None:
+        instant = dt.datetime(2026, 11, 30, 0, 0, 30, tzinfo=dt.timezone.utc)
+        self.write_wall(instant - dt.timedelta(minutes=20))
+        with frozen_clock(instant):
+            with Stub(200, {"choices": []}) as stub:
+                line = self.run_main(stub)
+        self.assertEqual(line, "")
+
+    def test_midnight_is_still_the_floor_once_the_day_is_an_interval_old(self) -> None:
+        """At 00:20 a wall from yesterday evening is not re-announced."""
+        instant = dt.datetime(2026, 11, 30, 0, 20, 0, tzinfo=dt.timezone.utc)
+        self.write_wall(dt.datetime(2026, 11, 29, 23, 50, 0, tzinfo=dt.timezone.utc))
+        with frozen_clock(instant):
+            with Stub(200, {"choices": []}) as stub:
+                line = self.run_main(stub)
+        self.assertEqual(line, "")
 
 
 if __name__ == "__main__":

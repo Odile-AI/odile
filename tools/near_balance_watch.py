@@ -11,10 +11,11 @@ the limit exists only inside the 402 body.
 v1 therefore measures the wall by asking for it: one 1-token completion. 200 is
 healthy, 402 is the wall and carries the numbers, 429/5xx is a WARN only after
 two runs in a row so a transient provider wall never pages. The second half is
-the wall that kills a worker between probes: any `HTTP 402` in today's
-`logs/gateway.log` or a profile's `logs/agent.log` since the previous probe is
-the same CRITICAL line, so the outage is named within 15 minutes even when the
-probe itself succeeds.
+the wall that kills a worker between probes: any `HTTP 402` in `logs/gateway.log`
+or a profile's `logs/agent.log` since the previous probe — or one whole job
+interval back on a day's first run, which can cross midnight — is the same
+CRITICAL line, so the outage is named within 15 minutes even when the probe
+itself succeeds.
 
 Silent while healthy (empty stdout = the cron delivers nothing), one line
 otherwise, and always exit 0: a cron runner reads a nonzero exit as a failed
@@ -62,6 +63,10 @@ REMIND_SECONDS = 6 * 3600
 # A record written while the previous scan was reading would land on the wrong
 # side of its `since`; a minute of overlap is cheaper than a missed wall.
 OVERLAP_SECONDS = 90
+# The unit runs every 15 minutes, so the first run of a day must look back at
+# least one whole interval: at 00:00:30 a record three minutes old is dated
+# 23:57, and a window that started at midnight would drop it.
+INTERVAL_SECONDS = 15 * 60
 SOFT_THRESHOLD = 2
 STATE_VERSION = 1
 
@@ -302,7 +307,13 @@ def main(argv: list[str] | None = None) -> int:
 
     since_midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     previous_scan = parse_iso(state.get("last_scan_at"))
-    window_start = previous_scan if previous_scan and previous_scan > since_midnight else since_midnight
+    if previous_scan and previous_scan > since_midnight:
+        window_start = previous_scan
+    else:
+        # The first run of the day (or no usable state): midnight stays the
+        # floor, but the window is never shorter than one job interval, since
+        # a record written just before midnight is already dated yesterday.
+        window_start = min(since_midnight, now - dt.timedelta(seconds=INTERVAL_SECONDS))
     since = window_start.timestamp() - OVERLAP_SECONDS
 
     hits = [] if args.no_logs else scan_logs(Path(args.hermes_root), since)
