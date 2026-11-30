@@ -415,6 +415,41 @@ class InProcessTests(unittest.TestCase):
         self.assertIn(SENTENCE, line)
         self.assertIn("between probes", line)
 
+    def test_a_first_run_just_after_midnight_sees_a_record_fourteen_minutes_old(self) -> None:
+        """00:00:30 must see 23:46:30: the lookback is a whole job interval.
+
+        The cron runs every 15 minutes, so the previous probe can be that old;
+        a lookback shorter than the interval silently drops the wall it was
+        meant to catch. This is the case that separates "one interval" from
+        "a few minutes": the alert line names its own window start, so the
+        bound is asserted, not inferred.
+        """
+        instant = dt.datetime(2026, 11, 30, 0, 0, 30, tzinfo=dt.timezone.utc)
+        self.write_wall(instant - dt.timedelta(minutes=14))
+        with frozen_clock(instant):
+            with Stub(200, {"choices": []}) as stub:
+                line = self.run_main(stub)
+        self.assertEqual(len(line.splitlines()), 1, line)
+        self.assertIn("between probes since 2026-11-29T23:45:30Z", line)
+        self.assertIn(SENTENCE, line)
+
+    def test_a_first_run_after_midnight_finds_a_record_just_before_midnight(self) -> None:
+        """At 00:20 the day is older than an interval, so midnight is the floor.
+
+        No state exists (the first run of the day), and the interval lookback
+        would start at 00:05 — a pure `now - INTERVAL_SECONDS` window drops a
+        23:59 record. The next run after midnight must not lose the record the
+        previous evening's last job wrote.
+        """
+        instant = dt.datetime(2026, 11, 30, 0, 20, 0, tzinfo=dt.timezone.utc)
+        self.write_wall(dt.datetime(2026, 11, 29, 23, 59, 0, tzinfo=dt.timezone.utc))
+        with frozen_clock(instant):
+            with Stub(200, {"choices": []}) as stub:
+                line = self.run_main(stub)
+        self.assertEqual(len(line.splitlines()), 1, line)
+        self.assertIn("between probes since 2026-11-30T00:00:00Z", line)
+        self.assertIn(SENTENCE, line)
+
     def test_a_first_run_just_after_midnight_is_silent_for_a_record_older_than_the_interval(
         self,
     ) -> None:
@@ -425,8 +460,13 @@ class InProcessTests(unittest.TestCase):
                 line = self.run_main(stub)
         self.assertEqual(line, "")
 
-    def test_midnight_is_still_the_floor_once_the_day_is_an_interval_old(self) -> None:
-        """At 00:20 a wall from yesterday evening is not re-announced."""
+    def test_a_record_older_than_the_midnight_floor_is_silent_at_00_20(self) -> None:
+        """At 00:20 a wall from 23:50 is outside midnight's 90 s overlap.
+
+        This is the silence half of the floor, not a floor proof: a pure
+        interval lookback (00:05) drops 23:50 as well. The floor itself is
+        pinned by the 23:59 case above, which only the midnight start finds.
+        """
         instant = dt.datetime(2026, 11, 30, 0, 20, 0, tzinfo=dt.timezone.utc)
         self.write_wall(dt.datetime(2026, 11, 29, 23, 50, 0, tzinfo=dt.timezone.utc))
         with frozen_clock(instant):
