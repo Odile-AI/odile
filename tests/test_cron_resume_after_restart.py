@@ -165,9 +165,7 @@ class ResumeAfterRestartTests(unittest.TestCase):
         self.assertEqual(["job1"], [d["id"] for d in due])
         self.assertEqual(self.consumed, due[0].get("_scheduled_instant"))
 
-        claimed = self.jobs.claim_job_for_fire("job1", return_job=True)
-        self.assertIsNotNone(claimed)
-        self.assertEqual(self.consumed, claimed.get("_scheduled_instant"))
+        self.assertTrue(self.jobs.claim_job_for_fire("job1"))
 
         self.assertTrue(self.jobs.mark_job_run("job1", True, execution_id="exec2"))
         job = self._get()
@@ -176,7 +174,46 @@ class ResumeAfterRestartTests(unittest.TestCase):
         self.assertEqual("exec1", job["last_resume"]["of"])  # sticky audit survives success
         self._assert_natural_next(job)
 
-    # -- 4. the cap: three re-fires, then a named exhaustion -------------------------------
+    # -- 4. one cut, two marks: the dying gateway's no-id mark and the successor's reconcile ----
+
+    def test_the_two_marks_of_one_cut_count_once(self) -> None:
+        """One drain marks the same cut twice; only one ``resume_attempt`` may be spent.
+
+        Measured 2026-11-29 (§7.14 of the drill evidence): the dying gateway's
+        worker-exit mark has no execution id (``fire ?``), and the successor's receipt
+        recovery then names the same execution for the same consumed slot. That is one cut.
+        """
+        self._job(resume_after_restart=True)
+        # The dying gateway's mark cannot name the execution.
+        self.jobs.mark_job_run("job1", False, "interrupted")
+        job = self._get()
+        self.assertEqual(1, job["resume_attempts"])
+        self.assertEqual(self.consumed, job["next_run_at"])
+        self.assertEqual(self.consumed, job["last_resume"]["slot"])
+        self.assertIsNone(job["last_resume"]["of"])
+
+        # The successor's receipt recovery marks the same execution and the same consumed slot.
+        self.jobs.mark_job_run("job1", False, "interrupted", execution_id="exec1")
+        job = self._get()
+        self.assertEqual(1, job["resume_attempts"], "one cut is one resume_attempt")
+        self.assertEqual("exec1", job["last_resume"]["of"])  # the id-carrying mark names it
+        self.assertEqual(1, job["last_resume"]["attempt"])
+        self.assertEqual(self.consumed, job["next_run_at"])
+        self.assertEqual(5, job["repeat"]["completed"])  # neither mark completed anything
+
+        # One re-fire is planned for that instant, and completing it counts the occurrence once.
+        due = self.jobs.get_due_jobs()
+        self.assertEqual(["job1"], [d["id"] for d in due])
+        self.assertEqual(self.consumed, due[0].get("_scheduled_instant"))
+        self.assertTrue(self.jobs.claim_job_for_fire("job1"))
+        self.assertTrue(self.jobs.mark_job_run("job1", True, execution_id="exec2"))
+        job = self._get()
+        self.assertEqual(6, job["repeat"]["completed"])
+        self.assertNotIn("resume_attempts", job)
+        self.assertEqual("exec1", job["last_resume"]["of"])
+        self._assert_natural_next(job)
+
+    # -- 5. the cap: three re-fires, then a named exhaustion -------------------------------
 
     def test_three_re_fires_then_resume_exhausted(self) -> None:
         self._job(resume_after_restart=True)
@@ -196,7 +233,22 @@ class ResumeAfterRestartTests(unittest.TestCase):
         self.assertIn("resume_exhausted", job["last_error"])
         self.assertIn("resume_exhausted", job["last_failure"]["detail"])
 
-    # -- 5. a queued/delivered send is never duplicated ------------------------------------
+    def test_a_capped_failure_without_a_dispatch_stamp_names_no_occurrence(self) -> None:
+        """A capped mark with neither stamp cannot name a cut; it must not say "occurrence None"."""
+        natural = (self.now + timedelta(minutes=59)).replace(microsecond=0).isoformat()
+        self._job(resume_after_restart=True, resume_attempts=3,
+                  last_resume={"of": "exec3", "slot": self.consumed,
+                               "at": self.now.isoformat(), "attempt": 3},
+                  next_run_at=natural, last_dispatch=None, pending_slot=None)
+        self.jobs.mark_job_run("job1", False, "interrupted", execution_id="exec4")
+        job = self._get()
+        self.assertEqual(3, job["resume_attempts"])
+        self._assert_natural_next(job)
+        self.assertIn("resume_exhausted", job["last_error"])
+        self.assertIn("named no occurrence", job["last_error"])
+        self.assertNotIn("occurrence None", job["last_error"])
+
+    # -- 6. a queued/delivered send is never duplicated ------------------------------------
 
     def test_queued_delivery_suppresses_the_re_fire(self) -> None:
         self._job(resume_after_restart=True,
@@ -208,7 +260,7 @@ class ResumeAfterRestartTests(unittest.TestCase):
         self.assertNotIn("last_resume", job)
         self.assertEqual("delivery_queued", job["resume_skipped"]["reason"])
 
-    # -- 6. a run-now and a one-shot are not scheduled occurrences -------------------------
+    # -- 7. a run-now and a one-shot are not scheduled occurrences -------------------------
 
     def test_a_manual_extra_fire_is_untouched(self) -> None:
         future = (self.now + timedelta(minutes=30)).replace(microsecond=0).isoformat()
@@ -263,7 +315,7 @@ class ResumeAfterRestartTests(unittest.TestCase):
         self.assertNotIn("resume_attempts", job)
         self.assertNotIn("last_resume", job)
 
-    # -- 7. storage and the tracked artifact ------------------------------------------------
+    # -- 8. storage and the tracked artifact ------------------------------------------------
 
     def test_the_store_round_trips_the_flag_without_a_migration(self) -> None:
         self._job()
