@@ -121,7 +121,7 @@ class PatchArtifactTests(unittest.TestCase):
 # The child drives the real modules (not mocks) in its own interpreter, under a throwaway
 # HERMES_HOME that owns a real board. Each mode prints one JSON object.
 DRIVER = r'''
-import asyncio, json, os, sqlite3, sys, time
+import asyncio, concurrent.futures, json, os, sqlite3, sys, threading, time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -193,12 +193,24 @@ def status_of(db, tid):
     return row[0] if row else None
 
 
-def async_handoff(runner, timeout):
-    """Run one drain hand-off in a fresh loop; time it from inside the call."""
+def async_handoff(runner, timeout, *, workers=None, release=None):
+    """Run one drain hand-off in a fresh loop; time it from inside the call.
+
+    ``workers`` pins the loop's thread pool, so the shape under test is this fixture's
+    and not the host's CPU count. ``release`` is set once the call has returned, so a
+    write that was cut at the deadline stops occupying its thread instead of holding the
+    interpreter's executor shutdown for its whole sleep.
+    """
     async def _drive():
+        if workers is not None:
+            asyncio.get_running_loop().set_default_executor(
+                concurrent.futures.ThreadPoolExecutor(max_workers=workers))
         started = time.monotonic()
         closed = await hand_off_kanban_turns(runner, "Gateway restarting", write_timeout=timeout)
-        return closed, time.monotonic() - started
+        elapsed = time.monotonic() - started
+        if release is not None:
+            release.set()
+        return closed, elapsed
     return asyncio.run(_drive())
 
 
@@ -290,12 +302,18 @@ elif MODE in ("flaky", "dead"):
     out["closed_again"], _ = async_handoff(runner, 2.0)
     out["calls_again"] = len(calls) - before
     out["handed_off_again"] = worker.kanban_handed_off
-elif MODE in ("slow", "deadline"):
+elif MODE in ("slow", "deadline", "queued"):
     # N in-flight cards must not cost N x the per-write budget: the writes share one deadline.
     # ``slow`` sleeps inside every write and lets it land (6 x 0.5 s sequential vs concurrent);
-    # ``deadline`` has one write that never completes inside a 0.6 s budget.
+    # ``deadline`` has one write that never returns inside a 2.0 s budget; ``queued`` asks the
+    # same of a two-worker pool, so the five writes that land spend time queued for a thread.
+    # 0.4 s against a 2.0 s budget is 1.6 s of slack — a loaded host cannot cut a write that
+    # landed by 0.4 s, the way the old 0.5 s/0.6 s pair (0.1 s of slack) did.
     import gateway.session_kanban as session_kanban
     real = session_kanban.record_drain_handoff
+    fast_sleep = {"deadline": 0.4, "queued": 0.3}.get(MODE, 0.5)
+    budget = 2.0 if MODE in ("deadline", "queued") else 4.0
+    workers = 2 if MODE == "queued" else 6
     authority = Authority()
     cards = []
     for index in range(6):
@@ -309,17 +327,21 @@ elif MODE in ("slow", "deadline"):
         authority._managed_policies[f"s{index}"] = card_policy
         cards.append((card_id, card_db, card_worker))
     runner = Runner(authority)
-    hung_policy = authority._managed_policies["s0"]
+    # The hung card is last: a two-worker pool spends its workers on the five writes that land
+    # before it reaches the one that never does (a FIFO executor serves submissions in order).
+    hung_policy = authority._managed_policies["s5"]
+    release = threading.Event()
 
     def slow_write(policy_, reason_, **kwargs):
-        if MODE == "deadline" and policy_ is hung_policy:
-            time.sleep(3.0)   # never returns inside the shared deadline
+        if MODE in ("deadline", "queued") and policy_ is hung_policy:
+            release.wait(30.0)   # never returns inside the shared deadline
             return False
-        time.sleep(0.5)
+        time.sleep(fast_sleep)
         return real(policy_, reason_, **kwargs)
 
     session_kanban.record_drain_handoff = slow_write
-    out["closed"], out["elapsed"] = async_handoff(runner, 0.6 if MODE == "deadline" else 4.0)
+    out["closed"], out["elapsed"] = async_handoff(
+        runner, budget, workers=workers, release=None if MODE == "slow" else release)
     out["statuses"] = [status_of(card_db, card_id) for card_id, card_db, _worker in cards]
     out["handed_off"] = [card_worker.kanban_handed_off for _card_id, _db, card_worker in cards]
     out["frames"] = [len(card_worker.frames) for _card_id, _db, card_worker in cards]
@@ -532,12 +554,31 @@ class DrainHandoffTests(unittest.TestCase):
         self.assertLess(out["elapsed"], 1.8, "six 0.5 s writes were not concurrent")
 
     def test_a_write_that_hangs_does_not_hold_the_other_cards_hand_off(self) -> None:
+        # Five writes land after 0.4 s of board latency and the sixth never returns. The five
+        # therefore have 1.6 s of a 2.0 s shared budget, not the 0.1 s (a 0.5 s write against a
+        # 0.6 s budget) that failed a loaded gate at 5403544 with `AssertionError: 5 != 4`.
         out = self.drive("deadline")
         self.assertEqual(5, out["closed"], "a write cut at the shared deadline was counted")
-        self.assertEqual(["running"] + ["ready"] * 5, out["statuses"])
-        self.assertEqual([False] + [True] * 5, out["handed_off"])
-        self.assertEqual([0] + [1] * 5, out["frames"])
-        self.assertLess(out["elapsed"], 1.6, "one hung write held the drain past its budget")
+        self.assertEqual(["ready"] * 5 + ["running"], out["statuses"])
+        self.assertEqual([True] * 5 + [False], out["handed_off"])
+        self.assertEqual([1] * 5 + [0], out["frames"])
+        self.assertGreaterEqual(out["elapsed"], 1.8,
+                                "the hung write was not held to the shared deadline")
+        self.assertLess(out["elapsed"], 3.0,
+                        "the writes stopped sharing one deadline: five 0.4 s writes plus one "
+                        "2.0 s budget is 4.0 s")
+
+    def test_a_busy_executor_still_lands_every_write_inside_the_shared_deadline(self) -> None:
+        # The same five writes against a two-worker pool: 0.3 s each is three waves and 0.9 s of
+        # work, so they spend most of the budget queued for a thread and still land inside the one
+        # deadline. A fixture that re-tightens the slack is red here — 0.5 s writes against a 0.6 s
+        # budget is 1.5 s of work for two workers, and the fifth write is cut.
+        out = self.drive("queued")
+        self.assertEqual(5, out["closed"], "a queued write was cut at the shared deadline")
+        self.assertEqual(["ready"] * 5 + ["running"], out["statuses"])
+        self.assertEqual([True] * 5 + [False], out["handed_off"])
+        self.assertEqual([1] * 5 + [0], out["frames"])
+        self.assertLess(out["elapsed"], 3.0, "the queued writes paid more than one shared budget")
 
     def test_a_cron_run_inside_the_envelope_finishes_before_the_hard_drain(self) -> None:
         out = self.drive("cron")
