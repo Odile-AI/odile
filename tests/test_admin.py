@@ -506,6 +506,37 @@ class AdminGateTests(AdminBase):
         self.assertEqual(before["password_hash"], after["password_hash"])
         self.assertEqual(self.log_rows(int(before["id"])), [])
 
+    def test_a_non_admin_gets_403_on_both_code_routes_and_nothing_moves(self):
+        """ODL-966: the mint and the revoke are the console's actions too."""
+        target = self.email()
+        self.seed_account(target)
+        cookie = self.sign_in(target)
+
+        def counts() -> tuple[int, int]:
+            connection = self.connect()
+            try:
+                return (
+                    connection.execute(
+                        "SELECT count(*) FROM invitation_codes").fetchone()[0],
+                    connection.execute(
+                        "SELECT count(*) FROM admin_log").fetchone()[0],
+                )
+            finally:
+                connection.close()
+
+        before = counts()
+        status, _headers, body = request(
+            self.port, "POST", "/admin/codes", form(days="14"), cookie=cookie)
+        self.assertEqual(status, 403, body[:300])
+        self.assertIn(FORBIDDEN_HEAD, body.decode("utf-8"))
+        status, _headers, body = request(
+            self.port, "POST", "/admin/codes/revoke", form(prefix="ABCDEFGH"),
+            cookie=cookie)
+        self.assertEqual(status, 403, body[:300])
+        self.assertIn(FORBIDDEN_HEAD, body.decode("utf-8"))
+        self.assertEqual(counts(), before,
+                         "a non-admin's POST wrote a code or a log line")
+
     def test_a_cross_site_post_is_refused_even_for_the_admin(self):
         target = self.email()
         self.seed_account(target)
@@ -862,22 +893,28 @@ class DeleteTests(AdminBase):
         self.assertIn('aria-describedby="backup_keep7-consequence"', page)
         self.assertIn('id="backup_keep7-consequence"', page)
 
-    def test_the_delete_submit_is_the_pages_secondary_control(self):
+    def test_the_delete_submit_is_a_secondary_control(self):
         """BRAND: destructive actions are never the filled button, and one
-        filled button per screen. Re-point keeps the fill; delete is outline."""
+        filled button per screen. Re-point keeps the fill; delete and the
+        mint (ODL-966, merged here) are both the sheet's secondary control."""
         status, _headers, body = request(
             self.port, "GET", "/admin", cookie=self.admin_cookie)
         self.assertEqual(status, 200)
         page = body.decode("utf-8")
         self.assertIn(
             '<button type="submit" class="secondary">Delete the account</button>', page)
-        self.assertEqual(page.count('class="secondary"'), 1,
-                         "more than one secondary control on the page")
+        self.assertIn(
+            '<button type="submit" class="secondary">Mint a code</button>', page)
+        self.assertIn('<button type="submit">Re-point the address</button>', page)
+        self.assertEqual(page.count('class="secondary"'), 2,
+                         "a console action has the wrong weight")
         sheet = re.search(r"<style>(.*?)</style>", page, re.S)
         assert sheet is not None
         self.assertIn(
-            "button.secondary{background:transparent;color:var(--ink);"
-            "border-color:var(--edge)}", sheet.group(1))
+            "button.secondary{background:transparent;border-color:var(--edge);"
+            "color:var(--ink)}", sheet.group(1))
+        self.assertEqual(sheet.group(1).count("button.secondary{"), 1,
+                         "the merged page carries two secondary rules")
         self.assertNotRegex(
             sheet.group(1), r"button\.secondary\{[^}]*background:var\(--ink\)")
 
@@ -1379,14 +1416,25 @@ class ConsoleSheetTests(unittest.TestCase):
                                      "spent_nano": 250_000_000,
                                      "spend_limit_nano": 10_000_000_000}},
         }
+        # ODL-966: an outstanding code puts the row's prefix, its two operator
+        # times and its Revoke control on a rendered state, and the mint's own
+        # state is the only place the one-time code block exists.
+        code_row = {"id": 1, "code_prefix": "ABCDEFGH",
+                    "generated_at": TRIAL_START, "expires_at": TRIAL_END,
+                    "days": 14, "revoked_at": None, "revoked_by": None,
+                    "redeemed_at": None, "redeemed_by_account_id": None,
+                    "detail": "{}", "account_email": None}
         return [
             app.render_admin(allowed=True, actor=ADMIN, accounts=[row],
-                             log=[log_row], usage=usage),
+                             codes=[code_row], log=[log_row], usage=usage),
             app.render_admin(allowed=True, actor=ADMIN, accounts=[row],
-                             log=[log_row], error="A message.",
+                             codes=[code_row], log=[log_row], error="A message.",
                              field="new_email", usage=usage),
             app.render_admin(allowed=True, actor=ADMIN, accounts=[row],
-                             log=[log_row], notice="A notice."),
+                             codes=[code_row], log=[log_row], notice="A notice."),
+            app.render_admin(allowed=True, actor=ADMIN, accounts=[row],
+                             codes=[code_row], log=[log_row],
+                             issued_code="ABCD-EFGH-JKLM-NPQR-STUV"),
             app.render_admin(allowed=False),
         ]
 
@@ -1449,6 +1497,91 @@ class ConsoleSheetTests(unittest.TestCase):
         self.assertEqual(
             sorted(scoped - present), [],
             "styled but never rendered: %s" % sorted(scoped - present))
+
+
+class CodesSheetTests(unittest.TestCase):
+    """The codes section's brand-round-2 Musts, pinned in the page's own rules.
+
+    The gate measured a filled Revoke (81.59 × 44, six of them), that label
+    split "REVO / KE" inside a 51.59 px content box, a refused revoke
+    rendering inside the re-point form 383 px above the code it named, and a
+    second filled button beside "Re-point the address". These read the sheet
+    the page renders, like `ConsoleSheetTests` above, and the new answer slot
+    is read from a state that carries both a codes error and a codes notice.
+    """
+
+    def page(self) -> str:
+        row = {"id": 1, "code_prefix": "ABCDEFGH",
+               "generated_at": TRIAL_START, "expires_at": TRIAL_END,
+               "days": 14, "revoked_at": None, "revoked_by": None,
+               "redeemed_at": None, "redeemed_by_account_id": None,
+               "detail": "{}", "account_email": None}
+        return app.render_admin(allowed=True, actor=ADMIN, codes=[row],
+                                codes_error="A refusal.",
+                                codes_notice="A notice.")
+
+    def sheet(self) -> str:
+        found = re.search(r"<style>(.*?)</style>", self.page(), re.S)
+        assert found is not None, "the console page carries no <style>"
+        return re.sub(r"/\*.*?\*/", "", found.group(1), flags=re.S)
+
+    def test_the_revoke_column_has_room_for_its_label(self):
+        width = re.findall(
+            r"table\.codes th:nth-child\((\d)\)\{width:([\d.]+)%\}", self.sheet())
+        self.assertEqual([int(number) for number, _ in width], [1, 2, 3, 4, 5, 6],
+                         "every codes column needs its width")
+        percentages = [float(value) for _number, value in width]
+        self.assertAlmostEqual(sum(percentages), 100.0)
+        self.assertGreaterEqual(
+            percentages[5], 11.0,
+            "REVOKE is narrower than the quiet label (60.55 px) it must hold")
+
+    def test_the_row_control_is_the_quiet_role_and_never_breaks_its_label(self):
+        rule = re.search(r"table\.codes button\{([^}]*)\}", self.sheet())
+        self.assertIsNotNone(rule, "the row control matches no rule")
+        assert rule is not None
+        body = rule.group(1)
+        self.assertIn("background:transparent", body,
+                      "Revoke is still the filled primary")
+        self.assertIn("border:0", body, "Revoke still paints a box")
+        self.assertIn("text-decoration:underline", body, "Revoke is not underlined")
+        self.assertIn("white-space:nowrap", body,
+                      "the label can still break inside the control")
+        self.assertIn("min-height:44px", body, "the control lost its 44 px target")
+
+    def test_the_state_cell_never_breaks_inside_its_word(self):
+        self.assertIn("table.codes td:nth-child(4){white-space:nowrap}",
+                      self.sheet(), "the state word can wrap mid-token")
+
+    def test_the_mint_is_secondary_so_one_filled_action_remains(self):
+        page = self.page()
+        self.assertIn('<button type="submit" class="secondary">Mint a code</button>',
+                      page)
+        rule = re.search(r"button\.secondary\{([^}]*)\}", self.sheet())
+        self.assertIsNotNone(rule, "the secondary role has no rule")
+        assert rule is not None
+        self.assertIn("background:transparent", rule.group(1))
+        self.assertIn("border-color:var(--edge)", rule.group(1))
+
+    def test_the_one_time_code_holds_one_line_at_390(self):
+        self.assertRegex(
+            self.sheet(),
+            r"@media \(max-width:560px\)\{\.issued \.code\{font-size:clamp\(\.9rem,",
+            "the one-time code has no small-screen size")
+
+    def test_a_codes_answer_renders_in_the_codes_section(self):
+        page = self.page()
+        codes = re.search(r'<section aria-labelledby="invitations">(.*?)</section>',
+                          page, re.S)
+        repoint = re.search(r'<section aria-labelledby="repoint">(.*?)</section>',
+                            page, re.S)
+        self.assertIsNotNone(codes)
+        self.assertIsNotNone(repoint)
+        assert codes is not None and repoint is not None
+        self.assertIn("A refusal.", codes.group(1))
+        self.assertIn("A notice.", codes.group(1))
+        self.assertNotIn("A refusal.", repoint.group(1))
+        self.assertNotIn('id="admin-err"', page)
 
 
 class AddressSlotWrapTests(unittest.TestCase):
@@ -1900,26 +2033,49 @@ class LogRouteTests(AdminBase):
             "an /admin route outside ADMIN_POST_ROUTES cannot be walked")
 
     def test_every_admin_post_route_writes_exactly_one_line(self):
-        payload = {
-            "/admin/repoint": lambda target: form(
-                current_email=target, new_email="new-%s" % target),
-            "/admin/delete": lambda target: form(
-                email=target, backup_choice="keep7"),
-        }
+        """Each action's success payload, and whether its line names an account.
+
+        A code's mint and revoke act on the code, not on an account, so their
+        lines carry `account_id` NULL with the prefix in `detail` (ODL-966);
+        the re-point moves an account's address and names it. The delete acts
+        on an account whose row is removed in the same transaction, so its
+        line also carries `account_id` NULL and keeps the address in
+        `previous_email` (ODL-964). The pair is written out per route here, so
+        a new action fails the walk until its payload and its account
+        expectation are added beside it.
+        """
+        def payload(route: str, target: str) -> tuple[str, bool]:
+            if route == "/admin/repoint":
+                return form(current_email=target,
+                            new_email="new-%s" % target), True
+            if route == "/admin/delete":
+                return form(email=target, backup_choice="keep7"), False
+            if route == "/admin/codes":
+                return form(days="14"), False
+            if route == "/admin/codes/revoke":
+                status, _headers, body = request(
+                    self.port, "POST", "/admin/codes", form(days="14"),
+                    cookie=self.admin_cookie)
+                self.assertEqual(status, 200, body[:400])
+                prefix = app.normalise_invitation_code(
+                    re.search(r'<strong class="code">([A-Z0-9-]+)</strong>',
+                              body.decode("utf-8")).group(1))[:8]
+                return form(prefix=prefix), False
+            self.fail("add this console action's success payload here,"
+                      " or it ships unlogged")
+
         for route, _handler in sorted(app.ADMIN_POST_ROUTES.items()):
             with self.subTest(route=route):
-                if route not in payload:
-                    self.fail("add this console action's success payload here,"
-                              " or it ships unlogged")
                 target = self.email()
                 account = self.seed_account(target)
                 if route == "/admin/delete":
                     # The destroy's own write, before the console's: the row it
                     # leaves is what the second POST finds.
                     self.mark_destroyed(target)
+                body_text, names_account = payload(route, target)
                 before = len(self.log_rows())
                 status, _headers, body = request(
-                    self.port, "POST", route, payload[route](target),
+                    self.port, "POST", route, body_text,
                     cookie=self.admin_cookie)
                 self.assertEqual(status, 200, body[:400])
                 lines = self.log_rows()
@@ -1928,6 +2084,8 @@ class LogRouteTests(AdminBase):
                 line = lines[-1]
                 self.assertEqual(line["actor"], ADMIN)
                 self.assertTrue(line["action"].strip())
+                self.assertEqual(line["account_id"],
+                                 int(account["id"]) if names_account else None)
                 self.assertRegex(line["created_at"], ISO)
                 if route == "/admin/delete":
                     # The line outlives its account: `account_id` is NULL by
@@ -1936,8 +2094,6 @@ class LogRouteTests(AdminBase):
                     self.assertEqual(line["previous_email"], target)
                     self.assertEqual(line["action"], "delete")
                     self.assertIsNone(self.account(target))
-                else:
-                    self.assertEqual(line["account_id"], int(account["id"]))
 
 
 class LogViewTests(AdminBase):

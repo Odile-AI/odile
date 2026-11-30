@@ -143,7 +143,10 @@ class KeyboardContractTests(unittest.TestCase):
         # action and the account table as two regions, in that order — the
         # action leads so it is above the fold (Brand gate round 1, must 4).
         # ODL-965 adds the log as the third region, after the accounts.
-        "admin.html": (2, ["repoint", "delete", "accounts", "log"], 1),
+        # ODL-964 adds the delete action between the re-point and the codes;
+        # ODL-966 adds the invitation codes as a region of its own, between
+        # the delete and the accounts table.
+        "admin.html": (2, ["repoint", "delete", "invitations", "accounts", "log"], 1),
         "ceremony.html": (1, ["visit", "machine", "support"], 1),
         "claim.html": (3, ["who", "next", "next"], 1),
         # ODL-578: the reset page is register.html's multi-state shape — the

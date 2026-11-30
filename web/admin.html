@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <title>{{TITLE}}</title>
-<meta name="description" content="The Odile console: re-point an account's address and read the log.">
+<meta name="description" content="The Odile console: mint an invitation code, re-point an address, delete an account and read the log.">
 <meta name="color-scheme" content="light">
 <meta name="robots" content="noindex">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'">
@@ -26,13 +26,13 @@ button:not(.secondary)::selection{background:var(--paper);color:var(--ink)}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 18px/1.6 var(--text);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 /* `main` is the stage (BRAND.md §Containers and breakpoints: the stage max
-   1180 px) because the accounts table needs six columns. Everything that is
-   prose or action sits in the page column: one column, max 760 px. The form
-   keeps 66ch of its own 18 px text (755.83 px at 1440), so the field's
-   underline ends inside the page column instead of 460 px past the note;
-   the note is 66ch at 16 px (671.86 px). Only the accounts table takes the
-   stage; the log keeps the page column (its Time cell is 161.23 px there,
-   sized by the timestamp). */
+   1180 px) because the accounts table and the codes table each need six
+   columns. Everything that is prose or action sits in the page column: one
+   column, max 760 px. The form keeps 66ch of its own 18 px text (755.83 px
+   at 1440), so the field's underline ends inside the page column instead of
+   460 px past the note; the note is 66ch at 16 px (671.86 px). Only the two
+   tables take the stage; the log keeps the page column (its Time cell is
+   161.23 px there, sized by the timestamp). */
 main{max-width:1180px;margin:0 auto;padding:32px 24px 64px}
 main > header,main > h1,main > .foot,main > div[role=status],
 main > section > h2{max-width:760px}
@@ -57,9 +57,9 @@ a:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 .lede strong{overflow-wrap:anywhere}
 .note{margin:0 0 12px;font-size:16px;line-height:1.6;color:var(--soft)}
 .note strong{font-weight:600;overflow-wrap:anywhere}
-/* The page's two sections sit behind the sheet's hairline; the action leads
-   so the console's only control is above the fold at 390x844, the accounts
-   table follows as the reference list (Brand gate round 1, must 4). */
+/* The page's sections sit behind the sheet's hairline; the actions lead so
+   the console's controls are above the fold at 390x844, the accounts table
+   follows as the reference list (Brand gate round 1, must 4). */
 section{margin:48px 0 0;padding-top:24px;border-top:1px solid var(--line)}
 h2{margin:0 0 12px;font-size:1.34rem;line-height:1.2;font-weight:600;font-family:var(--serif)}
 form{display:flex;flex-direction:column;gap:16px;margin:24px 0 16px;max-width:66ch}
@@ -75,13 +75,17 @@ form > label{margin-bottom:-8px}
 button{background:var(--ink);color:var(--paper);border:1px solid var(--ink);min-height:44px;width:340px;max-width:100%;padding:15px 24px 14px 26px;font:600 10px/1 var(--text);text-transform:uppercase;letter-spacing:.28em;cursor:pointer;transition:background .18s}
 button:hover{background:var(--ink-hover);border-color:var(--ink-hover)}
 button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
-/* Delete is destructive, so it is the page's one *secondary* control:
-   transparent, a 1 px --edge border and an --ink label at the primary's
-   geometry (BRAND.md §Interaction "Destructive actions are never the filled
-   button"; §Component states, Secondary button). Re-point stays the page's
-   only filled button. The hover fill is the sheet's own 5 % ink. */
-button.secondary{background:transparent;color:var(--ink);border-color:var(--edge)}
+/* Both console actions besides the re-point are destructive or additive, not
+   the page's one primary: the delete and the mint take the sheet's secondary
+   values — transparent, a 1 px --edge boundary, an --ink label at the
+   primary's geometry (BRAND.md §Interaction "Destructive actions are never
+   the filled button"; §Component states, Secondary button). "Re-point the
+   address" stays the page's only filled button. The hover fill is the
+   sheet's own 5 % ink, and the paper-on-ink selection pair is inverted back
+   because this control paints paper, not ink. */
+button.secondary{background:transparent;border-color:var(--edge);color:var(--ink)}
 button.secondary:hover{background:rgba(28,24,19,.05);border-color:var(--ink)}
+button.secondary::selection{background:var(--ink);color:var(--paper)}
 @media (prefers-reduced-motion:reduce){button{transition:none}}
 .foot{margin:32px 0 0;padding-top:16px;border-top:1px solid var(--line);font-size:16px;color:var(--soft)}
 .foot a{display:inline-flex;align-items:center;min-height:44px;margin-right:16px}
@@ -290,6 +294,101 @@ table.log tr:last-child td{border-bottom:0}
   table.log td:nth-child(3)::before{content:"Action · ";color:var(--soft);font-weight:400}
   table.log td:nth-child(4)::before{content:"Account · ";color:var(--soft);font-weight:400}
 }
+/* The codes table is A7's ledger of invitations: the prefix (the plaintext
+   was shown once, at the mint), the two operator times, the state
+   `code_state()` decides, the account a redeemed code created, and the
+   Revoke control on the one state that still can be revoked. It sits on the
+   stage like the accounts table because two operator timestamps need the
+   width; below 980 px the auto layout lets the cells wrap, and below 608 the
+   row stacks like every other table on this sheet. */
+table.codes{width:100%;min-width:560px;border-collapse:collapse;margin:6px 0 0;font-size:16px;line-height:1.5;table-layout:fixed}
+table.codes th:nth-child(1){width:13%}
+table.codes th:nth-child(2){width:20%}
+table.codes th:nth-child(3){width:20%}
+table.codes th:nth-child(4){width:12%}
+table.codes th:nth-child(5){width:24%}
+table.codes th:nth-child(6){width:11%}
+table.codes th{text-align:left;font-weight:600;font-size:.76rem;letter-spacing:.05em;text-transform:uppercase;color:var(--soft);padding:0 9px 7px 0;border-bottom:1px solid var(--line);vertical-align:bottom;overflow-wrap:break-word}
+table.codes td{vertical-align:top;padding:6px 9px 6px 0;border-bottom:1px solid var(--line-soft);overflow-wrap:anywhere}
+table.codes tr:last-child td{border-bottom:0}
+/* The eight characters are one token a reader compares by eye against the
+   code in their hand, so they never break across a line. */
+table.codes td .code{letter-spacing:.06em;white-space:nowrap;font-variant-numeric:tabular-nums}
+/* The state is one word out of a closed set, so it never breaks inside
+   itself: in the auto-layout band the cell is sized by the word (Brand gate
+   round 2, should — "outstanding" gave 2 line boxes at 720 and 3 at 608). */
+table.codes td:nth-child(4){white-space:nowrap}
+/* The row's Revoke is a destructive control, so it is the sheet's quiet role,
+   never the filled primary: no box, ink caps on a 1 px `--edge` underline
+   (BRAND.md §Component states, quiet button; §Interaction, destructive
+   actions are never the filled button — Brand gate round 2, must 1). It keeps
+   the 44 px target, loses the 340 px width the form buttons carry, and holds
+   its label on one line: the label measures 60.55 px at the quiet role's
+   10 px and the cell has 11 % of the table, 72 px at its narrowest fixed
+   width (Brand gate round 2, must 2). */
+table.codes form{display:block;margin:0;max-width:none}
+table.codes button{width:auto;min-width:44px;min-height:44px;padding:0;background:transparent;border:0;border-radius:0;color:var(--ink);font:600 10px/1.2 var(--text);letter-spacing:.20em;text-transform:uppercase;text-decoration:underline;text-decoration-color:var(--edge);text-decoration-thickness:1px;text-underline-offset:.22em;white-space:nowrap;transition:none}
+table.codes button:hover{background:transparent;text-decoration-color:var(--ink)}
+table.codes button::selection{background:var(--ink);color:var(--paper)}
+/* The minted-time and expiry columns pay the Revoke column's three points
+   (22 % -> 20 %), and the fourth freed point widens the state cell to 12 % so
+   "outstanding" and the REVOKE header both clear their own cell at every
+   fixed width. The sum is 100 %. */
+@media (max-width:980px){table.codes{table-layout:auto}}
+@media (min-width:981px){table.codes th:last-child{padding-right:0}}
+@media (max-width:607px){
+  table.codes{min-width:0}
+  table.codes thead{position:absolute;left:-9999px}
+  table.codes tr{display:block;padding:12px 0;border-bottom:1px solid var(--line-soft)}
+  table.codes tr:last-child{border-bottom:0}
+  table.codes td{display:block;padding:0 0 2px;border:0;width:auto}
+  table.codes td:first-child{font-weight:600}
+  table.codes td:nth-child(2)::before{content:"Minted · ";color:var(--soft)}
+  table.codes td:nth-child(3)::before{content:"Expires · ";color:var(--soft)}
+  table.codes td:nth-child(4)::before{content:"State · ";color:var(--soft)}
+  table.codes td:nth-child(5)::before{content:"Redeemed by · ";color:var(--soft)}
+  table.codes td:nth-child(6){padding-top:8px}
+}
+/* The handset stack above is asked of the viewport; the reader's text size is
+   asked of the table's own column, the way the accounts table's own stack is
+   (t_036dd607). At a 16 px root 35rem is the 560 px both tables fit at a
+   608 px viewport, so this fires at the same place and moves no pixel; at a
+   32 px root it fires at 1120 px, before the six columns' min-content (815 px
+   measured as a 560 px wrapper plus 255 px of scroll at 608, because this
+   table's .76rem headers double while its body stays 16 px) can force the
+   wrapper to scroll. The wrapper is already the named query container, so
+   `tablecol` is main's, not a second one. */
+@container tablecol (max-width:calc(35rem - 1px)){
+  table.codes{min-width:0}
+  table.codes thead{position:absolute;left:-9999px}
+  table.codes tr{display:block;padding:12px 0;border-bottom:1px solid var(--line-soft)}
+  table.codes tr:last-child{border-bottom:0}
+  table.codes td{display:block;padding:0 0 2px;border:0;width:auto}
+  table.codes td:first-child{font-weight:600}
+  table.codes td:nth-child(2)::before{content:"Minted · ";color:var(--soft)}
+  table.codes td:nth-child(3)::before{content:"Expires · ";color:var(--soft)}
+  table.codes td:nth-child(4)::before{content:"State · ";color:var(--soft)}
+  table.codes td:nth-child(5)::before{content:"Redeemed by · ";color:var(--soft)}
+  table.codes td:nth-child(6){padding-top:8px}
+}
+/* The mint's one-time answer: the code at the sheet's display size and the
+   sentence that it will not be shown again. This block is the only place the
+   plaintext is ever painted. */
+.issued{margin:0 0 16px;padding:16px 18px;border:1px solid var(--edge);max-width:66ch}
+.issued .code{display:block;margin:6px 0 10px;font-size:clamp(1.05rem,4.4vw,1.5rem);line-height:1.2;letter-spacing:.10em;font-style:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+/* At 390 the five groups overran their 301 px box and the block broke after
+   the fourth — the last four characters alone on the sentence's second line
+   (Brand gate round 2, should). Below 560 the one value keeps its five groups
+   on one line; at 320 the panel is narrower than some legal values and the
+   sheet lets a long value wrap inside its own field. */
+@media (max-width:560px){.issued .code{font-size:clamp(.9rem,4vw,1.5rem);letter-spacing:.06em}}
+.issued .note{margin:0}
+/* The mint's only field: a whole number of days, underlined like the console's
+   address fields and never wider than two digits plus their padding. */
+input[type=number]{width:100%;min-width:0;max-width:9ch;border-radius:0;min-height:44px;background:transparent;border:0;border-bottom:1px solid var(--edge);font:400 16.8px/1.4 var(--text);color:var(--ink);padding:9px 2px 11px}
+input[type=number]:focus{outline:0;border-bottom-color:var(--ink)}
+input[type=number]:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+input[type=number][aria-invalid=true]{border-bottom-color:var(--error)}
 .ok{margin:0 0 12px;font-size:19.52px;line-height:1.4;font-style:italic;font-weight:400;overflow-wrap:anywhere}
 </style>
 </head>
@@ -339,6 +438,26 @@ table.log tr:last-child td{border-bottom:0}
       {{DELETE_ERROR}}
       <button type="submit" class="secondary">Delete the account</button>
     </form>
+  </section>
+
+  <section aria-labelledby="invitations">
+    <h2 id="invitations">Invitation codes</h2>
+    {{ISSUED_CODE}}
+    <p class="note">One code per person, handed over by hand. A code works until its expiry, unless it is redeemed or revoked first.</p>
+    <form method="post" action="/admin/codes" novalidate>
+      <label for="days">Days until the code expires (1–30; blank is 14)</label>
+      <input id="days" name="days" type="number" inputmode="numeric" min="1" max="30" step="1" placeholder="14" value="{{DAYS}}" autocomplete="off"{{DAYS_INVALID}}>
+      {{DAYS_ERROR}}
+      <button type="submit" class="secondary">Mint a code</button>
+    </form>
+    {{CODES_NOTICE}}
+    {{CODES_ERROR}}
+    <div class="scroll">
+      <table class="codes">
+        <thead><tr><th scope="col">Code</th><th scope="col">Minted</th><th scope="col">Expires</th><th scope="col">State</th><th scope="col">Redeemed by</th><th scope="col">Revoke</th></tr></thead>
+        <tbody>{{CODES}}</tbody>
+      </table>
+    </div>
   </section>
 
   <section aria-labelledby="accounts">
