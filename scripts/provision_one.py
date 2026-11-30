@@ -169,11 +169,75 @@ def redact_key(key: str) -> str:
 # ------------------------------------------------------------------------- money
 
 
-def price_for(retail_monthly: float, days: int, discount_percent: float) -> Decimal:
-    """The vendor's arithmetic: retail/31*days, to the cent, less the discount."""
+def term_discount_percent(term_discounts, days: int) -> Decimal:
+    """The highest `from_days` step the term reaches; 0 when it reaches none.
+
+    The account's `limits.term_discounts` is the vendor's schedule as it stands
+    on this account (5/10/15% at 90/180/365 days when measured on 2026-11-24,
+    `docs/ops/evidence/2026-11-24-servury-nano/README.md` §2). A term takes the
+    single highest step it reaches — never a sum — so the list order must not
+    matter and a malformed row must not silently become a discount.
+    """
+    best_days: int | None = None
+    best_percent = Decimal(0)
+    for step in term_discounts or []:
+        if not isinstance(step, dict):
+            continue
+        try:
+            from_days = int(step["from_days"])
+            percent = Decimal(str(step["percent"]))
+        except (KeyError, TypeError, ValueError, ArithmeticError):
+            continue
+        if days >= from_days and (best_days is None or from_days > best_days):
+            best_days, best_percent = from_days, percent
+    return best_percent
+
+
+def short_term_fee_percent(short_term_fee, days: int) -> Decimal:
+    """The account's short-term fee for a term under its threshold; 0 otherwise.
+
+    The vendor's limits block carries it beside the term steps
+    (`{"under_days": 31, "percent": 15, "applies_to": ["create", "renew"]}` on
+    2026-11-24). It is the other half of the same schedule: a term under the
+    threshold pays the fee and reaches no step, because the vendor's two regimes
+    do not overlap (fee under 31 days, steps from 90).
+    """
+    if not isinstance(short_term_fee, dict):
+        return Decimal(0)
+    try:
+        under_days = int(short_term_fee["under_days"])
+        percent = Decimal(str(short_term_fee["percent"]))
+    except (KeyError, TypeError, ValueError, ArithmeticError):
+        return Decimal(0)
+    return percent if days < under_days else Decimal(0)
+
+
+def price_for(
+    retail_monthly: float,
+    days: int,
+    discount_percent: float,
+    term_discounts=None,
+    short_term_fee=None,
+) -> Decimal:
+    """The vendor's arithmetic: retail/31*days, its term step or fee, partner.
+
+    Each step is rounded to the cent, because the vendor does: the vendor's own
+    402 for plan 138 at 365 days is $47.44
+    (`docs/ops/evidence/2026-11-24-servury-nano/README.md` §3), which is
+    `58.75 × 0.85 = 49.94` then `× 0.95 = 47.44`. Ignoring the term step made
+    the balance gate refuse an order the provider would have taken. A term under
+    the account's short-term threshold adds its fee instead, in the same place.
+    """
     base = (Decimal(str(retail_monthly)) / Decimal(31) * Decimal(days)).quantize(
         Decimal("0.01"), rounding=ROUND_HALF_UP
     )
+    fee = short_term_fee_percent(short_term_fee, days)
+    term = Decimal(0) if fee else term_discount_percent(term_discounts, days)
+    if fee or term:
+        direction = Decimal(100) + fee if fee else Decimal(100) - term
+        base = (base * direction / Decimal(100)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
     return (base * (Decimal(100) - Decimal(str(discount_percent))) / Decimal(100)).quantize(
         Decimal("0.01"), rounding=ROUND_HALF_UP
     )
@@ -555,7 +619,20 @@ def provision(args, log: Log) -> dict:
 
     plans = client.get("plans").get("plans") or []
     plan = find_plan(plans, args.plan)
-    price = price_for(float(plan["retail_price"]), args.days, float(account["discount_percent"]))
+    # The term schedule belongs to the account, not to a constant: the same
+    # ?action=account response that carries the partner discount carries the
+    # term steps, and the vendor applies the highest step reached before the
+    # partner discount (ODL-968's $8.37 over-quote).
+    limits = account.get("limits")
+    term_discounts = limits.get("term_discounts") if isinstance(limits, dict) else None
+    short_term_fee = limits.get("short_term_fee") if isinstance(limits, dict) else None
+    price = price_for(
+        float(plan["retail_price"]),
+        args.days,
+        float(account["discount_percent"]),
+        term_discounts,
+        short_term_fee,
+    )
     balance = Decimal(str(account["balance"]))
     log.step(
         "plan",
@@ -910,6 +987,33 @@ def self_test() -> int:
           str(price_for(19.99, 7, 5)))
     check("price 9.99/31d/-5% = 9.49", price_for(9.99, 31, 5) == Decimal("9.49"),
           str(price_for(9.99, 31, 5)))
+    # The account's own term schedule, from ?action=account's limits block.
+    term_discounts = [
+        {"from_days": 90, "percent": 5},
+        {"from_days": 180, "percent": 10},
+        {"from_days": 365, "percent": 15},
+    ]
+    check(
+        "price 4.99/365d/15% term/-5% = 47.44",
+        price_for(4.99, 365, 5, term_discounts) == Decimal("47.44"),
+        str(price_for(4.99, 365, 5, term_discounts)),
+    )
+    check(
+        "price 4.99/90d/5% term/-5% = 13.08",
+        price_for(4.99, 90, 5, term_discounts) == Decimal("13.08"),
+        str(price_for(4.99, 90, 5, term_discounts)),
+    )
+    check(
+        "price 4.99/31d takes no term step = 4.74",
+        price_for(4.99, 31, 5, term_discounts) == Decimal("4.74"),
+        str(price_for(4.99, 31, 5, term_discounts)),
+    )
+    short_term_fee = {"under_days": 31, "percent": 15, "applies_to": ["create", "renew"]}
+    check(
+        "price 19.99/7d/15% fee/-5% = 4.93",
+        price_for(19.99, 7, 5, term_discounts, short_term_fee) == Decimal("4.93"),
+        str(price_for(19.99, 7, 5, term_discounts, short_term_fee)),
+    )
     check("2026.11.1 passes the pin", release_at_least("2026.11.1", MIN_RELEASE))
     check("2026.12 passes the pin", release_at_least("2026.12", MIN_RELEASE))
     check("2026.11 fails the pin", not release_at_least("2026.11", MIN_RELEASE))
