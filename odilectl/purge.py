@@ -42,6 +42,15 @@ The 30-day promise and the row's `keep_until` do not move: the date is the
 row's, and a re-run cannot push it forward. A second run says `already
 deleted` (or `already pruned` for a start-fresh directory) and writes nothing.
 
+`--due` (ODL-964) is the console's seven-day rule and the daily timer:
+`odile-purge.timer` runs `odilectl purge --due --apply` once a day, which
+selects every destroyed row whose `detail.backup.purge_after` is at or before
+now and that carries no `subaccount_deleted_at`, runs the exit above for each,
+and records the result. A failure writes `purge_failed` with the reason on the
+row and leaves the date where it was, so the next run retries it; the second
+run of the day is a quiet no-op. The exit itself is `tenant_exit()` below,
+which `odilectl destroy --backup-choice purge` calls in its own run.
+
 No password, private key or token reaches argv or a log: the key and the
 password live in 0600 files for the length of one call, and the token is read
 from its 0600 file and sent as an Authorization header by the shared API
@@ -117,7 +126,17 @@ class Transport:
 
 
 def add_arguments(parser: ArgumentParser) -> None:
-    parser.add_argument("slug", help="the destroyed tenant's slug")
+    parser.add_argument(
+        "slug",
+        nargs="?",
+        help="the destroyed tenant's slug (omitted by `--due`, which walks every due row)",
+    )
+    parser.add_argument(
+        "--due",
+        action="store_true",
+        help="every destroyed row whose purge_after has passed and whose pair is not "
+             "deleted yet; the daily timer runs this (ODL-964)",
+    )
     parser.add_argument(
         "--db",
         metavar="PATH",
@@ -887,8 +906,8 @@ def _already_pruned(ctx: Context, slug: str, backup: dict, repo: str,
                   repository=repo, pruned=done)
 
 
-def _purge_bx11(ctx: Context, args, *, slug: str, tenant, backup: dict, repo: str,
-                db: Path) -> Report:
+def _purge_bx11(ctx: Context, *, password_file: str | None, slug: str, tenant, backup: dict,
+                repo: str, db: Path) -> Report:
     """One `sftp:` row: the BX11 exit (or the start-fresh directory's prune)."""
     relative = sftp_url(repo)[3]
     fresh = start_fresh_repository(repo)
@@ -914,11 +933,11 @@ def _purge_bx11(ctx: Context, args, *, slug: str, tenant, backup: dict, repo: st
     with tempfile.TemporaryDirectory(prefix="odile-purge-") as directory:
         workspace = Path(directory)
         transport = transport_for(repo, pair, workspace)
-        password = _read_password(args.password_file, bare=True) if args.password_file else None
-        password_file = (_secret_file(workspace, "restic-password", password)
-                         if password is not None else None)
+        password = _read_password(password_file, bare=True) if password_file else None
+        secret = (_secret_file(workspace, "restic-password", password)
+                  if password is not None else None)
         cache = str(workspace / "cache")
-        listing = list_snapshots(transport, password_file=password_file, cache=cache)
+        listing = list_snapshots(transport, password_file=secret, cache=cache)
         mode = "restic" if listing["status"] == "opened" else "key-only"
         ids = list(listing["ids"])
         if mode == "key-only":
@@ -1005,8 +1024,8 @@ def _purge_bx11(ctx: Context, args, *, slug: str, tenant, backup: dict, repo: st
         # Past the date: prune, delete both halves, record.
         if mode == "restic":
             for ident in ids:
-                forget_snapshot(transport, ident, password_file=password_file, cache=cache)
-            after = list_snapshots(transport, password_file=password_file, cache=cache)
+                forget_snapshot(transport, ident, password_file=secret, cache=cache)
+            after = list_snapshots(transport, password_file=secret, cache=cache)
             if after["status"] != "opened" or after["ids"]:
                 raise OdileError(
                     f"the repository {repo} still lists {len(after['ids'])} snapshot(s) "
@@ -1099,6 +1118,10 @@ def _purge_bx11(ctx: Context, args, *, slug: str, tenant, backup: dict, repo: st
 
 
 def run(ctx: Context, args) -> Report:
+    if getattr(args, "due", False):
+        return _due(ctx, args)
+    if not args.slug:
+        raise UsageError("purge: name a tenant's slug, or pass --due for every due row")
     slug = args.slug.strip()
     if not slug:
         raise UsageError("a tenant slug cannot be empty")
@@ -1217,8 +1240,8 @@ def run(ctx: Context, args) -> Report:
 
     if bx11 is not None:
         tenant_now, backup_now, repo_now = bx11
-        return _purge_bx11(ctx, args, slug=slug, tenant=tenant_now,
-                           backup=backup_now, repo=repo_now, db=db)
+        return _purge_bx11(ctx, password_file=args.password_file, slug=slug,
+                           tenant=tenant_now, backup=backup_now, repo=repo_now, db=db)
 
     # Past the date: the check, the delete, the key and the record.
     status, snapshots, snapshot_present, existed = "absent", None, None, path.exists()
@@ -1302,3 +1325,177 @@ def run(ctx: Context, args) -> Report:
                    snapshot=snapshot or None, restic=status, snapshots=snapshots,
                    snapshot_present=snapshot_present, sftp_keys_dropped=len(dropped),
                    already_absent=not removed, purged=purged)
+
+
+# ------------------------------------------------------------------ the due walk
+
+
+def tenant_exit(ctx: Context, *, slug: str, tenant, backup: dict, repo: str, db: Path,
+                password_file: str | None = None) -> Report:
+    """ODL-935's exit for one destroyed row, callable from another command.
+
+    `odilectl destroy --backup-choice purge` runs this in the same run, and
+    `odilectl purge --due` runs it once per due row: one function, so the two
+    paths cannot drift on what "delete the backup" means. The row must already
+    be `destroyed` — the exit re-reads it under the writer and refuses if it
+    moved — and a row that already records `subaccount_deleted_at` answers
+    `already deleted` without touching the provider or the box.
+    """
+    if not bx11_repository(repo, slug):
+        raise UsageError(
+            f"{slug}'s repository {repo} is not on the backup box; the local "
+            f"`odilectl purge {slug} --root DIR` path is the one that deletes it"
+        )
+    return _purge_bx11(ctx, password_file=password_file, slug=slug, tenant=tenant,
+                       backup=backup, repo=repo, db=db)
+
+
+def _due_epoch(value: Any) -> int | None:
+    """A row's `purge_after` as epoch seconds; absent or malformed is None.
+
+    The selection is not a schema check: a destroyed row written before this
+    card carries no `purge_after`, and it is simply not due yet.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        moment = datetime.datetime.strptime(value.strip(), "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return None
+    return int(moment.replace(tzinfo=datetime.timezone.utc).timestamp())
+
+
+def record_failure(db: Path, slug: str, reason: str, now: int) -> None:
+    """Write `purge_failed` beside the date, so the next run retries the row."""
+    with StateStore.open(db) as writer:
+        current = writer.get(slug)
+        merged = dict((current.detail or {}).get("backup") or {})
+        merged["purge_failed"] = {"at": _iso(now), "reason": reason}
+        merged.setdefault("purge_after", _iso(now))
+        writer.note(slug, detail={"backup": merged})
+
+
+def clear_failure(db: Path, slug: str) -> None:
+    """Drop a previous `purge_failed` once the same row's exit has succeeded."""
+    with StateStore.open(db) as writer:
+        current = writer.get(slug)
+        merged = dict((current.detail or {}).get("backup") or {})
+        if merged.pop("purge_failed", None) is not None:
+            writer.note(slug, detail={"backup": merged})
+
+
+def _due_rows(db: Path, now: int) -> tuple[list[tuple[Any, dict]], list[dict], int]:
+    """(due rows, rows skipped because the pair is gone, not-yet-due count)."""
+    store = StateStore.open(db)
+    try:
+        tenants = store.tenants()
+    finally:
+        store.close()
+    due: list[tuple[Any, dict]] = []
+    skipped: list[dict] = []
+    later = 0
+    for tenant in tenants:
+        if tenant.state != "destroyed":
+            continue
+        backup = (tenant.detail or {}).get("backup")
+        if not isinstance(backup, dict) or not backup:
+            continue
+        if isinstance(backup.get("subaccount_deleted_at"), str) \
+                and backup["subaccount_deleted_at"]:
+            skipped.append({"slug": tenant.slug, "reason": "already deleted"})
+            continue
+        moment = _due_epoch(backup.get("purge_after"))
+        if moment is None:
+            continue
+        if moment > now:
+            later += 1
+            continue
+        due.append((tenant, backup))
+    return due, skipped, later
+
+
+def _due(ctx: Context, args) -> Report:
+    """Every destroyed row whose `purge_after` has passed: one exit per row.
+
+    The timer's command (`odilectl purge --due --apply`). A row is due when it
+    is `destroyed`, its `detail.backup.purge_after` is at or before now, and
+    `detail.backup.subaccount_deleted_at` is absent — that last field is the
+    exit's own idempotency key, so the second run of the day, or of the next
+    day, is a quiet no-op. A failure writes `purge_failed` and the reason on
+    the row and leaves the date where it was, so the next run retries it; one
+    failing row does not stop the others.
+    """
+    db = _state_path(ctx, args)
+    now = int(time.time())
+    due, skipped, later = _due_rows(db, now)
+    if not ctx.mutate:
+        actions = [
+            {
+                "action": "backup.purge",
+                "slug": tenant.slug,
+                "repository": backup.get("repo"),
+                "purge_after": backup.get("purge_after"),
+                "keep_until": backup.get("keep_until"),
+            }
+            for tenant, backup in due
+        ]
+        lines = [f"purge --due: {len(due)} row(s) at or past their purge_after"]
+        for tenant, backup in due:
+            lines.append(
+                f"  {tenant.slug}: purge_after {backup.get('purge_after')} "
+                f"— {backup.get('repo')}"
+            )
+        if not due:
+            lines.append("  nothing due")
+        notes = [
+            "a row with detail.backup.subaccount_deleted_at is skipped: the exit's own key",
+            "a row whose purge_after is in the future is left alone; the timer runs daily",
+            f"run: odilectl purge --due --apply  (state {db})",
+        ]
+        return plan(NAME, ctx, actions, notes, due=[t.slug for t, _ in due],
+                    skipped=skipped, not_yet=later)
+
+    lines = [f"purge --due: {len(due)} row(s) at or past their purge_after"]
+    purged: list[str] = []
+    failed: list[dict] = []
+    for tenant, backup in due:
+        repo = backup.get("repo")
+        if not repo:
+            failed.append({"slug": tenant.slug, "reason": "no repository recorded"})
+            record_failure(db, tenant.slug, "no repository recorded", now)
+            lines.append(
+                f"  {tenant.slug}: no repository recorded; purge_failed written, "
+                "the next run retries")
+            continue
+        if not bx11_repository(repo, tenant.slug):
+            skipped.append({
+                "slug": tenant.slug,
+                "reason": "not a backup-box repository; `purge <slug> --root DIR` deletes it",
+            })
+            lines.append(
+                f"  {tenant.slug}: {repo} is not on the backup box; left for the "
+                "per-slug --root path")
+            continue
+        try:
+            report = tenant_exit(ctx, slug=tenant.slug, tenant=tenant, backup=backup,
+                                 repo=repo, db=db)
+        except OdileError as error:
+            reason = str(error)
+            record_failure(db, tenant.slug, reason, now)
+            failed.append({"slug": tenant.slug, "reason": reason})
+            lines.append(
+                f"  {tenant.slug}: purge failed — {reason} "
+                "(purge_failed written; the next run retries)")
+            continue
+        purged.append(tenant.slug)
+        clear_failure(db, tenant.slug)
+        lines.append(f"  {tenant.slug}: purged ({repo})")
+        for line in report.lines:
+            lines.append("    " + line.strip())
+    if not due:
+        lines.append("  nothing due")
+    lines.append(
+        f"  summary:    {len(purged)} purged, {len(failed)} failed, "
+        f"{len(skipped)} skipped, {later} not due yet")
+    return applied(NAME, ctx, lines, due=[t.slug for t, _ in due], purged=purged,
+                   failed=failed, skipped=skipped, not_yet=later, at=_iso(now))

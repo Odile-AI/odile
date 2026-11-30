@@ -22,16 +22,23 @@ step is a line in the plan before the first one happens:
    the provider's key list by the label and the first characters HQ holds, and
    deleted; the waiting raw key is removed from the seed handoff.
 7. `state.destroy` — the tenant row moves to `destroyed` with one event that
-   carries the bundle's facts, the grant report, the DNS record and the
-   retention date.
-8. `backup.retain` — the encrypted repository is kept for 30 days, then
-   deleted. HQ cannot read it (the password is the user's) and, in alpha.0,
-   cannot delete it either: the plan names the date, the repository and the
-   box the operator deletes it on.
+   carries the bundle's facts, the grant report, the DNS record and the backup's
+   choice: `keep7` (the default) records `purge_after = now + 7 days`, `purge`
+   records nothing here and runs step 9.
+8. `backup.retain` — the encrypted repository's own retention date (`keep_until`,
+   30 days, unchanged) and the choice.
+9. `backup.purge` — only for `--backup-choice purge`: ODL-935's exit
+   (`purge.tenant_exit`) prunes every snapshot with the tenant's read-write key,
+   deletes both BX11 sub-accounts and records `subaccount_deleted_at`. A failure
+   writes `purge_failed` with the reason on the destroyed row and the daily
+   `odile-purge.timer` retries it; the machine, DNS name and key are already
+   gone, so the destroy itself still stands.
 
 A second run converges: an absent record, an absent machine and a `destroyed`
-row are each reported as already done. `--skip-export` is for a tenant that
-never held data (a scratch machine); every other destroy needs the bundle.
+row are each reported as already done (the purge's own `subaccount_deleted_at`
+makes step 9 a no-op too). `--skip-export` is for a tenant that never held data
+(a scratch machine) or one whose A3 backup is the copy (`--copy-is-backup`
+makes the plan say so); every other destroy needs the bundle.
 
 The guest's `odile-export` is `EXPORT_PROGRAM` below, printed byte-for-byte by
 `odilectl export <slug> --script` and embedded in the signed installer by
@@ -53,14 +60,20 @@ from typing import Any, Callable
 
 from . import dns as dns_module
 from . import keys as keys_module
+from . import purge as purge_module
 from .core import Context, Report, applied, plan
-from .errors import ProviderError, UsageError
+from .errors import OdileError, ProviderError, UsageError
 from .health import HeartbeatStore
 from .providers.base import Machine
 from .state import DEFAULT_STATE_DB, StateStore, UnknownTenant
 from .status import backup_report
 
 RETENTION_DAYS = 30
+# The two choices the console offers (ODL-964). `keep7` is the default: a
+# destroy with no flag keeps the backup and writes the date the daily timer
+# deletes it, which is the safe direction for a command a human runs by hand.
+PURGE_DELAY_DAYS = 7
+BACKUP_CHOICES = ("purge", "keep7")
 # The four things the card names, plus the home's own agent instructions. A
 # bundle missing any of them is not the tenant's data.
 REQUIRED_MEMBERS = (
@@ -379,6 +392,8 @@ class Survey:
     bundle: Bundle | None
     backup: dict[str, Any]
     skip_export: bool
+    choice: str = "keep7"
+    copy_is_backup: bool = False
     key_record: Any | None = None
     key_account: Any | None = None
 
@@ -411,6 +426,13 @@ class _NoFlags:
 def _survey(ctx: Context, args, bundle: Bundle | None) -> Survey:
     slug = args.slug
     skip_export = bool(getattr(args, "skip_export", False))
+    copy_is_backup = bool(getattr(args, "copy_is_backup", False))
+    choice = getattr(args, "backup_choice", None) or "keep7"
+    if choice not in BACKUP_CHOICES:
+        raise UsageError(
+            f"destroy: --backup-choice must be one of {', '.join(BACKUP_CHOICES)}, "
+            f"not {choice!r}"
+        )
 
     zone = dns_module.validate_zone(ctx.config.get("dns_zone") or dns_module.DEFAULT_ZONE)
     # The record hangs under the tenant's own name (`tenant_domain`), not the
@@ -455,6 +477,8 @@ def _survey(ctx: Context, args, bundle: Bundle | None) -> Survey:
         bundle=bundle,
         backup=backup_facts(ctx, slug, Path(heartbeat_db), recorded=recorded),
         skip_export=skip_export,
+        choice=choice,
+        copy_is_backup=copy_is_backup,
         key_record=key_record,
         key_account=keys_module.account_from_config(ctx.config),
     )
@@ -475,7 +499,14 @@ def _actions(survey: Survey, args) -> list[dict[str, Any]]:
             "members": "ok" if survey.bundle.complete else "missing",
         }
     elif survey.skip_export:
-        export = {"action": "export.verify", "result": "skipped (--skip-export)"}
+        export = {
+            "action": "export.verify",
+            "result": (
+                "skipped (--skip-export; the A3 backup is the copy of the tenant's data)"
+                if survey.copy_is_backup
+                else "skipped (--skip-export)"
+            ),
+        }
     else:
         export = {"action": "export.verify", "result": "no bundle given (--export PATH)"}
 
@@ -533,6 +564,7 @@ def _actions(survey: Survey, args) -> list[dict[str, Any]]:
             "detail": "bundle, grant, DNS, machine and retention",
         }
 
+    purge_at = _iso(int(CLOCK()) + PURGE_DELAY_DAYS * 86400)
     backup = {
         "action": "backup.retain",
         "repo": survey.backup.get("repo"),
@@ -540,8 +572,13 @@ def _actions(survey: Survey, args) -> list[dict[str, Any]]:
         "status": survey.backup["status"],
         "keep_until": survey.backup["keep_until"],
         "days": RETENTION_DAYS,
-        "then": "delete the repository on the backup box",
+        "choice": survey.choice,
     }
+    if survey.choice == "purge":
+        backup["then"] = "deleted in this run, with the account (ODL-935's exit)"
+    else:
+        backup["purge_after"] = purge_at
+        backup["then"] = f"left alone; the daily timer deletes it after {purge_at}"
     if survey.key_record is None:
         key_action: dict[str, Any] = {
             "action": "key.revoke",
@@ -565,17 +602,44 @@ def _actions(survey: Survey, args) -> list[dict[str, Any]]:
             "resolve": "the list call's id where name and key_prefix both match",
             "then": "remove the waiting raw key from the seed handoff",
         }
-    return [export, grant, dns_action, terminate, absent, key_action, state, backup]
+    actions = [export, grant, dns_action, terminate, absent, key_action, state, backup]
+    if survey.choice == "purge":
+        # The choice's own step, after the row is destroyed (the exit re-reads
+        # the row and refuses if it is not `destroyed`). `keep7` has no ninth
+        # step: the date on the row is the whole of it.
+        actions.append({
+            "action": "backup.purge",
+            "repository": survey.backup.get("repo"),
+            "run": "after state.destroy, in this same run",
+            "then": "prune every snapshot with the read-write key, delete both "
+                    "sub-accounts, record subaccount_deleted_at",
+        })
+    return actions
 
 
 def _notes(survey: Survey, args) -> list[str]:
+    purge_at = _iso(int(CLOCK()) + PURGE_DELAY_DAYS * 86400)
+    if survey.choice == "purge":
+        choice_note = (
+            "--backup-choice purge: the encrypted backup is deleted in this same run, by "
+            "the exit `odilectl purge` runs — the read-write key prunes every snapshot, "
+            "both sub-accounts are deleted, and the row records subaccount_deleted_at "
+            "(HQ holds no repository password)"
+        )
+    else:
+        choice_note = (
+            f"--backup-choice keep7: the encrypted backup is left alone and the row "
+            f"records purge_after {purge_at}; the daily odile-purge.timer deletes it "
+            "after that instant (HQ holds no repository password)"
+        )
     notes = [
         "the bundle is written on the guest by the user's own odile-export and "
         "downloaded by the user; HQ checks the operator's copy, not the machine",
         "a live support grant refuses the destroy unless --force: its closure is "
         "`odile-support revoke` on the guest",
-        "the encrypted backup is kept for "
-        f"{RETENTION_DAYS} days, then deleted; HQ holds no password for it",
+        choice_note,
+        f"the row also keeps keep_until ({RETENTION_DAYS} days), the repository's own "
+        "retention date, unchanged by the choice",
         "the tenant's NEAR AI key is revoked after the machine is gone: the id is "
         "resolved from the provider's list by the label and first characters HQ "
         "holds, and the old machine's key cannot spend afterwards",
@@ -610,6 +674,11 @@ def _detail(survey: Survey, *, dns_result: str, absent_at: str | None, reason: s
             "snapshot": survey.backup.get("snapshot"),
             "keep_until": survey.backup["keep_until"],
             "days": RETENTION_DAYS,
+            "choice": survey.choice,
+            **(
+                {"purge_after": _iso(int(CLOCK()) + PURGE_DELAY_DAYS * 86400)}
+                if survey.choice == "keep7" else {}
+            ),
         },
     }
     if key_result is not None:
@@ -745,7 +814,10 @@ def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
             },
             "grant": survey.grant,
             "backup": survey.backup,
+            "backup_choice": survey.choice,
         }
+        if survey.choice == "keep7":
+            fields["purge_after"] = _iso(int(CLOCK()) + PURGE_DELAY_DAYS * 86400)
         if survey.bundle is not None:
             fields["export"] = survey.bundle.to_dict()
         return plan(name, ctx, actions, notes, **fields)
@@ -788,7 +860,14 @@ def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
     already_gone = False
     if survey.machine is not None:
         server_id = survey.machine.server_id
-        destroyed = ctx.provider.terminate(server_id)
+        try:
+            destroyed = ctx.provider.terminate(server_id)
+        except ProviderError as error:
+            # The console shows the plan's failing step and the reason, so the
+            # step is named here rather than left to the provider's sentence.
+            raise ProviderError(
+                f"destroy: provider.terminate failed for {server_id} ({slug}): {error}"
+            ) from None
         if destroyed:
             lines.append(f"  machine:    terminate requested for {server_id} ({slug})")
         else:
@@ -802,8 +881,8 @@ def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
         )
         if absent_at is None:
             raise ProviderError(
-                f"destroy: {server_id} was terminated but is still listed after "
-                f"{_wait_seconds(args):g}s; run the command again to finish"
+                f"destroy: provider.absent — {server_id} was terminated but is still "
+                f"listed after {_wait_seconds(args):g}s; run the command again to finish"
             )
         lines.append(f"  machine:    {server_id} is gone from the account at {absent_at}")
     else:
@@ -814,6 +893,7 @@ def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
     key_result = _revoke_key(ctx, survey, lines, _state_path(ctx, args))
     state_db = _state_path(ctx, args)
     store = StateStore.open(state_db)
+    after = None
     try:
         tenant = None
         try:
@@ -834,6 +914,8 @@ def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
             )
             store.transition(slug, "destroyed", detail=detail)
             lines.append(f"  state:      {slug}: {tenant.state} -> destroyed (one event)")
+        if tenant is not None:
+            after = store.get(slug)
     finally:
         store.close()
 
@@ -843,6 +925,40 @@ def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
     )
     if survey.backup["due"]:
         lines.append(f"  backup:     due now — delete it on the backup box: {survey.backup['repo']}")
+
+    # The choice's own step, after the row is destroyed: the exit re-reads the
+    # row under its writer and refuses a row that is not `destroyed`. A failure
+    # here is not a failed destroy — the machine, DNS name and key are already
+    # gone — so the row records `purge_failed` with the reason and the daily
+    # timer retries it.
+    purge_payload: dict[str, Any] = {}
+    if survey.choice == "purge":
+        backup_record = ((after.detail if after is not None else {}) or {}).get("backup") or {}
+        repo = backup_record.get("repo")
+        if not repo:
+            lines.append(
+                "  backup:     choice purge — no repository recorded; nothing to purge")
+            purge_payload["purge"] = {"result": "none", "reason": "no repository recorded"}
+        else:
+            lines.append(f"  backup:     choice purge — ODL-935's exit, {repo}")
+            try:
+                report = purge_module.tenant_exit(
+                    ctx, slug=slug, tenant=after, backup=backup_record,
+                    repo=repo, db=state_db,
+                )
+            except OdileError as error:
+                reason_now = str(error)
+                purge_module.record_failure(state_db, slug, reason_now, int(CLOCK()))
+                lines.append(
+                    f"  backup:     purge failed — {reason_now} (purge_failed on the "
+                    "row; the daily timer retries)")
+                purge_payload["purge_failed"] = reason_now
+            else:
+                lines.extend("  " + line.strip() for line in report.lines)
+                purge_payload["purged"] = {
+                    "repository": repo,
+                    "subaccount_deleted_at": report.payload.get("subaccount_deleted_at"),
+                }
 
     payload: dict[str, Any] = {
         "slug": slug,
@@ -859,6 +975,8 @@ def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
         "grant": survey.grant,
         "backup": survey.backup,
         "key": key_result,
+        "backup_choice": survey.choice,
+        **purge_payload,
     }
     if survey.bundle is not None:
         payload["export"] = survey.bundle.to_dict()

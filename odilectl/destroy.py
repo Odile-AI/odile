@@ -21,8 +21,8 @@ from . import offboard
 from .core import Context, Report
 
 NAME = "destroy"
-HELP = "Offboard a tenant: terminate its machine, delete its DNS record, keep the backup."
-EXAMPLE = "odilectl destroy odl-7f3a2c --export ~/odl-7f3a2c.tar.gz --apply"
+HELP = "Offboard a tenant: terminate its machine, delete its DNS record, and delete or keep the backup."
+EXAMPLE = "odilectl destroy odl-7f3a2c --export ~/odl-7f3a2c.tar.gz --backup-choice purge --apply"
 
 
 def add_arguments(parser: ArgumentParser) -> None:
@@ -35,7 +35,22 @@ def add_arguments(parser: ArgumentParser) -> None:
     parser.add_argument(
         "--skip-export",
         action="store_true",
-        help="destroy without a bundle: only for a tenant that never held data",
+        help="destroy without a bundle: a tenant that never held data, or one whose "
+             "A3 backup is the copy (--copy-is-backup)",
+    )
+    parser.add_argument(
+        "--copy-is-backup",
+        action="store_true",
+        help="with --skip-export: the A3 backup is the copy of the tenant's data, so "
+             "the plan's export line says that instead of 'never held data' (ODL-964)",
+    )
+    parser.add_argument(
+        "--backup-choice",
+        choices=("purge", "keep7"),
+        default="keep7",
+        help="what the encrypted backup does: `purge` deletes it in this same run "
+             "(ODL-935's exit, subaccount_deleted_at recorded); `keep7` leaves it alone "
+             "and writes purge_after = now + 7 days for the daily timer (default)",
     )
     parser.add_argument(
         "--reason",

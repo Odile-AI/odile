@@ -1,0 +1,31 @@
+# Odile — the seven-day backup purge: every destroyed tenant whose date has passed. ODL-964.
+#
+# Committed source of truth for /etc/systemd/system/odile-purge.service.
+# scripts/deploy.sh installs it; odile-purge.timer runs it once a day. It is
+# the one writer of `detail.backup.subaccount_deleted_at` after a `keep7`
+# delete, and the retry for a `purge` whose exit failed after the machine was
+# gone (`detail.backup.purge_failed`).
+#
+# Root, because the exit reads /root/.odile/config.yaml (0600), the pair's
+# store of record under /root/.odile/hetzner and its keys under
+# /root/.odile/keys. The row lives in the web service's database, which root
+# appends to the way odile-claim.service does (SQLite removes the -wal on a
+# clean close, so uid odile's own connections never inherit a root-owned one).
+[Unit]
+Description=Odile purge — delete every destroyed tenant's backup once its date has passed
+Documentation=https://odile.fyi
+ConditionPathExists=/var/lib/odile/waitlist.db
+After=odile.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/odile
+ExecStart=/usr/bin/python3 -m odilectl purge --due --apply --json
+TimeoutStartSec=3600
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/odile /root/.odile

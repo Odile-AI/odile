@@ -1,0 +1,22 @@
+# Odile — run the backup purge once a day. ODL-964.
+#
+# Committed source of truth for /etc/systemd/system/odile-purge.timer;
+# scripts/deploy.sh installs it and `systemctl enable --now
+# odile-purge.timer` links it into timers.target. The [Install] section is the
+# boot path: without it the timer can be started by hand and does not come back
+# after a reboot.
+[Unit]
+Description=Odile purge — once a day, after the backup box's own snapshot
+
+[Timer]
+# 05:10 UTC, after the Storage Box's 04:30Z snapshot: the day's snapshot keeps
+# one more copy of the repository before the exit deletes it.
+OnCalendar=*-*-* 05:10:00
+AccuracySec=1min
+RandomizedDelaySec=0
+# A host that was down at 05:10 runs once after boot.
+Persistent=true
+Unit=odile-purge.service
+
+[Install]
+WantedBy=timers.target

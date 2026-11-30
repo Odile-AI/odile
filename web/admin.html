@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <title>{{TITLE}}</title>
-<meta name="description" content="The Odile console: mint an invitation code, re-point an address and read the log.">
+<meta name="description" content="The Odile console: mint an invitation code, re-point an address, delete an account and read the log.">
 <meta name="color-scheme" content="light">
 <meta name="robots" content="noindex">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'">
@@ -20,8 +20,9 @@
 ::selection{background:#1c1813;color:#eadfc4}
 /* A filled control is ink on paper, so the sheet's global pair paints
    nothing on it; the inverted pair makes the selection visible (Brand gate
-   round 1, must 2; the same rule /forgot and /register carry). */
-button::selection{background:var(--paper);color:var(--ink)}
+   round 1, must 2; the same rule /forgot and /register carry). The delete
+   control is not filled, so it keeps the sheet's ink/paper pair. */
+button:not(.secondary)::selection{background:var(--paper);color:var(--ink)}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 18px/1.6 var(--text);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 /* `main` is the stage (BRAND.md §Containers and breakpoints: the stage max
@@ -56,32 +57,36 @@ a:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 .lede strong{overflow-wrap:anywhere}
 .note{margin:0 0 12px;font-size:16px;line-height:1.6;color:var(--soft)}
 .note strong{font-weight:600;overflow-wrap:anywhere}
-/* The page's two sections sit behind the sheet's hairline; the action leads
-   so the console's only control is above the fold at 390x844, the accounts
-   table follows as the reference list (Brand gate round 1, must 4). */
+/* The page's sections sit behind the sheet's hairline; the actions lead so
+   the console's controls are above the fold at 390x844, the accounts table
+   follows as the reference list (Brand gate round 1, must 4). */
 section{margin:48px 0 0;padding-top:24px;border-top:1px solid var(--line)}
 h2{margin:0 0 12px;font-size:1.34rem;line-height:1.2;font-weight:600;font-family:var(--serif)}
 form{display:flex;flex-direction:column;gap:16px;margin:24px 0 16px;max-width:66ch}
 label{font-weight:600;line-height:1.3}
 form > label{margin-bottom:-8px}
-.err{margin:-8px 0 0;font-size:16px;line-height:1.5;font-style:italic;color:var(--error)}
+/* The destroy's failing step prints the provider's own reason, and a request
+   id inside it is one unbroken token; the line breaks at any character rather
+   than widening the page (BRAND.md §Spacing Overflow, Brand gate round 4). */
+.err{margin:-8px 0 0;font-size:16px;line-height:1.5;font-style:italic;color:var(--error);overflow-wrap:anywhere}
 /* The console's one action carries the sheet's primary values; without a
    fill it was the browser's native outset control (Brand gate round 1,
    must 2). */
 button{background:var(--ink);color:var(--paper);border:1px solid var(--ink);min-height:44px;width:340px;max-width:100%;padding:15px 24px 14px 26px;font:600 10px/1 var(--text);text-transform:uppercase;letter-spacing:.28em;cursor:pointer;transition:background .18s}
 button:hover{background:var(--ink-hover);border-color:var(--ink-hover)}
 button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
-@media (prefers-reduced-motion:reduce){button{transition:none}}
-/* The mint is the console's second action, so it takes the sheet's secondary
-   role and "Re-point the address" keeps the page's one filled control
-   (BRAND.md §Component states, secondary button; §Interaction, one primary
-   action per screen — Brand gate round 2, must 4). Same height, padding and
-   type as the primary, transparent on a 1 px `--edge` boundary, and the
-   paper-on-ink selection pair is inverted back because this control paints
-   paper, not ink. */
+/* Both console actions besides the re-point are destructive or additive, not
+   the page's one primary: the delete and the mint take the sheet's secondary
+   values — transparent, a 1 px --edge boundary, an --ink label at the
+   primary's geometry (BRAND.md §Interaction "Destructive actions are never
+   the filled button"; §Component states, Secondary button). "Re-point the
+   address" stays the page's only filled button. The hover fill is the
+   sheet's own 5 % ink, and the paper-on-ink selection pair is inverted back
+   because this control paints paper, not ink. */
 button.secondary{background:transparent;border-color:var(--edge);color:var(--ink)}
 button.secondary:hover{background:rgba(28,24,19,.05);border-color:var(--ink)}
 button.secondary::selection{background:var(--ink);color:var(--paper)}
+@media (prefers-reduced-motion:reduce){button{transition:none}}
 .foot{margin:32px 0 0;padding-top:16px;border-top:1px solid var(--line);font-size:16px;color:var(--soft)}
 .foot a{display:inline-flex;align-items:center;min-height:44px;margin-right:16px}
 @media (max-width:560px){main{padding:24px 18px 48px}.skip:focus-visible{left:18px}section{margin-top:32px;padding-top:24px}button{width:100%}}
@@ -90,6 +95,40 @@ input[type=email]{width:100%;min-width:0;border-radius:0;min-height:44px;backgro
 input[type=email]:focus{outline:0;border-bottom-color:var(--ink)}
 input[type=email]:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 input[type=email][aria-invalid=true]{border-bottom-color:var(--error)}
+/* The delete form's choice group: the fieldset is a container, so it drops
+   the browser's native box and padding and keeps the form's single column.
+   Each row is a 44 px target: the wrapping label carries it, and the radio
+   is drawn as the sheet's own control — 18 px, a 1 px --edge ring, a 10 px
+   --ink dot when checked — never the platform's glyph (BRAND.md §Component
+   states, the three Radio rows; the same control the five other pages draw
+   for their checkbox). The keyboard ring is the sheet's 2 px --ink at a
+   3 px offset on the label, and forced-colors paints the ring and the dot
+   ButtonText. The sentence is reading-size prose, so it is the text face at
+   400, not the 600 of a short field label. The consequence line sits 30 px
+   in, under the sentence (an 18 px radio and the 12 px gap), 8 px clear of
+   its label and 12 px above the next choice, quiet in --soft at the notes'
+   16 px and roman, never italic — it is a fact beside the choice, not a
+   comment on it. */
+fieldset{display:flex;flex-direction:column;margin:0;padding:0;border:0;min-width:0}
+legend{margin:0 0 8px;padding:0;font-weight:600;line-height:1.3}
+.choice{display:flex;align-items:center;gap:12px;min-height:44px;font-weight:400;line-height:1.35;cursor:pointer}
+.choice input{appearance:none;-webkit-appearance:none;flex:none;width:18px;height:18px;margin:0;border:1px solid var(--edge);border-radius:50%;background:var(--paper);position:relative;cursor:pointer}
+.choice input:checked{border-color:var(--ink)}
+.choice input:checked::after{content:"";position:absolute;left:3px;top:3px;width:10px;height:10px;border-radius:50%;background:var(--ink)}
+/* The label carries the ring (above), so the input's own UA ring would paint
+   a second, darker ring inside it. A browser without `:has()` keeps the
+   input's ring instead, so the control is never keyboard-invisible. */
+.choice input:focus-visible{outline:0}
+.choice:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:3px}
+@supports not selector(:has(*)){
+  .choice input:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+}
+@media (forced-colors:active){
+  .choice input{border-color:ButtonText}
+  .choice input:checked::after{background:ButtonText}
+  .choice:has(input:focus-visible){outline-color:ButtonText}
+}
+.consequence{margin:8px 0 12px 30px;color:var(--soft);font-size:16px;line-height:1.6;font-style:normal}
 /* A standalone way-back link is the whole content of its paragraph, so it is
    a 44 px target, not an inline prose link (BRAND.md §Accessibility tokens). */
 p.note a{display:inline-flex;align-items:center;min-height:44px}
@@ -379,6 +418,26 @@ input[type=number][aria-invalid=true]{border-bottom-color:var(--error)}
       <button type="submit">Re-point the address</button>
     </form>
     <p class="note">The confirmation goes to the new address and a notice to the old one. The old address still works as the account's name until the new one is confirmed.</p>
+  </section>
+
+  <section aria-labelledby="delete">
+    <h2 id="delete">Delete an account</h2>
+    <p class="note">The delete runs in this order: the machine, its DNS name and its NEAR AI key go first, then the account row is removed, and one line is written to the log. The machine's record stays.</p>
+    <form method="post" action="/admin/delete" novalidate>
+      <label for="delete_email">The account's address, typed exactly</label>
+      <input id="delete_email" name="email" type="email" value="{{DELETE_EMAIL}}" maxlength="254" autocomplete="off" spellcheck="false"{{DELETE_EMAIL_INVALID}}>
+      {{DELETE_EMAIL_ERROR}}
+      <fieldset>
+        <legend>What happens to the backup</legend>
+        <label class="choice"><input id="backup_purge" name="backup_choice" type="radio" value="purge" aria-describedby="{{DELETE_PURGE_DESC}}"{{DELETE_PURGE_CHECKED}}> Delete the backup with the account.</label>
+        <p class="note consequence" id="backup_purge-consequence">The encrypted backup and both of its storage sub-accounts are deleted in the same run.</p>
+        <label class="choice"><input id="backup_keep7" name="backup_choice" type="radio" value="keep7" aria-describedby="{{DELETE_KEEP7_DESC}}"{{DELETE_KEEP7_CHECKED}}> Keep only the backup for seven more days, then delete it.</label>
+        <p class="note consequence" id="backup_keep7-consequence">The machine and its key are deleted now, and the encrypted backup is deleted by a daily timer seven days after the run.</p>
+        {{DELETE_CHOICE_ERROR}}
+      </fieldset>
+      {{DELETE_ERROR}}
+      <button type="submit" class="secondary">Delete the account</button>
+    </form>
   </section>
 
   <section aria-labelledby="invitations">
