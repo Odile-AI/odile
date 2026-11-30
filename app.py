@@ -902,6 +902,11 @@ ACCOUNT_TITLES = {
     "confirm": "Confirm your address — Odile",
 }
 ACCOUNT_FIELDS = ("code", "email", "password", "password2", "consent")
+#: The code field's help id in web/register.html. It is the control's
+#: description in every state, so a screen-reader user hears where a code
+#: comes from; a refusal appends the error to the same attribute (ODL-967,
+#: Brand gate round 2, must 1).
+CODE_HELP_ID = "code-help"
 #: The user-filled code slot's stand-in, substituted after the unfilled check.
 CODE_SENTINEL = "\x00code\x00"
 
@@ -1480,9 +1485,13 @@ def render_register(*, state: str = "form", email: str = "", token: str = "",
     """One page, three states: the form, the check-your-email page, the confirm button.
 
     Each of the five fields owns one error slot; only the invalid field
-    carries the ARIA pair. A message that names no field (a rate limit, a
-    database failure) lands in the form's own page-level slot, so no error is
-    ever silent (Brand gate round 1, must 1). The confirm state carries the
+    carries `aria-invalid` and the ARIA pair. The code field's help is its
+    description in every state — normal and refused — so the one sentence that
+    says where a code comes from is announced, not just placed under the
+    input; on a refusal the error is appended to that same attribute. A
+    message that names no field (a rate limit, a database failure) lands in
+    the form's own page-level slot, so no error is ever silent (Brand gate
+    round 1, must 1). The confirm state carries the
     token in a hidden input, so the link in the mail opens a page and the
     confirmation itself is the POST ADR-006 §7 gates; it renders its button
     only for a live token, and `next_action` is the way back for the rest.
@@ -1511,10 +1520,15 @@ def render_register(*, state: str = "form", email: str = "", token: str = "",
     for name in ACCOUNT_FIELDS:
         hit = bool(error) and state == "form" and owner == name
         slot_id = "%s-err" % name
-        body = body.replace(
-            "{{%s_INVALID}}" % name.upper(),
-            ' aria-invalid="true" aria-describedby="%s"' % slot_id if hit else "",
-        )
+        # The code field always describes its help; the refusal appends the
+        # error to that one attribute (never a second `aria-describedby`).
+        described = [CODE_HELP_ID] if name == "code" else []
+        if hit:
+            described.append(slot_id)
+        attrs = ' aria-describedby="%s"' % " ".join(described) if described else ""
+        if hit:
+            attrs = ' aria-invalid="true"' + attrs
+        body = body.replace("{{%s_INVALID}}" % name.upper(), attrs)
         body = body.replace(
             "{{%s_ERROR}}" % name.upper(),
             err_slot(error, slot_id) if hit else "",

@@ -160,6 +160,34 @@ def form(**fields) -> str:
     return urllib.parse.urlencode(fields)
 
 
+def input_tag(text: str, name: str) -> str:
+    """The one `<input name="…">` tag in a rendered page."""
+    found = re.findall(r'<input\b[^>]*\bname="%s"[^>]*>' % re.escape(name), text)
+    if len(found) != 1:
+        raise AssertionError("%d input tags named %r" % (len(found), name))
+    return found[0]
+
+
+def described_by(text: str, name: str) -> list[str]:
+    """The ids the control's `aria-describedby` names, in order, resolved.
+
+    A screen reader hears a description only when the attribute names an
+    element that exists, so every token is checked against an `id="…"` in the
+    same page: an id that is merely present proves nothing (Brand gate round
+    2, must 1).
+    """
+    tag = input_tag(text, name)
+    match = re.search(r'aria-describedby="([^"]*)"', tag)
+    if match is None:
+        return []
+    ids = match.group(1).split()
+    for value in ids:
+        if 'id="%s"' % value not in text:
+            raise AssertionError("%r describes an absent #%s" % (name, value))
+    return ids
+
+
+
 #: The one sentence every bad code answers (ODL-967), so `/register` cannot be
 #: asked which of unknown/revoked/expired/redeemed a code is.
 INVITATION_SENTENCE = "That invitation code is not valid, or it has been used."
@@ -400,7 +428,12 @@ class RegistrationTests(FlowBase):
             self.assertEqual(status, 422, (field, body[:200]))
             text = body.decode("utf-8")
             self.assertIn('id="%s"' % field, text)
-            self.assertIn('aria-describedby="%s-err"' % field, text)
+            # The code control answers to its help in every state, so the
+            # instruction is its description and the error is appended
+            # (Brand gate round 2, must 1).
+            self.assertEqual(
+                described_by(text, field),
+                ["code-help", "code-err"] if field == "code" else ["%s-err" % field])
             self.assertIn('id="%s-err"' % field, text)
             # Only the field named by the message carries the ARIA pair.
             others = [name for name in ("code", "email", "password", "password2",
@@ -492,7 +525,10 @@ class InvitationGateTests(FlowBase):
         text = body.decode("utf-8")
         self.assertIn(INVITATION_SENTENCE, text)
         self.assertIn('id="code-err"', text)
-        self.assertIn('aria-describedby="code-err"', text)
+        # The refusal appends the error to the help it already describes,
+        # and the control never carries two `aria-describedby` attributes.
+        self.assertEqual(described_by(text, "code"), ["code-help", "code-err"])
+        self.assertEqual(input_tag(text, "code").count("aria-describedby="), 1)
         self.assertEqual(text.count('role="alert"'), 1)
         self.assertIn("Create account", text)
         self.assert_nothing_written(before, email)
@@ -617,7 +653,11 @@ class InvitationGateTests(FlowBase):
         self.assertLess(text.index('name="code"'), text.index('name="email"'))
         self.assertIn('<label for="code">Invitation code</label>', text)
         self.assertIn("The code from your invitation.", text)
-        self.assertIn('id="code-help"', text)
+        # The help is the control's own description in the ordinary form, not
+        # a paragraph that merely sits under it: an id nothing references is
+        # silent to a screen reader (Brand gate round 2, must 1).
+        self.assertEqual(described_by(text, "code"), ["code-help"])
+        self.assertNotIn("aria-invalid", input_tag(text, "code"))
 
     def test_a_literal_slot_in_the_code_field_is_not_read_back(self):
         """A pasted `{{CODE}}` is the reader's text, not a slot of the render."""
