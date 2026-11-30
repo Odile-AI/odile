@@ -887,7 +887,7 @@ choices (ODL-964, `7dee0ac`): the console delete deletes the encrypted backup
 with the account, or keeps it seven more days and then deletes it; the 30-day
 date in this ADR is the manual `odilectl purge <slug>` path's `keep_until`.
 `docs/CLAIMS.md` §1 *Money and place* carries the re-cut row, and §1 item 4's
-"before the 30 days" and §5 item 3's "30-day exit" are read with this note.
+"before the 30 days" and §4.5 item 3's "30-day exit" are read with this note.
 
 Nothing here makes the *access* story stronger: no operator key, no escrow, no
 recovery account, and the disk and the prompts are untouched. **One property gets
