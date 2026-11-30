@@ -9,18 +9,21 @@ serves, and its silence pages Savio.
 **Amended:** 29 November 2026 · `t_64f74e30` · §3.6: drill 1 measured that the third signal
 needs write access to the home's `gateway.lock` inside the unit's sandbox, and added the
 `--self-check` canary so a probe that cannot answer pages instead of going quiet.
-**Amended:** 29 November 2026 · `t_f6910c4e` · the header, the short answer, §1 I6, §2,
-§3.5 and §5–§10: the 300 s stop envelope does not cover the longest scheduled job — the
-longest observed execution is **3903 s (65 m 3 s)** (`product-lead` job `b073063c164a`,
-cut by a cron-fire ownership loss) and the longest completed one is **3428 s (57 m 8 s)**
-(`product-lead` job `cfdff9156f39`); the pulse's own maximum is 2587 s (43 m 7 s), not the
-1413 s the follow-up card quoted. A cron occurrence cut by a planned drain is **re-fired for
+**Amended:** 29 November 2026 · `t_f6910c4e` (re-measured 30 November 2026) · the header, the
+short answer, §1 I6, §2, §3.5 and §5–§10: the 300 s stop envelope does not cover the longest
+scheduled job — measured across all eleven execution stores (the default profile's included),
+the longest observed execution is **10,135 s (2 h 48 m 55 s)** (`default` job `1492465f2043`,
+`Odile upskill session (9-day rotation)`, completed 2026-11-24T06:30:20→09:19:16), and the
+same job's longest cut run is 7,307 s (2 h 1 m 47 s, `interrupted` 2026-11-29T12:43:16→14:45:03);
+the next longest are `product-lead` 3,903 s (65 m 3 s, cut by a cron-fire ownership loss) and
+3,428 s (57 m 8 s, completed), and the CoS pulse's own maximum is 2,587 s (43 m 7 s), not the
+1,413 s the follow-up card quoted. A cron occurrence cut by a planned drain is **re-fired for
 the same `scheduled_instant`** by the successor when the job declares
 `resume_after_restart: true` (one completion; up to three re-arms of the cut
 occurrence — the 21:00Z drill consumed two, then completed the re-fire); the envelope stays
-the shutdown bound. Implementation `t_f98f1f1d`
-(`0003-cron-resume-after-restart.patch`, `tests/test_cron_resume_after_restart.py`); drill
-`t_f6910c4e`/`t_f98f1f1d`, README §7.14.
+the shutdown bound, and the longest job declares the flag in `t_69f6e778`. Implementation
+`t_f98f1f1d` (`0003-cron-resume-after-restart.patch`,
+`tests/test_cron_resume_after_restart.py`); drill `t_f6910c4e`/`t_f98f1f1d`, README §7.14.
 **Answers:** ODL-355 — after a boot or `systemctl --user restart hermes-gateway`,
 which process serves the host gateway; what a `hermes` CLI call does when the unit
 is stopped; and what `ExecStart` must do when the host lock is held by another pid.
@@ -115,10 +118,20 @@ All commands ran on this host on 2026-11-27; the Hermes checkout is
 `docs/ops/evidence/2026-11-25-gateway-unit/README.md` and
 `/root/.odile/evidence/ODL-355/drill-2.log`, whose hashes the parent card
 verified. The follow-up rows below were measured on the same host on
-2026-11-29T20:10Z against checkout `7deab5b` plus patches `0001`/`0002`, from
-the per-profile `cron/executions.db` stores read read-only (`mode=ro`); the
-pulse rows are the same store §7.13 of the evidence README quotes. The 21:00Z
-drill row was measured with `0003` applied on the same checkout (README §7.14).
+2026-11-30T01:33Z against checkout `7deab5b` plus patches `0001`–`0003`, from
+**all eleven** execution stores read read-only (`mode=ro`): the default
+profile's `/root/.hermes/cron/executions.db` plus every
+`/root/.hermes/profiles/*/cron/executions.db`. The sweep and its script are
+`raw/2026-11-29-resume/37-all-stores-sweep.py` / `.txt` (41 rows in
+`SHA256SUMS`, `sha256sum -c` rc 0). The pulse rows are the same store §7.13 of
+the evidence README quotes. The 21:00Z drill row was measured with `0003`
+applied on the same checkout (README §7.14).
+
+The 2026-11-29T20:10Z sweep this section first used read only the ten
+`profiles/*/cron/executions.db` stores and missed the default profile's store,
+which holds the longest run on the host. The corrected sweep is the artifact
+named above; every number in this section is from it. The 3,903 s / 3,428 s
+pair it replaced was the ten-seat-store maximum, not the host's.
 
 | Fact | Measured | Source |
 |---|---|---|
@@ -133,8 +146,8 @@ drill row was measured with `0003` applied on the same checkout (README §7.14).
 | `hermes gateway ensure` refuses a unit whose `ExecStart` is not `gateway run` plus only `--quiet` or `--external-supervisor`, and refuses any `ExecStartPre`: `service_identity_unverified`, exit 7, whenever the gateway is not already answering. | drill A (2026-11-25) and `verify_gateway_argv` / `verify_systemd` | drill-2 evidence; identity module |
 | Linger is on (`Linger=yes`), the unit is `enabled`, `WantedBy=default.target`; there is one `hermes-gateway.service` and no profile unit. | `loginctl show-user root -p Linger`; `systemctl --user list-unit-files` | this host |
 | The 03:41:00–04:02:13 storm: 135 `Scheduled restart job` rows, each naming PID 2259; the pulse run was recorded `interrupted` at 04:08:18. | parent evidence dossier | `docs/ops/evidence/2026-11-25-gateway-unit/README.md` |
-| The longest scheduled job is **not** the CoS pulse: the longest **observed** execution is **3903 s (65 m 3 s)** — `product-lead` job `b073063c164a` (`Odile product pulse`, `0 6,18 * * *`), execution `dd43e699e6…`, 2026-11-26T06:01:04→07:06:07, cut by a cron-fire ownership loss, so it did not complete. The longest **completed** execution is **3428 s (57 m 8 s)** — `product-lead` job `cfdff9156f39` (`Odile product review`, `0 5 * * 1`), execution `72dac106dc…`, 2026-11-17T21:22:43→22:19:51. The CoS pulse's own maximum is **2587 s (43 m 7 s)** (2026-11-28T12:00:14→12:43:21, execution `97bc615bb5…`); the follow-up card's 23 m 33 s is the 2026-11-29 catch-up (`9224f03121…`), not the maximum. The product pulse's longest completed run is 2901 s, the growth post cycle 2142 s, the finance memo 1556 s. | `sqlite3 -readonly <profile>/cron/executions.db "select … order by (julianday(finished_at)-julianday(started_at)) desc"` | all profiles, 2026-11-29T20:10Z |
-| The 300 s stop drain is the chat budget; `cron_drain_timeout` is a **floor clamped under the shutdown-watchdog leash**: `resolve_cron_drain_budget` returns `max(restart_drain_timeout, min(cron_drain_timeout, leash − elapsed − 10 s))`, and `leash = restart_drain_timeout + 60`. At `restart_drain_timeout=300` the chat drain already dominates: a `cron_drain_timeout` at or below 300 s changes nothing, and anything in (300 s, 350 s] buys at most 50 s before the leash minus the 10 s reserve clamps it at 350 s; above 350 s it is clamped. The host leaves it at its 30 s default and the measured hand-out window is 290.1 s. Raising the cron budget to cover a 65-minute job requires raising the chat drain first, and `TimeoutStopSec=420` with it. | `gateway/restart.py::resolve_cron_drain_budget`, `gateway/shutdown_watchdog.py::resolve_shutdown_watchdog_delay`; unit `TimeoutStopUSec=7min` | this host |
+| The longest scheduled job is **not** the CoS pulse: the longest **observed** and longest **completed** execution is **10,135 s (2 h 48 m 55 s)** — `default` job `1492465f2043` (`Odile upskill session (9-day rotation)`, `30 6 * * *`), execution `e1faaea0b7…`, 2026-11-24T06:30:20→09:19:16, completed. The same job's longest cut run is **7,307 s (2 h 1 m 47 s)** (`a6c7542d…`, the 06:30Z occurrence fired as a 12:43:16 catch-up after the 2026-11-29 outage and recorded `failed`/`interrupted` at 14:45:03). The next longest are `product-lead` job `b073063c164a` (`Odile product pulse`, `0 6,18 * * *`) at **3,903 s (65 m 3 s)** (`dd43e699e6…`, 2026-11-26T06:01:04→07:06:07, cut by a cron-fire ownership loss) and `product-lead` job `cfdff9156f39` (`Odile product review`, `0 5 * * 1`) at **3,428 s (57 m 8 s)** (`72dac106dc…`, 2026-11-17T21:22:43→22:19:51, completed); a deleted default-profile job id `07f509cbd46a` retains a 3,466 s completed run. The CoS pulse's own maximum is **2,587 s (43 m 7 s)** (2026-11-28T12:00:14→12:43:21, execution `97bc615bb5…`); the follow-up card's 23 m 33 s is the 2026-11-29 catch-up (`9224f03121…`), not the maximum. Fifteen jobs have at least one finished run longer than 300 s in the retained stores; the upskill session is the only one that exceeds two hours. | `sqlite3 -readonly <store>/executions.db "select … order by (julianday(finished_at)-julianday(started_at)) desc"`; `37-all-stores-sweep.py` | all 11 stores, 2026-11-30T01:33Z (`37-all-stores-sweep.txt`) |
+| The 300 s stop drain is the chat budget; `cron_drain_timeout` is a **floor clamped under the shutdown-watchdog leash**: `resolve_cron_drain_budget` returns `max(restart_drain_timeout, min(cron_drain_timeout, leash − elapsed − 10 s))`, and `leash = restart_drain_timeout + 60`. At `restart_drain_timeout=300` the chat drain already dominates: a `cron_drain_timeout` at or below 300 s changes nothing, and anything in (300 s, 350 s] buys at most 50 s before the leash minus the 10 s reserve clamps it at 350 s; above 350 s it is clamped. The host leaves it at its 30 s default and the measured hand-out window is 290.1 s. Raising the cron budget to cover a 2 h 49 m job requires raising the chat drain first, and `TimeoutStopSec=420` with it. | `gateway/restart.py::resolve_cron_drain_budget`, `gateway/shutdown_watchdog.py::resolve_shutdown_watchdog_delay`; unit `TimeoutStopUSec=7min` | this host |
 | `restart_after_turn_timeout` (default 1800 s) waits for in-flight cron only on the **in-band** `/restart`/SIGUSR1 path; a `systemctl --user restart` is a SIGTERM stop and goes straight to the 300 s drain (15:05:56 `Stopping` → 15:11:04 hard drain). | `gateway/restart.py`; `run_shutdown.py`; journal 2026-11-29T15:05–15:12 | this host, evidence §7.13 |
 | A cron turn is hosted by the gateway's session authority (`cron/scheduler_authority.py::run_canonical_job` → `cron.submit`), so no external worker outlives a gateway stop with its turn intact: the 15:00 pulse's worker lost the admission at 15:10:49 (`Cron execution unverified; … Gateway disconnected`), and the successor recorded the orphan `failed/interrupted` at 15:12:23. | journal 2026-11-29T15:10:49; `426892be1b…` row; §7.13 | this host |
 | A job's `resume_after_restart` re-fire is claimed by the successor's normal due scan, not a new supervisor: the job's fire claim fences the cut attempt (the successor cannot claim until the cut mark clears it; a killed worker's 300 s claim TTL is the bound), and the re-fire's execution carries the cut occurrence's `scheduled_instant`. The 21:00Z drill measured the pair: cut `85c816ea…` failed/`interrupted`, re-fire `fe0156be…` completed 18 m 52 s later with the same `scheduled_instant` (README §7.14). | `cron/jobs.py::mark_job_run`, `claim_job_for_fire`, `fire_claim_fence`; drill `t_f98f1f1d` | checkout `7deab5b` + patches; README §7.14 |
@@ -148,10 +161,10 @@ turns that into a restart every `RestartSec`, whatever `Restart=` says. Second,
 own identity check refuse the unit, so the CLI cannot start it at all.
 
 A third consequence drives the follow-up: **the envelope cannot track the
-longest job.** The measured 3903 s is 13.0× the 300 s drain; covering it with
-`restart_drain_timeout` would make a systemd restart or takeover wait up to 65
-minutes, grow the shutdown-watchdog leash and `TimeoutStopSec` with it, and
-leave a wedged unit unkillable for that hour. The 300 s envelope is a bound on
+longest job.** The measured 10,135 s is 33.8× the 300 s drain; covering it with
+`restart_drain_timeout` would make a systemd restart or takeover wait up to
+2 h 50 m, grow the shutdown-watchdog leash and `TimeoutStopSec` with it, and
+leave a wedged unit unkillable for that long. The 300 s envelope is a bound on
 shutdown latency; durability has to come from the occurrence, not from a longer
 wait (§3.5, I6).
 
@@ -331,13 +344,16 @@ stop drain is `draining` with no reason and is not.
   `delivery_outcome` not `delivered`/`queued`. The trigger is the job's flag and
   a failed `mark_job_run`, not the stop's cause: a crash takes the same path,
   deliberately, because the job declared its side effects idempotent.
-- **The cron contract is I6, not an envelope.** The follow-up's measurement
-  (`t_f6910c4e`, §2) found the longest observed execution at 3903 s (65 m 3 s,
-  cut by an ownership loss), the longest completed one at 3428 s (57 m 8 s), and
-  the CoS pulse's max at 2587 s (43 m 7 s). A drain that covered 3903 s would
-  make every systemd restart or takeover wait over an hour, grow the
+- **The cron contract is I6, not an envelope.** The follow-up's all-store
+  measurement (`t_f6910c4e`, §2; `37-all-stores-sweep.txt`) found the longest
+  observed and completed execution at 10,135 s (2 h 48 m 55 s, the `default`
+  profile's `Odile upskill session`, job `1492465f2043`) and its longest cut run
+  at 7,307 s (2 h 1 m 47 s, `interrupted`); the next longest are 3,903 s (65 m
+  3 s, cut by an ownership loss) and 3,428 s (57 m 8 s), and the CoS pulse's max
+  is 2,587 s (43 m 7 s). A drain that covered 10,135 s would make every systemd
+  restart or takeover wait up to 2 h 50 m — 33.8× the current bound — grow the
   shutdown-watchdog leash and `TimeoutStopSec` with it, and leave a wedged unit
-  unkillable for that hour; `cron_drain_timeout` is clamped under that leash, so
+  unkillable for that long; `cron_drain_timeout` is clamped under that leash, so
   raising it alone buys at most 50 s (300 s → 350 s). The re-fire is the smaller
   contract:
   it holds for a job of any length, keeps the 300 s stop, and is checked by a
@@ -552,8 +568,8 @@ refuses by the same fail-closed rule.
 | A user timer (`systemctl --user`) instead of a system timer | the same user manager whose unit parked — the check must outlive the manager, not share its failure domain |
 | The off-host watcher plus a public gateway probe | a new public surface, or an inbound path from `hqrecover` with a standing credential, to answer "does the gateway serve" — and it can only page, not start the unit. It is a trust-boundary change this ADR may not make |
 | `hermes gateway ensure` as the repair | with a unit installed it starts the unit (§3.2), but on a host whose unit file is missing it falls back to `spawn-unmanaged` and breaks I1. `systemctl --user start` either starts the installed unit or fails |
-| Extend the stop envelope to the longest job (`restart_drain_timeout` ≈ 4000 s, `TimeoutStopSec` ≈ 4100 s) | the longest observed execution is 3903 s (65 m 3 s), not the 1413 s the follow-up card quoted; every `systemctl --user restart` and takeover could then wait over an hour, the shutdown-watchdog leash (drain + 60 s) and the unit's stop envelope grow with it, and a wedged gateway is unkillable for that hour. `cron_drain_timeout` is clamped under the leash, so raising it alone buys at most 50 s. The envelope is a shutdown bound, not a function of the slowest job (§2, §3.5) |
-| Bound every long job under 300 s (option 3) | the long jobs are agent sessions (65 m, 57 m, 43 m, 35 m, 26 m); a 300 s cap cuts near-complete runs and loses their output by design, and an LLM turn cannot be given a hard runtime without a product redesign that turns it into a script job. It also re-introduces the same maintenance rule with a smaller number |
+| Extend the stop envelope to the longest job (`restart_drain_timeout` ≈ 10,200 s, `TimeoutStopSec` ≈ 10,300 s) | the longest observed and completed execution is 10,135 s (2 h 48 m 55 s, the default profile's `Odile upskill session`, `1492465f2043`), not the 3,903 s the first sweep found nor the 1,413 s the follow-up card quoted; every `systemctl --user restart` and takeover could then wait up to 2 h 50 m, the shutdown-watchdog leash (drain + 60 s) and the unit's stop envelope grow with it, and a wedged gateway is unkillable for that long. `cron_drain_timeout` is clamped under the leash, so raising it alone buys at most 50 s. The envelope is a shutdown bound, not a function of the slowest job (§2, §3.5) |
+| Bound every long job under 300 s (option 3) | fifteen jobs have a retained run over 300 s and five over an hour (2 h 49 m, 65 m, 58 m, 57 m, 43 m); a 300 s cap cuts near-complete runs and loses their output by design, and an LLM turn cannot be given a hard runtime without a product redesign that turns it into a script job. It also re-introduces the same maintenance rule with a smaller number |
 | Resume the cut agent session (`resume_pending` semantics) | the transcript is resumable, but the tail tool call can re-execute and the canonical cron path deliberately pauses an unknown admission rather than replaying it (`cron/scheduler_authority.py::reconcile_pending`). The re-fire is the smaller, testable contract; a session-level resume is a later upgrade if a re-fire's duplicate side effects prove unacceptable |
 | Park-only (ATTACH exits 0, no takeover) | stops the storm but leaves I2 false in state `F`; kept as the fallback layer inside §3.3, not as the decision |
 
@@ -693,11 +709,23 @@ the gate's verdict.
   marks on `(execution id, consumed slot)` is a later refinement, not part of
   the merged patch; card `t_52624112` (README §7.14).
 - **A job without the flag is still cut at 300 s.** I6 is conditional by
-  design: the job owner either fits the envelope or accepts a named cut. The
-  measured 65 m/57 m/43 m jobs are the ones that must declare the flag; the
-  `Odile CoS pulse` does, and the product pulse (`b073063c164a`), the product
-  review (`cfdff9156f39`) and the other read/report jobs are the next owners to
-  decide.
+  design: the job owner either fits the envelope or accepts a named cut. Fifteen
+  jobs have at least one retained run over 300 s (`37-all-stores-sweep.txt`);
+  the ones over an hour must declare the flag or accept a named cut, and the
+  longest — the default profile's `Odile upskill session (9-day rotation)`
+  (`1492465f2043`, `30 6 * * *`), 10,135 s (2 h 48 m 55 s) completed and
+  7,307 s (2 h 1 m 47 s) cut `interrupted` — **must declare the flag** (or be
+  shortened); it is active, `deliver: local`, and carries no flag today, so a
+  restart inside its 06:30–09:20Z window loses the seat's session. Its re-fire
+  must be unit-stable first (a cut run that wrote its `Landed` cell but did not
+  commit would make the re-fire pick the next unit); card `t_69f6e778` fixes the
+  prompt, sets the flag through `cron.jobs.update_job`, and drills a real 06:30Z
+  run. Next in order: the product pulse (`b073063c164a`, 3,903 s, cut), the
+  product review (`cfdff9156f39`, 3,428 s), the already-flagged CoS pulse
+  (`8798bce1c58c`, 2,587 s), the default integrate (`1e86309163dc`, 2,405 s),
+  the growth post/learning/sync jobs (2,142 s / 1,946 s / 1,881 s), the default
+  weekly plan (`ff1f2ef7984e`, 1,923 s) and the finance memo (`00edd12cce5a`,
+  1,556 s). A job whose retained runs are all under 300 s needs no decision.
 - The envelope and its supervisors do not move: `restart_drain_timeout=300`,
   `TimeoutStopSec=420`, the shutdown-watchdog leash (`drain + 60`), the
   dead-man's 300 s retry and the five-minute watchdog cadence are unchanged by
@@ -728,6 +756,7 @@ assertion, is an acceptance failure for the verifier, not a documentation gap.
 | Drill transcripts in `docs/ops/evidence/2026-11-25-gateway-unit/` | `t_e45873ef` | the four states of §4 — `R` (restart), `S` (drill 2 A2), `F` (drill 2 C3) and `F′` ordered as §7 row 3 says — each with `systemctl show`, `pgrep`, the journal rows, the ledger line and the cron history. Already on file: `S` (A2), `F` (C3) and the C4 repair. Still unwritten: `R`, `F′` and the restart-with-a-card run. |
 | `docs/ops/OPERATING.md` § “One gateway — the unit owns it” | `t_8b331a57` | the operator commands and the expected output of §7; the page names the takeover and the 78 park fallback, and the pre-0001 sentence (“re-runs the same attach and parks”) is gone |
 | `deploy/hermes-gateway/patches/0003-cron-resume-after-restart.patch`, `tests/test_cron_resume_after_restart.py`, the follow-up drill in `docs/ops/evidence/2026-11-25-gateway-unit/raw/2026-11-29-resume/` and README §7.14 | `t_f98f1f1d` | a failed fire of a `resume_after_restart` job resets `next_run_at` to the consumed occurrence, counts no completion and claims no delivery; the successor's due scan fires it once; the completed re-fire carries the same `scheduled_instant`, and the cut row's `delivery_outcome` is not `delivered`/`queued`; a job without the flag, an extra fire and a one-shot are untouched; three failed re-arms stop at the cap with `resume_exhausted`; the 21:00Z pulse drill's before/after `hermes -p chief-of-staff cron history 8798bce1c58c` lines and the pair of `executions.db` rows (cut `85c816ea…` failed/`interrupted` → re-fire `fe0156be…` completed, same `scheduled_instant`) are in README §7.14 and `raw/2026-11-29-resume/`. |
+| `raw/2026-11-29-resume/37-all-stores-sweep.py` / `.txt` (41 rows in `SHA256SUMS`) and the upskill bundle README §7.15 | `t_f6910c4e` (sweep), `t_69f6e778` (flag and drill) | the sweep enumerates all eleven stores — the default included, and job ids whose `jobs.json` record is gone — so the host's longest run is named, not the ten-seat maximum; the default profile's upskill job declares `resume_after_restart`, its re-fire selects the same unit or commits the cut unit first, and a real 06:30Z restart shows the cut/re-fire pair once with no duplicate `LEARNING-LOG` entry. |
 
 Two notes make the table checkable. `docs/ops/` is git-excluded on this host
 (`.git/info/exclude:876`), so the `docs/ops/` rows (the drill transcripts, the
