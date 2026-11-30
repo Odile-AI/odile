@@ -715,13 +715,13 @@ the gate's verdict.
   named cut, and the longest — the default profile's
   `Odile upskill session (9-day rotation)` (`1492465f2043`, `30 6 * * *`),
   10,135 s (2 h 48 m 55 s) completed and 7,307 s (2 h 1 m 47 s) cut
-  `interrupted` — **must declare the flag** (or be shortened); it is active,
-  `deliver: local`, and carries no flag today, so a
-  restart inside its 06:30–09:20Z window loses the seat's session. Its re-fire
-  must be unit-stable first (a cut run that wrote its `Landed` cell but did not
-  commit would make the re-fire pick the next unit); card `t_69f6e778` fixes the
-  prompt, sets the flag through `cron.jobs.update_job`, and drills a real 06:30Z
-  run. Next in order: the product pulse (`b073063c164a`, 3,903 s, cut), the
+  `interrupted` — **declares the flag** since 2026-11-30 (`deliver: local`,
+  `resume_after_restart: true` set through `cron.jobs.update_job`, with a
+  step-0 commit so a re-fire cannot skip a cut unit). A real 06:30Z drill, not
+  a synthetic job: the drain cut it 5 m 03 s in, the successor re-fired the same
+  `scheduled_instant` once and it completed in 1 h 32 m 03 s, having committed
+  the cut unit's artifact before choosing the next (card `t_69f6e778`; README
+  §7.15). Next in order: the product pulse (`b073063c164a`, 3,903 s, cut), the
   product review (`cfdff9156f39`, 3,428 s), the already-flagged CoS pulse
   (`8798bce1c58c`, 2,587 s), the default integrate (`1e86309163dc`, 2,405 s),
   the growth post/learning/sync jobs (2,142 s / 1,946 s / 1,881 s), the default
