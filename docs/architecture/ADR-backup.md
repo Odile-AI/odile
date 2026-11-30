@@ -882,6 +882,13 @@ than smuggled in:**
 | "Backed up nightly. Rebuildable in under an hour — without a key." (§1 "Reliability") | measured at 38m03s against a repository on the same host | **re-measured on the real box, 2026-11-28 (ODL-938, `docs/evidence/a3-bx11-drill.md`) — and it holds.** The drill destroyed and rebuilt a machine from the signed image seeded with the demo tenant's own pair, pasted the user's recovery file on the page, and restored the real `tenants/odl-7971a8` repository through `u728180-sub3` over SFTP/22 from Helsinki: the machine's own work is **6m08s** (build-to-first-visit 368 s at the boot, paste-to-restored under a minute) and the transfer of the real repository (2,808,994 bytes) is seconds; a modelled 1.017 GB moves at the measured **16.3 MB/s / 15.9 MB/s** (1.0 GiB, 65.91 s up, 67.32 s down), i.e. ~65 s each way. The sentence stays; the number that replaces 38m03s is 6m08s for the machine's own work, and the caveats are the bench guest in place of the Servury VM, the real repository being 2.8 MB (not 1.017 GB — see §2's note) and one restic error on the first restore attempt that the retry converged |
 | `docs/MVP-V0.1.md` §6.7 "A restore needs the recovery file and one paste of its password in the browser" | already true at this head | unchanged by this ADR; it is the path §7.2–§7.3 describe, and under v3 the paste carries the key the user's own copy needs |
 
+**30 November 2026 (v3.11f):** the retention row above is re-cut to A6's two
+choices (ODL-964, `7dee0ac`): the console delete deletes the encrypted backup
+with the account, or keeps it seven more days and then deletes it; the 30-day
+date in this ADR is the manual `odilectl purge <slug>` path's `keep_until`.
+`docs/CLAIMS.md` §1 *Money and place* carries the re-cut row, and §1 item 4's
+"before the 30 days" and §4.5 item 3's "30-day exit" are read with this note.
+
 Nothing here makes the *access* story stronger: no operator key, no escrow, no
 recovery account, and the disk and the prompts are untouched. **One property gets
 weaker in fact and must not be published as stronger:** "the bytes are in the

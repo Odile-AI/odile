@@ -536,7 +536,8 @@ ADR-004 §4.4's sentence — "an SFTP storage box in the European Union (Finland
 operated by Hetzner" — after ODL-938's BX11 drill (`t_7010af06`,
 `docs/evidence/a3-bx11-drill.md`) restored the demo tenant's own repository from
 the box. Card `t_66fcaa02`. The 30-day retention row landed on `web/privacy.html`
-and in `web/faq.html` with `t_5f10dd14` on 19 November 2026.
+and in `web/faq.html` with `t_5f10dd14` on 19 November 2026; v3.11f re-cut it
+to A6's two choices on 30 November 2026 (`t_6d23b7ce`, ODL-964).
 
 Two measured details bound the A10 answer; neither rewords it. The post-revoke
 check names `crontab -l`, and Debian 13 on the tenant image has no `cron`

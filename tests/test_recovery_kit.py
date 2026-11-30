@@ -112,8 +112,9 @@ DECK_SENTENCES = (
     "A grant is a handover, not a peek.",
     "Expiry and revoke block new logins. An open session keeps running until it "
     "exits or you kill it.",
-    "The encrypted backup is kept 30 days after cancellation, then deleted. "
-    "Odile can delete it, not read it.",
+    "When your account is deleted, you choose: the encrypted backup is deleted "
+    "with the account, or kept seven more days and then deleted. Odile can "
+    "delete it, not read it.",
     D20,
     D4,
     D5,

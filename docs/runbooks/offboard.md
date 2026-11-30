@@ -11,7 +11,16 @@ The four things this page owns:
 | the data | one gzipped tar in the tenant's home, downloaded by the user | the user |
 | the machine | terminated at the provider; `?action=server&id=` answers 404 | nobody |
 | the DNS record | deleted from the zone; a second delete is a no-op | nobody |
-| the encrypted backup | kept **30 days**, then deleted on the backup box | the user's password; the box's ciphertext |
+| the encrypted backup | deleted with the account, or kept **seven more days** then deleted by the daily timer (the manual `purge` date is `keep_until`, 30 days) | the user's password; the box's ciphertext |
+
+**30 November 2026 (v3.11f).** `odilectl destroy` now takes
+`--backup-choice purge|keep7` (ODL-964). `purge` runs ODL-935's exit in the
+same run; `keep7` (the default) writes `purge_after` = the run + seven days and
+the daily `odile-purge.timer` runs `odilectl purge --due`. The 30-day
+`keep_until` below is the manual `odilectl purge <slug>` date and the
+repository's own retention record; §2's transcript and §4's 30-day paragraphs
+predate the choice and describe that manual path. The console's two choices are
+A6 exit criterion 3.
 
 **No operator SSH.** The export is the user's own command in the Webapp's
 Terminal pane; the download is the Files pane. The only reads HQ makes are the
