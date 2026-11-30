@@ -1,8 +1,8 @@
 diff --git a/cron/jobs.py b/cron/jobs.py
-index 04286a6fc1..530a8420d4 100644
+index 04286a6fc1..bffd5bb01c 100644
 --- a/cron/jobs.py
 +++ b/cron/jobs.py
-@@ -2357,6 +2357,151 @@ def note_fire_forward_failure(job_id: str, detail: str) -> bool:
+@@ -2357,6 +2357,153 @@ def note_fire_forward_failure(job_id: str, detail: str) -> bool:
      return _with_job(job_id, apply, False)
  
  
@@ -51,14 +51,16 @@ index 04286a6fc1..530a8420d4 100644
 +
 +    One drain marks the same cut twice: the dying gateway's worker-exit mark carries no
 +    execution id, and the successor's receipt recovery then names the execution for the same
-+    consumed slot. ``next_run_at`` is the discriminator — the re-arm leaves it on the cut
-+    occurrence and the successor's claim advances it — so a later mark for a *different*
-+    execution at the same slot is a re-fire that was itself cut, and earns its own attempt.
++    consumed slot. The discriminator is the previous mark's own audit pair —
++    ``last_resume.slot`` plus the execution it named — not ``next_run_at``: the successor's
++    due scan claims the re-armed slot and advances ``next_run_at`` before its receipt
++    recovery marks that same execution, so a stored-instant comparison misses the second
++    mark (measured 2026-11-30: one cut, ``resume 1/3`` then ``resume 2/3``). A mark that
++    names a *different* execution at the same slot is a re-fire that was itself cut, and
++    earns its own attempt.
 +    """
 +    previous = job.get("last_resume")
 +    if not isinstance(previous, dict) or previous.get("slot") != consumed:
-+        return False
-+    if job.get("next_run_at") != consumed:
 +        return False
 +    of = previous.get("of")
 +    return execution_id is None or of is None or execution_id == of
@@ -154,7 +156,7 @@ index 04286a6fc1..530a8420d4 100644
  def _record_run_outcome(
      job: dict[str, Any], success: bool, error: Optional[str], delivery_error: Optional[str],
      status: Optional[str], now: str,
-@@ -2497,6 +2642,13 @@ def mark_job_run(
+@@ -2497,6 +2644,13 @@ def mark_job_run(
          now = _hermes_now().isoformat()
          extra = extra_fire.is_extra(job)  # read before the outcome clears the claim
          held = extra_fire.held_markers(job) if extra else {}
@@ -168,7 +170,7 @@ index 04286a6fc1..530a8420d4 100644
          _record_run_outcome(job, success, error, delivery_error, status, now)
          job.update(held)  # a run-now queued mid-run is its own fire, not this one
          if execution_id is not None:  # retire ids recovery can no longer replay; latest stays last
-@@ -2505,7 +2657,14 @@ def mark_job_run(
+@@ -2505,7 +2659,14 @@ def mark_job_run(
          if extra:  # a manual run: repeat budget and pending occurrence untouched
              extra_fire.settle(job, now)
          else:
