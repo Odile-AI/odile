@@ -213,6 +213,72 @@ class ResumeAfterRestartTests(unittest.TestCase):
         self.assertEqual("exec1", job["last_resume"]["of"])
         self._assert_natural_next(job)
 
+    def test_the_second_mark_coalesces_after_the_successor_claimed_the_slot(self) -> None:
+        """The real successor order: no-id mark, then the due scan's claim, then the id mark.
+
+        Measured 2026-11-30 (§7.15): the dying gateway marks the cut with no execution id,
+        then the successor's due scan claims the re-armed slot — ``claim_job_for_fire``
+        advances ``next_run_at`` to the natural next slot before the receipt recovery marks
+        the same execution. A discriminator keyed on ``next_run_at`` therefore missed the
+        second mark and spent a second attempt on one cut (journal ``resume 1/3`` then
+        ``resume 2/3``). The audit pair is the discriminator: same ``last_resume.slot`` and
+        the same execution id is the same cut.
+        """
+        self._job(resume_after_restart=True)
+        # The dying gateway's mark cannot name the execution; it re-arms the cut occurrence.
+        self.jobs.mark_job_run("job1", False, "interrupted")
+        job = self._get()
+        self.assertEqual(1, job["resume_attempts"])
+        self.assertEqual(self.consumed, job["next_run_at"])
+
+        # The successor's due scan claims that slot first; the claim advances next_run_at to
+        # the natural next slot, so the stored value is no longer the consumed instant.
+        self.assertTrue(self.jobs.claim_job_for_fire("job1"))
+        job = self._get()
+        self.assertNotEqual(self.consumed, job["next_run_at"])
+
+        # The receipt recovery now names the cut execution for the same consumed slot.
+        self.jobs.mark_job_run("job1", False, "interrupted", execution_id="exec1")
+        job = self._get()
+        self.assertEqual(1, job["resume_attempts"], "one cut is one resume_attempt")
+        self.assertEqual("exec1", job["last_resume"]["of"])
+        self.assertEqual(1, job["last_resume"]["attempt"])
+        self.assertEqual(self.consumed, job["next_run_at"])  # the re-arm still stands
+        self.assertEqual(5, job["repeat"]["completed"])  # neither mark completed anything
+
+        # The successor fires the slot exactly once and completing it counts the occurrence once.
+        due = self.jobs.get_due_jobs()
+        self.assertEqual(["job1"], [d["id"] for d in due])
+        self.assertEqual(self.consumed, due[0].get("_scheduled_instant"))
+        self.assertTrue(self.jobs.claim_job_for_fire("job1"))
+        self.assertTrue(self.jobs.mark_job_run("job1", True, execution_id="exec2"))
+        job = self._get()
+        self.assertEqual(6, job["repeat"]["completed"])
+        self.assertNotIn("resume_attempts", job)
+        self.assertEqual("exec1", job["last_resume"]["of"])
+        self._assert_natural_next(job)
+
+    def test_a_re_fire_cut_after_the_claim_earns_its_own_attempt(self) -> None:
+        """A different execution at the same slot is a new cut, even after a claim advanced it."""
+        self._job(resume_after_restart=True)
+        # Cut A: the no-id mark, the successor's claim, then the receipt recovery of A.
+        self.jobs.mark_job_run("job1", False, "interrupted")
+        self.assertTrue(self.jobs.claim_job_for_fire("job1"))
+        self.jobs.mark_job_run("job1", False, "interrupted", execution_id="exec1")
+        self.assertEqual(1, self._get()["resume_attempts"])
+
+        # The re-fire itself is claimed and cut: a different execution at the same slot.
+        due = self.jobs.get_due_jobs()
+        self.assertEqual(self.consumed, due[0].get("_scheduled_instant"))
+        self.assertTrue(self.jobs.claim_job_for_fire("job1"))
+        self.jobs.mark_job_run("job1", False, "interrupted", execution_id="exec2")
+        job = self._get()
+        self.assertEqual(2, job["resume_attempts"], "a cut re-fire earns its own attempt")
+        self.assertEqual("exec2", job["last_resume"]["of"])
+        self.assertEqual(2, job["last_resume"]["attempt"])
+        self.assertEqual(self.consumed, job["next_run_at"])
+        self.assertEqual(5, job["repeat"]["completed"])
+
     # -- 5. the cap: three re-fires, then a named exhaustion -------------------------------
 
     def test_three_re_fires_then_resume_exhausted(self) -> None:
