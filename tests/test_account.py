@@ -463,8 +463,14 @@ class FourStateTests(AccountBase):
         # Exactly one form reaches the endpoint, same-origin and fieldless.
         self.assertEqual(text.count('action="/account/retry"'), 1)
         self.assertIn('<form method="post" action="/account/retry">', text)
-        self.assertIn('<button class="secondary" type="submit">Try again</button>',
+        # ODL-978 round 2 (designer): the state's one action is the page's
+        # filled primary, as `ready`'s "Open your machine" and `missing`'s
+        # "Go to your account" are, not the quiet secondary of the account
+        # forms below it.
+        self.assertIn('<button class="primary" type="submit">Try again</button>',
                       text)
+        self.assertNotIn('<button class="secondary" type="submit">Try again</button>',
+                         text)
         self.assertIn("help@odile.fyi", text)
         self.assertNotIn("Your machine is", text)
         self.assertNotIn(row["slug"], text)
