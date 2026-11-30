@@ -24,6 +24,10 @@ What is pinned here, in the card's own words:
   nothing;
 * the console lists every code's prefix, minted, expires, state and redeemer,
   with a Revoke control only on an outstanding row;
+* registration spends a code once, in the same transaction as the account it
+  creates: missing, unknown, revoked, expired and redeemed all answer one
+  sentence and write nothing, and the conditional UPDATE reports one row and
+  then zero (ODL-967);
 * the plaintext never survives the mint in the database, the log or a later
   page.
 
@@ -331,6 +335,10 @@ class InvitationBase(unittest.TestCase):
             ODILE_TENANT_DOMAIN="test.odile.fyi",
             ODILE_ADMIN_EMAIL=ADMIN,
             ODILE_KEYS_USAGE=str(cls.dir / "keys-usage.json"),
+            # The bench's door (ODL-949): the redemption cases post to
+            # `/register`, and a closed door answers 302 before the form is
+            # parsed (ODL-967).
+            ODILE_REGISTER="open",
         )
         cls.proc = subprocess.Popen(
             [sys.executable, str(ROOT / "app.py")], env=env,
@@ -776,6 +784,137 @@ class ConsoleListTests(InvitationBase):
         self.assertIsNone(re.search(
             r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', page))
         self.assertIn('action="/admin/codes"', page)
+
+
+class RedemptionTests(InvitationBase):
+    """Registration spends a code once, in the same transaction (ODL-967)."""
+
+    SENTENCE = "That invitation code is not valid, or it has been used."
+
+    def register(self, email_address: str, code: str | None):
+        payload = dict(email=email_address, password=SIGN_IN,
+                       password2=SIGN_IN, consent="yes")
+        if code is not None:
+            payload["code"] = code
+        return request(self.port, "POST", "/register", form(**payload))
+
+    def counts(self) -> tuple[tuple[int, int], tuple[int, int]]:
+        connection = self.connect()
+        try:
+            return tuple(
+                tuple(connection.execute(
+                    "SELECT count(*), max(id) FROM %s" % table).fetchone())
+                for table in ("accounts", "tenants"))
+        finally:
+            connection.close()
+
+    def refused(self, email_address: str, code: str | None) -> None:
+        """One bad code: 422, the one sentence, and the two tables unmoved."""
+        before = self.counts()
+        status, _headers, body = self.register(email_address, code)
+        self.assertEqual(status, 422, body[:300])
+        text = body.decode("utf-8")
+        self.assertIn(self.SENTENCE, text)
+        self.assertIn('id="code-err"', text)
+        self.assertEqual(text.count('role="alert"'), 1)
+        self.assertEqual(self.counts(), before, "a refused code wrote a row")
+
+    def test_a_missing_code_is_refused(self):
+        self.refused(self.email(), None)
+
+    def test_an_unknown_code_is_refused(self):
+        self.refused(self.email(), "ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ")
+
+    def test_a_revoked_code_is_refused(self):
+        status, _headers, body = self.mint("14")
+        prefix = app.normalise_invitation_code(self.named_code(body))[:8]
+        self.revoke(prefix)
+        self.refused(self.email(), self.named_code(body))
+
+    def test_an_expired_code_is_refused(self):
+        status, _headers, body = self.mint("14")
+        plain = app.normalise_invitation_code(self.named_code(body))
+        self.update_code(plain[:8], generated_at="2026-01-01T00:00:00Z",
+                         expires_at="2026-01-02T00:00:00Z")
+        self.refused(self.email(), plain)
+
+    def test_a_redeemed_code_is_refused_the_second_time(self):
+        status, _headers, body = self.mint("14")
+        plain = self.named_code(body)
+        first = self.email()
+        self.assertEqual(self.register(first, plain)[0], 200, body[:300])
+        self.refused(self.email(), plain)
+        # The single redemption stands: one account, one code row.
+        connection = self.connect()
+        try:
+            row = connection.execute(
+                "SELECT c.redeemed_by_account_id, a.email AS email"
+                " FROM invitation_codes AS c"
+                " JOIN accounts AS a ON a.id = c.redeemed_by_account_id"
+                " WHERE c.code_prefix = ?",
+                (app.normalise_invitation_code(plain)[:8],)).fetchone()
+        finally:
+            connection.close()
+        self.assertIsNotNone(row)
+        assert row is not None
+        self.assertEqual(row["email"], first)
+
+    def test_the_conditional_update_reports_one_row_and_then_zero(self):
+        """`rowcount` is the one-code-one-account rule, so it is pinned here.
+
+        Two writers with one code: the first UPDATE reports the one row it
+        moved, the second reports none because the WHERE clause no longer
+        matches. The loser's rollback (tenant, account, event) is the route's,
+        and the route's own second POST is the test above.
+        """
+        status, _headers, body = self.mint("14")
+        self.assertEqual(status, 200, body[:300])
+        prefix = app.normalise_invitation_code(self.named_code(body))[:8]
+        row = self.code_by_prefix(prefix)
+        account_id = self.seed_account(self.email())
+        stamp = app.iso_stamp(datetime.now(timezone.utc))
+        connection = self.connect()
+        try:
+            self.assertTrue(app.consume_invitation_code(
+                connection, row["id"], account_id, stamp, "redeemer@example.com"))
+            self.assertFalse(app.consume_invitation_code(
+                connection, row["id"], account_id, stamp, "redeemer@example.com"))
+            connection.commit()
+        finally:
+            connection.close()
+        fresh = self.code_by_prefix(prefix)
+        self.assertEqual(fresh["redeemed_by_account_id"], account_id)
+        self.assertEqual(fresh["redeemed_at"], stamp)
+        self.assertIn("redeemer@example.com", fresh["detail"])
+
+    def test_the_conditional_update_refuses_a_revoked_or_expired_row(self):
+        """The WHERE clause, not the caller's earlier read, is the gate."""
+        stamp = app.iso_stamp(datetime.now(timezone.utc))
+        account_id = self.seed_account("conditional@example.com")
+        cases = {}
+        status, _headers, body = self.mint("14")
+        revoked = app.normalise_invitation_code(self.named_code(body))[:8]
+        self.revoke(revoked)
+        cases["revoked"] = self.code_by_prefix(revoked)["id"]
+        status, _headers, body = self.mint("14")
+        expired = app.normalise_invitation_code(self.named_code(body))[:8]
+        self.update_code(expired, generated_at="2026-01-01T00:00:00Z",
+                         expires_at="2026-01-02T00:00:00Z")
+        cases["expired"] = self.code_by_prefix(expired)["id"]
+        connection = self.connect()
+        try:
+            for state, code_id in cases.items():
+                with self.subTest(state=state):
+                    self.assertFalse(app.consume_invitation_code(
+                        connection, code_id, account_id, stamp,
+                        "redeemer@example.com"))
+            connection.commit()
+        finally:
+            connection.close()
+        for prefix in (revoked, expired):
+            row = self.code_by_prefix(prefix)
+            self.assertIsNone(row["redeemed_by_account_id"])
+            self.assertIsNone(row["redeemed_at"])
 
 
 class PlaintextTests(InvitationBase):

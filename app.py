@@ -901,7 +901,9 @@ ACCOUNT_TITLES = {
     "done": "Check your email — Odile",
     "confirm": "Confirm your address — Odile",
 }
-ACCOUNT_FIELDS = ("email", "password", "password2", "consent")
+ACCOUNT_FIELDS = ("code", "email", "password", "password2", "consent")
+#: The user-filled code slot's stand-in, substituted after the unfilled check.
+CODE_SENTINEL = "\x00code\x00"
 
 
 def hash_password(password: str) -> str:
@@ -1474,16 +1476,18 @@ def account_for_name(con, email: str) -> sqlite3.Row | None:
 
 def render_register(*, state: str = "form", email: str = "", token: str = "",
                     error: str = "", field: str = "", consent: bool = False,
-                    next_action: str = "") -> str:
+                    next_action: str = "", code: str = "") -> str:
     """One page, three states: the form, the check-your-email page, the confirm button.
 
-    Each of the four fields owns one error slot; only the invalid field
+    Each of the five fields owns one error slot; only the invalid field
     carries the ARIA pair. A message that names no field (a rate limit, a
     database failure) lands in the form's own page-level slot, so no error is
     ever silent (Brand gate round 1, must 1). The confirm state carries the
     token in a hidden input, so the link in the mail opens a page and the
     confirmation itself is the POST ADR-006 §7 gates; it renders its button
     only for a live token, and `next_action` is the way back for the rest.
+    The typed invitation code and the address are re-filled on a refusal, so
+    one wrong character costs one correction (ODL-967).
     """
     body = page("register.html", TITLE=html.escape(ACCOUNT_TITLES[state]),
                 ROBOTS="noindex" if state != "form" else "index")
@@ -1516,9 +1520,13 @@ def render_register(*, state: str = "form", email: str = "", token: str = "",
             err_slot(error, slot_id) if hit else "",
         )
     body = body.replace("{{EMAIL}}", html.escape(email))
+    # The typed code is a user-filled slot: it goes in last, through a
+    # sentinel, so the unfilled-slot check below runs on everything else and a
+    # literal {{...}} typed into the field is never read back as one of ours.
+    body = body.replace("{{CODE}}", CODE_SENTINEL)
     if "{{" in body:
         raise RuntimeError("the registration page has an unfilled slot")
-    return body
+    return body.replace(CODE_SENTINEL, html.escape(code))
 
 
 ACCOUNT_FORM = """<!doctype html>
@@ -1961,6 +1969,10 @@ INVITATION_UNKNOWN = "No invitation code has that prefix."
 INVITATION_REVOKED = "The code %s is revoked."
 INVITATION_REDEEMED = "The code %s was redeemed; it cannot be revoked."
 INVITATION_EXPIRED = "The code %s expired at %s; it cannot be revoked."
+# One sentence for every bad code — unknown, revoked, expired or already
+# redeemed — so `/register` cannot be asked which of the four a code is
+# (ODL-967).
+INVITATION_INVALID = "That invitation code is not valid, or it has been used."
 MINT_ACTION = "mint"
 REVOKE_ACTION = "revoke"
 
@@ -2042,6 +2054,40 @@ def code_state(row, now: datetime | None = None) -> str:
     if expires and expires <= iso_stamp(moment):
         return "expired"
     return "outstanding"
+
+
+def invitation_code_row(con, raw):
+    """The row a typed code names, whatever state it is in, or None.
+
+    The lookup is by the normalised code's SHA-256 alone, so a code typed
+    with another grouping, or in lower case, still finds its row; the state is
+    then `code_state`'s answer, read from the row and the clock (ODL-967).
+    """
+    return con.execute(
+        "SELECT * FROM invitation_codes WHERE code_hash = ?",
+        (hash_invitation_code(raw),)).fetchone()
+
+
+def consume_invitation_code(con, code_id: int, account_id: int, stamp: str,
+                            email: str) -> bool:
+    """Spend a code in the caller's transaction; True when this write won.
+
+    The whole of the one-code-one-account rule is this WHERE clause: a row is
+    spendable only while it is unredeemed, unrevoked and unexpired, so the
+    `rowcount` is 1 for exactly one writer even when two posts with one code
+    run at the same instant. A loser reads 0 and its caller rolls the whole
+    transaction — the tenant row, the account row, the event — back.
+    `detail` keeps the redeemer's address, so a code outlives its account
+    (`ON DELETE SET NULL`) and still names who it let in.
+    """
+    cur = con.execute(
+        "UPDATE invitation_codes"
+        " SET redeemed_by_account_id = ?, redeemed_at = ?,"
+        " detail = json_object('email', ?)"
+        " WHERE id = ? AND redeemed_by_account_id IS NULL"
+        " AND revoked_at IS NULL AND expires_at > ?",
+        (account_id, stamp, email, code_id, stamp))
+    return cur.rowcount == 1
 
 
 def _code_redeemer(code) -> str:
@@ -3996,16 +4042,25 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, render_change(state="pending"), head=head)
 
     def _register(self, fields):
-        """The public registration POST: one account row, one confirmation mail.
+        """The public registration POST: one code, one account, one trial.
 
-        Nothing is ordered here. The row is written with its trial in the same
-        INSERT (start, and start + 14 days); the trial columns are never
-        updated by anything this route does again. A second identical POST
-        creates no second row — it re-sends the same one confirmation mail with
-        a fresh token (the resend path) — and an already-confirmed address gets
-        the confirmation page that points at sign-in.
+        Nothing is ordered here. The invitation code is read through
+        `code_state()` before any write, so a missing, unknown, revoked,
+        expired or already-redeemed code answers one sentence and writes no
+        row. A valid code is spent by the same transaction that writes the
+        tenant and the account: the conditional UPDATE's `rowcount` must be 1,
+        so two posts with one code cannot both win and the loser rolls the
+        whole transaction back and answers the same sentence. The row is
+        written with its trial in the same INSERT — start = the redemption
+        instant, end = start + 14 days — and the columns are never updated by
+        anything this route does again. A second POST with a fresh code and
+        the same address creates no second row — it re-sends the same one
+        confirmation mail with a fresh token (the resend path) — and an
+        already-confirmed address gets the confirmation page that points at
+        sign-in.
         """
         email_raw = (fields.get("email") or [""])[0]
+        code_raw = (fields.get("code") or [""])[0]
         consent_raw = (fields.get("consent") or [""])[0].strip().lower()
         consent_ticked = consent_raw in ("yes", "on", "1", "true")
         # honeypot: filled only by bots. Pretend everything went fine.
@@ -4014,55 +4069,85 @@ class Handler(BaseHTTPRequestHandler):
         if not allow(self._client_ip(), "register"):
             return self._send(429, render_register(
                 error="Too many registrations from here. Try again in ten minutes.",
-                email=email_raw, consent=consent_ticked),
+                email=email_raw, code=code_raw, consent=consent_ticked),
                 headers={"Retry-After": str(RATE_WINDOW)})
         email = valid_email(email_raw)
         if not email:
             return self._send(422, render_register(
                 error="That doesn't look like an email address.",
-                email=email_raw, field="email", consent=consent_ticked))
+                email=email_raw, code=code_raw, field="email",
+                consent=consent_ticked))
         password = (fields.get("password") or [""])[0]
         repeat = (fields.get("password2") or [""])[0]
         if len(password) < PASSWORD_MIN:
             return self._send(422, render_register(
                 error="Use at least %d characters." % PASSWORD_MIN,
-                email=email_raw, field="password", consent=consent_ticked))
+                email=email_raw, code=code_raw, field="password",
+                consent=consent_ticked))
         if password != repeat:
             return self._send(422, render_register(
                 error="The two passwords do not match.",
-                email=email_raw, field="password2", consent=consent_ticked))
+                email=email_raw, code=code_raw, field="password2",
+                consent=consent_ticked))
         if not consent_ticked:
             return self._send(422, render_register(
                 error='Tick "I agree to the terms and the privacy policy." '
                       "before you create the account.",
-                email=email_raw, field="consent"))
+                email=email_raw, code=code_raw, field="consent"))
+
+        def refused():
+            """The one sentence, in the code field's own slot, and no write."""
+            return self._send(422, render_register(
+                error=INVITATION_INVALID, email=email_raw, code=code_raw,
+                field="code", consent=consent_ticked))
 
         con = None
         try:
             con = db()
+            # The gate (ODL-967): one read, one state, before any write.
+            invitation = invitation_code_row(con, code_raw)
+            if invitation is None or code_state(invitation) != "outstanding":
+                return refused()
             row = con.execute("SELECT * FROM accounts WHERE email = ?", (email,)).fetchone()
             if row is not None:
                 return self._resend(con, row)
             tenant = con.execute(
-                "SELECT slug FROM tenants WHERE email = ?", (email,)).fetchone()
+                "SELECT id, slug FROM tenants WHERE email = ?", (email,)).fetchone()
             stamp = now_iso()
             token = secrets.token_hex(32)
             slug = tenant["slug"] if tenant is not None else None
+            prefix = str(invitation["code_prefix"])
             for _attempt in range(5):
                 try:
                     if slug is None:
                         slug = new_slug()
-                        con.execute(
+                        tenant_cur = con.execute(
                             "INSERT INTO tenants (slug, email, ssh_public_key, state,"
                             " plan, created_at) VALUES (?, ?, ?, 'invited', 'alpha', ?)",
                             (slug, email, throwaway_boot_key(), stamp),
                         )
+                        tenant_id = int(tenant_cur.lastrowid)
+                    else:
+                        tenant_id = int(tenant["id"])
                     cur = con.execute(
                         "INSERT INTO accounts (slug, email, password_hash,"
                         " confirm_token_hash, confirm_expires_at, trial_started_at,"
                         " trial_ends_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                         (slug, email, hash_password(password), hash_token(token),
                          confirm_expiry(), stamp, trial_end(stamp), stamp),
+                    )
+                    if not consume_invitation_code(
+                            con, int(invitation["id"]), int(cur.lastrowid),
+                            stamp, email):
+                        # Another post with this code won between the read and
+                        # this write: nothing of this post survives the rollback.
+                        con.rollback()
+                        return refused()
+                    con.execute(
+                        "INSERT INTO events (tenant_id, kind, detail, created_at)"
+                        " VALUES (?, 'invited', ?, ?)",
+                        (tenant_id, json.dumps(
+                            {"source": "register", "code_prefix": prefix}), stamp),
                     )
                     con.commit()
                     break
@@ -4081,7 +4166,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 return self._send(500, render_register(
                     error="Something broke. Try again?", email=email_raw,
-                    consent=consent_ticked))
+                    code=code_raw, consent=consent_ticked))
             account = con.execute(
                 "SELECT * FROM accounts WHERE id = ?", (cur.lastrowid,)).fetchone()
         except sqlite3.Error:
@@ -4091,7 +4176,7 @@ class Handler(BaseHTTPRequestHandler):
             # round 2, should 3 — measured as RemoteDisconnected).
             return self._send(500, render_register(
                 error="Something broke. Try again?", email=email_raw,
-                consent=consent_ticked))
+                code=code_raw, consent=consent_ticked))
         finally:
             if con is not None:
                 con.close()
