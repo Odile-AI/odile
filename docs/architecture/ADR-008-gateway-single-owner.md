@@ -97,8 +97,9 @@ The invariant, as sentences that can be falsified:
 - **I6 — the occurrence survives.** A scheduled cron occurrence is either
   completed inside the stop envelope or, for a job that declares
   `resume_after_restart: true`, re-fired by the successor for the same
-  `scheduled_instant` (one completion; up to three `resume_attempts` — a drain
-  cut measured two, so one re-fire in the normal case, README §7.14); the cut
+  `scheduled_instant` (one completion; up to three `resume_attempts`, one per
+  drain cut — three failed fires of the occurrence can each earn a re-fire, and
+  a re-fire that is itself cut earns its own, README §7.14/§7.15); the cut
   attempt delivers nothing and counts no completion. A job that does not declare
   the flag must fit the envelope or accept a named cut.
 
@@ -362,13 +363,15 @@ stop drain is `draining` with no reason and is not.
   idempotent declares it, a post or a charge does not. The cap is three
   `resume_attempts` per occurrence, so a restart storm cannot multiply a
   20-minute job; after the cap the natural next slot runs and the job records
-  `resume_exhausted`. A planned drain can mark the same cut twice — the dying
-  gateway's restart-safe worker exit and the successor's reconcile — so the
-  21:00Z drill was at 2/3 before its re-fire; the normal post-cut budget is one
-  re-fire, not three (README §7.14). A successor does not need a new hook: the
-  cut mark puts `next_run_at` back to the consumed occurrence and the ordinary
-  due scan fires it, with the existing fire claim fencing the cut worker's
-  release (a killed worker's 300 s claim TTL is the bound).
+  `resume_exhausted`. A planned drain marked the same cut twice before the
+  re-cut — the dying gateway's restart-safe worker exit and the successor's
+  reconcile — so the 21:00Z drill was at 2/3 before its re-fire; the fix merged
+  at `25d3307c` keys the coalescing on the previous mark's audit pair, so one
+  cut spends one attempt and the post-cut budget is three re-fires, not one
+  (README §7.14/§7.15). A successor does not need a new hook: the cut mark puts
+  `next_run_at` back to the consumed occurrence and the ordinary due scan fires
+  it, with the existing fire claim fencing the cut worker's release (a killed
+  worker's 300 s claim TTL is the bound).
 - **The lifecycle ledger** is the forensic proof: the single graceful-exit funnel
   calls `mark_exited` — `gateway/run.py::_exit_after_graceful_shutdown` →
   `_mark_exited` → `gateway/lifecycle_ledger.py`, and the two watchdog exits
