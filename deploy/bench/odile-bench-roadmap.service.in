@@ -1,0 +1,52 @@
+# Odile — regenerate the bench's roadmap page. ODL-980.
+#
+# Committed source of truth for /etc/systemd/system/odile-bench-roadmap.service.
+# deploy/bench/deploy_bench.py installs it and odile-bench-roadmap.timer runs it
+# every fifteen minutes.
+#
+# It is HQ's odile-roadmap.service (deploy/roadmap/odile-roadmap.service) with
+# the bench's own two output paths: the page is <state>/roadmap.html, which
+# odile-bench.service's app.py serves at https://test.odile.fyi/roadmap, and the
+# footer's source file is <state>/roadmap-source. Neither is production's
+# /var/lib/odile file, and no production state is copied.
+#
+# Why a unit of its own: until ODL-980 the only writer of the bench's cache was
+# deploy_bench.py's ensure_roadmap(), which returned early whenever the file
+# existed — so the bench served an 18 November render through every deploy while
+# the board moved on (measured 2026-12-01: the bench's footer named 9d9149c
+# while the same minute's production render named aca74bd1). A cache written
+# once is not a page.
+#
+# Root, because the board's SQLite file lives under /root/.hermes and the state
+# file lives in <state>. The generator reads the board through a `mode=ro`
+# connection and writes exactly one file, atomically, so a failed run leaves the
+# previous page in place.
+[Unit]
+Description=Odile bench roadmap page — regenerate test.odile.fyi/roadmap from the board
+Documentation=https://test.odile.fyi/roadmap
+After=odile-bench.service
+
+[Service]
+Type=oneshot
+User=root
+# The page is generated from the live HQ checkout, not the deployed tree:
+# docs/backlog.yaml is edited on HQ every pulse, while /opt/odile-test/current is
+# refreshed only by a deploy. Reading the deployed tree is the bug HQ's own unit
+# fixed on 2026-11-27 (the page served 24 November while HQ held 27 November).
+WorkingDirectory=%h/odile
+# The footer names the HQ revision the page was generated from, and the source
+# file is rewritten every tick: a source written once went stale while the page
+# kept rendering.
+ExecStartPre=/bin/sh -c '/usr/bin/git -C %h/odile rev-parse --short HEAD > {{STATE}}/roadmap-source'
+ExecStart=/usr/bin/python3 %h/odile/tools/roadmap_page.py --backlog %h/odile/docs/backlog.yaml --out {{STATE}}/roadmap.html --source-file {{STATE}}/roadmap-source
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+# The board database lives in root's home. A `mode=ro` open of a WAL database
+# still writes the -shm index beside it (measured 2026-11-17 on HQ's unit: 0/5
+# runs passed without a writable board directory, 3/3 with it), so that one
+# directory stays writable while the rest of /root is read-only.
+ProtectHome=read-only
+ReadWritePaths={{STATE}}
+ReadWritePaths=/root/.hermes/kanban/boards/odile
