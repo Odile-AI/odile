@@ -88,10 +88,17 @@ KEY_TYPES = (
     "sk-ecdsa-sha2-nistp256@openssh.com",
 )
 FINGERPRINT_RE = re.compile(r"^SHA256:[A-Za-z0-9+/]{43}$")
+HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 STAMP_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
 MAX_CMDLINE = 4096
 FIRST_VISIT_VALUES = ("pending", "done")
-RECORD_KEYS = ("cmdline", "release", "first_visit", "host_key", "serving", "at")
+RECORD_KEYS = ("cmdline", "release", "reported_release", "release_source",
+               "installer_sha256", "first_visit", "host_key", "serving", "at")
+# The release facts a machine may now send beside its claim (ODL-974 follow-up):
+# `reported_release` is the measured line's `bb.release=`, `release` is what the
+# machine installed, `installer_sha256` is the installer its own release document
+# names, and `release_source` says which document was believed.
+MAX_SOURCE = 160
 
 
 class BootRecordError(OdileError):
@@ -226,6 +233,19 @@ def parse_record(record: Any, *, instance_id: str | None = None,
     if not isinstance(release, str) or not RELEASE_ID_RE.match(release.strip()):
         raise BootRecordError(
             "the boot record's release must look like 2026.11.1 or 2026.11.23-5")
+    reported = record.get("reported_release")
+    if reported is not None and (
+            not isinstance(reported, str) or not RELEASE_ID_RE.match(reported.strip())):
+        raise BootRecordError(
+            "the boot record's reported_release must look like 2026.11.1 or 2026.11.23-5")
+    installer = record.get("installer_sha256")
+    if installer is not None and (
+            not isinstance(installer, str) or not HEX64_RE.match(installer.strip())):
+        raise BootRecordError("the boot record's installer_sha256 must be 64 lowercase hex")
+    source = record.get("release_source")
+    if source is not None and (
+            not isinstance(source, str) or not source.strip() or len(source) > MAX_SOURCE):
+        raise BootRecordError("the boot record's release_source must be a short string")
     first_visit = record.get("first_visit")
     if first_visit not in FIRST_VISIT_VALUES:
         raise BootRecordError("the boot record's first_visit must be 'pending' or 'done'")
@@ -243,6 +263,9 @@ def parse_record(record: Any, *, instance_id: str | None = None,
     return {
         **measured,
         "release": release.strip(),
+        "reported_release": (reported or "").strip(),
+        "installer_sha256": (installer or "").strip(),
+        "release_source": (source or "").strip(),
         "first_visit": first_visit,
         "host_key": host_key or "",
         "serving": serving or "",
@@ -363,6 +386,15 @@ def record_boot(
         detail["host_key"] = record["host_key"]
     if record.get("serving"):
         detail["serving"] = record["serving"]
+    # The claim beside the fact (ODL-974 follow-up): the release the measured
+    # line named, and the installer the machine's own signed release document
+    # names. A reader can see the two disagree without opening the machine.
+    if record.get("reported_release"):
+        detail["reported_release"] = record["reported_release"]
+    if record.get("installer_sha256"):
+        detail["installer_sha256"] = record["installer_sha256"]
+    if record.get("release_source"):
+        detail["release_source"] = record["release_source"]
 
     # The web row first: the throwaway key and the machine's state are the
     # record CLAIMS 4.11 names. The release is written by `record_boot_release`
