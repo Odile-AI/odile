@@ -171,6 +171,14 @@ Publishing the same bytes twice is `same` and rewrites only the sidecar, so the
 command is safe to rerun. The UKI is published by `tools/publish_uki.py`, which
 names it the same way in `uki/`; the retention rule covers both directories.
 
+The pair carries `release/release.json` and its signature into the disk
+(`/usr/local/lib/odile-image/`), so a machine built from it can record the
+release it installed rather than the release its measured line claims
+(`docs/runbooks/image.md` §14). After a boot, the machine's
+`boot-record.json` `installer_sha256` must equal this `release.json`'s
+`artifacts.installer.sha256`; a pair built before the cut the bench serves
+records the older cut, which is the point of the cross-check.
+
 ## 4. Prune — dry run first
 
 ### 4.1 The plan

@@ -5349,6 +5349,10 @@ class BuildMirrorTests(unittest.TestCase):
             tree = pathlib.Path(tmp)
             (tree / "deploy" / "image").mkdir(parents=True)
             (tree / "installer").mkdir()
+            # The build derives the measured line's bb.release= from the
+            # release it bakes, so the tree needs the document it would ship.
+            (tree / "release").mkdir()
+            shutil.copy2(ROOT / "release" / "release.json", tree / "release" / "release.json")
             script = tree / "deploy" / "image" / "sealed-image.sh"
             shutil.copy2(self.SCRIPT, script)
             text = self.INSTALLER.read_text(encoding="utf-8")
@@ -5375,6 +5379,78 @@ class BuildMirrorTests(unittest.TestCase):
         self.assertIn("snapshot.debian.org", result.stdout)
         self.assertIn(self.pinned(self.INSTALLER.read_text(encoding="utf-8")), result.stdout)
         self.assertIn("deb.debian.org", result.stdout)
+
+
+class MeasuredLineReleaseTests(unittest.TestCase):
+    """The line's `bb.release=` is generated from the release the disk bakes.
+
+    ODL-974 measured a published image whose measured line named
+    `2026.11.28-3` while the installer inside it was the `2026.11.28-1` cut:
+    the boot record, the tenant row and `/verify` repeated the line. The build
+    now reads the release id out of `release/release.json` — the signed
+    document it copies into the image — so the line and the bytes cannot drift.
+    """
+
+    SCRIPT = IMAGE / "sealed-image.sh"
+    RELEASE_JSON = ROOT / "release" / "release.json"
+
+    def release_id(self) -> str:
+        return json.loads(self.RELEASE_JSON.read_text(encoding="utf-8"))["release"]
+
+    def dry_run(self, script: pathlib.Path | None = None, **env_extra: str):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = os.environ.copy()
+            env.update(env_extra)
+            return subprocess.run(
+                ["bash", str(script or self.SCRIPT), "--dry-run",
+                 "--out", str(pathlib.Path(tmp) / "out")],
+                capture_output=True, text=True, timeout=60, env=env,
+            )
+
+    def test_the_plan_names_the_baked_release_as_the_lines_release(self) -> None:
+        release = self.release_id()
+        result = self.dry_run()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("release      %s (the measured line's bb.release, "
+                      "from release/release.json)" % release, result.stdout)
+        self.assertIn("release document", result.stdout)
+
+    def test_an_override_that_disagrees_with_the_baked_release_is_refused(self) -> None:
+        release = self.release_id()
+        wrong = "2026.11.1" if release != "2026.11.1" else "2026.11.2"
+        result = self.dry_run(ODILE_BB_RELEASE=wrong)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn(wrong, result.stderr)
+        self.assertIn(release, result.stderr)
+        self.assertIn("must name the release the disk bakes", result.stderr)
+
+    def test_an_override_that_agrees_is_accepted(self) -> None:
+        result = self.dry_run(ODILE_BB_RELEASE=self.release_id())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(self.release_id(), result.stdout)
+
+    def test_a_tree_without_the_release_document_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = pathlib.Path(tmp)
+            (tree / "deploy" / "image").mkdir(parents=True)
+            (tree / "installer").mkdir()
+            shutil.copy2(ROOT / "installer" / "odile_install.py",
+                         tree / "installer" / "odile_install.py")
+            script = tree / "deploy" / "image" / "sealed-image.sh"
+            shutil.copy2(self.SCRIPT, script)
+            result = self.dry_run(script)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("release/release.json is missing", result.stderr)
+
+    def test_the_image_carries_the_signed_release_document(self) -> None:
+        text = self.SCRIPT.read_text(encoding="utf-8")
+        # The copy list and the two proofs: the signature over the document,
+        # and the document naming this installer's bytes.
+        self.assertIn("release.json release.json.sig", text)
+        self.assertIn('base64 -d "$RELEASE/release.json.sig"', text)
+        self.assertIn('install -m 0644 "$RELEASE/release.json" '
+                      '"$MNT/usr/local/lib/odile-image/release.json"', text)
+        self.assertIn("release/release.json names installer", text)
 
 
 class UkiPinTests(unittest.TestCase):

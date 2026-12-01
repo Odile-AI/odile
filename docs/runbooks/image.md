@@ -584,8 +584,12 @@ provision time:
    per-tenant UKI. `docs/architecture/ADR-image-vs-installer.md` §15.1 has
    both commands; `docs/evidence/m1-tenant.md` §4 is the round-8 run.)*
 2. **Command line**: the panel's command line is where the per-tenant line is
-   entered for a per-release UKI (leave the UKI's `.cmdline` empty). It must
-   carry `bb.host`, `bb.iid`, `bb.ip4`, `bb.gw4`, `bb.ip6`, `bb.gw6`,
+   entered for a per-release UKI (leave the UKI's `.cmdline` empty). Its
+   `bb.release=` is **the image's own release id**, `release/release.json`'s
+   `release` (the build prints it as
+   `release      <id> (the measured line's bb.release, from release/release.json)`);
+   it is not the server's guess and not a hand-typed newer cut
+   (`docs/runbooks/image.md` §14). It must carry `bb.host`, `bb.iid`, `bb.ip4`, `bb.gw4`, `bb.ip6`, `bb.gw6`,
    `bb.dns`, a **throwaway** `bb.key` (public half only; shred the private
    half) and a fresh `seal_id=<random>`. `bb.ip4` is not optional: the
    release installer's boot check reads the boot report's command line and
@@ -2431,3 +2435,69 @@ prove that Servury's firmware boots this UKI, nor that a Blackbox's `sshd` is
 started by the same unit ordering; those are ODL-454's arguments. The bench also
 cannot show the release installer's own `99-odile.conf` step (it needs the `ok`
 boot report), so §13.11.8 writes the file the installer would write and boots it.
+
+## 14. The measured line's release is the release the disk bakes (ODL-974 follow-up)
+
+### 14.1 The rule
+
+A machine records the release its measured line names: `/etc/odile/boot-record.json`'s
+`release`, `tenants.release` and `tenant_state.release` on HQ, and `/verify`'s
+`release` row. ODL-974 measured the drift that rule allows: the published pair
+was built from the `2026.11.28-1` cut while the bench served `2026.11.28-3`, and
+the machine — booted with a line naming `2026.11.28-3` — recorded `-3` in all
+four places while `/usr/local/bin/odile-install.sh` was `e455be42…` (`-1`).
+ODL-971's `stale` badge compares `tenants.release` with the served release, so
+that machine would have rendered **fresh** a release behind.
+
+Two changes make the recorded release a fact of the bytes:
+
+1. **The build generates the line's release from the release it bakes.**
+   `sealed-image.sh` reads `release/release.json` (the signed document it copies
+   into the image at `/usr/local/lib/odile-image/release.json`) and puts that id
+   in the generated `boot/cmdline` as `bb.release=`. There is no independent
+   default; `ODILE_BB_RELEASE` is accepted only when it equals the document's
+   release, and a disagreement exits 2. Before the copy the build proves the
+   document's signature with `installer/odile-signing-key.pub` and that it names
+   the same installer bytes as `release/manifest.json` and the file itself.
+2. **The first boot records the installed release, not the line's claim.**
+   `odile-firstboot.py` resolves the release from the signed document whose
+   `artifacts.installer.sha256` is the SHA-256 of an installer this machine
+   carries — `/usr/local/bin/odile-install.sh`, the image's own
+   `/usr/local/lib/odile-image/odile_install.py`, or the installer named by the
+   installer's own `/etc/odile/boot-record.json` (the source that survives an
+   update). `/etc/odile/release.json` (written by `odile-update`) is believed
+   before the image's copy. The posted record's `release` is that document's
+   id; the measured line's own `bb.release=` is kept beside it as
+   `reported_release`, with `installer_sha256` and `release_source`. A
+   disagreement is printed on the one `odile-firstboot:` line as
+   `release mismatch: the line names X, this machine installed Y (installer …)`
+   and stored in `tenant_state.detail` (`reported_release`, `installer_sha256`,
+   `release_source`) by `odilectl/bootrecord.py`.
+
+An image built before this document exists has no `/usr/local/lib/odile-image/release.json`:
+the record keeps the old behaviour (`release` is the line's, `release_source` is
+`measured line`), so an older disk still boots and still posts.
+
+The document's detached signature is base64 **wrapped** at 76 columns, so a
+64-byte Ed25519 signature arrives as two lines. The reader joins the whitespace
+before decoding; measured 2026-12-01 on the first boot of the pair this section
+was written for, `base64.b64decode(…, validate=True)` over the `strip()`-ed text
+raised on the interior newline, the document was "not there", and the record
+posted `release_source: measured line` with the line's claim — the drift this
+section ends, one layer down. **`release_source` is the tell:** on an image
+built after this change, `measured line` means the document was not believed
+(missing, unsigned, or naming other bytes), and the `odile-firstboot:` line
+prints `release mismatch:` only when the two ids differ.
+
+### 14.2 What it changes in practice
+
+- The published pair must be rebuilt after any release cut the bench serves; a
+  pair whose `release.json` names an older installer than the line is exactly
+  what this rule now records honestly.
+- The per-machine line is composed from the image's own release. Its
+  `bb.release=` is `release/release.json`'s `release` (the build prints it as
+  `release      <id> (the measured line's bb.release, from release/release.json)`),
+  and `docs/runbooks/image.md` §9.2's line carries that id.
+- `docs/runbooks/release.md` §3 publishes the pair; the boot record's
+  `installer_sha256` must equal the served `release/release.json`'s
+  `artifacts.installer.sha256`.

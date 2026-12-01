@@ -360,5 +360,82 @@ class BootRecordCliTests(TempConfigMixin):
         self.assertEqual(spine["release"], "2026.11.1")
 
 
+class ReleaseFactTests(BootRecordFixture):
+    """The machine's installed release and the line's claim, side by side.
+
+    ODL-974 measured a machine whose measured line named `2026.11.28-3` while
+    the installer it carried was the `2026.11.28-1` cut; the boot record, the
+    tenant row and `/verify` repeated the line. The record now carries what the
+    machine installed (`release`, tied to the installer's own SHA-256) and the
+    line's claim (`reported_release`), and this module writes both.
+    """
+
+    INSTALLER = "c5b824e1023e200873b16b5f96c6beeb0142b0004f0dce9595a865e086d04b6a"
+
+    def record_with_fact(self, **overrides) -> dict:
+        value = record(release="2026.11.28-3")
+        value.update({
+            "reported_release": "2026.11.28-1",
+            "installer_sha256": self.INSTALLER,
+            "release_source": "image release document (image installer)",
+        })
+        value.update(overrides)
+        return value
+
+    def test_the_new_facts_survive_parsing(self) -> None:
+        parsed = bootrecord.parse_record(self.record_with_fact(),
+                                         instance_id=INSTANCE, slug=SLUG)
+        self.assertEqual(parsed["release"], "2026.11.28-3")
+        self.assertEqual(parsed["reported_release"], "2026.11.28-1")
+        self.assertEqual(parsed["installer_sha256"], self.INSTALLER)
+        self.assertEqual(parsed["release_source"],
+                         "image release document (image installer)")
+
+    def test_an_older_machine_still_parses_and_names_no_fact(self) -> None:
+        parsed = bootrecord.parse_record(record(), instance_id=INSTANCE, slug=SLUG)
+        self.assertEqual(parsed["release"], "2026.11.1")
+        self.assertEqual(parsed["reported_release"], "")
+        self.assertEqual(parsed["installer_sha256"], "")
+        self.assertEqual(parsed["release_source"], "")
+
+    def test_a_malformed_fact_is_refused(self) -> None:
+        for bad in ({"reported_release": "latest"},
+                    {"installer_sha256": "C5B824E1"},
+                    {"installer_sha256": "c5b824e1"},
+                    {"release_source": ""},
+                    {"release_source": "x" * 200}):
+            with self.assertRaises(bootrecord.BootRecordError, msg=str(bad)):
+                bootrecord.parse_record(self.record_with_fact(**bad))
+
+    def test_the_rows_name_the_installed_release_and_keep_the_claim(self) -> None:
+        con = self.make_db()
+        parsed = bootrecord.parse_record(self.record_with_fact(),
+                                         instance_id=INSTANCE, slug=SLUG)
+        written = bootrecord.record_boot(con, slug=SLUG, record=parsed)
+        self.assertIn("tenants.release", written["release_moved"])
+        self.assertIn("tenant_state.release", written["release_moved"])
+        tenant, spine = self.rows(con)
+        self.assertEqual(tenant["release"], "2026.11.28-3")
+        self.assertEqual(spine["release"], "2026.11.28-3")
+        detail = json.loads(spine["detail"])
+        self.assertEqual(detail["boot_release"], "2026.11.28-3")
+        self.assertEqual(detail["reported_release"], "2026.11.28-1")
+        self.assertEqual(detail["installer_sha256"], self.INSTALLER)
+        self.assertEqual(detail["release_source"],
+                         "image release document (image installer)")
+
+    def test_a_replay_of_the_same_facts_writes_nothing(self) -> None:
+        con = self.make_db()
+        parsed = bootrecord.parse_record(self.record_with_fact(),
+                                         instance_id=INSTANCE, slug=SLUG)
+        bootrecord.record_boot(con, slug=SLUG, record=parsed)
+        before = self.rows(con)
+        again = bootrecord.record_boot(con, slug=SLUG, record=parsed)
+        after = self.rows(con)
+        self.assertEqual(again["changed"], [])
+        self.assertEqual(before[1]["detail"], after[1]["detail"])
+        self.assertEqual(before[1]["updated_at"], after[1]["updated_at"])
+
+
 if __name__ == "__main__":
     unittest.main()
