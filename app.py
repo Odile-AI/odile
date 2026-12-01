@@ -3126,12 +3126,15 @@ class Handler(BaseHTTPRequestHandler):
         # A mint is the same: its only field is optional, so no body at all is
         # the fourteen-day default (ODL-966).
         empty_ok = path in ("/account/retry", "/account/resend", "/admin/codes")
-        if malformed or length < 0 or length > MAX_BODY or (length == 0 and not empty_ok):
-            # A body too large to read is left in the socket, so the 413 closes
-            # the connection instead of letting it become the next request line
-            # (ODL-980; the same rule the 405 branch applies).
+        chunked = "chunked" in (self.headers.get("Transfer-Encoding") or "").lower()
+        if malformed or chunked or length < 0 or length > MAX_BODY or (length == 0 and not empty_ok):
+            # A body too large to read, a chunked one with no length to read
+            # by, or a length we cannot parse stays in the socket, so the
+            # refusal closes the connection instead of letting it become the
+            # next request line (ODL-980 follow-up; the same rule the 405
+            # branch applies).
             close = None
-            if malformed or length < 0 or length > MAX_BODY:
+            if malformed or chunked or length < 0 or length > MAX_BODY:
                 self.close_connection = True
                 close = {"Connection": "close"}
             if path == "/claim":
@@ -3372,10 +3375,10 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- the machine's recovery push (ODL-578) ----------------------------
 
-    def _json(self, code: int, payload: dict) -> None:
+    def _json(self, code: int, payload: dict, headers=None) -> None:
         """A JSON answer with the same headers as every other route."""
         return self._send(code, json.dumps(payload, sort_keys=True) + "\n",
-                          "application/json", cache="no-store")
+                          "application/json", cache="no-store", headers=headers)
 
     def _tenant_recovery(self):
         """The machine pushes its recovery-code hash; HQ verifies and stores it.
@@ -3394,11 +3397,22 @@ class Handler(BaseHTTPRequestHandler):
         """
         try:
             length = int(self.headers.get("Content-Length", "0"))
+            malformed = False
         except ValueError:
             length = 0
-        if length <= 0 or length > MAX_BODY:
+            malformed = True
+        chunked = "chunked" in (self.headers.get("Transfer-Encoding") or "").lower()
+        if malformed or chunked or length <= 0 or length > MAX_BODY:
+            # There is no length to read by, so a chunked or malformed body
+            # stays in the socket: this refusal closes the connection rather
+            # than let it become the next request line (ODL-980 follow-up).
+            headers = None
+            if malformed or chunked or length < 0 or length > MAX_BODY:
+                self.close_connection = True
+                headers = {"Connection": "close"}
             return self._json(400, {"ok": False,
-                                    "error": "a JSON body is required"})
+                                    "error": "a JSON body is required"},
+                              headers=headers)
         body = self.rfile.read(length)
         try:
             payload = json.loads(body.decode("utf-8"))

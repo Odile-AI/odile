@@ -392,6 +392,50 @@ class Flow(unittest.TestCase):
         self.assertTrue(text.startswith("HTTP/1.1 405"), text[:80])
         self.assertIn("Connection: close", text)
 
+    def _chunked_exchange(self, path, body, content_type):
+        """One raw HTTP/1.1 chunked POST, then EOF; return the wire text.
+
+        Chunked means no Content-Length, so a handler that answers without
+        consuming the chunks leaves them in the socket. The caller asserts on
+        what came back: how many responses, and whether the socket was closed.
+        """
+        chunk = b"%x\r\n" % len(body) + body + b"\r\n0\r\n\r\n"
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as sock:
+            sock.sendall(
+                ("POST %s HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                 "Content-Type: %s\r\nTransfer-Encoding: chunked\r\n"
+                 "Connection: keep-alive\r\n\r\n" % (path, content_type)).encode()
+                + chunk)
+            sock.shutdown(socket.SHUT_WR)
+            chunks = []
+            while True:
+                received = sock.recv(4096)
+                if not received:
+                    break
+                chunks.append(received)
+        return b"".join(chunks).decode("latin-1")
+
+    def test_a_chunked_form_refusal_closes_instead_of_leaving_bytes(self):
+        """A chunked body has no Content-Length to read by, so the 413 must
+        close the connection; on a kept-alive one the leftover chunk became a
+        second, unsolicited 400 and swallowed the next request (ODL-980
+        follow-up, review round 1)."""
+        text = self._chunked_exchange(
+            "/waitlist", b"email=chunked@example.com",
+            "application/x-www-form-urlencoded")
+        self.assertTrue(text.startswith("HTTP/1.1 413"), text[:80])
+        self.assertIn("Connection: close", text)
+        self.assertEqual(text.count("HTTP/1.1 "), 1, text)
+        self.assertNotIn("Bad HTTP/0.9", text)
+
+    def test_a_chunked_recovery_push_closes_instead_of_leaving_bytes(self):
+        text = self._chunked_exchange(
+            "/tenant/recovery", b'{"slug": "odl-probe1"}', "application/json")
+        self.assertTrue(text.startswith("HTTP/1.1 400"), text[:80])
+        self.assertIn("Connection: close", text)
+        self.assertEqual(text.count("HTTP/1.1 "), 1, text)
+        self.assertNotIn("Bad HTTP/0.9", text)
+
     # -- the proof page ----------------------------------------------------
 
     def test_verify_page_shows_the_report_and_the_three_gaps(self):
