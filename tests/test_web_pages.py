@@ -141,8 +141,10 @@ class KeyboardContractTests(unittest.TestCase):
         # paper without the signed-in furniture, a tenth heading in the file
         # (one visible per render) and no region of its own. ODL-982 adds the
         # holder's own delete as the third signed-in region; its h2 is a
-        # heading inside the actions block, so the <h1> count is unchanged.
-        "account.html": (10, ["account-password", "account-email", "account-delete"], 0),
+        # heading inside the actions block. ODL-982's brand round 1 moves the
+        # delete's answer (an eleventh heading) into this file so it inherits
+        # the selection pair and the display face, so the <h1> count is 11.
+        "account.html": (11, ["account-password", "account-email", "account-delete"], 0),
         # ODL-582: the console is two states (the admin's page and the
         # refusal), one visible per render; the admin's page names the one
         # action and the account table as two regions, in that order — the

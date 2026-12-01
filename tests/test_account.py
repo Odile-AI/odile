@@ -1063,6 +1063,36 @@ class DeleteTests(AccountBase):
         self.assertEqual(len(self.log_rows()), before)
         self.assertEqual(len(self.destroy_calls()), calls)
 
+    def test_the_answer_is_the_account_pages_own_paper(self):
+        """Brand round 1, Musts 1-2: not the sign-in seam.
+
+        The deleted answer is served from `web/account.html` so it carries the
+        sheet's `::selection` pair, the embedded Cormorant face, the sheet's
+        focus ring and the three icon links. The way back is a `way` note so
+        it stays a 44 px target, and none of the sign-in furniture survives.
+        """
+        address, _slug, cookie = self.ready_account()
+        status, _headers, body = self.delete_account(cookie, email=address)
+        self.assertEqual(status, 200, body[:400])
+        page = body.decode("utf-8")
+        self.assertIn("::selection{background:#1c1813;color:#eadfc4}", page)
+        self.assertIn('@font-face{font-family:"Cormorant Garamond"', page)
+        self.assertIn('<link rel="icon" href="/favicon.ico"', page)
+        self.assertIn('<link rel="icon" type="image/png"', page)
+        self.assertIn('<link rel="apple-touch-icon"', page)
+        self.assertIn("Lucas Cranach the Elder", page)
+        self.assertIn('p.way a{display:inline-flex;align-items:center;min-height:44px}', page)
+        self.assertIn('<p class="note way"><a href="/register">Register again</a></p>', page)
+        self.assertIn("a:focus-visible{outline:2px solid var(--ink);outline-offset:3px}", page)
+        # The signed-in page's trial line, the three forms and the delete
+        # section are gone; no unsubstituted slot and no `{{` reach the page.
+        self.assertNotIn("Your trial ends on", page)
+        self.assertNotIn("<form", page)
+        self.assertNotIn("Delete your account", page)
+        self.assertNotIn("{{", page)
+        self.assertNotIn("<script", page.lower())
+        self.assertNotIn("http://", page)
+
 
 class BrandSheetTests(AccountBase):
     """The pairs BRAND.md measures in every brand review, on the served page."""

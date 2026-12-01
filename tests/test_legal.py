@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import app  # noqa: E402
-from odilectl import health, state  # noqa: E402
+from odilectl import health, offboard, state  # noqa: E402
 import seed.seed as seed  # noqa: E402
 
 PAGES = {
@@ -74,7 +74,11 @@ ACCESS_ROWS = (
 def schema_columns() -> set[str]:
     """Every `table.column` in every store, read from the live schema strings."""
     con = sqlite3.connect(":memory:")
-    for script in (app.SCHEMA, state.SCHEMA, seed.SEED_SCHEMA, health.HEARTBEAT_SCHEMA):
+    # `machine_pool` (ODL-982) is created by the offboard path, not by
+    # `app.SCHEMA`, so its schema is read from the module that creates it —
+    # otherwise the inventory's six chips would name columns nothing checks.
+    for script in (app.SCHEMA, state.SCHEMA, seed.SEED_SCHEMA,
+                   health.HEARTBEAT_SCHEMA, offboard.POOL_SCHEMA):
         con.executescript(script)
     found: set[str] = set()
     for table in [row[0] for row in con.execute(

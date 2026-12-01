@@ -1603,18 +1603,26 @@ def render_account(*, title: str, body: str) -> str:
 def render_deleted() -> str:
     """The answer once the account is gone (ODL-982).
 
+    Served from `web/account.html`, not the sign-in seam: the finished page is
+    the one that carries the `::selection` pair, the embedded display face, the
+    sheet's focus ring and the three icon links (docs/brand/REVIEW-t_42e7f786
+    Musts 1-2). The deleted block is kept, the signed-in furniture and the
+    three forms are stripped with the page's own regexes, and the way back is
+    `<p class="note way">` so it stays a 44 px target.
+
     The session cookie is cleared in the same response, so a second press of
     the form has no session and redirects harmlessly to /login. The sentence is
     the deck's row (docs/CLAIMS.md v3.11g), not new copy.
     """
-    return render_account(
-        title="Your account is deleted \u2014 Odile",
-        body='<h1>Your account is deleted.</h1>'
-             '<p class="lede">The machine is back in the recycle pool and its '
-             'address is gone.</p>'
-             '<p class="note">%s</p>'
-             '<p class="note"><a href="/register">Register again</a></p>'
-             % html.escape(BACKUP_RETENTION_SENTENCE))
+    body = page("account.html", TITLE=html.escape("Your account is deleted \u2014 Odile"))
+    body = ACCOUNT_STATE_RE.sub(
+        lambda match: match.group(2) if match.group(1) == "deleted" else "", body)
+    body = ACCOUNT_SIGNED_IN_RE.sub("", body)
+    body = ACCOUNT_ACTIONS_RE.sub("", body)
+    body = body.replace("{{BACKUP_RETENTION}}", html.escape(BACKUP_RETENTION_SENTENCE))
+    if "{{" in body:
+        raise RuntimeError("the deleted answer has an unfilled slot")
+    return body
 
 
 def signin_body(*, email: str = "", error: str = "",
@@ -1648,7 +1656,7 @@ def signin_body(*, email: str = "", error: str = "",
 # browser. `confirm` is the address that is not verified yet; it wins over
 # `provision_state`, which is still `unverified`.
 ACCOUNT_STATE_RE = re.compile(
-    r"<!--(confirm|repoint|building|ready|failed|missing|refused|link-pending|link-changed|link-closed)-->(.*?)<!--/\1-->", re.S)
+    r"<!--(confirm|repoint|building|ready|failed|missing|refused|link-pending|link-changed|link-closed|deleted)-->(.*?)<!--/\1-->", re.S)
 ACCOUNT_ACTIONS_RE = re.compile(r"<!--(actions)-->(.*?)<!--/actions-->", re.S)
 # The trial line and the password note are the signed-in page's; a mailed-link
 # answer renders the same paper without them (ODL-962 round 2).
