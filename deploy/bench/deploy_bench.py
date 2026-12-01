@@ -72,6 +72,19 @@ the bench's listener before it probes: `bench_listening()` is one TCP connect,
 error — the probe still runs, still prints its red line and still raises the
 alert, so the boot race is fixed without hiding a dead bench.
 
+ODL-980. The bench's roadmap cache is refreshed by its own unit and timer —
+`odile-bench-roadmap.service`/`.timer`, every fifteen minutes, `Persistent`,
+atomic write — mirroring HQ's `odile-roadmap.service`/`.timer` and writing
+`/var/lib/odile-test/roadmap.html` from the live HQ checkout (production's
+`/var/lib/odile` state is never copied). Until this card the only writer was
+`ensure_roadmap()`, which returned early whenever the file existed, so the bench
+served an 18 November render through every deploy: on 2026-12-01 its footer
+named 9d9149c while the same minute's production render named aca74bd1. A cache
+written once is not a page. `ensure_roadmap()` now regenerates the cache when it
+is missing or older than `ROADMAP_REFRESH_SECONDS`, and each release's `RELEASE`
+record carries the deployed tree's short sha (`sha=`) so the served page's
+footer can be checked against the tree it belongs to.
+
 Exit codes: 0 success (changed, converged or rolled back), 1 a failed apply
 (Caddy was restored), 2 a bad input, a missing prerequisite or a foreign port
 holder.
@@ -122,11 +135,15 @@ UNIT_REGISTER = UNIT_DIR / "odile-bench-register.service"
 TIMER_REGISTER = UNIT_DIR / "odile-bench-register.timer"
 UNIT_PROBE = UNIT_DIR / "odile-bench-probe.service"
 TIMER_PROBE = UNIT_DIR / "odile-bench-probe.timer"
+UNIT_ROADMAP = UNIT_DIR / "odile-bench-roadmap.service"
+TIMER_ROADMAP = UNIT_DIR / "odile-bench-roadmap.timer"
 UNIT_SITE_NAME = "odile-bench"
 UNIT_SEED_NAME = "odile-bench-seed"
 UNIT_REGISTER_NAME = "odile-bench-register"
 UNIT_PROBE_NAME = "odile-bench-probe"
 TIMER_PROBE_NAME = "odile-bench-probe"
+UNIT_ROADMAP_NAME = "odile-bench-roadmap"
+TIMER_ROADMAP_NAME = "odile-bench-roadmap"
 #: The two units an apply starts and restarts; the probe is timer-driven.
 UNIT_NAMES = (UNIT_SITE_NAME, UNIT_SEED_NAME)
 
@@ -206,6 +223,14 @@ REAP_SECONDS = 5.0
 #: still raise the alert.
 BENCH_WAIT_SECONDS = 20.0
 BENCH_WAIT_POLL = 0.2
+
+#: ODL-980 — how old the bench's roadmap cache may be before a deploy refreshes
+#: it in place. The timer owns the standing refresh; this number is what makes
+#: "the page is fresh" checkable instead of assumed, and it keeps a deploy from
+#: leaving a render behind on a host whose timer was installed a moment ago.
+ROADMAP_REFRESH_SECONDS = 15 * 60
+#: A short git sha, the only value `tools/roadmap_page.py` accepts as a source.
+SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
 
 #: Directories a release copy never carries. `git ls-files` already excludes
 #: them; the walk fallback needs the list.
@@ -335,6 +360,26 @@ def git_env() -> dict:
     """
     return {key: value for key, value in os.environ.items()
             if not key.startswith("GIT_")}
+
+
+def short_sha(checkout: Path) -> str | None:
+    """The checkout's short HEAD, or None when `checkout` is not a git tree.
+
+    The deployed tree carries no `.git` (`deploy.sh` excludes it), so a page
+    generated from it cannot ask git what it belongs to; the deploy records the
+    answer here, at deploy time, from the tree it is about to copy. ODL-980.
+    """
+    try:
+        result = subprocess.run(["git", "-C", str(checkout), "rev-parse",
+                                 "--short", "HEAD"],
+                                capture_output=True, text=True, timeout=10,
+                                env=git_env())
+    except (OSError, subprocess.SubprocessError):
+        return None
+    value = result.stdout.strip()
+    if result.returncode != 0 or not SHA_RE.match(value):
+        return None
+    return value
 
 
 def service_ids() -> tuple[int, int]:
@@ -664,7 +709,8 @@ def ensure_release(dry: bool, source: Path) -> tuple[str, bool]:
         shutil.copyfile(src, dest)
         os.chmod(dest, 0o755 if src.stat().st_mode & 0o111 else 0o644)
     (staging / "RELEASE").write_text(
-        f"source={source}\nid={digest}\nfiles={count}\nbytes={size}\n"
+        f"source={source}\nsha={short_sha(source) or 'unknown'}\nid={digest}\n"
+        f"files={count}\nbytes={size}\n"
         f"deployed_at={datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}\n",
         encoding="utf-8")
     os.chmod(staging / "RELEASE", 0o644)
@@ -800,7 +846,11 @@ def ensure_units(dry: bool) -> bool:
             (HERE / "odile-bench-probe.service.in", UNIT_PROBE,
              "User=root, the five-minute liveness probe; red feeds the HQ alert path"),
             (HERE / "odile-bench-probe.timer.in", TIMER_PROBE,
-             "every five minutes, Persistent, starts the probe unit")):
+             "every five minutes, Persistent, starts the probe unit"),
+            (HERE / "odile-bench-roadmap.service.in", UNIT_ROADMAP,
+             "User=root, oneshot: the bench's own roadmap cache from the HQ checkout"),
+            (HERE / "odile-bench-roadmap.timer.in", TIMER_ROADMAP,
+             "every fifteen minutes, Persistent, regenerates the bench's roadmap cache")):
         desired = render_unit(template).encode("utf-8")
         current = target.read_bytes() if target.is_file() else None
         if current == desired:
@@ -1109,9 +1159,47 @@ def ensure_db(dry: bool) -> bool:
     return True
 
 
+def roadmap_cache_age() -> float | None:
+    """Seconds since the bench's cache was written, or None when it is absent."""
+    try:
+        return time.time() - ROADMAP_PATH.stat().st_mtime
+    except OSError:
+        return None
+
+
+def roadmap_source(dry: bool) -> str | None:
+    """Record the HQ checkout's short sha for the footer, and return it.
+
+    The unit's `ExecStartPre` writes the same file every tick; this is the
+    deploy-time half, so a first apply on a host whose timer has not run yet
+    still produces a page whose footer names a revision instead of failing the
+    generator's `--source-file` read. A host with no HQ checkout falls back to
+    the value already recorded, and `None` when there is none.
+    """
+    sha = short_sha(HQ_CHECKOUT)
+    if sha is None:
+        try:
+            recorded = ROADMAP_SOURCE.read_text(encoding="utf-8").strip()
+        except OSError:
+            recorded = ""
+        return recorded if SHA_RE.match(recorded) else None
+    if not dry:
+        write_atomic(ROADMAP_SOURCE, (sha + "\n").encode("utf-8"), 0o644)
+    return sha
+
+
 def ensure_roadmap(dry: bool) -> bool:
-    if ROADMAP_PATH.is_file():
-        print(f"same         {ROADMAP_PATH} (the bench's own cache)")
+    """Generate the bench's own cache when it is missing or stale. ODL-980.
+
+    This used to return early whenever the file existed, which is why the bench
+    served an 18 November render through every deploy while the board moved on.
+    The timer (`odile-bench-roadmap.timer`) now owns the standing refresh; this
+    keeps a deploy from leaving a stale file behind on a host whose timer was
+    installed only a moment ago, and it is what a `--dry-run` names.
+    """
+    age = roadmap_cache_age()
+    if age is not None and age < ROADMAP_REFRESH_SECONDS:
+        print(f"same         {ROADMAP_PATH} (the bench's own cache, {age:.0f}s old)")
         return False
     generator, backlog, template = (
         next((path for path in choices if path.is_file()), None)
@@ -1121,8 +1209,13 @@ def ensure_roadmap(dry: bool) -> bool:
         print(f"skip         {ROADMAP_PATH} (no generator on this host; "
               f"/roadmap answers 503 until one writes it)")
         return False
+    source = roadmap_source(dry)
+    if source is None:
+        print(f"skip         {ROADMAP_PATH} (no git checkout on this host to name "
+              f"as the footer's source; odile-bench-roadmap.service names it)")
+        return False
     print(f"{'would generate' if dry else 'generate':<12} {ROADMAP_PATH} "
-          f"(from {backlog} with {generator})")
+          f"(from {backlog} with {generator}, source {source})")
     if dry:
         return True
     result = run([sys.executable, str(generator), "--backlog", str(backlog),
@@ -1316,6 +1409,41 @@ def ensure_register_timer(dry: bool) -> bool:
     if state != "enabled":
         raise SystemExit(f"error: systemctl enable {name} left it {state!r}; "
                          "the timer has no usable [Install] section")
+    return True
+
+
+def ensure_roadmap_timer(dry: bool) -> bool:
+    """Enable the fifteen-minute roadmap timer; a second apply prints `same`.
+
+    ODL-980. The timer is HQ's shape (`odile-roadmap.timer`): every fifteen
+    minutes, `Persistent=true` so a rebooted host catches one missed tick
+    instead of serving a render from before it. `enable --now` only guarantees
+    the timer was started, so the first install also runs the oneshot by hand and
+    reads its own `Result=` — `is-active` answers `inactive` for a oneshot that
+    succeeded, so it is not a proof of anything here.
+    """
+    name = f"{TIMER_ROADMAP_NAME}.timer"
+    service = f"{UNIT_ROADMAP_NAME}.service"
+    enabled = run([SYSTEMCTL, "is-enabled", name]).stdout.strip()
+    active = run([SYSTEMCTL, "is-active", name]).stdout.strip()
+    if enabled == "enabled" and active == "active":
+        print(f"same         {name} enabled, active (every fifteen minutes)")
+        return False
+    print(f"{'would enable' if dry else 'enable':<12} {name} (enable --now)")
+    if dry:
+        print(f"would start  {service} (regenerate {ROADMAP_PATH} now)")
+        return True
+    run([SYSTEMCTL, "enable", "--now", name], check=True)
+    state = run([SYSTEMCTL, "is-enabled", name]).stdout.strip()
+    if state != "enabled":
+        raise SystemExit(f"error: systemctl enable {name} left it {state!r}; "
+                         "the timer has no usable [Install] section")
+    run([SYSTEMCTL, "start", service], check=True)
+    result = run([SYSTEMCTL, "show", "-p", "Result", "--value", service]).stdout.strip()
+    if result != "success":
+        raise SystemExit(f"error: {service} ran and systemd reports Result={result!r}; "
+                         f"{ROADMAP_PATH} was not regenerated")
+    print(f"run          {service} (Result=success; regenerated {ROADMAP_PATH})")
     return True
 
 
@@ -1706,6 +1834,7 @@ def main(argv: list[str] | None = None) -> int:
                                release_changed or switched)
     changed |= ensure_probe_timer(args.dry_run)
     changed |= ensure_register_timer(args.dry_run)
+    changed |= ensure_roadmap_timer(args.dry_run)
     changed |= ensure_dns(args.dry_run)
     changed |= ensure_caddy(args.dry_run)
     probe(args.dry_run)

@@ -1,0 +1,24 @@
+# Odile — regenerate the bench's roadmap page every fifteen minutes. ODL-980.
+#
+# Committed source of truth for /etc/systemd/system/odile-bench-roadmap.timer;
+# deploy/bench/deploy_bench.py installs it and `systemctl enable --now
+# odile-bench-roadmap.timer` links it into timers.target.
+#
+# The cadence is HQ's (deploy/roadmap/odile-roadmap.timer): the page is a view
+# of the board, not an alert, and a card that moves is visible within a quarter
+# of an hour. It is deliberately not more frequent — the board and
+# docs/backlog.yaml are the sources, and both move at the pace of a pulse.
+[Unit]
+Description=Odile bench roadmap page — every fifteen minutes
+
+[Timer]
+OnCalendar=*:0/15
+AccuracySec=15s
+RandomizedDelaySec=0
+# A missed run (host down, deploy restart) is caught up once after boot, so a
+# rebooted bench regenerates the page instead of serving a render from before it.
+Persistent=true
+Unit=odile-bench-roadmap.service
+
+[Install]
+WantedBy=timers.target

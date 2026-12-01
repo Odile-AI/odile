@@ -27,9 +27,11 @@ import importlib.util
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -39,6 +41,8 @@ SITE_TEMPLATE = ROOT / "deploy" / "bench" / "odile-bench.service.in"
 SEED_TEMPLATE = ROOT / "deploy" / "bench" / "odile-bench-seed.service.in"
 PROBE_TEMPLATE = ROOT / "deploy" / "bench" / "odile-bench-probe.service.in"
 TIMER_TEMPLATE = ROOT / "deploy" / "bench" / "odile-bench-probe.timer.in"
+ROADMAP_TEMPLATE = ROOT / "deploy" / "bench" / "odile-bench-roadmap.service.in"
+ROADMAP_TIMER_TEMPLATE = ROOT / "deploy" / "bench" / "odile-bench-roadmap.timer.in"
 BLOCK = ROOT / "deploy" / "bench" / "bench.caddy"
 
 
@@ -302,6 +306,8 @@ class Recorder:
                 self.active[command[2]] = "active"
                 return self._done(command, 0, "")
             if verb == "show":
+                if "Result" in command:
+                    return self._done(command, 0, "success")
                 return self._done(command, 0, "NRestarts=0")
             return self._done(command, 0, "")
         if program == "caddy":
@@ -348,6 +354,8 @@ class DeployerTests(unittest.TestCase):
         self.unit_seed = base / "etc/systemd/system/odile-bench-seed.service"
         self.unit_probe = base / "etc/systemd/system/odile-bench-probe.service"
         self.timer_probe = base / "etc/systemd/system/odile-bench-probe.timer"
+        self.unit_roadmap = base / "etc/systemd/system/odile-bench-roadmap.service"
+        self.timer_roadmap = base / "etc/systemd/system/odile-bench-roadmap.timer"
         self.unit_register = base / "etc/systemd/system/odile-bench-register.service"
         self.timer_register = base / "etc/systemd/system/odile-bench-register.timer"
         self.caddyfile = base / "etc/caddy/Caddyfile"
@@ -383,7 +391,8 @@ class DeployerTests(unittest.TestCase):
             "ROOT", "RELEASES", "CURRENT", "PREVIOUS", "STATE", "DB_PATH",
             "ATTEST_PATH", "ROADMAP_PATH", "ROADMAP_SOURCE",
             "ETC", "ENV_FILE", "UNIT_SITE", "UNIT_SEED", "UNIT_PROBE",
-            "TIMER_PROBE", "UNIT_REGISTER", "TIMER_REGISTER", "CADDYFILE",
+            "TIMER_PROBE", "UNIT_ROADMAP", "TIMER_ROADMAP",
+            "UNIT_REGISTER", "TIMER_REGISTER", "CADDYFILE",
             "CONFIG_FILE", "PROD_CONFIG", "SEED_KEY_FILE", "TOKEN_FILE",
             "DNS_IP", "ROADMAP_CANDIDATES", "run", "require_root",
             "service_ids", "chown", "resolve_a", "primary_ipv4",
@@ -404,6 +413,8 @@ class DeployerTests(unittest.TestCase):
         deploy.UNIT_SEED = self.unit_seed
         deploy.UNIT_PROBE = self.unit_probe
         deploy.TIMER_PROBE = self.timer_probe
+        deploy.UNIT_ROADMAP = self.unit_roadmap
+        deploy.TIMER_ROADMAP = self.timer_roadmap
         deploy.UNIT_REGISTER = self.unit_register
         deploy.TIMER_REGISTER = self.timer_register
         deploy.CADDYFILE = self.caddyfile
@@ -485,12 +496,21 @@ class DeployerTests(unittest.TestCase):
                          deploy.render_unit(PROBE_TEMPLATE))
         self.assertEqual(self.timer_probe.read_text(encoding="utf-8"),
                          deploy.render_unit(TIMER_TEMPLATE))
+        self.assertEqual(self.unit_roadmap.read_text(encoding="utf-8"),
+                         deploy.render_unit(ROADMAP_TEMPLATE))
+        self.assertEqual(self.timer_roadmap.read_text(encoding="utf-8"),
+                         deploy.render_unit(ROADMAP_TIMER_TEMPLATE))
         self.assertEqual(self.unit_register.read_text(encoding="utf-8"),
                          deploy.render_unit(deploy.WORKER_SERVICE))
         self.assertEqual(self.timer_register.read_text(encoding="utf-8"),
                          deploy.render_unit(deploy.WORKER_TIMER))
         self.assertIn("OnCalendar=*:0/5", self.timer_probe.read_text(encoding="utf-8"))
         self.assertIn("OnCalendar=*:0/2", self.timer_register.read_text(encoding="utf-8"))
+        self.assertIn("OnCalendar=*:0/15", self.timer_roadmap.read_text(encoding="utf-8"))
+        self.assertIn(["systemctl", "enable", "--now",
+                       "odile-bench-roadmap.timer"], self.recorder.calls)
+        self.assertIn(["systemctl", "start", "odile-bench-roadmap.service"],
+                      self.recorder.calls)
         self.assertIn(["systemctl", "enable", "--now", "odile-bench-register.timer"],
                       self.recorder.calls)
         self.assertIn(["systemctl", "enable", "--now", "odile-bench-probe.timer"],
@@ -1259,6 +1279,279 @@ class ProbeWaitsForTheBindTests(unittest.TestCase):
         self.assertEqual(shown.count(line), 1)
         self.assertEqual(self.opened, [line])
         self.assertLess(shown.index("did not accept a connection"), shown.index(line))
+
+
+def parse_unit_text(text: str) -> dict[str, dict[str, list[str]]]:
+    """A rendered systemd unit as {section: {key: [values]}}.
+
+    systemd repeats a key rather than making a list, so values are kept in
+    order; `#` and `;` start a comment line and blank lines are skipped.
+    """
+    data: dict[str, dict[str, list[str]]] = {}
+    section: str | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line.startswith(";"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1]
+            data.setdefault(section, {})
+            continue
+        key, _, value = line.partition("=")
+        if section is None:
+            raise AssertionError(f"{raw!r} is outside a section")
+        data[section].setdefault(key.strip(), []).append(value.strip())
+    return data
+
+
+def one(unit: dict[str, dict[str, list[str]]], section: str, key: str) -> str:
+    values = unit.get(section, {}).get(key, [])
+    if len(values) != 1:
+        raise AssertionError(f"[{section}] {key} has {len(values)} values: {values}")
+    return values[0]
+
+
+def option(argv: list[str], name: str) -> str:
+    """The value after `name`, failing when the flag is absent."""
+    if name not in argv:
+        raise AssertionError(f"{name} is not in {argv}")
+    return argv[argv.index(name) + 1]
+
+
+class RoadmapUnitTests(unittest.TestCase):
+    """ODL-980 — the bench's roadmap page is refreshed by its own unit.
+
+    Before this card the only writer was `ensure_roadmap()`, which returned
+    early whenever the file existed, so the bench served an 18 November render
+    through every deploy. These tests are the fence on the three properties
+    that make the unit a refresh rather than another cache: it reads the live
+    HQ checkout, it writes the bench's own two paths (never production's), and
+    its timer is the fifteen-minute `Persistent` shape HQ uses.
+    """
+
+    def setUp(self) -> None:
+        self.unit = parse_unit_text(deploy.render_unit(ROADMAP_TEMPLATE))
+        self.timer = parse_unit_text(deploy.render_unit(ROADMAP_TIMER_TEMPLATE))
+
+    def service(self, key: str) -> str:
+        return one(self.unit, "Service", key)
+
+    def test_type_and_user(self) -> None:
+        # A oneshot because the timer owns the schedule; root because the board
+        # database is under /root/.hermes and the page under the bench's state.
+        self.assertEqual(self.service("Type"), "oneshot")
+        self.assertEqual(self.service("User"), "root")
+
+    def test_working_directory_is_the_hq_checkout(self) -> None:
+        self.assertEqual(self.service("WorkingDirectory"), "%h/odile")
+
+    def test_exec_start_runs_the_hq_generator_on_the_hq_backlog(self) -> None:
+        argv = shlex.split(self.service("ExecStart"))
+        self.assertEqual(argv[0], "/usr/bin/python3")
+        self.assertEqual(argv[1], "%h/odile/tools/roadmap_page.py")
+        self.assertEqual(option(argv, "--backlog"), "%h/odile/docs/backlog.yaml")
+        # The bench's own file, which is what ODILE_ROADMAP points app.py at.
+        self.assertEqual(option(argv, "--out"), "/var/lib/odile-test/roadmap.html")
+        self.assertEqual(option(argv, "--source-file"),
+                         "/var/lib/odile-test/roadmap-source")
+
+    def test_exec_start_pre_refreshes_the_footer_source_file(self) -> None:
+        pre = shlex.split(self.service("ExecStartPre"))
+        self.assertEqual(pre[:2], ["/bin/sh", "-c"])
+        body = pre[2]
+        self.assertRegex(body, r"git\s+-C\s+%h/odile\s+rev-parse\s+--short\s+HEAD")
+        self.assertRegex(body, r">\s*/var/lib/odile-test/roadmap-source(?:\s|$)")
+        self.assertNotIn("/opt/odile-test", body)
+
+    def test_nothing_reads_the_deployed_tree_or_production_state(self) -> None:
+        for section, keys in self.unit.items():
+            for key, values in keys.items():
+                for value in values:
+                    self.assertNotIn("/opt/odile-test", value, f"[{section}] {key}")
+                    # /var/lib/odile is production's state; the bench has its own.
+                    self.assertNotRegex(value, r"/var/lib/odile/(?!test)", f"[{section}] {key}")
+
+    def test_the_state_path_and_the_board_directory_stay_writable(self) -> None:
+        # ProtectSystem=strict makes /var read-only; ProtectHome=read-only needs
+        # the board directory writable for SQLite's -shm beside the WAL database.
+        writable = self.unit["Service"]["ReadWritePaths"]
+        self.assertIn("/var/lib/odile-test", writable)
+        self.assertIn("/root/.hermes/kanban/boards/odile", writable)
+        self.assertEqual(self.service("ProtectSystem"), "strict")
+
+    def test_the_timer_is_fifteen_minutes_and_persistent(self) -> None:
+        self.assertEqual(one(self.timer, "Timer", "OnCalendar"), "*:0/15")
+        self.assertEqual(one(self.timer, "Timer", "Persistent"), "true")
+        self.assertEqual(one(self.timer, "Timer", "RandomizedDelaySec"), "0")
+        self.assertEqual(one(self.timer, "Timer", "Unit"),
+                         "odile-bench-roadmap.service")
+        self.assertEqual(one(self.timer, "Install", "WantedBy"), "timers.target")
+
+    def test_rendering_twice_is_identical(self) -> None:
+        self.assertEqual(deploy.render_unit(ROADMAP_TEMPLATE),
+                         deploy.render_unit(ROADMAP_TEMPLATE))
+        self.assertEqual(deploy.render_unit(ROADMAP_TIMER_TEMPLATE),
+                         deploy.render_unit(ROADMAP_TIMER_TEMPLATE))
+
+
+SERVER_SOURCE = '''\
+import argparse, pathlib
+parser = argparse.ArgumentParser()
+parser.add_argument("--backlog"); parser.add_argument("--out")
+parser.add_argument("--source-file"); parser.add_argument("--template")
+args = parser.parse_args()
+source = pathlib.Path(args.source_file).read_text(encoding="utf-8").strip()
+pathlib.Path(args.out).write_text("rendered source %s\\n" % source, encoding="utf-8")
+'''
+
+
+def git_fixture(root: Path, filename: str = "README") -> str:
+    """A one-commit checkout under `root`; returns its short HEAD."""
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith("GIT_")}
+    env.update({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_AUTHOR_NAME": env.get("GIT_AUTHOR_NAME", "Bench Fixture"),
+                "GIT_AUTHOR_EMAIL": env.get("GIT_AUTHOR_EMAIL", "bench@odile.fyi"),
+                "GIT_COMMITTER_NAME": env.get("GIT_COMMITTER_NAME", "Bench Fixture"),
+                "GIT_COMMITTER_EMAIL": env.get("GIT_COMMITTER_EMAIL", "bench@odile.fyi")})
+    root.mkdir(parents=True, exist_ok=True)
+    (root / filename).write_text("fixture\n", encoding="utf-8")
+    for command in (["git", "init", "-q", "-b", "main"],
+                    ["git", "add", "-A"],
+                    ["git", "commit", "-q", "-m", "fixture"]):
+        subprocess.run(command, cwd=root, check=True, env=env, capture_output=True)
+    return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=root,
+                          check=True, env=env, capture_output=True,
+                          text=True).stdout.strip()
+
+
+class RoadmapCacheTests(unittest.TestCase):
+    """ODL-980 — a deploy regenerates a missing or stale cache, and says so."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name)
+        self.page = self.base / "state/roadmap.html"
+        self.source = self.base / "state/roadmap-source"
+        self.page.parent.mkdir(parents=True)
+        self.generator = self.base / "roadmap_page.py"
+        self.generator.write_text(SERVER_SOURCE, encoding="utf-8")
+        self.backlog = self.base / "backlog.yaml"
+        self.backlog.write_text("milestones: []\n", encoding="utf-8")
+        self.template = self.base / "roadmap.html"
+        self.template.write_text("<html></html>\n", encoding="utf-8")
+        self.hq = self.base / "hq"
+        self.sha = git_fixture(self.hq)
+        self.saved = (deploy.ROADMAP_PATH, deploy.ROADMAP_SOURCE,
+                      deploy.ROADMAP_CANDIDATES, deploy.HQ_CHECKOUT,
+                      deploy.ROADMAP_REFRESH_SECONDS)
+        deploy.ROADMAP_PATH = self.page
+        deploy.ROADMAP_SOURCE = self.source
+        deploy.ROADMAP_CANDIDATES = ((self.generator,),
+                                     (self.backlog,),
+                                     (self.template,))
+        deploy.HQ_CHECKOUT = self.hq
+
+    def tearDown(self) -> None:
+        (deploy.ROADMAP_PATH, deploy.ROADMAP_SOURCE, deploy.ROADMAP_CANDIDATES,
+         deploy.HQ_CHECKOUT, deploy.ROADMAP_REFRESH_SECONDS) = self.saved
+        self.tmp.cleanup()
+
+    def stale(self) -> None:
+        self.page.write_text("18 November render\n", encoding="utf-8")
+        old = time.time() - deploy.ROADMAP_REFRESH_SECONDS - 60
+        os.utime(self.page, (old, old))
+
+    def capture(self, dry: bool) -> tuple[bool, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            changed = deploy.ensure_roadmap(dry)
+        return changed, out.getvalue()
+
+    def test_a_fresh_cache_is_left_alone(self) -> None:
+        self.page.write_text("fresh\n", encoding="utf-8")
+        changed, shown = self.capture(False)
+        self.assertFalse(changed)
+        self.assertIn("same", shown)
+        self.assertEqual(self.page.read_text(encoding="utf-8"), "fresh\n")
+        self.assertFalse(self.source.exists())
+
+    def test_a_stale_cache_is_regenerated_from_the_hq_checkout(self) -> None:
+        self.stale()
+        changed, shown = self.capture(False)
+        self.assertTrue(changed, shown)
+        self.assertIn(f"source {self.sha}", shown)
+        self.assertEqual(self.page.read_text(encoding="utf-8"),
+                         f"rendered source {self.sha}\n")
+        self.assertEqual(self.source.read_text(encoding="utf-8").strip(), self.sha)
+
+    def test_a_missing_cache_is_generated(self) -> None:
+        changed, shown = self.capture(False)
+        self.assertTrue(changed, shown)
+        self.assertTrue(self.page.is_file())
+
+    def test_the_dry_run_names_the_generation_and_writes_nothing(self) -> None:
+        self.stale()
+        changed, shown = self.capture(True)
+        self.assertTrue(changed)
+        self.assertIn("would generate", shown)
+        self.assertIn(f"source {self.sha}", shown)
+        self.assertEqual(self.page.read_text(encoding="utf-8"), "18 November render\n")
+        self.assertFalse(self.source.exists())
+
+    def test_no_generator_on_the_host_names_the_503(self) -> None:
+        deploy.ROADMAP_CANDIDATES = ((), (), ())
+        changed, shown = self.capture(False)
+        self.assertFalse(changed)
+        self.assertIn(f"skip         {self.page}", shown)
+        self.assertIn("503", shown)
+
+
+class ReleaseRecordTests(unittest.TestCase):
+    """ODL-980 — the deployed tree's short sha is recorded with the release."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name)
+        self.saved = (deploy.RELEASES, deploy.HQ_CHECKOUT)
+        deploy.RELEASES = self.base / "releases"
+
+    def tearDown(self) -> None:
+        (deploy.RELEASES, deploy.HQ_CHECKOUT) = self.saved
+        self.tmp.cleanup()
+
+    def test_short_sha_reads_a_checkout_and_refuses_a_plain_directory(self) -> None:
+        checkout = self.base / "checkout"
+        sha = git_fixture(checkout)
+        self.assertEqual(deploy.short_sha(checkout), sha)
+        plain = self.base / "plain"
+        plain.mkdir()
+        self.assertIsNone(deploy.short_sha(plain))
+
+    def test_the_release_record_carries_the_deployed_short_sha(self) -> None:
+        source = self.base / "checkout"
+        (source / "seed").mkdir(parents=True)
+        (source / "seed" / "seed.py").write_text("print('seed')\n", encoding="utf-8")
+        sha = git_fixture(source, "app.py")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            digest, changed = deploy.ensure_release(False, source)
+        self.assertTrue(changed, out.getvalue())
+        record = (deploy.RELEASES / digest / "RELEASE").read_text(encoding="utf-8")
+        self.assertIn(f"sha={sha}\n", record)
+        self.assertIn(f"id={digest}\n", record)
+
+    def test_a_tree_that_is_not_a_checkout_records_unknown(self) -> None:
+        source = self.base / "plain"
+        (source / "seed").mkdir(parents=True)
+        (source / "app.py").write_text("print('app')\n", encoding="utf-8")
+        (source / "seed" / "seed.py").write_text("print('seed')\n", encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            digest, changed = deploy.ensure_release(False, source)
+        self.assertTrue(changed, out.getvalue())
+        record = (deploy.RELEASES / digest / "RELEASE").read_text(encoding="utf-8")
+        self.assertIn("sha=unknown\n", record)
 
 
 if __name__ == "__main__":
