@@ -3072,7 +3072,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
-            length = 0
+            self.close_connection = True
+            return False
         chunked = "chunked" in (self.headers.get("Transfer-Encoding") or "").lower()
         if chunked or length < 0 or length > limit:
             self.close_connection = True
@@ -3102,10 +3103,12 @@ class Handler(BaseHTTPRequestHandler):
             # body we do not understand closes the connection instead.
             try:
                 length = int(self.headers.get("Content-Length", "0"))
+                malformed = False
             except ValueError:
                 length = 0
+                malformed = True
             chunked = "chunked" in (self.headers.get("Transfer-Encoding") or "").lower()
-            if chunked or length < 0 or length > MAX_BODY:
+            if malformed or chunked or length < 0 or length > MAX_BODY:
                 self.close_connection = True
                 return self._send(302, "", location="/", headers={"Connection": "close"})
             if length:
@@ -3114,19 +3117,21 @@ class Handler(BaseHTTPRequestHandler):
 
         try:
             length = int(self.headers.get("Content-Length", "0"))
+            malformed = False
         except ValueError:
             length = 0
+            malformed = True
         # The retry and resend actions are forms with no fields: an empty body
         # is the request, not a malformed one (the page's button is the POST).
         # A mint is the same: its only field is optional, so no body at all is
         # the fourteen-day default (ODL-966).
         empty_ok = path in ("/account/retry", "/account/resend", "/admin/codes")
-        if length < 0 or length > MAX_BODY or (length == 0 and not empty_ok):
+        if malformed or length < 0 or length > MAX_BODY or (length == 0 and not empty_ok):
             # A body too large to read is left in the socket, so the 413 closes
             # the connection instead of letting it become the next request line
             # (ODL-980; the same rule the 405 branch applies).
             close = None
-            if length < 0 or length > MAX_BODY:
+            if malformed or length < 0 or length > MAX_BODY:
                 self.close_connection = True
                 close = {"Connection": "close"}
             if path == "/claim":

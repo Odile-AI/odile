@@ -372,6 +372,26 @@ class Flow(unittest.TestCase):
         self.assertEqual(res.status, 405)
         self.assertEqual(res.getheader("Connection"), "close")
 
+    def test_a_malformed_length_closes_instead_of_leaving_bytes(self):
+        """A Content-Length the parser cannot read is a body we cannot drain,
+        so the refusal closes the connection instead of letting the bytes become
+        the next request line on a kept-alive connection (ODL-980 follow-up)."""
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as sock:
+            sock.sendall(
+                b"POST /heartbeat HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                b"Content-Type: application/json\r\nContent-Length: nope\r\n"
+                b"Connection: keep-alive\r\n\r\n{\"slug\": \"odl-probe1\"}")
+            sock.shutdown(socket.SHUT_WR)
+            chunks = []
+            while True:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+        text = b"".join(chunks).decode("latin-1")
+        self.assertTrue(text.startswith("HTTP/1.1 405"), text[:80])
+        self.assertIn("Connection: close", text)
+
     # -- the proof page ----------------------------------------------------
 
     def test_verify_page_shows_the_report_and_the_three_gaps(self):
