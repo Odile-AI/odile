@@ -1553,6 +1553,64 @@ class ReleaseRecordTests(unittest.TestCase):
         record = (deploy.RELEASES / digest / "RELEASE").read_text(encoding="utf-8")
         self.assertIn("sha=unknown\n", record)
 
+    def test_a_converged_release_refreshes_a_record_that_lacks_the_sha(self) -> None:
+        # Measured 2026-12-01T11:45Z: the bench's `current` pointed at a release
+        # whose bytes came from a *worktree* by a deployer cut before this card,
+        # so its record had no `sha=` line. The HQ checkout then carried the same
+        # bytes (main had merged that work), the deployer printed `same` and the
+        # footer named a revision the record did not — the invariant this card
+        # adds, broken by convergence. A converged release must converge its
+        # record too, or the only cure is deleting a release by hand.
+        source = self.base / "checkout"
+        (source / "seed").mkdir(parents=True)
+        (source / "seed" / "seed.py").write_text("print('seed')\n", encoding="utf-8")
+        sha = git_fixture(source, "app.py")
+        with contextlib.redirect_stdout(io.StringIO()):
+            digest, _ = deploy.ensure_release(False, source)
+        record_path = deploy.RELEASES / digest / "RELEASE"
+        record_path.write_text(
+            "source=/elsewhere/.worktrees/other\nid=%s\nfiles=2\nbytes=24\n"
+            "deployed_at=2026-12-01T11:15:14Z\n" % digest, encoding="utf-8")
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            digest2, changed = deploy.ensure_release(False, source)
+        self.assertTrue(changed, out.getvalue())
+        self.assertEqual(digest2, digest)
+        record = record_path.read_text(encoding="utf-8")
+        self.assertIn(f"source={source}\n", record)
+        self.assertIn(f"sha={sha}\n", record)
+        # The bytes were first copied at 11:15:14Z; a record refresh must not
+        # claim they were copied now.
+        self.assertIn("deployed_at=2026-12-01T11:15:14Z\n", record)
+        self.assertIn(f"refresh      {record_path}", out.getvalue())
+
+        # And a second apply is the convergence, not another rewrite.
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            digest3, changed = deploy.ensure_release(False, source)
+        self.assertFalse(changed, out.getvalue())
+        self.assertEqual(digest3, digest)
+        self.assertIn("same", out.getvalue())
+        self.assertEqual(record_path.read_text(encoding="utf-8"), record)
+
+    def test_the_dry_run_names_a_record_refresh_and_writes_nothing(self) -> None:
+        source = self.base / "checkout"
+        (source / "seed").mkdir(parents=True)
+        (source / "seed" / "seed.py").write_text("print('seed')\n", encoding="utf-8")
+        git_fixture(source, "app.py")
+        with contextlib.redirect_stdout(io.StringIO()):
+            digest, _ = deploy.ensure_release(False, source)
+        record_path = deploy.RELEASES / digest / "RELEASE"
+        before = f"source=/elsewhere\nid={digest}\nfiles=2\nbytes=24\n"
+        record_path.write_text(before, encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            _, changed = deploy.ensure_release(True, source)
+        self.assertTrue(changed)
+        self.assertIn("would refresh", out.getvalue())
+        self.assertEqual(record_path.read_text(encoding="utf-8"), before)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -688,13 +688,47 @@ def release_digest(source: Path) -> tuple[str, int, int]:
     return digest, len(paths), total
 
 
+def release_record(source: Path, digest: str, count: int, size: int) -> str:
+    """The `RELEASE` facts, without the timestamp. ODL-980.
+
+    Separate from the write so a converged release can compare its record to
+    what this deploy would write without treating `deployed_at` as a change:
+    those bytes were copied when they were copied, and a record refresh must not
+    claim a later time.
+    """
+    return (f"source={source}\nsha={short_sha(source) or 'unknown'}\nid={digest}\n"
+            f"files={count}\nbytes={size}\n")
+
+
 def ensure_release(dry: bool, source: Path) -> tuple[str, bool]:
     digest, count, size = release_digest(source)
     target = RELEASES / digest
     label = f"{target} ({count} file(s), {size} byte(s) from {source})"
     if target.is_dir():
-        print(f"same         {label}")
-        return digest, False
+        # ODL-980. A release directory can predate this card: a worktree deploy
+        # by a deployer cut before it copied the same bytes and wrote a record
+        # with no `sha=` line. Returning early on the directory alone left that
+        # record naming a tree the footer could never match (measured
+        # 2026-12-01T11:45Z on `870c0ce74ee1`), and the only cure was deleting a
+        # release by hand. Compare the facts and refresh them.
+        record = target / "RELEASE"
+        try:
+            current = record.read_text(encoding="utf-8")
+        except OSError:
+            current = ""
+        facts = release_record(source, digest, count, size)
+        if current.startswith(facts):
+            print(f"same         {label} (record sha={short_sha(source) or 'unknown'})")
+            return digest, False
+        match = re.search(r"^deployed_at=(.+)$", current, re.MULTILINE)
+        stamp = match.group(1).strip() if match else datetime.now(
+            timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        print(f"{'would refresh' if dry else 'refresh':<12} {record} "
+              f"(source={source}, sha={short_sha(source) or 'unknown'})")
+        if dry:
+            return digest, True
+        write_atomic(record, (facts + f"deployed_at={stamp}\n").encode("utf-8"), 0o644)
+        return digest, True
     print(f"{'would copy' if dry else 'copy':<12} {label}")
     if dry:
         return digest, True
@@ -709,8 +743,7 @@ def ensure_release(dry: bool, source: Path) -> tuple[str, bool]:
         shutil.copyfile(src, dest)
         os.chmod(dest, 0o755 if src.stat().st_mode & 0o111 else 0o644)
     (staging / "RELEASE").write_text(
-        f"source={source}\nsha={short_sha(source) or 'unknown'}\nid={digest}\n"
-        f"files={count}\nbytes={size}\n"
+        release_record(source, digest, count, size) +
         f"deployed_at={datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}\n",
         encoding="utf-8")
     os.chmod(staging / "RELEASE", 0o644)
