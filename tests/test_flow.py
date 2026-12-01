@@ -340,6 +340,101 @@ class Flow(unittest.TestCase):
         conn.close()
         self.assertEqual(res.status, 413)
         self.assertIn("too large", text)
+        # The refused body is still in the socket, so the answer closes the
+        # connection instead of letting it become the next request line.
+        self.assertEqual(res.getheader("Connection"), "close")
+
+    def test_a_refused_post_drains_its_body_before_the_next_request(self):
+        """405 must consume the body, or the next request on that connection
+        parses it as its request line. Measured live on 2026-12-01: a guest's
+        heartbeat body made an unrelated GET /roadmap answer 400 (ODL-980)."""
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        body = b'{"at": 1796115998, "facts": {"versions": {}}, "slug": "odl-probe1"}'
+        conn.request("POST", "/heartbeat", body=body,
+                     headers={"Content-Type": "application/json"})
+        res = conn.getresponse()
+        res.read()
+        self.assertEqual(res.status, 405)
+        conn.request("GET", "/")
+        res = conn.getresponse()
+        text = res.read().decode("utf-8")
+        conn.close()
+        self.assertEqual(res.status, 200, text)
+        self.assertIn('<form id="join"', text)
+
+    def test_a_refused_post_too_large_to_drain_closes_the_connection(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("POST", "/heartbeat", body=b"x" * 9000,
+                     headers={"Content-Type": "application/json"})
+        res = conn.getresponse()
+        res.read()
+        conn.close()
+        self.assertEqual(res.status, 405)
+        self.assertEqual(res.getheader("Connection"), "close")
+
+    def test_a_malformed_length_closes_instead_of_leaving_bytes(self):
+        """A Content-Length the parser cannot read is a body we cannot drain,
+        so the refusal closes the connection instead of letting the bytes become
+        the next request line on a kept-alive connection (ODL-980 follow-up)."""
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as sock:
+            sock.sendall(
+                b"POST /heartbeat HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                b"Content-Type: application/json\r\nContent-Length: nope\r\n"
+                b"Connection: keep-alive\r\n\r\n{\"slug\": \"odl-probe1\"}")
+            sock.shutdown(socket.SHUT_WR)
+            chunks = []
+            while True:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+        text = b"".join(chunks).decode("latin-1")
+        self.assertTrue(text.startswith("HTTP/1.1 405"), text[:80])
+        self.assertIn("Connection: close", text)
+
+    def _chunked_exchange(self, path, body, content_type):
+        """One raw HTTP/1.1 chunked POST, then EOF; return the wire text.
+
+        Chunked means no Content-Length, so a handler that answers without
+        consuming the chunks leaves them in the socket. The caller asserts on
+        what came back: how many responses, and whether the socket was closed.
+        """
+        chunk = b"%x\r\n" % len(body) + body + b"\r\n0\r\n\r\n"
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as sock:
+            sock.sendall(
+                ("POST %s HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                 "Content-Type: %s\r\nTransfer-Encoding: chunked\r\n"
+                 "Connection: keep-alive\r\n\r\n" % (path, content_type)).encode()
+                + chunk)
+            sock.shutdown(socket.SHUT_WR)
+            chunks = []
+            while True:
+                received = sock.recv(4096)
+                if not received:
+                    break
+                chunks.append(received)
+        return b"".join(chunks).decode("latin-1")
+
+    def test_a_chunked_form_refusal_closes_instead_of_leaving_bytes(self):
+        """A chunked body has no Content-Length to read by, so the 413 must
+        close the connection; on a kept-alive one the leftover chunk became a
+        second, unsolicited 400 and swallowed the next request (ODL-980
+        follow-up, review round 1)."""
+        text = self._chunked_exchange(
+            "/waitlist", b"email=chunked@example.com",
+            "application/x-www-form-urlencoded")
+        self.assertTrue(text.startswith("HTTP/1.1 413"), text[:80])
+        self.assertIn("Connection: close", text)
+        self.assertEqual(text.count("HTTP/1.1 "), 1, text)
+        self.assertNotIn("Bad HTTP/0.9", text)
+
+    def test_a_chunked_recovery_push_closes_instead_of_leaving_bytes(self):
+        text = self._chunked_exchange(
+            "/tenant/recovery", b'{"slug": "odl-probe1"}', "application/json")
+        self.assertTrue(text.startswith("HTTP/1.1 400"), text[:80])
+        self.assertIn("Connection: close", text)
+        self.assertEqual(text.count("HTTP/1.1 "), 1, text)
+        self.assertNotIn("Bad HTTP/0.9", text)
 
     # -- the proof page ----------------------------------------------------
 

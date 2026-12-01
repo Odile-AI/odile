@@ -1,0 +1,33 @@
+[Unit]
+Description=Odile test bench heartbeat receiver (signed beats from bench guests)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=odile
+Group=odile
+# The receiver is the same program production runs (scripts/heartbeat.py),
+# from this release's `current`, so the bench verifies and stores exactly what
+# production does. Its database is the bench's own: /var/lib/odile-test/ never
+# holds a production row, and a bench beat never lands in production's store.
+WorkingDirectory={{ROOT}}/current
+StateDirectory={{STATE_NAME}}
+StateDirectoryMode=0700
+EnvironmentFile={{ETC}}/bench.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 {{ROOT}}/current/scripts/heartbeat.py serve --db {{STATE}}/waitlist.db --host 127.0.0.1 --port {{HEARTBEAT_PORT}}
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

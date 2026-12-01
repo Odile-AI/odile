@@ -3058,6 +3058,30 @@ class Handler(BaseHTTPRequestHandler):
                 return forwarded.split(",")[0].strip()
         return ip
 
+    def _drain_body(self, limit=MAX_BODY):
+        """Consume the request body before refusing it; False means close.
+
+        A POST answered without reading its body leaves those bytes in the
+        socket. On a kept-alive connection (this handler speaks HTTP/1.1) the
+        next request then parses the leftover as its request line: measured
+        live, a guest's heartbeat body that answered 405 here made an unrelated
+        GET /roadmap answer 400 (ODL-980). Read what we understand; close on
+        anything we do not (chunked, oversized, negative or malformed length),
+        so a refused body never becomes the next request.
+        """
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.close_connection = True
+            return False
+        chunked = "chunked" in (self.headers.get("Transfer-Encoding") or "").lower()
+        if chunked or length < 0 or length > limit:
+            self.close_connection = True
+            return False
+        if length:
+            self.rfile.read(length)
+        return True
+
     def do_POST(self):
         path = urlparse(self.path).path
         if path == "/tenant/recovery":
@@ -3068,7 +3092,9 @@ class Handler(BaseHTTPRequestHandler):
         if path not in ("/waitlist", "/claim", "/register", "/confirm", "/signin",
                         "/login", "/account/retry", "/account/resend",
                         "/account/password", "/account/email", "/forgot") + tuple(ADMIN_POST_ROUTES):
-            return self._send(405, "method not allowed\n", "text/plain; charset=utf-8")
+            self._drain_body()
+            return self._send(405, "method not allowed\n", "text/plain; charset=utf-8",
+                              headers={"Connection": "close"} if self.close_connection else None)
         if path == "/register" and not register_open():
             # Closed before the form is parsed: no row, no tenant, no mail.
             # The body is still drained, or the unread bytes become the next
@@ -3077,10 +3103,12 @@ class Handler(BaseHTTPRequestHandler):
             # body we do not understand closes the connection instead.
             try:
                 length = int(self.headers.get("Content-Length", "0"))
+                malformed = False
             except ValueError:
                 length = 0
+                malformed = True
             chunked = "chunked" in (self.headers.get("Transfer-Encoding") or "").lower()
-            if chunked or length < 0 or length > MAX_BODY:
+            if malformed or chunked or length < 0 or length > MAX_BODY:
                 self.close_connection = True
                 return self._send(302, "", location="/", headers={"Connection": "close"})
             if length:
@@ -3089,35 +3117,47 @@ class Handler(BaseHTTPRequestHandler):
 
         try:
             length = int(self.headers.get("Content-Length", "0"))
+            malformed = False
         except ValueError:
             length = 0
+            malformed = True
         # The retry and resend actions are forms with no fields: an empty body
         # is the request, not a malformed one (the page's button is the POST).
         # A mint is the same: its only field is optional, so no body at all is
         # the fourteen-day default (ODL-966).
         empty_ok = path in ("/account/retry", "/account/resend", "/admin/codes")
-        if length < 0 or length > MAX_BODY or (length == 0 and not empty_ok):
+        chunked = "chunked" in (self.headers.get("Transfer-Encoding") or "").lower()
+        if malformed or chunked or length < 0 or length > MAX_BODY or (length == 0 and not empty_ok):
+            # A body too large to read, a chunked one with no length to read
+            # by, or a length we cannot parse stays in the socket, so the
+            # refusal closes the connection instead of letting it become the
+            # next request line (ODL-980 follow-up; the same rule the 405
+            # branch applies).
+            close = None
+            if malformed or chunked or length < 0 or length > MAX_BODY:
+                self.close_connection = True
+                close = {"Connection": "close"}
             if path == "/claim":
                 return self._send(413, "That request was too large.\n",
-                                  "text/plain; charset=utf-8")
+                                  "text/plain; charset=utf-8", headers=close)
             if path == "/register":
                 return self._send(413, render_register(
-                    error="That request was too large."))
+                    error="That request was too large."), headers=close)
             if path == "/confirm":
                 return self._send(413, render_register(
-                    state="confirm", error="That request was too large."))
+                    state="confirm", error="That request was too large."), headers=close)
             if path == "/forgot":
                 return self._send(413, render_forgot(
-                    error="That request was too large."))
+                    error="That request was too large."), headers=close)
             if path == "/account/email":
                 return self._send(413, render_account(
                     title="Change your email \u2014 Odile",
                     body="<h1>Change your email.</h1>"
-                         '<p class="lede">That request was too large.</p>'))
+                         '<p class="lede">That request was too large.</p>'), headers=close)
             return self._send(413, render_account(
                 title="Sign in \u2014 Odile", body=signin_body(
                     action=path if path in ("/login", "/signin") else "/signin",
-                    error="That request was too large.")))
+                    error="That request was too large.")), headers=close)
 
         raw = self.rfile.read(length).decode("utf-8", "replace")
         fields = parse_qs(raw, keep_blank_values=True)
@@ -3335,10 +3375,10 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- the machine's recovery push (ODL-578) ----------------------------
 
-    def _json(self, code: int, payload: dict) -> None:
+    def _json(self, code: int, payload: dict, headers=None) -> None:
         """A JSON answer with the same headers as every other route."""
         return self._send(code, json.dumps(payload, sort_keys=True) + "\n",
-                          "application/json", cache="no-store")
+                          "application/json", cache="no-store", headers=headers)
 
     def _tenant_recovery(self):
         """The machine pushes its recovery-code hash; HQ verifies and stores it.
@@ -3357,11 +3397,22 @@ class Handler(BaseHTTPRequestHandler):
         """
         try:
             length = int(self.headers.get("Content-Length", "0"))
+            malformed = False
         except ValueError:
             length = 0
-        if length <= 0 or length > MAX_BODY:
+            malformed = True
+        chunked = "chunked" in (self.headers.get("Transfer-Encoding") or "").lower()
+        if malformed or chunked or length <= 0 or length > MAX_BODY:
+            # There is no length to read by, so a chunked or malformed body
+            # stays in the socket: this refusal closes the connection rather
+            # than let it become the next request line (ODL-980 follow-up).
+            headers = None
+            if malformed or chunked or length < 0 or length > MAX_BODY:
+                self.close_connection = True
+                headers = {"Connection": "close"}
             return self._json(400, {"ok": False,
-                                    "error": "a JSON body is required"})
+                                    "error": "a JSON body is required"},
+                              headers=headers)
         body = self.rfile.read(length)
         try:
             payload = json.loads(body.decode("utf-8"))

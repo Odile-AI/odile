@@ -27,6 +27,23 @@ test.odile.fyi {
 		reverse_proxy 127.0.0.1:8083
 	}
 
+	# The signed heartbeat receiver (ODL-980 follow-up). Production routes the
+	# same two paths to its own receiver on 8099 (deploy/seed/odile-seed.caddy);
+	# the bench keeps a receiver of its own on 8098 pointed at the bench's
+	# database, so a test guest's beat is a row here and never in production's.
+	# Without these two handlers the POST falls to app.py, whose 405 left the
+	# body on the pooled upstream connection and made the next GET answer 400.
+	@odile_heartbeat path /heartbeat
+	handle @odile_heartbeat {
+		reverse_proxy 127.0.0.1:8098
+	}
+
+	@odile_heartbeat_health path /heartbeat/health
+	handle @odile_heartbeat_health {
+		rewrite * /health
+		reverse_proxy 127.0.0.1:8098
+	}
+
 	# Everything else is the account site: the same app.py as production,
 	# pointed at /var/lib/odile-test/waitlist.db by bench.env.
 	handle {
