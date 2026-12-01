@@ -166,8 +166,15 @@ SHA-256  <the 64-hex digest>
    `tenant_state.release` and no `/verify` release row is written. The deploy
    (`scripts/deploy.sh` from a checkout whose HEAD contains `main`;
    `docs/runbooks/deploy.md` §2) is what installs the accepting
-   `odilectl/bootrecord.py` and restarts `odile-seed.service`, which parses the
-   record. Then those two lines go straight into **Manage → Disk image**, and
+   `odilectl/bootrecord.py`, but it restarts `odile-seed.service` only when
+   `seed/seed.py` or its unit changed (`docs/runbooks/deploy.md` §3.2 item 3).
+   A bootrecord-only change is neither input, so the seed step prints
+   `same odile-seed active` and the running process keeps the old parser it
+   imported (`seed/seed.py` loads `odilectl.bootrecord` on first use). Run
+   `systemctl restart odile-seed.service` after the deploy and confirm
+   `systemctl show -p InvocationID --value odile-seed.service` changed —
+   without that restart the deploy has changed nothing the endpoint can see.
+   Then those two lines go straight into **Manage → Disk image**, and
    the machine is recycled (`docs/runbooks/recycle.md`) — **before any prune**.
    The retention rule keeps what the panel names, so an image published and not
    yet pasted into the panel is exactly what the next `--retention` deletes.
@@ -308,6 +315,11 @@ set.
       floor keeps one copy from failing — it does not keep the volume out of
       the sweeper's bands; §3.)
 - [ ] `--publish-disk` (one image) and `tools/publish_uki.py` (one UKI).
+- [ ] Deploy HQ from `main` (`scripts/deploy.sh`) and run
+      `systemctl restart odile-seed.service` **before** the paste: the deploy
+      installs the accepting `odilectl/bootrecord.py` but restarts the service
+      only when `seed/` changed, and a running seed otherwise keeps the old
+      parser it already imported (§3 step 7).
 - [ ] Paste the printed URL + SHA-256 into **Manage → Disk image** — and the
       UKI's into **Manage → Boot image** (`tools/publish_uki.py` prints it
       there) — and recycle (`docs/runbooks/recycle.md`), **before the prune**.
