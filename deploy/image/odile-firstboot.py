@@ -645,11 +645,17 @@ def release_document(path: str, *, signing_key: str = SIGNING_KEY) -> dict | Non
         with open(path, "rb") as handle:
             body = handle.read(MAX_RELEASE_BYTES)
         with open(path + ".sig", "rb") as handle:
-            encoded = handle.read().strip()
+            encoded = handle.read()
     except OSError:
         return None
+    # The `.sig` files are base64 *wrapped* (a 64-byte Ed25519 signature is 88
+    # characters, written at 76 columns), so every run of whitespace goes, not
+    # just the ends. Measured 2026-12-01 on the first boot of the rebuilt pair:
+    # `validate=True` over the stripped-but-still-wrapped text raised, the
+    # document was "not there", and the record quietly kept the line's claim —
+    # the exact drift this card exists to end.
     try:
-        signature = base64.b64decode(encoded, validate=True)
+        signature = base64.b64decode(b"".join(encoded.split()), validate=True)
     except ValueError:
         return None
     if len(signature) != 64:

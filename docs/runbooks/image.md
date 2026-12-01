@@ -2478,6 +2478,17 @@ An image built before this document exists has no `/usr/local/lib/odile-image/re
 the record keeps the old behaviour (`release` is the line's, `release_source` is
 `measured line`), so an older disk still boots and still posts.
 
+The document's detached signature is base64 **wrapped** at 76 columns, so a
+64-byte Ed25519 signature arrives as two lines. The reader joins the whitespace
+before decoding; measured 2026-12-01 on the first boot of the pair this section
+was written for, `base64.b64decode(…, validate=True)` over the `strip()`-ed text
+raised on the interior newline, the document was "not there", and the record
+posted `release_source: measured line` with the line's claim — the drift this
+section ends, one layer down. **`release_source` is the tell:** on an image
+built after this change, `measured line` means the document was not believed
+(missing, unsigned, or naming other bytes), and the `odile-firstboot:` line
+prints `release mismatch:` only when the two ids differ.
+
 ### 14.2 What it changes in practice
 
 - The published pair must be rebuilt after any release cut the bench serves; a

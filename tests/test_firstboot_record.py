@@ -48,7 +48,7 @@ def load_firstboot_module():
 def measured_line(seed_url: str = "") -> str:
     line = (
         "root=/dev/mapper/root_crypt ro console=tty0 bb.release=2026.11.2"
-        " bb.host=odl-test bb.iid=168020b4"
+        " bb.host=odl-test bb.iid=0badc0de"
         " odile.token=" + TOKEN
     )
     return line + (" odile.seed_url=" + seed_url if seed_url else "")
@@ -130,7 +130,7 @@ class ReleaseSourceTests(unittest.TestCase):
         encoded = base64.b64encode(KEY_TEXT.encode()).decode()
         self.cmdline = (
             "root=/dev/mapper/root_crypt ro console=tty0 bb.host=odl-test"
-            " bb.iid=168020b4 bb.key=" + encoded
+            " bb.iid=0badc0de bb.key=" + encoded
         )
 
     def facts(self, *, boot_report: bool = True):
@@ -210,7 +210,7 @@ class InstalledReleaseTests(unittest.TestCase):
         encoded = base64.b64encode(KEY_TEXT.encode()).decode()
         self.cmdline = (
             "root=/dev/mapper/root_crypt ro console=tty0 bb.host=odl-test"
-            " bb.iid=168020b4 bb.release=2026.11.28-1 bb.key=" + encoded
+            " bb.iid=0badc0de bb.release=2026.11.28-1 bb.key=" + encoded
         )
         self.write_document("2026.11.28-3", self.installer_sha)
 
@@ -240,8 +240,12 @@ class InstalledReleaseTests(unittest.TestCase):
         signed = subprocess.run(
             ["openssl", "dgst", "-sign", str(private or self.key_private), "-out", "-"],
             input=body, capture_output=True, check=True).stdout
-        Path(str(path) + ".sig").write_text(
-            base64.b64encode(signed).decode() + "\n", encoding="utf-8")
+        # The `.sig` on disk is base64 wrapped at 76 columns (a 64-byte Ed25519
+        # signature is 88 characters, so it is two lines), which is the shape
+        # that broke `validate=True` on the first boot of the rebuilt pair.
+        encoded = base64.b64encode(signed).decode()
+        wrapped = "\n".join(encoded[i:i + 76] for i in range(0, len(encoded), 76))
+        Path(str(path) + ".sig").write_text(wrapped + "\n", encoding="utf-8")
         return path
 
     def facts(self):
@@ -266,6 +270,28 @@ class InstalledReleaseTests(unittest.TestCase):
         self.assertIn("release mismatch", note)
         self.assertIn("2026.11.28-1", note)
         self.assertIn("2026.11.28-3", note)
+
+    def test_the_repositorys_own_release_document_is_believed(self) -> None:
+        """The real artefact, in its real on-disk shape.
+
+        `release/release.json.sig` is base64 wrapped at 76 columns, so the
+        signature spans two lines. The first boot of this card's rebuilt pair
+        read it with `base64.b64decode(..., validate=True)` over the
+        strip()-ed text, raised on the interior newline, and recorded the
+        measured line's claim instead — this test fails on that code and passes
+        on the one that joins the whitespace first.
+        """
+        repo = Path(__file__).resolve().parent.parent
+        sig = (repo / "release" / "release.json.sig").read_text(encoding="utf-8")
+        self.assertGreater(sig.count("\n"), 0, "the shipped .sig is not wrapped any more")
+        expected = json.loads((repo / "release" / "release.json").read_bytes())
+        document = self.firstboot.release_document(
+            str(repo / "release" / "release.json"),
+            signing_key=str(repo / "installer" / "odile-signing-key.pub"))
+        self.assertIsNotNone(document)
+        self.assertEqual(document["release"], expected["release"])
+        self.assertEqual(document["artifacts"]["installer"]["sha256"],
+                         expected["artifacts"]["installer"]["sha256"])
 
     def test_the_line_is_kept_when_the_document_names_other_bytes(self) -> None:
         self.write_document("2026.11.29-9", "f" * 64)
