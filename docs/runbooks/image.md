@@ -2498,6 +2498,14 @@ prints `release mismatch:` only when the two ids differ.
   `bb.release=` is `release/release.json`'s `release` (the build prints it as
   `release      <id> (the measured line's bb.release, from release/release.json)`),
   and `docs/runbooks/image.md` §9.2's line carries that id.
+- **Deploy HQ from `main` before the pair is pinned.** The field set above is
+  the receiving HQ's. A machine built from the pair posts `release`,
+  `reported_release`, `installer_sha256` and `release_source`; an
+  `odilectl/bootrecord.py` that predates them refuses the record as carrying
+  unknown field(s), the boot prints `(hq refused (400, bad_record))`, and none
+  of the release facts is written. `docs/runbooks/release.md` §3 step 7 runs
+  `scripts/deploy.sh` from a checkout whose HEAD contains `main` first, then
+  pastes the pair.
 - `docs/runbooks/release.md` §3 publishes the pair; the boot record's
   `installer_sha256` must equal the served `release/release.json`'s
   `artifacts.installer.sha256`.

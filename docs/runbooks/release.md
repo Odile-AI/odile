@@ -158,14 +158,23 @@ URL      https://odile.fyi/releases/disks/<digest[:16]>.raw
 SHA-256  <the 64-hex digest>
 ```
 
-7. Those two lines go straight into **Manage → Disk image**, and the machine
-   is recycled (`docs/runbooks/recycle.md`) — **before any prune**. The
-   retention rule keeps what the panel names, so an image published and not yet
-   pasted into the panel is exactly what the next `--retention` deletes. This is
-   the verb's own `next:` line, made a step; §6 repeats it in order. The UKI is
-   the same step one field over: `tools/publish_uki.py` prints its URL and
-   SHA-256 for **Manage → Boot image**, and an unpinned new `.efi` is pruned
-   exactly as an unpinned `.raw` is.
+7. **Deploy HQ from `main` before the pair is pinned.** The pair's release
+   facts are only recorded by an HQ at the same cut: the first boot posts
+   `release`, `reported_release`, `installer_sha256` and `release_source`, and
+   an HQ whose `odilectl/bootrecord.py` predates those keys refuses the whole
+   record (`400 bad_record`) — so no `tenants.release`, no
+   `tenant_state.release` and no `/verify` release row is written. The deploy
+   (`scripts/deploy.sh` from a checkout whose HEAD contains `main`;
+   `docs/runbooks/deploy.md` §2) is what installs the accepting
+   `odilectl/bootrecord.py` and restarts `odile-seed.service`, which parses the
+   record. Then those two lines go straight into **Manage → Disk image**, and
+   the machine is recycled (`docs/runbooks/recycle.md`) — **before any prune**.
+   The retention rule keeps what the panel names, so an image published and not
+   yet pasted into the panel is exactly what the next `--retention` deletes.
+   This is the verb's own `next:` line, made a step; §6 repeats it in order.
+   The UKI is the same step one field over: `tools/publish_uki.py` prints its
+   URL and SHA-256 for **Manage → Boot image**, and an unpinned new `.efi` is
+   pruned exactly as an unpinned `.raw` is.
 
 Publishing the same bytes twice is `same` and rewrites only the sidecar, so the
 command is safe to rerun. The UKI is published by `tools/publish_uki.py`, which
