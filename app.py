@@ -1600,6 +1600,23 @@ def render_account(*, title: str, body: str) -> str:
     return ACCOUNT_FORM.replace("{{TITLE}}", html.escape(title)).replace("{{BODY}}", body)
 
 
+def render_deleted() -> str:
+    """The answer once the account is gone (ODL-982).
+
+    The session cookie is cleared in the same response, so a second press of
+    the form has no session and redirects harmlessly to /login. The sentence is
+    the deck's row (docs/CLAIMS.md v3.11g), not new copy.
+    """
+    return render_account(
+        title="Your account is deleted \u2014 Odile",
+        body='<h1>Your account is deleted.</h1>'
+             '<p class="lede">The machine is back in the recycle pool and its '
+             'address is gone.</p>'
+             '<p class="note">%s</p>'
+             '<p class="note"><a href="/register">Register again</a></p>'
+             % html.escape(BACKUP_RETENTION_SENTENCE))
+
+
 def signin_body(*, email: str = "", error: str = "",
                 action: str = "/signin") -> str:
     slot = err_slot(error, "signin-err") if error else ""
@@ -1654,6 +1671,10 @@ ACCOUNT_PASSWORD_FIELDS = ("current", "password", "password2")
 # the password form's so an error lands under the input it names in the right
 # form: the two forms sit on one page and both ask for a current password.
 ACCOUNT_EMAIL_FIELDS = ("new_email", "current_password")
+# The delete form's own fields (ODL-982): the account's address typed exactly
+# and the password again. Their names are their own, for the same reason the
+# change form's are: two forms on one page, one error slot each.
+ACCOUNT_DELETE_FIELDS = ("delete_email", "delete_password")
 
 
 def account_state(row: sqlite3.Row, *, repointed: bool = False) -> str:
@@ -1727,16 +1748,21 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
         '<p class="note"><a href="https://%s%s">Reset the sign-in on your machine</a></p>'
         % (html.escape(host, quote=True), MACHINE_RESET_PATH),
     }
-    owner = field if field in ACCOUNT_PASSWORD_FIELDS + ACCOUNT_EMAIL_FIELDS else ""
+    owner = field if field in (ACCOUNT_PASSWORD_FIELDS + ACCOUNT_EMAIL_FIELDS
+                               + ACCOUNT_DELETE_FIELDS) else ""
     page_level = bool(error) and not owner
     values["ACCOUNT_ERROR"] = (
         err_slot(error, "account-password-err")
-        if page_level and form != "email" else "")
+        if page_level and form == "password" else "")
     values["EMAIL_CHANGE_FORM_ERROR"] = (
         err_slot(error, "account-email-err")
         if page_level and form == "email" else "")
+    values["ACCOUNT_DELETE_ERROR"] = (
+        err_slot(error, "account-delete-err")
+        if page_level and form == "delete" else "")
+    values["BACKUP_RETENTION"] = html.escape(BACKUP_RETENTION_SENTENCE)
     values["EMAIL_CHANGE_NOTICE"] = notice
-    for name in ACCOUNT_PASSWORD_FIELDS + ACCOUNT_EMAIL_FIELDS:
+    for name in ACCOUNT_PASSWORD_FIELDS + ACCOUNT_EMAIL_FIELDS + ACCOUNT_DELETE_FIELDS:
         hit = bool(error) and field == name
         slot_id = "%s-err" % name
         values["%s_INVALID" % name.upper()] = (
@@ -1888,24 +1914,30 @@ ADMIN_ERRORS = {
     "same": "That is already the account's address.",
     "taken": "That address already has an account.",
     "shape": "That doesn't look like an email address.",
-    "choice": "Choose what happens to the backup.",
 }
 
-# The delete action (ODL-964). The console runs the same `odilectl destroy` a
-# human runs, as root, because the provider, Cloudflare and NEAR AI credentials
-# are 0600 root under /root/.odile and odile.service is uid odile. The sudoers
-# rule is one program and one verb (deploy/console/odile-delete.sudoers). The
-# page's own slot names, and the two choices, are here so the render and the
-# handler cannot drift from the template.
+# The delete action (ODL-964, re-cut by ODL-982). The console and the account
+# page run the same `odilectl destroy` a human runs, as root, because the
+# provider, Cloudflare and NEAR AI credentials are 0600 root under /root/.odile
+# and odile.service is uid odile. The sudoers rule is one program and one verb
+# (deploy/console/odile-delete.sudoers). The backup is always kept 30 days and
+# the daily timer deletes it; the machine is released to the recycle pool, never
+# terminated. The page's own slot names are here so the render and the handler
+# cannot drift from the template.
 DELETE_ACTION = "delete"
-DELETE_FIELDS = ("delete_email", "backup_choice")
-DELETE_CHOICES = ("purge", "keep7")
+DELETE_FIELDS = ("delete_email",)
+DELETE_CHOICES = ("keep30",)
 DELETE_NOTICES = {
-    "purge": ("Deleted. The machine, its DNS name, its NEAR AI key and its backup "
-              "are gone."),
-    "keep7": ("Deleted. The machine, its DNS name and its NEAR AI key are gone; the "
-              "encrypted backup is deleted by the daily timer after {purge_after}."),
+    "keep30": ("Deleted. The machine is back in the recycle pool, its DNS name and "
+               "NEAR AI key are gone, and the encrypted backup is deleted by the "
+               "daily timer after {purge_after}."),
 }
+# The sentence the account page and the console carry (Savio's 2026-12-01
+# answer; docs/CLAIMS.md v3.11g). One string, so the two surfaces cannot drift.
+BACKUP_RETENTION_SENTENCE = (
+    "When your account is deleted, the encrypted backup is kept 30 days, then "
+    "deleted. Odile can delete it, not read it."
+)
 # The one root verb, as argv: no shell, so no argument the console builds can
 # become a second command. `ODILE_DESTROY_CMD` is the operator's seam (and the
 # test's): argv, split on whitespace, never a shell string.
@@ -2454,9 +2486,9 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(), codes=(), log=(
         body = body.replace(
             "{{%s_ERROR}}" % name.upper(),
             err_slot(error, slot_id) if hit else "")
-    # The delete form's own slots (ODL-964): the address field and the radio
-    # group each own one slot, and a destroy that did not complete is the
-    # form's page-level line — `field="delete"` — directly above its action.
+    # The delete form's own slots (ODL-964; ODL-982 removed the two radios):
+    # the address field owns one slot, and a destroy that did not complete is
+    # the form's page-level line — `field="delete"` — directly above its action.
     delete_owner = field if field in DELETE_FIELDS else ""
     body = body.replace(
         "{{DELETE_ERROR}}",
@@ -2468,21 +2500,7 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(), codes=(), log=(
     body = body.replace(
         "{{DELETE_EMAIL_ERROR}}",
         err_slot(error, "delete_email-err") if email_hit else "")
-    choice_hit = bool(error) and delete_owner == "backup_choice"
-    body = body.replace(
-        "{{DELETE_CHOICE_ERROR}}",
-        err_slot(error, "backup_choice-err") if choice_hit else "")
-    # Each radio names its own consequence sentence first (BRAND.md
-    # §Accessibility: the two options differ only in that sentence), then the
-    # group's error when the choice is the field that failed.
-    suffix = " backup_choice-err" if choice_hit else ""
-    body = body.replace("{{DELETE_PURGE_DESC}}",
-                        "backup_purge-consequence" + suffix)
-    body = body.replace("{{DELETE_KEEP7_DESC}}",
-                        "backup_keep7-consequence" + suffix)
-    chosen = str(values.get("backup_choice") or "")
-    body = body.replace("{{DELETE_PURGE_CHECKED}}", " checked" if chosen == "purge" else "")
-    body = body.replace("{{DELETE_KEEP7_CHECKED}}", " checked" if chosen == "keep7" else "")
+    body = body.replace("{{BACKUP_RETENTION}}", html.escape(BACKUP_RETENTION_SENTENCE))
     delete_email_slot = "\x00odile-delete-email\x00"
     body = body.replace("{{DELETE_EMAIL}}", delete_email_slot)
     if "{{" in body:
@@ -3091,7 +3109,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._tenant_recovery()
         if path not in ("/waitlist", "/claim", "/register", "/confirm", "/signin",
                         "/login", "/account/retry", "/account/resend",
-                        "/account/password", "/account/email", "/forgot") + tuple(ADMIN_POST_ROUTES):
+                        "/account/password", "/account/email", "/account/delete",
+                        "/forgot") + tuple(ADMIN_POST_ROUTES):
             self._drain_body()
             return self._send(405, "method not allowed\n", "text/plain; charset=utf-8",
                               headers={"Connection": "close"} if self.close_connection else None)
@@ -3177,6 +3196,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._account_password(fields)
         if path == "/account/email":
             return self._account_email_change(fields)
+        if path == "/account/delete":
+            return self._account_delete(fields)
         if path == "/forgot":
             return self._forgot(fields)
         if path in ADMIN_POST_ROUTES:
@@ -3678,22 +3699,19 @@ class Handler(BaseHTTPRequestHandler):
     def _admin_delete(self, fields):
         """POST /admin/delete: run the offboard, then remove the row and log it.
 
-        ODL-964, A6's exit criteria 3 and 4. The order is the card's: the
-        account's address typed exactly and one backup choice are required
-        first (nothing is written for a bad field), then the same
-        `odilectl destroy` a human runs — as root, through the one sudoers
-        verb — with the account's slug, `--skip-export` (the A3 backup is the
-        copy) and the choice. Only a destroy that completed reaches the write:
-        the `accounts` row's deletion and the append-only admin log line, one
+        ODL-964, A6's exit criteria 3 and 4; ODL-982 re-cut it. The order is the
+        card's: the account's address typed exactly is required first (nothing
+        is written for a bad field), then the same `odilectl destroy` a human
+        runs — as root, through the one sudoers verb — with the account's slug,
+        `--skip-export` (the A3 backup is the copy) and the one backup choice,
+        `keep30`. Only a destroy that completed reaches the write: the
+        `accounts` row's deletion and the append-only admin log line, one
         transaction. The `tenants` record stays `destroyed` — the privacy
         page's own sentence — and a second POST for the same address answers
         `Already deleted.` with 200 and no second line.
 
         A failed destroy is a page-level line above the form, naming the step
         that failed and the provider's reason; the account row is untouched.
-        A backup purge that failed after the machine was gone does not fail
-        the delete: the row carries `purge_failed`, the notice says so, and
-        the daily timer retries it.
         """
         if not self._same_origin():
             return self._cross_site_refused("admin")
@@ -3704,8 +3722,8 @@ class Handler(BaseHTTPRequestHandler):
         if verdict == "forbidden":
             return self._send(403, render_admin(allowed=False))
         typed = (fields.get("email") or [""])[0].strip()
-        choice = (fields.get("backup_choice") or [""])[0].strip()
-        values = {"delete_email": typed, "backup_choice": choice}
+        choice = DELETE_CHOICES[0]
+        values = {"delete_email": typed}
 
         def answer(status, *, error="", field="", notice="", values=values):
             return self._send(status, render_admin(
@@ -3721,10 +3739,8 @@ class Handler(BaseHTTPRequestHandler):
                 # The second attempt: the machine record is the proof, and
                 # nothing is called, written or timed.
                 return answer(200, notice="Already deleted.",
-                              values={"delete_email": "", "backup_choice": ""})
+                              values={"delete_email": ""})
             return answer(404, error=ADMIN_ERRORS["no-account"], field="delete_email")
-        if choice not in DELETE_CHOICES:
-            return answer(422, error=ADMIN_ERRORS["choice"], field="backup_choice")
 
         outcome = run_destroy(account["slug"], choice)
         if not outcome["ok"]:
@@ -3750,26 +3766,15 @@ class Handler(BaseHTTPRequestHandler):
             con.rollback()
             traceback.print_exc(file=sys.stderr)
             return answer(500, error=(
-                "The machine is gone but the account row was not removed. "
+                "The machine is released but the account row was not removed. "
                 "Run the delete again."), field=DELETE_ACTION)
         finally:
             con.close()
 
-        purge_failed = outcome["payload"].get("purge_failed")
-        if purge_failed:
-            # The reason is the provider's own sentence and may carry no
-            # terminal stop; without one it runs into the timer clause.
-            reason = str(purge_failed).rstrip()
-            if not reason.endswith((".", "!", "?")):
-                reason += "."
-            notice = ("Deleted. The backup purge failed: %s The daily timer retries it."
-                      % reason)
-        else:
-            purge_at = backup.get("purge_after")
-            notice = DELETE_NOTICES[choice].format(
-                purge_after=admin_log_time(purge_at) if purge_at else "seven days")
-        return answer(200, notice=notice,
-                      values={"delete_email": "", "backup_choice": ""})
+        purge_at = backup.get("purge_after")
+        notice = DELETE_NOTICES[choice].format(
+            purge_after=admin_log_time(purge_at) if purge_at else "30 days")
+        return answer(200, notice=notice, values={"delete_email": ""})
 
     def _account_exactly(self, address: str):
         """The account whose stored address is exactly what was typed."""
@@ -4315,6 +4320,69 @@ class Handler(BaseHTTPRequestHandler):
                 row, 500, "The change is recorded, but %s could not be queued."
                           " Submit it again." % " and ".join(problems), form="email")
         return self._send(303, "", location="/account")
+
+    def _account_delete(self, fields):
+        """POST /account/delete: the account holder's own delete (ODL-982).
+
+        Savio's 2026-12-01 answer: a redeemed account runs until its holder
+        deletes it (or Savio does, from the console). This route is the same
+        one offboard path the console runs — `odilectl destroy` with
+        `keep30` — behind two proofs a stolen cookie cannot pass: the password
+        again, and the account's own address typed exactly. On success the
+        `accounts` row and the admin log line are written in one transaction,
+        the session cookie is cleared, and the answer says what happened to the
+        machine and the backup. A second press has no session, so it redirects
+        to /login and changes nothing.
+        """
+        if not self._same_origin():
+            return self._cross_site_refused("account")
+        row = self._session_account()
+        if row is None:
+            return self._send(303, "", location="/login",
+                              headers={"Set-Cookie": _clear_cookie()})
+        if not allow(self._client_ip(), "account-delete"):
+            return self._account_answer(
+                row, 429, "Too many deletes. Try again in ten minutes.",
+                form="delete")
+        password = (fields.get("delete_password") or [""])[0]
+        typed = (fields.get("delete_email") or [""])[0].strip()
+
+        def refused(message, field):
+            return self._account_answer(row, 422, message, field, form="delete")
+
+        if not verify_password_or_dummy(password, row["password_hash"]):
+            return refused("That password does not match.", "delete_password")
+        if typed != row["email"]:
+            return refused("Type the account's address exactly.", "delete_email")
+
+        choice = DELETE_CHOICES[0]
+        outcome = run_destroy(row["slug"], choice)
+        if not outcome["ok"]:
+            return self._account_answer(
+                row, 502, outcome["error"] or "The delete did not complete.",
+                field=DELETE_ACTION, form="delete")
+
+        slug = row["slug"]
+        address = row["email"]
+        con = db()
+        try:
+            log_admin(con, address, DELETE_ACTION, account_id=int(row["id"]),
+                      previous_email=address,
+                      detail={"email": address, "backup_choice": choice,
+                              "slug": slug, "surface": "account page"})
+            con.execute("DELETE FROM accounts WHERE id = ?", (int(row["id"]),))
+            con.commit()
+        except sqlite3.Error:
+            con.rollback()
+            traceback.print_exc(file=sys.stderr)
+            return self._account_answer(
+                row, 500, "The machine is released but the account row was not "
+                "removed. Run the delete again.", field=DELETE_ACTION,
+                form="delete")
+        finally:
+            con.close()
+        return self._send(200, render_deleted(),
+                          headers={"Set-Cookie": _clear_cookie()})
 
     def _account_email_confirm(self, head, qs):
         """GET a mailed change-of-address link: one side, or the whole move.

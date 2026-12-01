@@ -9,18 +9,26 @@ The four things this page owns:
 | The thing | Where it ends up | Who holds it |
 |---|---|---|
 | the data | one gzipped tar in the tenant's home, downloaded by the user | the user |
-| the machine | terminated at the provider; `?action=server&id=` answers 404 | nobody |
+| the machine | **released, not terminated**: the tenant rows let go of it and a `machine_pool` row says `available` for the next tenant; it keeps running at the provider | the next tenant (or a runbook handover) |
 | the DNS record | deleted from the zone; a second delete is a no-op | nobody |
-| the encrypted backup | deleted with the account, or kept **seven more days** then deleted by the daily timer (the manual `purge` date is `keep_until`, 30 days) | the user's password; the box's ciphertext |
+| the encrypted backup | kept **30 days**, then deleted by the daily timer (`purge_after`; the repository's own `keep_until` is the same 30 days) | the user's password; the box's ciphertext |
 
-**30 November 2026 (v3.11f).** `odilectl destroy` now takes
-`--backup-choice purge|keep7` (ODL-964). `purge` runs ODL-935's exit in the
-same run; `keep7` (the default) writes `purge_after` = the run + seven days and
-the daily `odile-purge.timer` runs `odilectl purge --due`. The 30-day
-`keep_until` below is the manual `odilectl purge <slug>` date and the
-repository's own retention record; §2's transcript and §4's 30-day paragraphs
-predate the choice and describe that manual path. The console's two choices are
-A6 exit criterion 3.
+**1 December 2026 (ODL-982; Savio's answer to ODL-976, 06:52Z on `t_e0eb0a1f`).**
+A redeemed account runs until its holder deletes it from the account page or
+Savio deletes it from the console; the delete has one backup choice, `keep30`.
+`odilectl destroy` no longer calls `provider.terminate`: it runs the handover
+step (`odilectl release`), clears the machine from `tenant_state` and
+`tenants`, and writes one `machine_pool` row (`server_id`, `ipv4`,
+`hostname`, `released_at`, `state=available`, `detail`). The daily
+`odile-purge.timer` runs `odilectl purge --due` and deletes the backup on the
+day the row's `purge_after` passes. The card's named no-go is the
+provision-side adoption of a pooled machine: until it lands, adopting a
+`machine_pool` row is this runbook's §3a handover step, and the machine is not
+terminated either way. `web/account.html` now carries the account holder's own
+delete (`POST /account/delete`, password and address typed exactly), and
+`POST /admin/delete` keeps the same 30 days with no radios. §2's transcript
+and §4's 30-day paragraphs predate the re-cut: where they say "terminate",
+read "release", and where they describe `purge|keep7`, read the one `keep30`.
 
 **No operator SSH.** The export is the user's own command in the Webapp's
 Terminal pane; the download is the Files pane. The only reads HQ makes are the

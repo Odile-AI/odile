@@ -139,8 +139,10 @@ class KeyboardContractTests(unittest.TestCase):
         # (`account-email`), so the change form is not a nameless sibling.
         # ODL-978's nit-later card adds the cross-site form refusal: the same
         # paper without the signed-in furniture, a tenth heading in the file
-        # (one visible per render) and no region of its own.
-        "account.html": (10, ["account-password", "account-email"], 0),
+        # (one visible per render) and no region of its own. ODL-982 adds the
+        # holder's own delete as the third signed-in region; its h2 is a
+        # heading inside the actions block, so the <h1> count is unchanged.
+        "account.html": (10, ["account-password", "account-email", "account-delete"], 0),
         # ODL-582: the console is two states (the admin's page and the
         # refusal), one visible per render; the admin's page names the one
         # action and the account table as two regions, in that order — the

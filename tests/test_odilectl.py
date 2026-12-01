@@ -2168,34 +2168,42 @@ class StatusDestroyTest(TempConfigMixin):
         )
         self.assertEqual(code, 0, err)
         self.assertEqual([call["action"] for call in transport.calls], ["servers"])
-        self.assertIn("provider.terminate", out)
+        # ODL-982: the machine is released to the recycle pool, never terminated.
+        self.assertIn("machine.release", out)
+        self.assertIn("pool.record", out)
+        self.assertNotIn("provider.terminate", out)
         self.assertIn("dns.delete", out)
         self.assertIn("backup.retain", out)
 
-    def test_destroy_apply_terminates_the_machine_it_found(self):
-        transport = RecordedTransport(
-            {
-                ("GET", "servers"): [
-                    (200, servers_response()),
-                    (200, empty_servers_response()),
-                ],
-                ("POST", "terminate"): [
-                    (200, {"success": True, "data": {"message": "Server terminated."}})
-                ],
-            }
-        )
+    def test_destroy_apply_releases_the_machine_it_found(self):
+        transport = RecordedTransport({("GET", "servers"): [(200, servers_response())]})
+        config_path = self.make_config()
+        db = Path(config_path).parent / "waitlist.db"
+        store = state.StateStore.open(db)
+        try:
+            # The row that names the machine, as provision leaves it; the
+            # release has to have something to let go of.
+            store.invite(SLUG)
+            store.claim(SLUG)
+            store.provision(SLUG, server_id=SERVER_ID, hostname=SLUG,
+                            ipv4="203.0.113.120")
+        finally:
+            store.close()
         code, out, err = run_cli(
             ["destroy", SLUG, "--skip-export", "--apply", "--json"],
-            self.make_config(),
+            config_path,
             provider_factory=lambda _config: servury.ServuryProvider(TEST_KEY, transport=transport),
         )
         self.assertEqual(code, 0, err)
         payload = json.loads(out)
-        self.assertTrue(payload["destroyed"])
-        self.assertEqual(payload["server_id"], SERVER_ID)
+        self.assertEqual(payload["released"]["server_id"], SERVER_ID)
+        self.assertEqual(payload["pool"]["state"], "available")
+        self.assertEqual(payload["backup_choice"], "keep30")
+        # The provider is read once for the machine's facts and never asked to
+        # change anything: the prepaid box keeps running.
         self.assertEqual(
-            [call["action"] for call in transport.calls],
-            ["servers", "terminate", "servers"],
+            [(call["method"], call["action"]) for call in transport.calls],
+            [("GET", "servers")],
         )
 
     def test_destroy_of_an_absent_machine_is_success(self):
@@ -2207,8 +2215,9 @@ class StatusDestroyTest(TempConfigMixin):
         )
         self.assertEqual(code, 0, err)
         payload = json.loads(out)
-        self.assertFalse(payload["destroyed"])
-        self.assertTrue(payload["already_gone"])
+        self.assertIsNone(payload["released"])
+        self.assertIsNone(payload["pool"])
+        self.assertFalse(payload["already_released"])
         self.assertEqual([call["action"] for call in transport.calls], ["servers"])
 
     def test_destroy_refuses_two_machines_with_one_name(self):

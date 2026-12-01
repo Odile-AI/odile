@@ -33,14 +33,20 @@ Blackbox Core is on it by plan: the three Cores on the dev account are pinned
 there, and a Core a bench test orders later is skipped without an edit. Such a
 server is recorded as `run_off` in the status document and the audit log — no
 price, no balance check, no `--max-charge` alert, no renewal — and its provider
-term is left to run out. `run_off` is not `trial_ended`: one says the fleet is
-being retired, the other that the trial that paid for the machine has finished.
+term is left to run out. `run_off` says the fleet is being retired and beats
+every account decision below.
 
-The trial pays for the machine. Each tenant DB the service writes — the bench's
-`/var/lib/odile-test/waitlist.db` and production's `/var/lib/odile/waitlist.db`
-— carries the account row's `trial_ends_at` beside the provider's `server_id`,
-so a server whose trial has ended is skipped, recorded as `trial_ended` in the
-status document and the audit log, and its provider term is left to expire.
+The account row is the entitlement. Each tenant DB the service writes — the
+bench's `/var/lib/odile-test/waitlist.db` and production's
+`/var/lib/odile/waitlist.db` — carries the account row beside the provider's
+`server_id`. A row that exists and is not destroyed keeps its machine renewed
+when the term is due, indefinitely, until the account holder or Savio deletes
+the account: `trial_ends_at` is a fact on the row and no longer stops renewal.
+A server with no account row (when a database carries the accounts table) is
+skipped and recorded as `no_account`; a row whose `tenant_state` is `destroyed`
+is skipped and recorded as `destroyed`; either way its provider term is left to
+expire. A database that is absent or has no accounts table is a note, and its
+servers renew as they did before.
 
 Exit: 0 nothing due or everything renewed; 3 an alert (balance, cap, failure);
 2 usage. Stdlib only, so the cron job needs no virtualenv.
@@ -70,7 +76,8 @@ DEFAULT_KEYS = (
     ("dev", Path("/root/.odile/servury_reseller_key_lkbxu6i9")),
 )
 # The databases the service itself writes (ODL-341). No flag means both, so the
-# cron job needs no edit to stop paying for an ended trial.
+# cron job needs no edit to stop renewing a machine whose account row is gone or
+# destroyed.
 TRIAL_DBS = (
     Path("/var/lib/odile-test/waitlist.db"),
     Path("/var/lib/odile/waitlist.db"),
@@ -201,18 +208,20 @@ def read_run_off(path: Path) -> tuple[set[str], list[str]]:
     return ids, notes
 
 
-def trial_ends(paths: tuple[Path, ...]) -> tuple[dict[str, tuple[str, datetime.datetime]], list[str]]:
-    """`server_id` -> (the stamp as written, its instant), read from the tenant DBs.
+def account_rows(paths: tuple[Path, ...]) -> tuple[dict[str, dict], list[str], bool]:
+    """`server_id` -> the account row that pays for it, read from the tenant DBs.
 
-    The account row is the only record that knows which machine a trial pays for
-    (ODL-341): `accounts.server_id` names the provider's server and
-    `trial_ends_at` is registration's instant plus 14 days. A database that is
-    absent or has no accounts table (production before ODL-341 reached it) and a
-    stamp that will not parse are notes, not alerts: those servers keep exactly
-    the renewal behaviour they had before this check existed.
+    The account row is the entitlement: a row that exists and is not destroyed
+    keeps its machine renewed when the term is due, and `trial_ends_at` is a
+    fact on the row rather than a deadline. The second value says whether any
+    database carried the accounts table at all — production before ODL-341
+    reached it does not, and its servers keep exactly the renewal behaviour they
+    had before this check existed. An absent database or one without the table
+    (or without a column this query names) is a note, not an alert.
     """
-    ends: dict[str, tuple[str, datetime.datetime]] = {}
+    rows: dict[str, dict] = {}
     notes: list[str] = []
+    carries_accounts = False
     for path in paths:
         if not path.is_file():
             notes.append(f"trial db {path}: absent — no trial check from it")
@@ -220,21 +229,24 @@ def trial_ends(paths: tuple[Path, ...]) -> tuple[dict[str, tuple[str, datetime.d
         try:
             with contextlib.closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro",
                                                     uri=True)) as db:
-                rows = list(db.execute(
-                    "SELECT server_id, trial_ends_at FROM accounts"
+                found = list(db.execute(
+                    "SELECT server_id, trial_ends_at, provision_state, slug FROM accounts"
                     " WHERE server_id IS NOT NULL AND server_id != ''"))
+                destroyed: set[str] = set()
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'"
+                              " AND name = 'tenant_state'").fetchone():
+                    destroyed = {slug for slug, state in
+                                 db.execute("SELECT slug, state FROM tenant_state")
+                                 if state == "destroyed" and slug is not None}
+                carries_accounts = True
         except sqlite3.Error as error:
-            notes.append(f"trial db {path}: {error} — no trial check from it")
+            notes.append(f"{path}: {error} — no account check from it")
             continue
-        for server_id, stamp in rows:
-            try:
-                when = datetime.datetime.strptime(stamp, STAMP).replace(tzinfo=datetime.UTC)
-            except (TypeError, ValueError):
-                notes.append(f"trial db {path}: account for {server_id} has "
-                             f"trial_ends_at {stamp!r} — unreadable, treated as no trial")
-                continue
-            ends.setdefault(server_id, (stamp, when))
-    return ends, notes
+        for server_id, trial_ends_at, provision_state, slug in found:
+            state = "destroyed" if slug in destroyed else provision_state
+            rows.setdefault(server_id, {"trial_ends_at": trial_ends_at,
+                                        "state": state, "slug": slug})
+    return rows, notes, carries_accounts
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -250,8 +262,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="refuse a single renewal above this amount (default 10.00, the card floor)")
     parser.add_argument("--key-file", action="append", default=[], help="label=path, repeatable")
     parser.add_argument("--trial-db", action="append", metavar="PATH",
-                        help="tenant database whose accounts.trial_ends_at stops a machine; "
-                             "repeatable (default: the bench and production databases)")
+                        help="tenant database whose accounts table names each machine's "
+                             "account row; repeatable (default: the bench and production "
+                             "databases)")
     parser.add_argument("--run-off-file", metavar="PATH", default="",
                         help="the retirement list: one 8-character server id per line, "
                              f"comments allowed (default: {RUN_OFF_FILE.name} under deploy/servury/)")
@@ -276,10 +289,12 @@ def main(argv: list[str] | None = None) -> int:
     at = now()
     actions: list[dict] = []
     alerts: list[str] = []
-    accounts: list[dict] = []
+    accounts: dict[str, dict]
+    key_accounts: list[dict] = []
     notes: list[str] = []
-    trials, trial_notes = trial_ends(tuple(Path(p) for p in (args.trial_db or TRIAL_DBS)))
-    notes.extend(trial_notes)
+    accounts, account_notes, carries_accounts = account_rows(
+        tuple(Path(p) for p in (args.trial_db or TRIAL_DBS)))
+    notes.extend(account_notes)
     run_off_ids, run_off_notes = read_run_off(
         Path(args.run_off_file) if args.run_off_file else RUN_OFF_FILE)
     notes.extend(run_off_notes)
@@ -304,8 +319,8 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             balance = Decimal(str(account.get("balance", 0)))
             discount = account.get("discount_percent", 0)
-            accounts.append({"label": label, "balance": float(balance), "discount": discount,
-                             "servers": len(servers)})
+            key_accounts.append({"label": label, "balance": float(balance), "discount": discount,
+                                 "servers": len(servers)})
 
             for brief in servers:
                 server_id = brief["id"]
@@ -331,19 +346,33 @@ def main(argv: list[str] | None = None) -> int:
                     notes.append(f"{server_id}: run-off ({source}) — not renewed; expires {expires}")
                     audit(f"RUN_OFF key={label} server={server_id} expires={expires}")
                     continue
-                trial = trials.get(server_id)
-                if trial is not None and at >= trial[1]:
-                    # The trial that pays for this machine is over: buy no more
-                    # days, and leave the provider's last term to run out.
+                acct = accounts.get(server_id)
+                if acct is None:
+                    if carries_accounts:
+                        # A database that carries the accounts table names every
+                        # machine it pays for; this one names no row here.
+                        actions.append({
+                            "key": label, "server": server_id, "hostname": brief.get("hostname"),
+                            "days_left": round(left, 1), "term": args.days,
+                            "auto_renew": bool(brief.get("auto_renew")),
+                            "applied": False, "skipped": "no_account",
+                        })
+                        notes.append(f"{server_id}: no account row names this machine — not renewed")
+                        audit(f"NO_ACCOUNT key={label} server={server_id}")
+                        continue
+                elif acct["state"] == "destroyed":
+                    # The account holder or Savio deleted the account: the
+                    # machine is in the recycle pool and buys no more days.
                     actions.append({
                         "key": label, "server": server_id, "hostname": brief.get("hostname"),
                         "days_left": round(left, 1), "term": args.days,
-                        "trial_ends_at": trial[0], "auto_renew": bool(brief.get("auto_renew")),
-                        "applied": False, "skipped": "trial_ended",
+                        "trial_ends_at": acct["trial_ends_at"],
+                        "auto_renew": bool(brief.get("auto_renew")),
+                        "applied": False, "skipped": "destroyed",
                     })
-                    notes.append(f"{server_id}: trial ended {trial[0]} — not renewed; "
-                                 f"the provider's term runs out")
-                    audit(f"TRIAL_ENDED key={label} server={server_id} trial_ends_at={trial[0]}")
+                    notes.append(f"{server_id}: its account row is destroyed — not renewed; "
+                                 f"the machine is in the recycle pool")
+                    audit(f"ACCOUNT_DESTROYED key={label} server={server_id}")
                     continue
                 try:
                     detail = call("server", key, server_id=server_id).get("server", brief)
@@ -355,6 +384,9 @@ def main(argv: list[str] | None = None) -> int:
                 row = {"key": label, "server": server_id, "hostname": detail.get("hostname"),
                        "days_left": round(left, 1), "term": args.days, "price": float(price),
                        "auto_renew": bool(detail.get("auto_renew")), "applied": False}
+                if acct is not None:
+                    # A fact on the row, not a deadline: nothing gates on it.
+                    row["trial_ends_at"] = acct["trial_ends_at"]
 
                 if detail.get("auto_renew"):
                     row["skipped"] = "auto-renew on (panel charges list price)"
@@ -402,7 +434,7 @@ def main(argv: list[str] | None = None) -> int:
         status = {
             "checked_at": at.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "applied": args.apply,
-            "accounts": accounts,
+            "accounts": key_accounts,
             "actions": actions,
             "alerts": alerts,
             "notes": notes,

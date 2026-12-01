@@ -1,16 +1,20 @@
-"""`destroy` — terminate the tenant's machine and leave nothing behind.
+"""`destroy` — offboard the tenant: release the machine, delete DNS, keep the backup 30 days.
 
 The machine is found by its hostname, which is the slug we set at provision.
-The command refuses to guess when two machines answer to one name, and treats
-"already gone" as success: the first support instruction is "run it again".
+The command refuses to guess when two machines answer to one name. The machine
+is **not terminated**: it is a prepaid box, so the command runs the handover
+step (`odilectl release`), clears it from the tenant's rows and records it in
+`machine_pool` for the next tenant. The provider is asked for the machine's
+facts only.
 
-The tenant's inference key goes with the machine: after the machine is gone the
-key is revoked at the provider (its id resolved from the list call by the label
-and first characters HQ holds), so the old machine cannot spend.
+The tenant's inference key goes with the tenant: once the machine is released
+the key is revoked at the provider (its id resolved from the list call by the
+label and first characters HQ holds), so the old machine cannot spend.
 
 This module is the command's surface; `offboard.py` is the path it runs — the
-bundle check, the grant check, the DNS record, the machine, the key, the row
-and the backup's retention date, in that order, each one a line of the plan.
+bundle check, the grant check, the DNS record, the key, the row, the release,
+the recycle pool and the backup's retention date, in that order, each one a
+line of the plan.
 """
 
 from __future__ import annotations
@@ -21,8 +25,9 @@ from . import offboard
 from .core import Context, Report
 
 NAME = "destroy"
-HELP = "Offboard a tenant: terminate its machine, delete its DNS record, and delete or keep the backup."
-EXAMPLE = "odilectl destroy odl-7f3a2c --export ~/odl-7f3a2c.tar.gz --backup-choice purge --apply"
+HELP = ("Offboard a tenant: release its machine to the recycle pool, delete its DNS "
+        "record, and keep the backup 30 days.")
+EXAMPLE = "odilectl destroy odl-7f3a2c --export ~/odl-7f3a2c.tar.gz --backup-choice keep30 --apply"
 
 
 def add_arguments(parser: ArgumentParser) -> None:
@@ -46,11 +51,11 @@ def add_arguments(parser: ArgumentParser) -> None:
     )
     parser.add_argument(
         "--backup-choice",
-        choices=("purge", "keep7"),
-        default="keep7",
-        help="what the encrypted backup does: `purge` deletes it in this same run "
-             "(ODL-935's exit, subaccount_deleted_at recorded); `keep7` leaves it alone "
-             "and writes purge_after = now + 7 days for the daily timer (default)",
+        choices=offboard.BACKUP_CHOICES,
+        default="keep30",
+        help="what the encrypted backup does: `keep30` leaves it alone and writes "
+             "purge_after = now + 30 days for the daily timer (ODL-982's one choice; "
+             "the timer's own verb is `odilectl purge --due`)",
     )
     parser.add_argument(
         "--reason",
@@ -61,12 +66,6 @@ def add_arguments(parser: ArgumentParser) -> None:
         "--force",
         action="store_true",
         help="destroy although the tenant reports a live support grant",
-    )
-    parser.add_argument(
-        "--wait",
-        type=float,
-        metavar="SECONDS",
-        help=f"how long to wait for the machine to leave the account (default: {offboard.DEFAULT_WAIT:g})",
     )
     parser.add_argument(
         "--db",

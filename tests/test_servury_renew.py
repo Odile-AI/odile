@@ -98,26 +98,40 @@ class RunTests(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         # The tenant DB the tool reads: only the columns it maps, shaped as app.py
-        # writes them (accounts.server_id and accounts.trial_ends_at).
+        # writes them (accounts.server_id and accounts.trial_ends_at beside the
+        # provision state and slug that tenant_state can override).
         self.trial_db = base / "trial.db"
         with sqlite3.connect(self.trial_db) as db:
-            db.execute("CREATE TABLE accounts (server_id TEXT, trial_ends_at TEXT NOT NULL)")
+            db.execute("CREATE TABLE accounts (server_id TEXT, trial_ends_at TEXT NOT NULL,"
+                       " provision_state TEXT NOT NULL DEFAULT 'ready', slug TEXT)")
+        # No default source: a test opts in to the account DB with trial_flag, or
+        # patches TRIAL_DBS, so the host's real databases never leak in.
+        patcher = mock.patch.object(renew, "TRIAL_DBS", ())
+        patcher.start()
+        self.addCleanup(patcher.stop)
         # The run-off list: empty unless a test writes one, so no test depends on
         # the committed file's contents.
         self.run_off = base / "run-off.txt"
         self.run_off.write_text("# no pinned ids\n", encoding="utf-8")
 
-    def add_account(self, server_id: str, trial_ends_at: str) -> None:
+    def add_account(self, server_id: str, trial_ends_at: str, *, state: str = "ready",
+                    slug: str = "odl-x") -> None:
         with sqlite3.connect(self.trial_db) as db:
-            db.execute("INSERT INTO accounts (server_id, trial_ends_at) VALUES (?, ?)",
-                       (server_id, trial_ends_at))
+            db.execute("INSERT INTO accounts (server_id, trial_ends_at, provision_state, slug)"
+                       " VALUES (?, ?, ?, ?)", (server_id, trial_ends_at, state, slug))
+
+    def destroy_account(self, slug: str) -> None:
+        with sqlite3.connect(self.trial_db) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS tenant_state (slug TEXT PRIMARY KEY, state TEXT)")
+            db.execute("INSERT OR REPLACE INTO tenant_state (slug, state)"
+                       " VALUES (?, 'destroyed')", (slug,))
 
     def stamp(self, at: datetime.datetime, days: float) -> str:
         return (at + datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def run_tool(self, server, *, balance=10.0, auto_renew=False, days_left=3, apply=True,
                  extra: list[str] | None = None, at: datetime.datetime | None = None,
-                 trial_flag: bool = True, plan_id: int = 109,
+                 trial_flag: bool = False, plan_id: int = 109,
                  others: list[tuple[str, int]] | None = None,
                  run_off_text: str | None = None,
                  run_off_file: pathlib.Path | None = None) -> tuple[int, str, list[tuple]]:
@@ -221,73 +235,74 @@ class RunTests(unittest.TestCase):
         self.assertEqual(status["accounts"][0]["label"], "dev")
         self.assertEqual(status["actions"][0]["server"], "a1b2c3d4")
 
-    # The trial pays for the machine. Past `trial_ends_at` nothing is renewed,
-    # and both records a person reads (the status document and the audit log)
-    # carry the reason, so a skipped machine is never silent.
+    # The account row is the entitlement. A row that exists and is not destroyed
+    # keeps renewing, however long past `trial_ends_at`; a server the table does
+    # not name, or one whose row is destroyed, is skipped and recorded in both
+    # the status document and the audit log.
 
-    def test_an_ended_trial_is_skipped_and_both_records_carry_the_reason(self) -> None:
+    def test_an_account_eight_days_past_its_trial_still_renews(self) -> None:
         at = renew.now()
-        stamp = self.stamp(at, -1)
-        self.add_account("a1b2c3d4", stamp)
-        code, out, calls = self.run_tool("a1b2c3d4", at=at)
+        self.add_account("a1b2c3d4", self.stamp(at, -8))
+        code, out, calls = self.run_tool("a1b2c3d4", at=at, trial_flag=True)
         self.assertEqual(code, 0)
-        self.assertIn("skipped a1b2c3d4 — trial_ended", out)
+        self.assertIn(("renew", "a1b2c3d4", {"days": 7}), calls)
+        self.assertIn("renewed a1b2c3d4 7d $2.47", out)
+        self.assertNotIn("TRIAL_ENDED", self.audit.read_text(encoding="utf-8"))
+        status = json.loads(self.status.read_text(encoding="utf-8"))
+        self.assertNotIn("skipped", status["actions"][0])
+        self.assertTrue(status["actions"][0]["applied"])
+
+    def test_a_server_with_no_account_row_is_skipped_and_recorded(self) -> None:
+        at = renew.now()
+        self.add_account("998405b2", self.stamp(at, 30))  # the table names another machine
+        code, out, calls = self.run_tool("a1b2c3d4", at=at, trial_flag=True)
+        self.assertEqual(code, 0)
+        self.assertIn("skipped a1b2c3d4 — no_account", out)
         self.assertNotIn("renew", [c[0] for c in calls])
         status = json.loads(self.status.read_text(encoding="utf-8"))
-        self.assertEqual(status["actions"][0]["skipped"], "trial_ended")
-        self.assertEqual(status["actions"][0]["trial_ends_at"], stamp)
+        self.assertEqual(status["actions"][0]["skipped"], "no_account")
         self.assertFalse(status["actions"][0]["applied"])
-        self.assertEqual(status["alerts"], [])
-        self.assertIn(f"TRIAL_ENDED key=dev server=a1b2c3d4 trial_ends_at={stamp}",
+        self.assertIn("NO_ACCOUNT key=dev server=a1b2c3d4",
                       self.audit.read_text(encoding="utf-8"))
 
-    def test_a_live_trial_is_renewed_and_audits_no_trial_end(self) -> None:
+    def test_a_destroyed_account_is_skipped(self) -> None:
+        at = renew.now()
+        self.add_account("a1b2c3d4", self.stamp(at, 30), slug="odl-ab")
+        self.destroy_account("odl-ab")
+        code, out, calls = self.run_tool("a1b2c3d4", at=at, trial_flag=True)
+        self.assertEqual(code, 0)
+        self.assertIn("skipped a1b2c3d4 — destroyed", out)
+        self.assertNotIn("renew", [c[0] for c in calls])
+        self.assertIn("ACCOUNT_DESTROYED key=dev server=a1b2c3d4",
+                      self.audit.read_text(encoding="utf-8"))
+
+    def test_a_dry_run_past_the_trial_prices_the_machine(self) -> None:
+        at = renew.now()
+        self.add_account("a1b2c3d4", self.stamp(at, -8))
+        code, out, calls = self.run_tool("a1b2c3d4", apply=False, at=at, trial_flag=True)
+        self.assertEqual(code, 0)
+        self.assertNotIn("renew", [c[0] for c in calls])
+        status = json.loads(self.status.read_text(encoding="utf-8"))
+        self.assertFalse(status["applied"])
+        self.assertEqual(status["actions"][0]["skipped"], "dry run")
+        self.assertIn("price", status["actions"][0])
+
+    def test_a_live_account_is_renewed_and_audits_no_trial_end(self) -> None:
         at = renew.now()
         self.add_account("a1b2c3d4", self.stamp(at, 10))
-        code, out, calls = self.run_tool("a1b2c3d4", at=at)
+        code, out, calls = self.run_tool("a1b2c3d4", at=at, trial_flag=True)
         self.assertEqual(code, 0)
         self.assertIn(("renew", "a1b2c3d4", {"days": 7}), calls)
         self.assertIn("renewed a1b2c3d4 7d $2.47", out)
         self.assertNotIn("TRIAL_ENDED", self.audit.read_text(encoding="utf-8"))
 
-    def test_a_server_with_no_account_row_is_unchanged(self) -> None:
-        at = renew.now()
-        self.add_account("998405b2", self.stamp(at, -1))  # another machine's ended trial
-        code, out, calls = self.run_tool("a1b2c3d4", at=at)
-        self.assertEqual(code, 0)
-        self.assertIn(("renew", "a1b2c3d4", {"days": 7}), calls)
-
-    def test_a_dry_run_names_the_ended_trial_and_audits_it_without_charging(self) -> None:
-        at = renew.now()
-        self.add_account("a1b2c3d4", self.stamp(at, -0.5))
-        code, out, calls = self.run_tool("a1b2c3d4", apply=False, at=at)
-        self.assertEqual(code, 0)
-        self.assertIn("skipped a1b2c3d4 — trial_ended", out)
-        self.assertNotIn("renew", [c[0] for c in calls])
-        self.assertIn("TRIAL_ENDED", self.audit.read_text(encoding="utf-8"))
-
-    def test_the_trial_end_instant_itself_is_ended(self) -> None:
-        at = datetime.datetime(2026, 12, 6, 11, 17, 47, tzinfo=datetime.UTC)
-        self.add_account("a1b2c3d4", "2026-12-06T11:17:47Z")
-        code, out, calls = self.run_tool("a1b2c3d4", at=at)
-        self.assertEqual(code, 0)
-        self.assertNotIn("renew", [c[0] for c in calls])
-        self.assertIn("trial_ended", out)
-
-    def test_one_second_before_the_trial_end_is_still_live(self) -> None:
-        at = datetime.datetime(2026, 12, 6, 11, 17, 46, tzinfo=datetime.UTC)
-        self.add_account("a1b2c3d4", "2026-12-06T11:17:47Z")
-        code, out, calls = self.run_tool("a1b2c3d4", at=at)
-        self.assertEqual(code, 0)
-        self.assertIn(("renew", "a1b2c3d4", {"days": 7}), calls)
-
     def test_the_served_databases_are_the_default_source(self) -> None:
         at = renew.now()
-        self.add_account("a1b2c3d4", self.stamp(at, -1))
+        self.add_account("998405b2", self.stamp(at, 30))  # another machine, so the table exists
         with mock.patch.object(renew, "TRIAL_DBS", (self.trial_db,)):
             code, out, calls = self.run_tool("a1b2c3d4", at=at, trial_flag=False)
         self.assertEqual(code, 0)
-        self.assertIn("trial_ended", out)
+        self.assertIn("skipped a1b2c3d4 — no_account", out)
         self.assertNotIn("renew", [c[0] for c in calls])
 
     def test_a_database_without_an_accounts_table_is_a_note_not_an_alert(self) -> None:
@@ -306,16 +321,18 @@ class RunTests(unittest.TestCase):
         self.assertIn(f"trial db {absent}: absent", out)
         self.assertIn(("renew", "a1b2c3d4", {"days": 7}), calls)
 
-    def test_an_unreadable_trial_date_is_a_note_and_the_server_is_renewed(self) -> None:
+    def test_an_unreadable_trial_stamp_is_renewable_and_recorded_raw(self) -> None:
         self.add_account("a1b2c3d4", "6 December 2026")
-        code, out, calls = self.run_tool("a1b2c3d4")
+        code, out, calls = self.run_tool("a1b2c3d4", trial_flag=True)
         self.assertEqual(code, 0)
-        self.assertIn("unreadable", out)
+        self.assertNotIn("unreadable", out)
         self.assertIn(("renew", "a1b2c3d4", {"days": 7}), calls)
+        status = json.loads(self.status.read_text(encoding="utf-8"))
+        self.assertEqual(status["actions"][0]["trial_ends_at"], "6 December 2026")
 
     # Run-off. A box retired by policy buys no more days: no price, no balance
-    # check, no cap alert, no renewal. It is not `trial_ended` — that says the
-    # trial that paid for the machine has finished, this says the fleet is going.
+    # check, no cap alert, no renewal. It is not an account decision — a live
+    # account row would keep renewing it, run_off beats that row.
 
     def test_a_listed_server_is_skipped_as_run_off_and_never_priced(self) -> None:
         at = renew.now()
@@ -367,18 +384,21 @@ class RunTests(unittest.TestCase):
         self.assertIn("renewed c0ffee11 7d $2.47", out)
         self.assertEqual([c[1] for c in calls if c[0] == "renew"], ["c0ffee11"])
 
-    def test_run_off_beats_an_ended_trial_and_carries_no_trial_reason(self) -> None:
+    def test_run_off_beats_an_account_that_would_otherwise_renew(self) -> None:
         at = renew.now()
-        self.add_account("a1b2c3d4", self.stamp(at, -1))
-        code, out, calls = self.run_tool("a1b2c3d4", at=at, run_off_text="a1b2c3d4\n")
+        self.add_account("a1b2c3d4", self.stamp(at, 30))  # a live row that would renew
+        code, out, calls = self.run_tool("a1b2c3d4", at=at, trial_flag=True,
+                                         run_off_text="a1b2c3d4\n")
         self.assertEqual(code, 0)
         self.assertNotIn("renew", [c[0] for c in calls])
         status = json.loads(self.status.read_text(encoding="utf-8"))
         self.assertEqual(status["actions"][0]["skipped"], "run_off")
+        self.assertNotIn("price", status["actions"][0])
         self.assertNotIn("trial_ends_at", status["actions"][0])
         log = self.audit.read_text(encoding="utf-8")
         self.assertIn("RUN_OFF", log)
         self.assertNotIn("TRIAL_ENDED", log)
+        self.assertNotIn("NO_ACCOUNT", log)
 
     def test_a_missing_run_off_list_is_an_empty_list(self) -> None:
         absent = pathlib.Path(self.dir.name) / "absent-run-off.txt"
