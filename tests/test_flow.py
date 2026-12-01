@@ -340,6 +340,37 @@ class Flow(unittest.TestCase):
         conn.close()
         self.assertEqual(res.status, 413)
         self.assertIn("too large", text)
+        # The refused body is still in the socket, so the answer closes the
+        # connection instead of letting it become the next request line.
+        self.assertEqual(res.getheader("Connection"), "close")
+
+    def test_a_refused_post_drains_its_body_before_the_next_request(self):
+        """405 must consume the body, or the next request on that connection
+        parses it as its request line. Measured live on 2026-12-01: a guest's
+        heartbeat body made an unrelated GET /roadmap answer 400 (ODL-980)."""
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        body = b'{"at": 1796115998, "facts": {"versions": {}}, "slug": "odl-probe1"}'
+        conn.request("POST", "/heartbeat", body=body,
+                     headers={"Content-Type": "application/json"})
+        res = conn.getresponse()
+        res.read()
+        self.assertEqual(res.status, 405)
+        conn.request("GET", "/")
+        res = conn.getresponse()
+        text = res.read().decode("utf-8")
+        conn.close()
+        self.assertEqual(res.status, 200, text)
+        self.assertIn('<form id="join"', text)
+
+    def test_a_refused_post_too_large_to_drain_closes_the_connection(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("POST", "/heartbeat", body=b"x" * 9000,
+                     headers={"Content-Type": "application/json"})
+        res = conn.getresponse()
+        res.read()
+        conn.close()
+        self.assertEqual(res.status, 405)
+        self.assertEqual(res.getheader("Connection"), "close")
 
     # -- the proof page ----------------------------------------------------
 

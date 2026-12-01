@@ -1,13 +1,13 @@
 """Tests for the ODL-339 test bench deployer.
 
 The bench is a second environment on the same box: its own release tree,
-database, seed config, two units on 8082/8083 and a ``test.odile.fyi`` Caddy
-block. These tests hold the four properties that make it safe to run on a live
-host next to production:
+database, seed config, three units on 8082/8083/8098 and a ``test.odile.fyi``
+Caddy block. These tests hold the four properties that make it safe to run on a
+live host next to production:
 
 * the environment file is the bench's own values — never 8080/8081 and never
   /var/lib/odile;
-* both units render from a template into one release root, and the seed unit
+* the units render from a template into one release root, and the seed unit
   loads the bench config and the shared seed key through LoadCredential;
 * splicing the Caddy block is idempotent (the second splice is byte-identical)
   and leaves the production site exactly as it was;
@@ -37,6 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "deploy" / "bench" / "deploy_bench.py"
 SITE_TEMPLATE = ROOT / "deploy" / "bench" / "odile-bench.service.in"
 SEED_TEMPLATE = ROOT / "deploy" / "bench" / "odile-bench-seed.service.in"
+HEARTBEAT_TEMPLATE = ROOT / "deploy" / "bench" / "odile-bench-heartbeat.service.in"
 PROBE_TEMPLATE = ROOT / "deploy" / "bench" / "odile-bench-probe.service.in"
 TIMER_TEMPLATE = ROOT / "deploy" / "bench" / "odile-bench-probe.timer.in"
 BLOCK = ROOT / "deploy" / "bench" / "bench.caddy"
@@ -177,6 +178,25 @@ class UnitRenderTests(unittest.TestCase):
         self.assertIn("ExecStart=/usr/bin/python3 /opt/odile-test/current/seed/seed.py serve", unit)
         self.assertIn("StateDirectory=odile-test", unit)
 
+    def test_the_heartbeat_unit_is_the_bench_receiver_on_the_bench_database(self) -> None:
+        # ODL-980 follow-up: /heartbeat must be answered by a receiver of the
+        # bench's own, pointed at /var/lib/odile-test/waitlist.db. Production's
+        # store on /var/lib/odile is never a bench guest's target.
+        unit = deploy.render_unit(HEARTBEAT_TEMPLATE)
+        self.assertNotIn("{{", unit)
+        self.assertIn("User=odile", unit)
+        self.assertIn("WorkingDirectory=/opt/odile-test/current", unit)
+        self.assertIn("StateDirectory=odile-test", unit)
+        self.assertIn("EnvironmentFile=/etc/odile-bench/bench.env", unit)
+        self.assertIn(
+            "ExecStart=/usr/bin/python3 /opt/odile-test/current/scripts/heartbeat.py "
+            f"serve --db /var/lib/odile-test/waitlist.db --host 127.0.0.1 "
+            f"--port {deploy.HEARTBEAT_PORT}", unit)
+        self.assertNotIn("/var/lib/odile/waitlist.db", unit)
+        self.assertNotIn(":8099", unit)
+        self.assertIn("WantedBy=multi-user.target", unit)
+        self.assertIn(deploy.UNIT_HEARTBEAT_NAME, deploy.UNIT_NAMES)
+
     def test_the_register_unit_drains_the_queue_as_root(self) -> None:
         # ODL-341: the app runs as `odile`, the provider/DNS/key credentials do
         # not, so the queue's only order happens in this root oneshot.
@@ -259,6 +279,17 @@ class SpliceTests(unittest.TestCase):
         self.assertEqual(once.count("test.odile.fyi {"), 1)
         self.assertEqual(once, deploy.splice_caddyfile(once, self.block))
 
+    def test_the_block_routes_heartbeats_to_the_bench_receiver(self) -> None:
+        # ODL-980 follow-up: production's two handlers, pointed at the bench's
+        # own receiver. Without them a guest's POST reached app.py and its 405
+        # left the body on the pooled upstream connection.
+        self.assertEqual(self.block.count("@odile_heartbeat path /heartbeat"), 1)
+        self.assertEqual(self.block.count("@odile_heartbeat_health path /heartbeat/health"), 1)
+        self.assertEqual(self.block.count("rewrite * /health"), 1)
+        self.assertEqual(self.block.count(f"reverse_proxy 127.0.0.1:{deploy.HEARTBEAT_PORT}"), 2)
+        self.assertNotIn("127.0.0.1:8099", self.block)
+        deploy.check_site_block(deploy.splice_caddyfile(PRODUCTION_CADDY, self.block))
+
     def test_duplicate_and_unbalanced_markers_are_refused(self) -> None:
         marked = deploy.splice_caddyfile(PRODUCTION_CADDY, self.block)
         with self.assertRaises(ValueError):
@@ -271,6 +302,12 @@ class SpliceTests(unittest.TestCase):
             "\t@seed path /seed\n\thandle @seed {\n\t\treverse_proxy 127.0.0.1:8083\n\t}\n\n", "")
         with self.assertRaises(ValueError):
             deploy.check_site_block(deploy.splice_caddyfile(PRODUCTION_CADDY, broken))
+        # The heartbeat pair is load-bearing too: a block that lost either
+        # handler must not be written, or the POST falls back to app.py.
+        for handler in ("@odile_heartbeat path /heartbeat\n", "@odile_heartbeat_health "):
+            broken = self.block.replace(handler, "")
+            with self.assertRaises(ValueError, msg=handler):
+                deploy.check_site_block(deploy.splice_caddyfile(PRODUCTION_CADDY, broken))
 
 
 class Recorder:
@@ -346,6 +383,7 @@ class DeployerTests(unittest.TestCase):
         self.env_file = self.etc / "bench.env"
         self.unit_site = base / "etc/systemd/system/odile-bench.service"
         self.unit_seed = base / "etc/systemd/system/odile-bench-seed.service"
+        self.unit_heartbeat = base / "etc/systemd/system/odile-bench-heartbeat.service"
         self.unit_probe = base / "etc/systemd/system/odile-bench-probe.service"
         self.timer_probe = base / "etc/systemd/system/odile-bench-probe.timer"
         self.unit_register = base / "etc/systemd/system/odile-bench-register.service"
@@ -382,7 +420,7 @@ class DeployerTests(unittest.TestCase):
         self.saved = {name: getattr(deploy, name) for name in (
             "ROOT", "RELEASES", "CURRENT", "PREVIOUS", "STATE", "DB_PATH",
             "ATTEST_PATH", "ROADMAP_PATH", "ROADMAP_SOURCE",
-            "ETC", "ENV_FILE", "UNIT_SITE", "UNIT_SEED", "UNIT_PROBE",
+            "ETC", "ENV_FILE", "UNIT_SITE", "UNIT_SEED", "UNIT_HEARTBEAT", "UNIT_PROBE",
             "TIMER_PROBE", "UNIT_REGISTER", "TIMER_REGISTER", "CADDYFILE",
             "CONFIG_FILE", "PROD_CONFIG", "SEED_KEY_FILE", "TOKEN_FILE",
             "DNS_IP", "ROADMAP_CANDIDATES", "run", "require_root",
@@ -402,6 +440,7 @@ class DeployerTests(unittest.TestCase):
         deploy.ENV_FILE = self.env_file
         deploy.UNIT_SITE = self.unit_site
         deploy.UNIT_SEED = self.unit_seed
+        deploy.UNIT_HEARTBEAT = self.unit_heartbeat
         deploy.UNIT_PROBE = self.unit_probe
         deploy.TIMER_PROBE = self.timer_probe
         deploy.UNIT_REGISTER = self.unit_register
@@ -455,7 +494,7 @@ class DeployerTests(unittest.TestCase):
             self.assertIn(label, out)
         # Every destination the apply would touch is named.
         for path in (self.root, self.env_file, self.unit_site, self.unit_seed,
-                     self.config, self.db, self.caddyfile):
+                     self.unit_heartbeat, self.config, self.db, self.caddyfile):
             self.assertIn(str(path), out)
         self.assertIn(f"would write  test.odile.fyi A 203.0.113.9", out)
         self.assertIn(f"skip         {self.roadmap}", out)
@@ -481,6 +520,8 @@ class DeployerTests(unittest.TestCase):
                          deploy.render_unit(SITE_TEMPLATE))
         self.assertEqual(self.unit_seed.read_text(encoding="utf-8"),
                          deploy.render_unit(SEED_TEMPLATE))
+        self.assertEqual(self.unit_heartbeat.read_text(encoding="utf-8"),
+                         deploy.render_unit(HEARTBEAT_TEMPLATE))
         self.assertEqual(self.unit_probe.read_text(encoding="utf-8"),
                          deploy.render_unit(PROBE_TEMPLATE))
         self.assertEqual(self.timer_probe.read_text(encoding="utf-8"),
@@ -518,6 +559,7 @@ class DeployerTests(unittest.TestCase):
                          deploy.splice_caddyfile(PRODUCTION_CADDY, BLOCK.read_text(encoding="utf-8")))
         self.assertGreaterEqual(len(list(self.caddyfile.parent.glob("Caddyfile.bak-bench-*"))), 1)
         self.assertEqual(self.recorder.active[deploy.UNIT_SITE_NAME], "active")
+        self.assertEqual(self.recorder.active[deploy.UNIT_HEARTBEAT_NAME], "active")
 
         # The second apply: same bytes, no restart, one line the DoD names.
         self.recorder.calls.clear()
@@ -594,6 +636,7 @@ class DeployerTests(unittest.TestCase):
         self.assertEqual(self.recorder.mutating(), [
             ["systemctl", "restart", deploy.UNIT_SITE_NAME],
             ["systemctl", "restart", deploy.UNIT_SEED_NAME],
+            ["systemctl", "restart", deploy.UNIT_HEARTBEAT_NAME],
         ])
 
     def test_rollback_dry_run_names_the_flip_and_changes_nothing(self) -> None:

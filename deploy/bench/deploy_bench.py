@@ -72,6 +72,15 @@ the bench's listener before it probes: `bench_listening()` is one TCP connect,
 error — the probe still runs, still prints its red line and still raises the
 alert, so the boot race is fixed without hiding a dead bench.
 
+ODL-980 follow-up. The bench's guest heartbeats used to reach app.py, whose
+POST router answered 405 without reading the body; Caddy's pooled upstream
+connection then carried the leftover body into the next request (measured
+2026-12-01: a plain GET /roadmap answered 400 with a tenant's heartbeat body on
+its request line). The block now carries production's two /heartbeat handlers
+pointed at a receiver of the bench's own — `odile-bench-heartbeat.service`,
+127.0.0.1:8098, writing /var/lib/odile-test/waitlist.db so a test beat is never
+a production row — and app.py drains any body it refuses.
+
 Exit codes: 0 success (changed, converged or rolled back), 1 a failed apply
 (Caddy was restored), 2 a bad input, a missing prerequisite or a foreign port
 holder.
@@ -118,17 +127,19 @@ ENV_FILE = ETC / "bench.env"
 UNIT_DIR = Path("/etc/systemd/system")
 UNIT_SITE = UNIT_DIR / "odile-bench.service"
 UNIT_SEED = UNIT_DIR / "odile-bench-seed.service"
+UNIT_HEARTBEAT = UNIT_DIR / "odile-bench-heartbeat.service"
 UNIT_REGISTER = UNIT_DIR / "odile-bench-register.service"
 TIMER_REGISTER = UNIT_DIR / "odile-bench-register.timer"
 UNIT_PROBE = UNIT_DIR / "odile-bench-probe.service"
 TIMER_PROBE = UNIT_DIR / "odile-bench-probe.timer"
 UNIT_SITE_NAME = "odile-bench"
 UNIT_SEED_NAME = "odile-bench-seed"
+UNIT_HEARTBEAT_NAME = "odile-bench-heartbeat"
 UNIT_REGISTER_NAME = "odile-bench-register"
 UNIT_PROBE_NAME = "odile-bench-probe"
 TIMER_PROBE_NAME = "odile-bench-probe"
-#: The two units an apply starts and restarts; the probe is timer-driven.
-UNIT_NAMES = (UNIT_SITE_NAME, UNIT_SEED_NAME)
+#: The units an apply starts and restarts; the probe is timer-driven.
+UNIT_NAMES = (UNIT_SITE_NAME, UNIT_SEED_NAME, UNIT_HEARTBEAT_NAME)
 
 CONFIG_FILE = Path("/root/.odile/seed-config.test.json")
 #: The bench's own control-plane config (provider, DNS, outbox, trial keys).
@@ -145,6 +156,12 @@ HOST = "test.odile.fyi"
 
 APP_PORT = 8082
 SEED_PORT = 8083
+#: ODL-980 follow-up — the bench's own signed-heartbeat receiver. It is the
+#: same program production runs on 8099, pointed at the bench's database, so a
+#: test guest's beat is a bench row and the bench block can answer /heartbeat
+#: instead of handing it to app.py (whose 405 left the body on the pooled
+#: upstream connection and made an unrelated GET answer 400).
+HEARTBEAT_PORT = 8098
 APP_HEALTH = f"http://127.0.0.1:{APP_PORT}/health"
 LANDING_URL = f"https://{HOST}/"
 SEED_ROUTE_URL = f"https://{HOST}/seed"
@@ -442,12 +459,12 @@ def port_holders(port: int) -> list[dict]:
 
 
 def is_bench_unit(pid: int) -> bool:
-    """True when `pid` runs inside one of the two bench units."""
+    """True when `pid` runs inside one of the bench's own units."""
     try:
         text = Path(f"/proc/{pid}/cgroup").read_text(encoding="utf-8")
     except OSError:
         return False
-    return f"/{UNIT_SITE_NAME}.service" in text or f"/{UNIT_SEED_NAME}.service" in text
+    return any(f"/{name}.service" in text for name in UNIT_NAMES)
 
 
 def worktree_of(cwd: str) -> Path | None:
@@ -477,7 +494,7 @@ def terminate(pid: int) -> None:
     raise SystemExit(f"error: pid {pid} survived SIGKILL")
 
 
-def ensure_port_free(dry: bool, ports: tuple[int, ...] = (APP_PORT, SEED_PORT),
+def ensure_port_free(dry: bool, ports: tuple[int, ...] = (APP_PORT, SEED_PORT, HEARTBEAT_PORT),
                      *, holders=None, orphans_only: bool = False) -> bool:
     """Refuse or reap a bench-port holder before any write.
 
@@ -564,7 +581,14 @@ def splice_caddyfile(existing: str, block: str) -> str:
 
 
 def check_site_block(text: str) -> None:
-    """The bench block must route /seed and the app once each, nowhere else."""
+    """The bench block must route /seed, the heartbeat pair and the app.
+
+    ODL-980 follow-up: the two heartbeat handlers are production's pair (see
+    `deploy/seed/odile-seed.caddy`) pointed at the bench's own receiver, so a
+    guest's POST is answered by the receiver and never by app.py's 405. The
+    count is exactly one of each; a block that lost a handler is refused rather
+    than written.
+    """
     lines = text.splitlines()
     begins = [i for i, line in enumerate(lines) if line.strip() == BEGIN]
     ends = [i for i, line in enumerate(lines) if line.strip() == END]
@@ -574,13 +598,23 @@ def check_site_block(text: str) -> None:
             for line in lines[begins[0] + 1:ends[0]]]
     opens = body.count("handle @seed {")
     app = body.count("handle {")
+    beat = body.count("handle @odile_heartbeat {")
+    beat_health = body.count("handle @odile_heartbeat_health {")
+    beat_path = body.count("@odile_heartbeat path /heartbeat")
+    beat_health_path = body.count("@odile_heartbeat_health path /heartbeat/health")
     seed_proxy = body.count(f"reverse_proxy 127.0.0.1:{SEED_PORT}")
     app_proxy = body.count(f"reverse_proxy 127.0.0.1:{APP_PORT}")
-    if (opens, app, seed_proxy, app_proxy) != (1, 1, 1, 1):
+    beat_proxy = body.count(f"reverse_proxy 127.0.0.1:{HEARTBEAT_PORT}")
+    if (opens, app, beat, beat_health, beat_path, beat_health_path,
+            seed_proxy, app_proxy, beat_proxy) != (1, 1, 1, 1, 1, 1, 1, 1, 2):
         raise ValueError(
             f"{CADDYFILE}: the bench block has {opens} seed handler(s), "
-            f"{app} app handler(s), {seed_proxy} seed proxy line(s) and "
-            f"{app_proxy} app proxy line(s); refusing to write it")
+            f"{app} app handler(s), {beat} heartbeat handler(s), "
+            f"{beat_health} heartbeat-health handler(s), "
+            f"{beat_path} heartbeat path match(es), {beat_health_path} "
+            f"heartbeat-health path match(es), {seed_proxy} seed proxy line(s), "
+            f"{app_proxy} app proxy line(s) and {beat_proxy} heartbeat proxy "
+            f"line(s); refusing to write it")
 
 
 # --------------------------------------------------------------------------
@@ -736,6 +770,7 @@ def render_unit(template, *, root: Path | None = None, state: Path | None = None
         "CONFIG": CONFIG_FILE if config is None else config,
         "SEED_KEY": SEED_KEY_FILE if seed_key is None else seed_key,
         "WORKER_CONFIG": WORKER_CONFIG,
+        "HEARTBEAT_PORT": HEARTBEAT_PORT,
         # The worker's credential directory. `near_account` has no default: the
         # config names the file (`/root/.odile/near-account.json` on this host),
         # so taking the config's directory keeps the credential and its writable
@@ -793,6 +828,9 @@ def ensure_units(dry: bool) -> bool:
              "User=odile, EnvironmentFile=bench.env, app.py from current"),
             (HERE / "odile-bench-seed.service.in", UNIT_SEED,
              "User=odile, two LoadCredential lines, seed.py from current"),
+            (HERE / "odile-bench-heartbeat.service.in", UNIT_HEARTBEAT,
+             f"User=odile, scripts/heartbeat.py serve on {HEARTBEAT_PORT}, "
+             f"db {DB_PATH}"),
             (WORKER_SERVICE, UNIT_REGISTER,
              "User=root, oneshot: odilectl.provision --worker (the account queue)"),
             (WORKER_TIMER, TIMER_REGISTER,
@@ -1621,7 +1659,7 @@ def rollback(dry: bool) -> int:
     print(f"{'would point' if dry else 'point':<12} {PREVIOUS} -> {have} "
           "(so the rollback is itself reversible)")
     if dry:
-        print("would restart  odile-bench, odile-bench-seed (release bytes moved)")
+        print(f"would restart  {', '.join(UNIT_NAMES)} (release bytes moved)")
         print(f"would probe  {LANDING_URL} (expect 200) and `systemctl is-active "
               f"{UNIT_SITE_NAME}` (expect active)")
         return 0
