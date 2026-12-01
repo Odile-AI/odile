@@ -78,7 +78,13 @@ IID=${ODILE_BENCH_IID:-45445445-0000-4000-8000-000000000454}
 # The network half of the measured line. A Blackbox needs the static form
 # (`<ip>::<gw>:<mask>:<host>:<iface>:off`); the bench uses QEMU's DHCP.
 IP_TOKEN=${ODILE_IP_TOKEN:-ip=dhcp}
-BB_RELEASE=${ODILE_BB_RELEASE:-2026.11.1}
+# The release the measured line names is derived from the release this disk
+# bakes (release/release.json), never from an independent default: the line is
+# what the machine repeats in its boot record, its tenant row and /verify, so a
+# default that trails the disk is a claim the machine cannot keep (ODL-974
+# follow-up). The value is read after the option loop; an ODILE_BB_RELEASE that
+# disagrees is refused rather than silently preferred.
+BB_RELEASE=""
 GUEST_SMOKE=1
 DRY_RUN=0
 FORCE=0
@@ -181,6 +187,36 @@ if [ -z "$MIRROR" ]; then
     MIRROR=$DEFAULT_MIRROR
 fi
 
+# The release id this disk bakes, from the signed document the image carries
+# next to the installer (release/release.json). `bb.release=` is a claim the
+# machine repeats — its boot record, `tenants.release`/`tenant_state.release`
+# and /verify all take it — so it is generated here from the release the disk
+# actually installs, and the two cannot drift (ODL-974 follow-up). The build
+# verifies the document's signature and that it names this installer's bytes
+# before the copy; this read names the line.
+RELEASE=$REPO/release
+RELEASE_JSON=$RELEASE/release.json
+[ -s "$RELEASE_JSON" ] || {
+    echo "sealed-image: release/release.json is missing (the release the disk bakes)" >&2
+    exit 2
+}
+RELEASE_ID=$(/usr/bin/python3 -c \
+    'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["release"])' \
+    "$RELEASE_JSON" 2>/dev/null) || {
+    echo "sealed-image: cannot read the release id in $RELEASE_JSON" >&2
+    exit 2
+}
+case "$RELEASE_ID" in
+    [0-9][0-9][0-9][0-9].[0-9][0-9]*) ;;
+    *) echo "sealed-image: $RELEASE_JSON names release '$RELEASE_ID', not a release id" >&2; exit 2 ;;
+esac
+if [ -n "${ODILE_BB_RELEASE:-}" ] && [ "$ODILE_BB_RELEASE" != "$RELEASE_ID" ]; then
+    echo "sealed-image: ODILE_BB_RELEASE=$ODILE_BB_RELEASE, but release/release.json is" \
+         "$RELEASE_ID; the measured line must name the release the disk bakes" >&2
+    exit 2
+fi
+BB_RELEASE=$RELEASE_ID
+
 RAW=$OUT/odile-tenant-sealed.raw
 BOOT=$OUT/boot
 SEALD=$OUT/sealed
@@ -230,6 +266,7 @@ if [ "$DRY_RUN" = 1 ]; then
         say would "generate a throwaway Ed25519 key, shred its private half, put only the public key in boot/cmdline"
     fi
     say_mirror
+    say release "$RELEASE_ID (the measured line's bb.release, from release/release.json)"
     say would "truncate $SIZE $RAW and write GPT: bios-boot, 512 MiB ext4 boot, LUKS2 root"
     say would "cryptsetup luksFormat the root with a random 64-byte V, then debootstrap $SUITE from that mirror"
     say would "run install-stack.sh twice under chroot ($([ "$GUEST_SMOKE" = 1 ] && echo 'with guest smoke' || echo 'no guest smoke'))"
@@ -239,7 +276,7 @@ if [ "$DRY_RUN" = 1 ]; then
         say would "serial console: ttyS0 autologin tenant (bench drill shell)"
     fi
     say would "install odile-firstboot.service (boot: odile.token -> /seed -> install-stack.sh --seed -> first-visit page)"
-    say would "copy the release installer, its signed manifest pair, the listener and odile-manifest.service from release/ (ODL-472)"
+    say would "copy the release installer, its signed manifest pair, the release document, the listener and odile-manifest.service from release/ (ODL-472)"
     say would "seal V to boot/cmdline and write /odile/luks-vol.key.sealed on the boot partition"
     say would "prove the sealed key opens the LUKS container before committing"
     if [ "$PRODUCTION" = 1 ]; then
@@ -343,7 +380,7 @@ else
     fi
 fi
 printf '%s\n' "$CMDLINE" > "$CMDLINE_FILE"
-say cmdline "seal_id=$SEAL_ID, bb.host=$GUEST_NAME, bb.key=$PUBFP"
+say cmdline "seal_id=$SEAL_ID, bb.host=$GUEST_NAME, bb.key=$PUBFP, bb.release=$BB_RELEASE"
 
 # 1. The disk: a 1 MiB BIOS-boot placeholder keeps the kernel's /dev/sda2 and
 #    /dev/sda3 names identical to a Blackbox, so the hook's defaults are the
@@ -565,14 +602,17 @@ if [ -f "$REPO/installer/odile-signing-key.prev.pub" ]; then
 fi
 
 # The release the image carries (ODL-472): the exact installer, the signed
-# manifest pair and the listener, copied from release/ so the first boot has
-# the release's own bytes to place at /usr/local/bin/odile-install.sh and
-# /etc/odile/manifest.json. Three relations are proved before the copy: the
-# manifest's signature verifies with the published key, the manifest names
-# this installer's bytes, and the installer's own detached signature verifies.
-# Without them the image would ship a manifest that describes another program.
+# manifest pair, the signed release document and the listener, copied from
+# release/ so the first boot has the release's own bytes to place at
+# /usr/local/bin/odile-install.sh and /etc/odile/manifest.json. Four relations
+# are proved before the copy: the manifest's signature verifies with the
+# published key, the manifest names this installer's bytes, the release
+# document's signature verifies and it names the same installer bytes, and the
+# installer's own detached signature verifies. Without them the image would
+# ship a manifest, or a release id, that describes another program.
 RELEASE=$REPO/release
-for name in odile_install.py odile_install.py.sig manifest.json manifest.json.sig; do
+for name in odile_install.py odile_install.py.sig manifest.json manifest.json.sig \
+            release.json release.json.sig; do
     [ -s "$RELEASE/$name" ] || { echo "sealed-image: release/$name is missing (ODL-472)" >&2; exit 2; }
 done
 "$REPO/scripts/manifest.py" verify --manifest "$RELEASE/manifest.json" \
@@ -590,15 +630,34 @@ openssl dgst -verify "$REPO/installer/odile-signing-key.pub" \
     -signature <(base64 -d "$RELEASE/odile_install.py.sig") \
     "$RELEASE/odile_install.py" >/dev/null || {
     echo "sealed-image: the release installer's signature does not verify" >&2; exit 2; }
+openssl dgst -verify "$REPO/installer/odile-signing-key.pub" \
+    -signature <(base64 -d "$RELEASE/release.json.sig") \
+    "$RELEASE/release.json" >/dev/null || {
+    echo "sealed-image: the release document's signature does not verify" >&2; exit 2; }
+RELEASE_DOC_ID=$(/usr/bin/python3 -c \
+    'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["release"])' \
+    "$RELEASE/release.json" 2>/dev/null) || {
+    echo "sealed-image: cannot read the release id in $RELEASE/release.json" >&2; exit 2; }
+RELEASE_DOC_INSTALLER=$(/usr/bin/python3 -c \
+    'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["artifacts"]["installer"]["sha256"])' \
+    "$RELEASE/release.json" 2>/dev/null) || RELEASE_DOC_INSTALLER=""
+[ "$RELEASE_DOC_ID" = "$RELEASE_ID" ] || {
+    echo "sealed-image: release/release.json names release '$RELEASE_DOC_ID', not $RELEASE_ID" >&2
+    exit 2; }
+[ "$RELEASE_DOC_INSTALLER" = "$RELEASE_INSTALLER_SHA" ] || {
+    echo "sealed-image: release/release.json names installer $RELEASE_DOC_INSTALLER," \
+         "not the release's $RELEASE_INSTALLER_SHA" >&2; exit 2; }
 install -d "$MNT/usr/local/lib/odile-image"
 install -m 0755 "$RELEASE/odile_install.py" "$MNT/usr/local/lib/odile-image/odile_install.py"
 install -m 0644 "$RELEASE/odile_install.py.sig" "$MNT/usr/local/lib/odile-image/odile_install.py.sig"
 install -m 0644 "$RELEASE/manifest.json" "$MNT/usr/local/lib/odile-image/manifest.json"
 install -m 0644 "$RELEASE/manifest.json.sig" "$MNT/usr/local/lib/odile-image/manifest.json.sig"
+install -m 0644 "$RELEASE/release.json" "$MNT/usr/local/lib/odile-image/release.json"
+install -m 0644 "$RELEASE/release.json.sig" "$MNT/usr/local/lib/odile-image/release.json.sig"
 install -m 0755 "$REPO/scripts/manifest.py" "$MNT/usr/local/lib/odile-image/manifest.py"
 install -m 0755 "$HERE/odile-manifest.py" "$MNT/usr/local/lib/odile-image/odile-manifest.py"
 install -m 0644 "$HERE/odile-manifest.service" "$MNT/usr/local/lib/odile-image/odile-manifest.service"
-say release "installer $(printf '%s' "$RELEASE_INSTALLER_SHA" | cut -c1-12)…, manifest $(sha256sum "$RELEASE/manifest.json" | cut -c1-12)…, listener manifest.py, unit odile-manifest.service"
+say release "$RELEASE_ID, installer $(printf '%s' "$RELEASE_INSTALLER_SHA" | cut -c1-12)…, manifest $(sha256sum "$RELEASE/manifest.json" | cut -c1-12)…, listener manifest.py, unit odile-manifest.service"
 # The booted system's own copy of the pieces that explain the seal.
 install -m 0755 "$HERE/../../spike/sealed-unlock/initramfs/bb-sealed-unlock" \
     "$MNT/usr/local/lib/odile-image/bb-sealed-unlock"

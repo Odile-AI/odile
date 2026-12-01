@@ -144,6 +144,13 @@ HOSTNAME_PATH = "/etc/hostname"
 HOSTS_PATH = "/etc/hosts"
 IMAGE_HOST_MARKER = "tenant.odile.test"
 RELEASE_ID_RE = re.compile(r"^[0-9]{4}\.[0-9]{2}(?:\.[0-9]+)?(?:-[0-9]+)?$")
+HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+# The signed document the image carries beside the installer (ODL-974
+# follow-up): it names the release id and the installer's SHA-256, so a
+# machine can record the release it *installed* instead of repeating the
+# measured line's `bb.release=`.
+RELEASE_DOCUMENT = "release.json"
+MAX_RELEASE_BYTES = 256 * 1024
 KEY_TYPES = (
     "ssh-ed25519",
     "ssh-rsa",
@@ -625,6 +632,97 @@ def pinned_release(boot_report_path: str = BOOT_REPORT_PATH,
                                                       boot_record_path)
 
 
+def release_document(path: str, *, signing_key: str = SIGNING_KEY) -> dict | None:
+    """The signed release document at `path`, or None.
+
+    The document is the release's own name for itself, so it is accepted only
+    when the detached Ed25519 signature beside it verifies with the release key
+    the image carries. A missing, unsigned or tampered document is not an
+    error: it is `None`, and the caller falls back to the measured line — which
+    is what a disk built before this document existed must keep doing.
+    """
+    try:
+        with open(path, "rb") as handle:
+            body = handle.read(MAX_RELEASE_BYTES)
+        with open(path + ".sig", "rb") as handle:
+            encoded = handle.read().strip()
+    except OSError:
+        return None
+    try:
+        signature = base64.b64decode(encoded, validate=True)
+    except ValueError:
+        return None
+    if len(signature) != 64:
+        return None
+    try:
+        if not verify_bytes(body, signature, signing_key):
+            return None
+        document = json.loads(body)
+    except (Refusal, ValueError):
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def installer_hashes(*, release_dir: str = RELEASE_DIR,
+                     boot_record_path: str = BOOT_RECORD_PATH) -> dict[str, str]:
+    """Every SHA-256 of the release installer this machine carries, by source.
+
+    The installed copy is what the release setup runs; the image's copy is what
+    the first boot places before that. The installer's own boot record names
+    the bytes it installed on the last boot — the one source that survives an
+    update that replaced both files.
+    """
+    found: dict[str, str] = {}
+    for label, path in (("installed installer", INSTALLER_COPY),
+                        ("image installer", os.path.join(release_dir, "odile_install.py"))):
+        try:
+            with open(path, "rb") as handle:
+                found.setdefault(sha256(handle.read()), label)
+        except OSError:
+            continue
+    record = load_state(boot_record_path)
+    recorded = record.get("installer_sha256")
+    if isinstance(recorded, str) and HEX64_RE.match(recorded.strip()):
+        found.setdefault(recorded.strip(), "boot record")
+    return found
+
+
+def installed_release(*, release_dir: str = RELEASE_DIR, etc_dir: str = ETC_DIR,
+                      signing_key: str = SIGNING_KEY,
+                      boot_record_path: str = BOOT_RECORD_PATH) -> tuple[str, str, str]:
+    """`(release, source, installer_sha256)` of what this machine installed.
+
+    The measured line's `bb.release=` is a claim the machine repeats; the
+    release document the image (or an update) carries is the release's own
+    signed name for the installer bytes. The two are tied together here: a
+    document is accepted only when the SHA-256 it names is one of this
+    machine's installer copies, or the installer its own boot record recorded,
+    so the release id cannot outrun the bytes. Empty strings mean "no
+    document", and the caller keeps the measured line.
+    """
+    carried = installer_hashes(release_dir=release_dir, boot_record_path=boot_record_path)
+    if not carried:
+        return "", "", ""
+    for path, label in (
+            (os.path.join(etc_dir, RELEASE_DOCUMENT), "installed release document"),
+            (os.path.join(release_dir, RELEASE_DOCUMENT), "image release document")):
+        document = release_document(path, signing_key=signing_key)
+        if document is None:
+            continue
+        release = document.get("release")
+        artifacts = document.get("artifacts")
+        installer = artifacts.get("installer") if isinstance(artifacts, dict) else None
+        named = installer.get("sha256") if isinstance(installer, dict) else None
+        if not isinstance(release, str) or not RELEASE_ID_RE.match(release.strip()):
+            continue
+        if not isinstance(named, str) or not HEX64_RE.match(named.strip()):
+            continue
+        if named.strip() in carried:
+            return (release.strip(),
+                    "%s (%s)" % (label, carried[named.strip()]), named.strip())
+    return "", "", ""
+
+
 def current_host_key(path: str = HOST_KEY_PATH) -> str:
     """The SSH host key the machine presents now, or `""` (optional fact)."""
     parsed = public_key_line(read_text(path))
@@ -644,6 +742,9 @@ def boot_record_facts(cmdline: str, *, boot_report_path: str = BOOT_REPORT_PATH,
                       boot_record_path: str = BOOT_RECORD_PATH,
                       host_key_path: str = HOST_KEY_PATH,
                       first_visit_path: str = FIRST_VISIT_STATE,
+                      release_dir: str = RELEASE_DIR,
+                      etc_dir: str = ETC_DIR,
+                      signing_key: str = SIGNING_KEY,
                       refresh: bool = True
                       ) -> tuple[dict | None, str, str, str]:
     """`(record, key fingerprint, why it is skipped, note)`.
@@ -653,6 +754,13 @@ def boot_record_facts(cmdline: str, *, boot_report_path: str = BOOT_REPORT_PATH,
     tenant that never first-boots never writes. `note` is the one fact that is
     not in the record and still belongs on the transcript: the image's
     `boot-key.pub` was rewritten from the measured line (t_556631d6).
+
+    `release` is what the machine installed, resolved from the signed release
+    document whose installer hash matches this machine's installer bytes; the
+    measured line's own `bb.release=` is kept beside it as `reported_release`,
+    and a disagreement is named on the transcript, never smoothed over
+    (ODL-974 follow-up). An image with no release document keeps the old
+    behaviour: `release` is the line's and `release_source` says so.
     """
     line = (cmdline or "").strip()
     if not line:
@@ -661,18 +769,30 @@ def boot_record_facts(cmdline: str, *, boot_report_path: str = BOOT_REPORT_PATH,
         line, boot_key_path, refresh=refresh)
     if not key_line:
         return None, "", reason, ""
-    release, reason = pinned_release(boot_report_path, pin_path, boot_record_path)
-    if not release:
+    reported, reason = pinned_release(boot_report_path, pin_path, boot_record_path)
+    if not reported:
         return None, "", reason, ""
+    installed, source, installer_sha256 = installed_release(
+        release_dir=release_dir, etc_dir=etc_dir, signing_key=signing_key,
+        boot_record_path=boot_record_path)
+    notes = [note] if note else []
+    if installed and installed != reported:
+        notes.append(
+            "release mismatch: the line names %s, this machine installed %s "
+            "(installer %s)" % (reported, installed, installer_sha256[:12]))
     record = {
         "cmdline": line,
-        "release": release,
+        "release": installed or reported,
+        "reported_release": reported,
+        "release_source": source or "measured line",
         "first_visit": "done" if signin_is_set(first_visit_path) else "pending",
     }
+    if installed:
+        record["installer_sha256"] = installer_sha256
     host_key = current_host_key(host_key_path)
     if host_key:
         record["host_key"] = host_key
-    return record, key_fingerprint, "", note
+    return record, key_fingerprint, "", " · ".join(notes)
 
 
 def post_record(url: str, token: str, instance_id: str,
@@ -1409,6 +1529,8 @@ def main(argv: list[str] | None = None) -> int:
             pin_path=args.pin, boot_key_path=args.boot_key,
             boot_record_path=args.boot_record, host_key_path=args.host_key,
             first_visit_path=args.first_visit_state,
+            release_dir=args.release_dir, etc_dir=args.etc_dir,
+            signing_key=args.signing_key,
             # --check is a read-only probe: it must not rewrite the image's
             # boot-key.pub the way the boot itself does (t_556631d6).
             refresh=not args.check,
