@@ -23,12 +23,21 @@ step (`odilectl release`), clears the machine from `tenant_state` and
 `odile-purge.timer` runs `odilectl purge --due` and deletes the backup on the
 day the row's `purge_after` passes. The card's named no-go is the
 provision-side adoption of a pooled machine: until it lands, adopting a
-`machine_pool` row is this runbook's §3a handover step, and the machine is not
-terminated either way. `web/account.html` now carries the account holder's own
+`machine_pool` row is the handover step in `docs/runbooks/recycle.md` §3a, and
+the machine is not terminated either way. `web/account.html` now carries the
+account holder's own
 delete (`POST /account/delete`, password and address typed exactly), and
-`POST /admin/delete` keeps the same 30 days with no radios. §2's transcript
-and §4's 30-day paragraphs predate the re-cut: where they say "terminate",
-read "release", and where they describe `purge|keep7`, read the one `keep30`.
+`POST /admin/delete` keeps the same 30 days with no radios. §2's transcript,
+§3's drill table and §4's 30-day paragraphs predate the re-cut: where they say
+"terminate", read "release"; where they describe `purge|keep7`, read the one
+`keep30`; and where they call a provider 404 the delete's proof, read the
+shipped lines in §3.1. The delete's proof today is the run's own output —
+`machine: <id> (<slug>) is at the provider (<ipv4>); it is released, not
+terminated`, `machine: released <server_id>, <hostname>, <ipv4> (still running
+at the provider)`, `pool: machine_pool <server_id> available since <ts>`,
+`backup: kept until <date> (30 days)` — and the provider still **listing** the
+box: `?action=server&id=<id>` answers with the server, not `Server not found`.
+`--wait` no longer exists; `destroy` never asks the provider to terminate.
 
 **No operator SSH.** The export is the user's own command in the Webapp's
 Terminal pane; the download is the Files pane. The only reads HQ makes are the
@@ -284,7 +293,10 @@ live grant still shows the plan.
 The live tenant `odl-fake01` is Savio's own agent and its destroy + rebuild is
 **t_8d50106b** (the $47.44 order and the panel's disk image are his: see §5). The
 destroy path itself was measured end to end on two scratch tenants ordered for
-this card, on the host account, at $2.15 each:
+this card, on the host account, at $2.15 each. **The table below is the
+2026-11-13 measurement, taken when `destroy` still terminated the box; §3.1 is
+the shipped delete's proof today, and the 1 December note at the top says what
+to read across.**
 
 | Fact | Drill 1 | Drill 2 (the re-provision, §5) |
 |---|---|---|
@@ -301,7 +313,40 @@ The two 404s and the zone GETs were re-read on 2026-11-13T05:45Z and are the
 raw transcripts in `evidence/provider-after.txt` and `evidence/dns-after.txt`
 (§7), not the table's retelling.
 
-The row, after the second destroy, is the record of the whole run:
+### 3.1 The delete's proof today (ODL-982, 2026-12-01)
+
+The table above is the 2026-11-13 ODL-218 measurement, taken when `destroy`
+still called `provider.terminate`: its `destroyed / absent_at` cells are the
+row's `destroyed` transition, and its `provider after … 404` cell means the box
+was gone. Since ODL-982 the box is **not** terminated, so a 404 is the wrong
+thing to look for. The run's own lines are the proof, in this order (the
+strings are `odilectl/offboard.py`'s, not a retelling):
+
+- `machine:    <server_id> (<slug>) is at the provider (<ipv4>); it is released, not terminated`
+  — the provider read that finds the box; it must appear, not fail.
+- `machine:    released <server_id>, <hostname>, <ipv4> (still running at the provider)`
+  — the row let go of it (`odilectl release`, the handover step).
+- `pool:       machine_pool <server_id> available since <ts>`
+  — the one recycle-pool row; a second run says
+  `pool: the machine is already in machine_pool; nothing to write`.
+- `backup:     kept until <date> (30 days)` and, in `--json`,
+  `"purge_after": "<date>"` — the daily timer's date.
+
+The provider read-back that closes the loop is the box **still listed**:
+`?action=server&id=<server_id>` answers with the server, and `?action=servers`
+still totalled five on the 1 December bench drill. That drill (the ODL-982
+evidence page, its §3–§4) deleted the account behind `odl-12bceb` from the
+account page and the one behind `odl-348b2c` from the console; both account
+rows are gone, `machine_pool` holds one `available` row per machine
+(`<server_id> / odl-12bceb / available / 2026-12-01T19:02:21Z` for the Nano,
+`<server_id> / odl-348b2c / available / 2026-12-01T19:02:47Z` for the Core),
+`purge_after` is `2026-12-31`, and both machines are still listed at the
+provider. `--wait` was removed with the terminate it guarded; the
+release is a database write and there is no drift branch to wait on.
+
+The row, after the second destroy, is the record of the whole run (2026-11-13;
+`absent_at` is the pre-ODL-982 detail field — today's row keeps
+`detail.released` and `purge_after`, §3.1):
 
 ```
 state: destroyed | server_id: fbf0f1f0 | release: 2026.11.1
@@ -321,12 +366,16 @@ grant report is `unknown` — a machine that does not answer is not a refusal. O
 the live tenant the same step read the real page (`operator key PASS none …`,
 §2 step 2).
 
-A second run of the same command converges: `already_gone: true`, DNS `absent`,
-`state: already destroyed`, one event, no new write (unit test
-`test_a_second_apply_converges`). A terminate that answers 404 is
-`already_gone: true` too. A terminate that is accepted but the id is still
-listed after `--wait` is exit 4 and **the row stays live**, so the drift is
-visible and the next run finishes the job.
+A second run of the same command converges: `already_released: true`,
+`state: <slug> was already destroyed and released`, `pool: the machine is
+already in machine_pool; nothing to write`, one event, no new write (unit test
+`test_a_second_apply_converges_and_keeps_one_pool_row`). A machine the provider
+no longer lists is `machine: <slug> is not listed at <provider>` and records
+nothing in the pool
+(`test_a_destroy_with_no_machine_records_nothing_in_the_pool`); its DNS record
+is still deleted, and a second DNS delete is a no-op. There is no `--wait` and
+no exit-4 drift branch: the release is a database write, and §3.1's provider
+read-back — the box still listed — is what proves it.
 
 ### "No active grant"
 
@@ -337,7 +386,10 @@ the destroy closes it by construction. The plan still reads the tenant's
 and the destroy would end it without their `odile-support revoke`:
 
 The second run on the destroyed slug is the transcript that shows what "a
-second run is a no-op" means in practice — real output, 2026-11-13T03:40Z:
+second run is a no-op" means in practice — real output, 2026-11-13T03:40Z, so
+it is the **pre-ODL-982** wording (`machine: … is already gone`, `was already
+destroyed`); today the same second run says `was already destroyed and
+released` and adds the pool line, §3.1:
 
 ```
 $ odilectl destroy odl-218c1d --skip-export --apply
@@ -354,8 +406,11 @@ The date is the **first** run's, not the second's: a row that recorded
 `keep_until` keeps it (`test_a_second_run_keeps_the_recorded_deletion_date`
 shifts the clock a day between the two runs). The first run's own lines are the
 same with the writes in place — `dns: removed … (record …)`, `machine:
-terminate requested for …`, `machine: … is gone from the account at …`, `state:
-… provisioning -> destroyed (one event)` — and its JSON is in the table above.
+released <server_id>, <hostname>, <ipv4> (still running at the provider)`,
+`pool: machine_pool <server_id> available since <ts>`, `state: … provisioning ->
+destroyed (one event)` — and its JSON carries `purge_after` (§3.1); the
+2026-11-13 table's `terminate requested for …` / `is gone from the account`
+pair is the pre-ODL-982 shape.
 
 `--force` exists for the case where the grant belongs to a machine that is
 going away anyway (an expiring tenant); the unit test
