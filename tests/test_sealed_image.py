@@ -3568,8 +3568,13 @@ class HookBootstrapHarnessTests(unittest.TestCase):
 
     @unittest.skipUnless(HARNESS.is_file(), SPIKE_MISSING)
     def test_the_hook_opens_with_the_bootstrap_key_and_the_harness_passes(self) -> None:
-        result = subprocess.run(["sh", str(self.HARNESS)],
-                                capture_output=True, text=True, timeout=120)
+        # An explicit TMPDIR keeps an inherited value (a worker profile's
+        # pruned scratch, say) from reaching the harness at all.
+        with tempfile.TemporaryDirectory(prefix="odl-hook-tmpdir-") as tmpdir:
+            env = dict(os.environ, TMPDIR=tmpdir)
+            result = subprocess.run(["sh", str(self.HARNESS)],
+                                    capture_output=True, text=True, timeout=120,
+                                    env=env)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("harness: PASS", result.stdout)
         self.assertNotIn("\nnot ok ", "\n" + result.stdout)
@@ -3577,6 +3582,48 @@ class HookBootstrapHarnessTests(unittest.TestCase):
         self.assertGreaterEqual(len(oks), 52)
         self.assertIn("bootstrap_no_blob_state - state is opened-bootstrap", result.stdout)
         self.assertIn("bootstrap_unseal_state - state is opened-bootstrap", result.stdout)
+
+    @unittest.skipUnless(HARNESS.is_file(), SPIKE_MISSING)
+    def test_an_unusable_tmpdir_fails_closed_before_writing_any_stub(self) -> None:
+        """A bad inherited TMPDIR must not turn the stub root into /bin.
+
+        Measured 2026-12-01: `mktemp -d` failed, WORK was empty, STUBS became
+        /bin, and the harness replaced the host's /usr/bin/mount and
+        /usr/bin/umount and left stub modprobe/cryptsetup/snpreport there. The
+        harness now refuses before its first write. Run it as `nobody` so the
+        test proves that guard and would still leave the host's binaries alone
+        if the guard ever regressed.
+        """
+        if os.geteuid() != 0 or not shutil.which("setpriv"):
+            self.skipTest("needs root and setpriv to run the harness unprivileged")
+        binaries = ("mount", "umount", "modprobe", "cryptsetup", "snpreport")
+        before = {name: self.binary_fingerprint(name) for name in binaries}
+        with tempfile.TemporaryDirectory(prefix="odl-hook-badtmp-", dir="/tmp") as tmpdir:
+            os.chmod(tmpdir, 0o755)
+            for name in ("test-bb-sealed-unlock.sh", "bb-sealed-unlock"):
+                target = os.path.join(tmpdir, name)
+                shutil.copy2(self.HARNESS.with_name(name), target)
+                os.chmod(target, 0o755)
+            missing = os.path.join(tmpdir, "missing")
+            result = subprocess.run(
+                ["setpriv", "--reuid=nobody", "--regid=nogroup", "--clear-groups",
+                 "--", "env", f"TMPDIR={missing}", "sh",
+                 os.path.join(tmpdir, "test-bb-sealed-unlock.sh")],
+                capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 1, (result.stdout + result.stderr)[-2000:])
+        self.assertIn("no temp dir", result.stderr)
+        self.assertNotIn("ok prereqs", result.stdout,
+                         "the harness started its run instead of failing closed")
+        self.assertEqual(before, {name: self.binary_fingerprint(name) for name in binaries})
+
+    @staticmethod
+    def binary_fingerprint(name: str) -> tuple:
+        path = pathlib.Path("/usr/bin") / name
+        if not path.exists():
+            return ("absent",)
+        info = path.stat()
+        return (info.st_size, stat.S_IMODE(info.st_mode),
+                hashlib.sha256(path.read_bytes()).hexdigest())
 
 
 class ProductionImageTests(unittest.TestCase):

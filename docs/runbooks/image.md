@@ -2504,8 +2504,11 @@ prints `release mismatch:` only when the two ids differ.
   `odilectl/bootrecord.py` that predates them refuses the record as carrying
   unknown field(s), the boot prints `(hq refused (400, bad_record))`, and none
   of the release facts is written. `docs/runbooks/release.md` §3 step 7 runs
-  `scripts/deploy.sh` from a checkout whose HEAD contains `main` first, then
-  pastes the pair.
+  `scripts/deploy.sh` from a checkout whose HEAD contains `main` first; the
+  deploy installs the accepting `odilectl/bootrecord.py` but restarts
+  `odile-seed.service` only when `seed/` changed, so step 7 also runs
+  `systemctl restart odile-seed.service` — otherwise the running process keeps
+  the old parser — and then pastes the pair.
 - `docs/runbooks/release.md` §3 publishes the pair; the boot record's
   `installer_sha256` must equal the served `release/release.json`'s
   `artifacts.installer.sha256`.
