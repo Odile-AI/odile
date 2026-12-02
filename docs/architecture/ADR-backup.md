@@ -889,6 +889,17 @@ date in this ADR is the manual `odilectl purge <slug>` path's `keep_until`.
 `docs/CLAIMS.md` §1 *Money and place* carries the re-cut row, and §1 item 4's
 "before the 30 days" and §4.5 item 3's "30-day exit" are read with this note.
 
+**1 December 2026 (v3.11g):** the note above is superseded, not rewritten. The
+retention row above is back to 30 days for every delete: `odilectl destroy`
+offers one backup choice, `keep30` (ODL-982; Savio's answer to ODL-976, 06:52Z
+on `t_e0eb0a1f`), and both the account page's `POST /account/delete` and the
+console's `POST /admin/delete` write `purge_after = now + 30 days` on the
+destroyed row, and the daily `odile-purge.timer` runs `odilectl purge --due`,
+which deletes it on that day. The 30-day date in this ADR is now both the
+timer's and the manual `odilectl purge <slug>` path's `keep_until`.
+`docs/CLAIMS.md` §1 *Money and place* carries the re-cut row, and §1 item 4's
+"before the 30 days" and §4.5 item 3's "30-day exit" are read with this note.
+
 Nothing here makes the *access* story stronger: no operator key, no escrow, no
 recovery account, and the disk and the prompts are untouched. **One property gets
 weaker in fact and must not be published as stronger:** "the bytes are in the

@@ -245,10 +245,11 @@ install -m 644 deploy/roadmap/odile-roadmap.service \
   /etc/systemd/system/odile-roadmap.service
 install -m 644 deploy/roadmap/odile-roadmap.timer \
   /etc/systemd/system/odile-roadmap.timer
-# The seven-day backup purge (ODL-964). The timer is the whole of the "keep7"
-# choice: every destroyed row the console (or a hand-run destroy) left with a
-# purge_after is deleted by ODL-935's exit, once a day, and a failed row is
-# retried by the next run. Root, because the exit reads /root/.odile.
+# The 30-day backup purge (ODL-964; re-cut by ODL-982). The timer is the whole
+# of the "keep30" choice — `docs/CLAIMS.md` §1 *Money and place*'s 30-day row:
+# every destroyed row left with a purge_after by the account page, the console
+# or a hand-run destroy is deleted by ODL-935's exit, once a day, and a failed
+# row is retried by the next run. Root, because the exit reads /root/.odile.
 install -m 644 deploy/purge/odile-purge.service \
   /etc/systemd/system/odile-purge.service
 install -m 644 deploy/purge/odile-purge.timer \
