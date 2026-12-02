@@ -18,8 +18,8 @@ confirmed on `t_77d10dfd`); no sentence on the page is outside its §4.
 | `home-open.html`, `home-closed.html` | the two comps, self-contained: they open from disk with no request |
 | `probe.py` → `probe.json` | the measurement record: geometry, wrap, targets, contrast sampled off the render, keyboard walk, resources |
 | `shoot.py` → `shots/` | the 1440/390/320 frames, viewport and full page, both states |
-| `vision/raw.json` | the public-page model pass on this comp (Sonnet 5.5 pairwise, both orders; Opus 5.5 defect list) |
-| `vision/raw-round1.json` | the same pass on the first cut, kept so the round-2 fixes can be traced to the defect list |
+| `vision/raw.json` | the public-page model pass on **this comp** (Sonnet 5.5 pairwise, both orders; one Opus 5.5 defect list) |
+| `vision/raw-round1.json` … `-round3.json` | the same pass on each earlier cut, kept so every fix can be traced to the defect it answers |
 
 ```sh
 /usr/bin/python3 docs/design/homepage-v3/build.py
@@ -59,27 +59,33 @@ recorded in the spec §11.
 | The plate reading as a postage stamp | 4 px ink frame + 16 px `--card` mat (the draft's mat colour was an undefined `var(--card)`, so it painted nothing), the plate filling its column, its right edge on the same line as the header's door pair |
 | Tiny CTAs | The landing's primary action is 12 px caps in a 52 px block (was 10 px in 46); `Live demo`'s underline no longer stretches the full phone width |
 | The body serif reading like a fallback | Not fixed in CSS — it is the Linux leg of the platform text stack. The body was raised to 19 px at a 52 ch measure so it reads deliberately, and the open item is in the spec §11. |
+| The key claim reading as fine print beside the plate (rounds 2–4) | The hero's notice is 18 px at ≥981 (16 px in one column, where the fold needs the room) — the sheet's body floor, 7.55:1, in the same role and colour. |
 
 The one-frame-split idea, the four section compositions, the sand band, the
 step definition list and the centred demo are v3's and are unchanged. Nothing
 from the rejected first comp came back: no machine window, no section numbers,
 no badge, no mono label, no certificate, no shadow, no accent rail.
 
-## The two model passes
+## The model passes
 
-`vision/raw-round1.json` is the pass on the draft; `vision/raw.json` is the
-pass on this comp. Both are public pages only — the bench page the editorial
-comp shipped (`docs/ops/homepage-v2/shots/live-1440-fold.png`) and this comp —
-so Sonnet 5.5 and Opus 5.5 may see them. No tenant frame was sent; tenant
-surfaces stay with Qwen3-VL.
+Four runs: `raw-round1` on the draft, `raw-round2` on the re-cut before the wrap
+and type fixes, `raw-round3` before the notice size, and `raw.json` on the comp
+as shipped to the Builder. All are public pages only — the bench page the
+editorial comp shipped (`docs/ops/homepage-v2/shots/live-1440-fold.png`) and
+this comp — so Sonnet 5.5 and Opus 5.5 may see them. No tenant frame was sent;
+tenant surfaces stay with Qwen3-VL.
 
-Read them as the wave's rule says: **the pairwise number is a signal, the
-defect list is the instruction.** On this pair Sonnet's winner moved with the
-image order in both rounds (it is a close pair), while Opus held 4/10 and its
-defect list was stable — the two structural findings it repeats ("no product is
-visible", "the copy never says what the agent does") are the Product Lead's
-recorded answer (`docs/ops/VISUAL-WAVE.md`, the principle at the foot), not a
-builder's fix.
+Read them as the wave's rule says: **the pairwise number is a signal, the defect
+list is the instruction.** Sonnet's winner moved with the image order in all four
+runs (it is a close pair, 6–7 either way); its *reason* did not — the held page
+has the presence, this comp has the hierarchy, and both are called abstract.
+Opus held 4/10 and its list is stable. Five of its six remaining findings are
+not the page's to change, and the spec §11.3 names each with its reason: no
+product is visible and "full agent" is undefined (the Product Lead's answer), the
+notice is the deck's `T1` verbatim, the text face is the platform stack, and the
+two-row phone header is the no-JS answer. The sixth — `Live demo`'s weight — is
+a recorded Should: giving it a fill would put two primaries on the screen that
+Direction A's grammar deliberately keeps to one.
 
 ## What this is not
 

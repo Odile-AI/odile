@@ -162,10 +162,16 @@ frame and mat are the two numbers a builder must not improvise (§4).
   - **≤980:** the text face, 18 px/1.5, `--soft`, 34 ch, balanced. A 32 px
     display line would push the plate's foot past the 390×844 fold; the plate
     staying whole is worth more than the one-face hero on a phone.
-- **trust strip:** 16 px/1.6 `--soft`, 40 ch, `text-wrap: balance` — 4 even
-  lines at both widths (35/33/33/39 characters at 1440; the same at 390).
-  Balance is not decoration here: without it the desktop break leaves
-  "sign-in." alone on a fourth line.
+- **trust strip:** the notice role — **18 px/1.6 at ≥981, 16 px/1.6 at
+  ≤980**, `--soft`, 40 ch (38 at the split), `text-wrap: balance`. At 16 px
+  beside a 66 px h1 and a 760 px plate the page's key claim read as fine print:
+  three model reads called it out, and at 390 the same 16 px sits at a *larger*
+  ratio to the 41 px h1, which is why only the desktop needed the step. 18 px is
+  the sheet's body floor. In one column it stays 16 px, because 18 px pushes the
+  plate's foot past the 390 × 844 fold and the whole plate is worth more.
+  Balance is not decoration: without it the desktop break leaves "sign-in." alone
+  on a fourth line. Measured: 4 even lines at both widths — 35/33/33/39
+  characters at 1440, the same at 390 — 7.55:1 on paper at both sizes.
 - **Actions:** the filled primary is the page's only filled object — 52 px
   tall, `0 32px` padding, 12 px caps / 600 / `.28em` in `--paper` on `--ink`,
   159 × 52 at 1440 and 350 × 52 at 390 (full width below 561).
@@ -268,7 +274,7 @@ has exactly one `<h1>` (the hero). Paper from the hero's edge to the footer.
 | Landing h1 | Display | `clamp(2.9rem,4.6vw,4.2rem)` → 66.24 px | 41.34 px | 500 | .96 | −.028em | `--ink` | 15ch / 14ch at ≤980 |
 | Landing lede ≥981 | Display | `clamp(1.5rem,2.3vw,2rem)` → 32 px | — | 500 | 1.18 | −.01em | `--soft` | 26ch |
 | Landing lede ≤980 | Text | — | 18 px | 400 | 1.5 | 0 | `--soft` | 34ch |
-| Trust notice | Text | 16 px | 16 px | 400 | 1.6 | 0 | `--soft` | 40ch |
+| Trust notice | Text | 18 px (≥981) / 16 px (≤980) | 16 px | 400 | 1.6 | 0 | `--soft` | 40ch (38 at the split) |
 | Section label (h2 caps) | Text | 10 px caps | 10 px caps | 600 | 1 | .24em | `--soft` | one line |
 | Display sentence | Display | `clamp(2.2rem,3.4vw,3.05rem)` → 48.8 px | 35.2 px | 500 | 1.06 | −.02em | `--ink` | 20ch |
 | Section lede (`L1`) | Text | 20 px | 20 px | 400 | 1.5 | 0 | `--ink` | 40ch |
@@ -344,11 +350,11 @@ Open state. `x, y, w, h` in CSS px from the top of the document.
 | `scrollWidth − clientWidth` | 0 | 0 | 0 |
 | Page height | 2748 | 3429 | 3550 |
 | Header | 1440 × 65 | 390 × 117 | 320 × 117 |
-| h1 box | 156, 155, 406 × 127 | 20, 157, 276 × 79 | 20, 157, 256 × 74 |
+| h1 box | 156, 149, 406 × 127 | 20, 157, 276 × 79 | 20, 157, 256 × 74 |
 | h1 lines (px of ink) | 364 + 277 | 227 + 173 | 211 + 161 |
-| Lede box | 156, 307, 397 × 76 | 20, 256, 350 × 54 | 20, 251, 280 × 54 |
-| Trust strip | 156, 406, 406 × 102 | 20, 334, 350 × 102 | 20, 329, 280 × 128 |
-| Primary action | 156, 541, 159 × 52 | 20, 465, 350 × 52 | 20, 485, 280 × 52 |
+| Lede box | 156, 300, 397 × 76 | 20, 256, 350 × 54 | 20, 251, 280 × 54 |
+| Trust strip | 156, 400, 406 × 115 | 20, 334, 350 × 102 | 20, 329, 280 × 128 |
+| Primary action | 156, 547, 159 × 52 | 20, 465, 350 × 52 | 20, 485, 280 × 52 |
 | Plate (frame outside) | 624, 129, 760 × 490 | 20, 597, 350 × 234 | 20, 617, 280 × 190 |
 | Plate right edge / door right edge | 1384 / 1384 | 370 / 370 | 300 / 300 |
 | §1 first line | 156, 770 | 20, 928 | 20, 904 |
@@ -356,7 +362,7 @@ Open state. `x, y, w, h` in CSS px from the top of the document.
 | Sand band | 1440 × 403 (y 1827) | 390 × 626 (y 2221) | 320 × 626 (y 2314) |
 | Demo block | 360, 2316, 720 × 253 | 20, 2904, 350 × 325 | 20, 2996, 280 × 353 |
 | Footer | 1440 × 93 (y 2655) | 390 × 145 (y 3284) | 320 × 145 (y 3405) |
-| Wordmark → h1 (box to box) | 101 | 105 | 105 |
+| Wordmark → h1 (box to box) | 95 | 105 | 105 |
 
 Closed state: the band is the last section — 344 px tall at 1440 (y 2655) and
 341 px at 390 (y 3284); the page is 3093 / 3771 / 3891 px. Everything above
@@ -403,7 +409,25 @@ third-party request.
    and then every page — including the two signed pages in the installer — is
    re-cut in a release card. That is a brand-wide decision, not this card's:
    record it here, do not "fix" it in `web/home.html`.
-3. **The Builder owns:** `render_home()` + the `ODILE_HOME=home` bench flag;
+3. **The four model passes, and what is left in them.** `vision/raw-round1.json`
+   is the draft; `raw-round2` the re-cut before the wrap and type fixes;
+   `raw-round3` before the notice size; `raw.json` the final comp. The pairwise
+   number is a signal, not a gate: Sonnet's winner moved with the image order in
+   all four runs (it is a close pair), and its *reason* is stable — the held
+   page has the presence, this comp has the hierarchy. Opus holds 4/10 and its
+   list is stable. After the fixes it names six things, and five are not the
+   page's to change: (a) no product is visible and (b) "full agent" is never
+   defined — the Product Lead's recorded answer, `docs/ops/VISUAL-WAVE.md`'s
+   principle (the access claim and the demo link carry it; a fake UI is not
+   proof); (c) the notice's wording is the deck's `T1` verbatim; (d) the text
+   face is the platform stack (§11.2); (e) the two-row phone header is the
+   no-JS answer, and `Register` appears twice because the deck's §4.2 and §4.3
+   both name the door's action. The sixth is a Should with a reason:
+   `Live demo` is the quiet role (10 px caps / `.20em` / 101 × 44 at 390,
+   13.33:1) because Direction A's approved grammar is one filled object and
+   "the quiet action is ink on `--edge`"; the bordered sibling is
+   `Open the demo` at §4. Give it a fill and the page has two primaries.
+4. **The Builder owns:** `render_home()` + the `ODILE_HOME=home` bench flag;
    the closed state is a unit render of the same template, not a live bench
    page; `tests/test_web_pages.py` `SHAPE` gains `home.html` (one h1, one
    header, the named regions in document order); the three icon links, the

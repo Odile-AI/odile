@@ -75,6 +75,10 @@ p{margin:0}
     letter-spacing:-.01em;color:var(--soft);max-width:26ch;text-wrap:balance}
 }
 .hero-copy .trust{margin:24px 0 0;font-size:16px;line-height:1.6;color:var(--soft);max-width:40ch;text-wrap:balance}
+/* At the split the notice is 18 px: at 16 px beside a 66 px h1 and a 760 px
+   plate it read as fine print (three model reads), and 18 px is the sheet's
+   body floor. In one column it stays 16 px so the plate stays whole at 390. */
+@media (min-width:981px){.hero-copy .trust{font-size:18px;max-width:38ch}}
 .hero-copy .actions{margin:32px 0 0;display:flex;align-items:center;gap:28px;flex-wrap:wrap}
 .hero-art{display:flex;justify-content:flex-end;padding-right:var(--inset)}
 .plate{width:100%;max-width:760px;margin:0}
