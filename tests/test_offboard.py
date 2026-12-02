@@ -850,10 +850,12 @@ class ExportTest(OffboardTest):
 class FakeExit:
     """ODL-935's exit, recorded, with the row write the real one makes.
 
-    `odilectl destroy --backup-choice purge` and `odilectl purge --due` both
-    call `purge.tenant_exit`; the exit's own behaviour (the key-only prune, the
-    two sub-account DELETEs) is `tests/test_purge`'s subject. Here it proves
-    the wiring: what the destroy passes in, and what the row records after.
+    `odilectl purge --due` is the only caller of `purge.tenant_exit` since
+    ODL-982 retired the destroy's backup choices; the exit's own behaviour (the
+    key-only prune, the two sub-account DELETEs) is `tests/test_purge`'s
+    subject. Here it proves the wiring both ways: `PoolApplyTest` patches it to
+    show a destroy never enters it, and `DuePurgeTest` uses it for what the due
+    selection passes in and what the row records after.
     """
 
     def __init__(self, *, reason: str | None = None):
@@ -1037,7 +1039,7 @@ class DuePurgeTest(OffboardTest):
             "snapshot": None,
             "keep_until": "2026-12-13T03:06:40Z",
             "days": 30,
-            "choice": "keep7",
+            "choice": "keep30",
         }
         if purge_after is not None:
             backup["purge_after"] = purge_after

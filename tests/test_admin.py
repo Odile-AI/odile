@@ -840,7 +840,7 @@ class RepointTests(AdminBase):
 
 
 class DeleteTests(AdminBase):
-    """ODL-964: one action, two backup choices, harmless the second time.
+    """ODL-964, ODL-982: one action, the thirty-day backup, harmless the second time.
 
     The provider itself is the fixture (`ODILE_DESTROY_CMD`): these tests pin
     what the console requires before it calls anything, the exact argv it
