@@ -499,10 +499,10 @@ The default new machine is a Blackbox Nano at the 31-day term (Savio, 2026-12-02
 `docs/ops/SERVURY-TERM-POLICY.md`), renewed monthly for as long as the account
 row is live. The test bench carries the same plan id and the same 31-day term
 (`/root/.odile/config.test.yaml`), so a disposable bench machine costs $4.74 a
-month instead of $47.44 a year. `tools/servury_panel.py --order` keeps its own
-138 / 365 defaults for an operator-built dev machine — it is not the claim
-worker's user-instance order — and `docs/evidence/nano-baseline.md` records the
-bench measurement of the Nano envelope.
+month instead of $47.44 a year. `tools/servury_panel.py --order` carries the
+same 138 / 31 defaults, so the panel's order path and the claim worker's order
+agree; a longer term is `--days 90|180|365`, and `docs/evidence/nano-baseline.md`
+records the bench measurement of the Nano envelope.
 
 The provider key and the Cloudflare token also exist as their own 0600 files
 (`/root/.odile/servury_reseller_key`, `/root/.odile/cloudflare_dns_token`). HQ's

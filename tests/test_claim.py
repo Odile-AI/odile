@@ -2060,9 +2060,10 @@ def transcript() -> None:
 class NanoDefaultTests(unittest.TestCase):
     """The config's provisioning defaults describe a Nano, never a Core.
 
-    Plan 138 is the Canada Blackbox Nano (1 vCPU / 2 GB / 25 GB); the 365-day
-    term is the provisioning default (Savio, 2026-11-24) and the 31-day value
-    that remains the fallback is Nano's own minimum term, not a Core default.
+    Plan 138 is the Canada Blackbox Nano (1 vCPU / 2 GB / 25 GB); the fixture
+    below carries the 365-day term to exercise config→order plumbing, and both
+    the shipped default and the missing-term fallback are 31 days (the monthly
+    policy, Savio, 2026-12-02).
     """
 
     def config(self, **values):
