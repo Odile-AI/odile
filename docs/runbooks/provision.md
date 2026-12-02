@@ -445,24 +445,38 @@ the state machine. The first boot encrypts the disk (the provider then reports
 
 ## 9. Rollback
 
-An active machine is destroyed with `POST ?action=terminate&id=0badc0de` (no
-refund for the days left, address released, `404` within a minute), or
-`odilectl destroy odl-fake01 --apply` once `/root/.odile/config.yaml` exists. A
-pre-order cannot be terminated — it is final. `destroy` moves the state row to
-`destroyed` and deletes the A record; it does **not** replace the tenant, so the
-web row keeps naming the last machine until the rebuild. Re-provisioning is the
-**same slug** and a new order (ADR-007): `odilectl provision <slug> --key
-<user.pub> --pin odile-verify.pin --apply` reopens the row
-(`destroyed -> claimed`), orders the machine, points the web row at its
-`server_id` and moves the state row to `first_boot`, so the new machine's first
-boot records itself. No password travels with the command: the reopen records
-the dead machine's id in the seed's `backup.previous_instance`, and that marker
-is what makes the rebuilt machine's first visit the recovery-file paste
-(`docs/runbooks/backup.md` §2.2) — the action
-`docs/runbooks/offboard.md` §5 puts at step 4, after step 1's order. The URL,
-the recovery file's name and the `tenants/<slug>` repository keep their names;
-the address does not survive — re-create the A record for the same slug
-(`docs/runbooks/offboard.md` §5).
+A machine is **terminated** only at the provider — the panel, or
+`POST ?action=terminate&id=0badc0de` (no refund for the days left, address
+released, `404` within a minute) — and that is the command to reach for when the
+rollback wants a new box. `odilectl destroy odl-fake01 --apply`, once
+`/root/.odile/config.yaml` exists, is the offboard path: since ODL-982 it
+**releases** the machine instead of terminating it. It moves the state row to
+`destroyed`, clears `server_id`, `hostname`, `ipv4`, `plan_id`, `release` and
+`expires_at` on the state row and `server_id`/`ipv4` on the `tenants` row (the
+`odilectl release` handover step), deletes the A record, revokes the tenant's
+inference key, and writes one `machine_pool` row; the box keeps running at the
+provider under the same hostname. The web row keeps the tenant and its state but
+names no machine. A `provision` on the same slug after a destroy therefore finds
+that box by hostname and **reuses** it — `nothing ordered (the machine already
+exists)`, `created: False` — instead of ordering a new one. A pre-order cannot
+be terminated — it is final.
+
+Re-provisioning is the **same slug** and a new order (ADR-007) once the box is
+gone: `odilectl provision <slug> --key <user.pub> --pin odile-verify.pin
+--apply` reopens the row (`destroyed -> claimed`), orders the machine, points
+the web row at its `server_id` and moves the state row to `first_boot`, so the
+new machine's first boot records itself. No password travels with the command:
+the seed's `backup.previous_instance` is the `server_id` the state row still
+carries when the reopen runs, and a non-empty marker is what makes the rebuilt
+machine's first visit the recovery-file paste (`docs/runbooks/backup.md` §2.2) —
+the action `docs/runbooks/offboard.md` §5 puts at step 4, after step 1's order.
+A provider terminate leaves that id on the row, and `odilectl reconcile <slug>
+--apply` marks the row `destroyed` without clearing it, so the marker survives;
+`odilectl destroy`'s release clears it, so a rebuild after a destroy records an
+empty marker and the new machine's first visit installs and signs in rather than
+asking for its recovery file. The URL, the recovery file's name and the
+`tenants/<slug>` repository keep their names; the address does not survive —
+re-create the A record for the same slug (`docs/runbooks/offboard.md` §5).
 `claim._advance_state_provisioned` (`claim.py`) already took the same
 `provisioning -> first_boot` step after an order; this path now does too.
 

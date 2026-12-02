@@ -296,15 +296,21 @@ in `docs/evidence/a2-recycle.md`):
    B's slug must be the provider's name before provision runs. `restart_required:
    true` is the rename taking effect at the next boot, which the recycle is
    anyway.
-3. **Free A without terminating.** `odilectl destroy` terminates; the machine
-   must live on, so use its handover sibling:
+3. **Free A without terminating.** Since ODL-982 `odilectl destroy` does not
+   terminate a box either: it runs this same release and then adds the delete's
+   own steps — the bundle and grant checks, the A-record delete, A's inference
+   key revoke, and a `machine_pool` row that calls the box `available` for the
+   next tenant. A handover is not "available" (B adopts this machine by name in
+   step 4), so use the release on its own:
 
    ```sh
    odilectl release odl-<A> --reason 'handover to odl-<B>' --apply
    odilectl dns delete odl-<A> --apply
    ```
 
-   `release` moves A's row to `destroyed` and clears every machine column in one
+   `release` is a database write and nothing else: it reads no provider (so the
+   rename in step 2 does not matter to it) and writes no pool row. It moves A's
+   row to `destroyed` and clears every machine column in one
    transaction — `tenant_state` and `tenants` commit together, because both
    `server_id` columns are `UNIQUE` and a destroyed row that kept the id made
    B's first `provision --apply` die `sqlite3.IntegrityError: UNIQUE constraint
@@ -324,6 +330,18 @@ in `docs/evidence/a2-recycle.md`):
    `tenant_domain` when the config sets it — on the bench it removes
    `odl-<A>.test.odile.fyi`, the record `provision --worker` wrote — and
    through `dns_zone` in production, where no `tenant_domain` is set.
+
+   Measured 2026-12-02 on throwaway copies of the live state database (the live
+   file untouched), one seeded row `odl-zz982a` on a fake machine `fake0001`:
+   `release odl-zz982a --apply` printed `cleared: server_id, hostname, ipv4,
+   plan_id, release, expires_at` and `web row: cleared (server_id, ipv4)` and
+   wrote no `machine_pool` row, and a second run printed `odl-zz982a is
+   destroyed with no machine; already released`. The delete on its own copy,
+   `destroy odl-zz982a --skip-export --apply`, printed `machine: released
+   fake0001, odl-zz982a, 203.0.113.87 (still running at the provider)` and
+   `pool: machine_pool fake0001 available since …`; a second run printed
+   `state: odl-zz982a was already destroyed and released` and said the machine
+   was already in `machine_pool`, with nothing to write.
 4. **Create B's rows** the way the claim path does (a `tenants` row with B's
    public key, a verified `accounts` row queued) and run `odilectl provision
    <B> --key <B.pub> --apply`. The reuse path prints `nothing ordered (the

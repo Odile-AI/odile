@@ -789,11 +789,15 @@ the URL does not (`CLAIMS.md` §1: your slug is yours for the life of the
 tenant).
 
 ```sh
-# 1. the old machine: destroy, or terminate from the provider panel
-/usr/bin/python3 -m odilectl destroy <slug> --apply
-# 2. the new machine: provision on the same slug, one key (provision.md §3)
-/usr/bin/python3 scripts/provision_one.py --slug <slug> --email <owner@example.com> \
-  --key /root/.odile/tenants/<slug>.pub
+# 1. the old machine: terminate it at the provider (the panel, or
+#    POST ?action=terminate&id=…), then let reconcile mark the row destroyed
+/usr/bin/python3 -m odilectl reconcile <slug> --apply
+# 2. the new machine: provision on the same slug, one key (provision.md §9).
+#    The row step 1 left is `destroyed`, and a destroyed row has no edge back
+#    to provisioning, so this command reopens it (destroyed -> claimed) before
+#    it orders — the order lands on a row that can record it
+/usr/bin/python3 -m odilectl provision <slug> \
+  --key /root/.odile/tenants/<slug>.pub --pin odile-verify.pin --apply
 # 3. wait for first visit; the image installs itself and fetches its seed
 # 4. the user signs in on the new machine with their account password (the ready
 #    email's link)
@@ -805,11 +809,24 @@ tenant).
 #    workspace's files
 ```
 
-With no `--plan` / `--days` flags step 2 orders the script's own default, **plan
-138 (Blackbox Nano) for 31 days** — the same tier and term as the live config
-(`docs/runbooks/deploy.md`; `docs/ops/SERVURY-TERM-POLICY.md`; $4.74 at the
-partner price). Pass explicit flags only to deviate, and name the measured
-reason on the card: Servury cannot downgrade a machine.
+A rebuild is a **new machine**, and `odilectl destroy` is not one. Since
+ODL-982 it releases the box — the tenant rows let go of it and a `machine_pool`
+row says `available` — while the box keeps running at the provider under
+`<slug>`, so step 2's `provision` finds it by hostname and reuses it
+(`nothing ordered (the machine already exists)`, `created: False`) instead of
+ordering. The release also clears the row's `server_id`, so the seed's
+`backup.previous_instance` is empty and a replacement machine's first visit
+installs and signs in rather than offering the recovery-file paste (`backup.md`
+§2.2). Step 1 therefore terminates the box explicitly; a box released for a
+**handover** instead goes to its new tenant by `recycle.md` §3a.
+
+With no `--plan` / `--days` flags step 2 orders what the live config carries —
+`default_plan_id: 138` (Blackbox Nano) and `default_days: 31`, the monthly
+policy (`docs/ops/SERVURY-TERM-POLICY.md`; $4.74 at the partner price), the
+same tier and term as §3's live rule (`docs/runbooks/deploy.md`). The bench
+config carries the same 31 days; the one box that keeps a longer term is the
+paid 365-day `odl-c56ea7`. Pass explicit flags only to deviate, and name the
+measured reason on the card: Servury cannot downgrade a machine.
 
 The restore runs on the machine that holds the recovery file. From HQ,
 `odilectl restore --apply` needs `--repo`, the backup box's `--ssh-key` and

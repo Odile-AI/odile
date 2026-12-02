@@ -1,15 +1,16 @@
 #!/usr/bin/python3
 """The one-machine provisioner ships a Nano default, never a Plus or a Core.
 
-`scripts/provision_one.py` is the command both rebuild runbooks run with no
-`--plan` / `--days` flags (`docs/runbooks/incidents.md` §5.1,
-`docs/runbooks/provision.md` §3), so its argparse defaults are what a rebuilt
-tenant's machine is ordered on. The tier is a Blackbox Nano (plan 138, the
-Canada 1 vCPU / 2 GB / 25 GB tier; `docs/evidence/nano-baseline.md`), and the
-term is 31 days: Savio's 2026-12-02 direction makes a user instance a monthly
-order (`docs/ops/SERVURY-TERM-POLICY.md`, ODL-984). The tier matters because
-Servury cannot downgrade a machine: a rebuild placed on a larger plan cannot
-come back to a Nano without another rebuild.
+`scripts/provision_one.py` is the command `docs/runbooks/provision.md` §3 runs
+with no `--plan` / `--days` flags, and its argparse defaults are the same pair
+`odilectl provision` orders from the config in `docs/runbooks/incidents.md` §5.1
+(since ODL-982 that step runs the CLI, not this script). The tier is a Blackbox
+Nano (plan 138, the Canada 1 vCPU / 2 GB / 25 GB tier;
+`docs/evidence/nano-baseline.md`), and the term is 31 days: Savio's 2026-12-02
+direction makes a user instance a monthly order
+(`docs/ops/SERVURY-TERM-POLICY.md`, ODL-984). The tier matters because Servury
+cannot downgrade a machine: a rebuild placed on a larger plan cannot come back to
+a Nano without another rebuild.
 
 Hermetic: the parser, the price arithmetic and `provision()` against a fake
 provider. No socket, no database.

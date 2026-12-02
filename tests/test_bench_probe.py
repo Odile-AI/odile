@@ -1,11 +1,16 @@
-"""The bench liveness probe: one line, red or green. ODL-936.
+"""The bench liveness probe: one line, red or green. ODL-936, ODL-362.
 
 `check_bench.sh --probe` is the signal the five-minute timer runs. Its job is
 narrow on purpose:
 
-* green only when https://test.odile.fyi/ answers 200 **and** carries
+* green only when the account site's join form answers 200 **and** carries
   ``server: odile-bench`` — `/health` alone was green for half a day beside a
   404 in November 2026;
+* the form is read where the account site keeps it, ``/register`` — not at
+  `/`. Since ODL-980 the bench serves the homepage at `/` under
+  ``ODILE_HOME=home``, and while the door is open that page carries no form at
+  all, so a probe pinned to `/` reds a bench that is answering (measured
+  2026-12-02T06:00:05Z);
 * red with the pid and command that hold the bench port, because the outage
   was an orphaned ``seed.py serve`` on 127.0.0.1:8082 while the unit looped;
 * exactly one line either way, and no baseline file, no tenant and no record
@@ -35,12 +40,15 @@ SCRIPT = ROOT / "scripts" / "check_bench.sh"
 class _Handler(http.server.BaseHTTPRequestHandler):
     status = 200
     server_header = "odile-bench"
-    body = b'<form id="join" method="post" action="/waitlist"></form>\n'
+    # ODL-362: the account site's join form, as /register renders it.
+    body = b'<form id="register" method="post" action="/register" novalidate></form>\n'
+    paths: list[str] = []
 
     def version_string(self) -> str:
         return self.server_header
 
     def do_GET(self) -> None:  # noqa: N802 - http.server's name
+        self.paths.append(self.path)
         self.send_response(self.status)
         self.send_header("Content-Type", "text/plain")
         self.send_header("Content-Length", str(len(self.body)))
@@ -52,14 +60,18 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
 
 def _serve(status: int, server_header: str,
-           body: bytes | None = None) -> tuple[http.server.ThreadingHTTPServer, int]:
+           body: bytes | None = None
+           ) -> tuple[http.server.ThreadingHTTPServer, int, list[str]]:
+    """A loopback bench: the server, its port, and the paths the probe asked for."""
+    seen: list[str] = []
     handler = type("Handler", (_Handler,), {"status": status,
                                             "server_header": server_header,
-                                            "body": body or _Handler.body})
+                                            "body": body or _Handler.body,
+                                            "paths": seen})
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    return server, server.server_address[1]
+    return server, server.server_address[1], seen
 
 
 @unittest.skipUnless(SCRIPT.is_file(), "the bench check is missing")
@@ -81,7 +93,7 @@ class ProbeTests(unittest.TestCase):
         return result
 
     def test_a_healthy_bench_answers_one_line_and_exits_zero(self) -> None:
-        server, port = _serve(200, "odile-bench")
+        server, port, seen = _serve(200, "odile-bench")
         try:
             result = self.run_probe(f"http://127.0.0.1:{port}/", port)
         finally:
@@ -93,9 +105,32 @@ class ProbeTests(unittest.TestCase):
         self.assertIn("bench probe: OK", lines[0])
         self.assertIn("server: odile-bench", lines[0])
         self.assertIn(f"pid {os.getpid()}", lines[0])
+        # ODL-362: green comes from the account site's own page, not from `/`,
+        # which is the homepage (ODILE_HOME=home) and carries no form.
+        self.assertEqual(seen, ["/register"], result.stdout + result.stderr)
+
+    def test_a_waitlist_body_at_the_target_is_red(self) -> None:
+        # The old identity: `/`'s waitlist form (`id="join"`). The account
+        # site's page is /register, so a body carrying only the old marker is
+        # a stranger — the probe must not go green on the page it replaced.
+        server, port, seen = _serve(
+            200, "odile-bench",
+            b'<form id="join" method="post" action="/waitlist"></form>\n')
+        try:
+            result = self.run_probe(f"http://127.0.0.1:{port}/", port)
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(result.returncode, 1)
+        lines = [line for line in result.stderr.splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1, result.stderr)
+        self.assertIn("bench probe: FAIL", lines[0])
+        self.assertIn("account page: no", lines[0])
+        self.assertIn(f"pid {os.getpid()}", lines[0])
+        self.assertEqual(seen, ["/register"], result.stdout + result.stderr)
 
     def test_a_foreign_listener_is_red_and_named(self) -> None:
-        server, port = _serve(404, "SimpleHTTP", b"not found\n")
+        server, port, _seen = _serve(404, "SimpleHTTP", b"not found\n")
         try:
             result = self.run_probe(f"http://127.0.0.1:{port}/", port)
         finally:
@@ -113,7 +148,7 @@ class ProbeTests(unittest.TestCase):
         # The live failure on 2026-11-22: Caddy forces `Server: odile-bench`,
         # so a foreign server on 8082 answered 200 with the right header.
         # The account page's own join form is what distinguishes the app.
-        server, port = _serve(200, "odile-bench", b"<title>Directory listing for /</title>\n")
+        server, port, _seen = _serve(200, "odile-bench", b"<title>Directory listing for /</title>\n")
         try:
             result = self.run_probe(f"http://127.0.0.1:{port}/", port)
         finally:
@@ -143,10 +178,10 @@ class PrerequisiteSkipTests(unittest.TestCase):
     ``check_bench.sh`` exits 2 from its ``for bin in curl ss mktemp`` loop when
     a prerequisite is missing, and its contract calls that "a prerequisite, not
     a check" — the five-minute timer and the operator read it that way. A test
-    that asserts ``returncode == 0`` turns the same host into four red tests,
+    that asserts ``returncode == 0`` turns the same host into five red tests,
     so `make check` is red from a fresh clone with no ``iproute2`` (the G0
     substrate promise). The proof is behavioural: run the real module under a
-    ``PATH`` that carries curl and mktemp but no ``ss``, and require the four
+    ``PATH`` that carries curl and mktemp but no ``ss``, and require the five
     probes to skip with the script's own prerequisite line as the reason.
     """
 
@@ -172,11 +207,11 @@ class PrerequisiteSkipTests(unittest.TestCase):
                 cwd=ROOT, capture_output=True, text=True, timeout=120,
                 env={**os.environ, "PATH": str(bin_dir)})
         output = result.stdout + result.stderr
-        self.assertIn("Ran 4 tests", output)
-        self.assertIn("OK (skipped=4)", output, output)
+        self.assertIn("Ran 5 tests", output)
+        self.assertIn("OK (skipped=5)", output, output)
         self.assertIn("prerequisite: ss is not installed", output, output)
         self.assertEqual(
-            output.count("prerequisite: ss is not installed"), 4, output)
+            output.count("prerequisite: ss is not installed"), 5, output)
 
 
 class RecordTests(unittest.TestCase):
