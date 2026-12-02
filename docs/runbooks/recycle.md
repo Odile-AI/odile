@@ -327,13 +327,13 @@ in `docs/evidence/a2-recycle.md`):
    file untouched), one seeded row `odl-zz982a` on a fake machine `fake0001`:
    `release odl-zz982a --apply` printed `cleared: server_id, hostname, ipv4,
    plan_id, release, expires_at` and `web row: cleared (server_id, ipv4)` and
-   created no `machine_pool` table, and a second run printed `odl-zz982a is
+   wrote no `machine_pool` row, and a second run printed `odl-zz982a is
    destroyed with no machine; already released`. The delete on its own copy,
    `destroy odl-zz982a --skip-export --apply`, printed `machine: released
    fake0001, odl-zz982a, 203.0.113.87 (still running at the provider)` and
    `pool: machine_pool fake0001 available since …`; a second run printed
-   `state: odl-zz982a was already destroyed and released` and `pool: the machine
-   is already in machine_pool; nothing to write`.
+   `state: odl-zz982a was already destroyed and released` and said the machine
+   was already in `machine_pool`, with nothing to write.
 4. **Create B's rows** the way the claim path does (a `tenants` row with B's
    public key, a verified `accounts` row queued) and run `odilectl provision
    <B> --key <B.pub> --apply`. The reuse path prints `nothing ordered (the

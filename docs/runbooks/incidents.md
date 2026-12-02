@@ -792,9 +792,12 @@ tenant).
 # 1. the old machine: terminate it at the provider (the panel, or
 #    POST ?action=terminate&id=…), then let reconcile mark the row destroyed
 /usr/bin/python3 -m odilectl reconcile <slug> --apply
-# 2. the new machine: provision on the same slug, one key (provision.md §3)
-/usr/bin/python3 scripts/provision_one.py --slug <slug> --email <owner@example.com> \
-  --key /root/.odile/tenants/<slug>.pub
+# 2. the new machine: provision on the same slug, one key (provision.md §9).
+#    The row step 1 left is `destroyed`, and a destroyed row has no edge back
+#    to provisioning, so this command reopens it (destroyed -> claimed) before
+#    it orders — the order lands on a row that can record it
+/usr/bin/python3 -m odilectl provision <slug> \
+  --key /root/.odile/tenants/<slug>.pub --pin odile-verify.pin --apply
 # 3. wait for first visit; the image installs itself and fetches its seed
 # 4. the user signs in on the new machine with their account password (the ready
 #    email's link)
@@ -817,10 +820,11 @@ installs and signs in rather than offering the recovery-file paste (`backup.md`
 §2.2). Step 1 therefore terminates the box explicitly; a box released for a
 **handover** instead goes to its new tenant by `recycle.md` §3a.
 
-With no `--plan` / `--days` flags step 2 orders the script's own default, **plan
-138 (Blackbox Nano) for 365 days** — the same tier and term as the live config
-(`docs/runbooks/deploy.md`). Pass explicit flags only to deviate, and name the
-measured reason on the card: Servury cannot downgrade a machine.
+With no `--plan` / `--days` flags step 2 orders what the live config carries —
+`default_plan_id: 138` (Blackbox Nano) and `default_days: 365` at HQ, the same
+tier and term as §3's live rule (`docs/runbooks/deploy.md`); the bench config
+deliberately carries `default_days: 31`. Pass explicit flags only to deviate,
+and name the measured reason on the card: Servury cannot downgrade a machine.
 
 The restore runs on the machine that holds the recovery file. From HQ,
 `odilectl restore --apply` needs `--repo`, the backup box's `--ssh-key` and
