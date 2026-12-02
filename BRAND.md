@@ -983,13 +983,13 @@ each rule was; a builder reads this section.
   strip sits *above* the action so the reason to press is read first. Blocks
   are 24 px apart; the actions are 32 px below.
 - **h1** — the landing's page-title role (§Typography, *Landing h1*):
-  `clamp(2.9rem, 4.6vw, 4.2rem)` / .96 / −.028em, `--ink`, `15ch` (`14ch` at
-  ≤980), `text-wrap: balance`. **At ≤560 the size is a second stop**,
-  `clamp(2.4rem, 10.6vw, 3.1rem)` — 49.6 px at 560 (the branch's cap, so the
-  size steps up 3.2 px across the breakpoint), 41.34 at 390, 38.4 at 320
-  — and that is the value the comp computes; a Builder who carries only the
-  first formula gets 46.4 px at 390. Two lines at every width measured,
-  320–1920.
+  `clamp(2.9rem, 4.6vw, 4.2rem)` at ≥561 and `clamp(2.4rem, 10.6vw, 3.1rem)`
+  at ≤560, / .96 / −.028em, `--ink`, `15ch` (`14ch` at ≤980),
+  `text-wrap: balance`. The two stops compute 46.4 px from 561 to 1008, 66.24
+  at 1440, 67.2 at ≥1461 and, below the breakpoint, 49.6 at 560 (the branch's
+  cap, so the size steps up 3.2 px across 561 → 560), 41.34 at 390, 38.4 at
+  320. That is the comp's value; a Builder who carries only the first formula
+  gets 46.4 px at 390. Two lines at every width measured, 320–1920.
 - **The `H2` line has two faces.** At ≥981 it is the Display face at
   `clamp(1.5rem, 2.3vw, 2rem)` (32 px at 1440) / 1.18 / −.01em in `--soft`,
   26 ch — the hero speaks in one face and the text face begins at the trust
@@ -1091,9 +1091,8 @@ numeral on the page.
 The landing is the only page at display scale, so it adds three rows to
 §Typography and takes nothing else:
 
-1. **Landing h1** — `clamp(2.9rem, 4.6vw, 4.2rem)` (46.4 px at the floor,
-   66.24 at 1440, 67.2 at ≥1461), with a second stop at ≤560,
-   `clamp(2.4rem, 10.6vw, 3.1rem)` (49.6 at 560, 41.34 at 390, 38.4 at 320) —
+1. **Landing h1** — `clamp(2.9rem, 4.6vw, 4.2rem)` at ≥561 and `clamp(2.4rem, 10.6vw, 3.1rem)` at ≤560 (46.4 px at the floor, 66.24 at
+   1440, 67.2 at ≥1461; 49.6 at 560, 41.34 at 390, 38.4 at 320) —
    / .96 / −.028em, `--ink`, 15ch. The product
    pages keep the original `clamp(2.5rem, 5vw, 4.1rem)` page-title row; this is
    a second, marketing-only row, not a replacement.

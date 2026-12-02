@@ -294,15 +294,15 @@ has exactly one `<h1>` (the hero). Paper from the hero's edge to the footer.
 
 Rules the table cannot hold:
 
-- **The h1 has two stops, and the second one is the phone's.** Above 560 px it
-  is `clamp(2.9rem, 4.6vw, 4.2rem)` — 46.4 px from 561 to 1008, 66.24 at 1440,
-  67.2 at ≥1461. At **≤560** it is `clamp(2.4rem, 10.6vw, 3.1rem)` — 49.6 at
-  560, 41.34 at 390, 38.4 at 320. Both are the comp's (`probe.json`
+- **The h1 has two stops, and the second one is the phone's.** At ≥561 it is
+  `clamp(2.9rem, 4.6vw, 4.2rem)` and at ≤560 `clamp(2.4rem, 10.6vw, 3.1rem)`:
+  46.4 px from 561 to 1008, 66.24 at 1440, 67.2 at ≥1461; 49.6 at 560,
+  41.34 at 390, 38.4 at 320. Both are the comp's (`probe.json`
   `widths.<state>.<width>.h1size`); the 560 value is the branch's `3.1rem`
   cap, so the size steps up 3.2 px as the viewport crosses 561 → 560 — the
   comp's, not a rounding slip, and two lines on both sides of it. The second
-  stop is what keeps the headline at
-  two lines and the plate's foot (831 px at 390) above the 844 fold. A Builder
+  stop is what keeps the headline at two lines and the plate's foot (831 px at
+  390) above the 844 fold. A Builder
   who carries only the first formula sets 46.4 px at 390 and gets the round-1
   defect back.
 - **The text face is the platform stack** (`Iowan Old Style`, `Palatino
