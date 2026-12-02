@@ -42,14 +42,15 @@ The 30-day promise and the row's `keep_until` do not move: the date is the
 row's, and a re-run cannot push it forward. A second run says `already
 deleted` (or `already pruned` for a start-fresh directory) and writes nothing.
 
-`--due` (ODL-964) is the console's seven-day rule and the daily timer:
-`odile-purge.timer` runs `odilectl purge --due --apply` once a day, which
-selects every destroyed row whose `detail.backup.purge_after` is at or before
-now and that carries no `subaccount_deleted_at`, runs the exit above for each,
-and records the result. A failure writes `purge_failed` with the reason on the
-row and leaves the date where it was, so the next run retries it; the second
-run of the day is a quiet no-op. The exit itself is `tenant_exit()` below,
-which `odilectl destroy --backup-choice purge` calls in its own run.
+`--due` (ODL-964, re-cut to 30 days by ODL-982) is the rule every delete
+leaves behind — the account page's, the console's, a hand-run `destroy` — and
+the daily timer: `odile-purge.timer` runs `odilectl purge --due --apply` once a
+day, which selects every destroyed row whose `detail.backup.purge_after` is at
+or before now and that carries no `subaccount_deleted_at`, runs the exit above
+for each, and records the result. A failure writes `purge_failed` with the
+reason on the row and leaves the date where it was, so the next run retries it;
+the second run of the day is a quiet no-op. The exit itself is `tenant_exit()`
+below, the one guard this walk puts in front of the shared `_purge_bx11()`.
 
 No password, private key or token reaches argv or a log: the key and the
 password live in 0600 files for the length of one call, and the token is read
@@ -1334,12 +1335,12 @@ def tenant_exit(ctx: Context, *, slug: str, tenant, backup: dict, repo: str, db:
                 password_file: str | None = None) -> Report:
     """ODL-935's exit for one destroyed row, callable from another command.
 
-    `odilectl destroy --backup-choice purge` runs this in the same run, and
-    `odilectl purge --due` runs it once per due row: one function, so the two
-    paths cannot drift on what "delete the backup" means. The row must already
-    be `destroyed` — the exit re-reads it under the writer and refuses if it
-    moved — and a row that already records `subaccount_deleted_at` answers
-    `already deleted` without touching the provider or the box.
+    `odilectl purge --due` runs this once per due row; the per-slug
+    `odilectl purge <slug>` reaches the same `_purge_bx11()` directly, so the
+    two paths cannot drift on what "delete the backup" means. The row must
+    already be `destroyed` — the exit re-reads it under the writer and refuses
+    if it moved — and a row that already records `subaccount_deleted_at`
+    answers `already deleted` without touching the provider or the box.
     """
     if not bx11_repository(repo, slug):
         raise UsageError(
