@@ -42,7 +42,8 @@ is made** (closed).
   `tools/board_sync.py:is_human_card` plus the plan's `lane: human`, so the
   page and the dispatcher agree on whose card it is.
 - **Versions** — the timeline, in part-window order under the versioned plan
-  (V0.0.0 Foundation, V0.0.1 Alpha 0, V0.0.2, V0.0.3, V0.0.4, V0.1.0; a
+  (V0.0.0 Foundation, V0.0.1 Alpha 0, V0.0.2 Performance, V0.0.3, V0.0.4, V0.0.5,
+  V0.1.0; a
   timeline label is the version, not the milestone code — a code appears only
   as a `<details>` id, `id="g-F0"`, or inside the plan's and ADR's own prose):
   a version with more than one part leads with a heading row
@@ -61,7 +62,7 @@ is made** (closed).
   a multi-part version sit together in a `<section class="version-block">`
   under a `<h3 class="version-head">` that carries the version label and its
   `target {date}`. Exactly one is open: the focus part's.
-- **The ADR view** — A4's block (V0.0.3, Upgrades without an operator) carries
+- **The ADR view** — A4's block (V0.0.4, Upgrades without an operator) carries
   one in-page link whose label names ADR-005, and the linked section renders
   that ADR's §3 layer table (all 15 rows, each with its label and the computed
   `7 in place · 5 rebuild-and-restore · 3 not updatable` line), §4's chosen
