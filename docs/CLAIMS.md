@@ -313,7 +313,7 @@ row or a reliability row.
 - "Canada is the subject of an EU adequacy decision for organisations subject to PIPEDA; Finland is in the EEA."
 - "NEAR AI's data processing agreement includes the EU and UK standard contractual clauses."
 - "Where data leaves Hong Kong or the EEA, we use a lawful transfer mechanism."
-- "The disk is encrypted with LUKS2 and the key is sealed to the measured boot."
+- "The disk is encrypted with LUKS2."
 - "Passwords and recovery codes are stored as scrypt hashes."
 - "The account cookie is HttpOnly and signed with a key held on the server."
 - "No method of transmission or storage is completely secure."
