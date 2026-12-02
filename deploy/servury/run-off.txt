@@ -3,16 +3,16 @@
 # One 8-character server id per line; `#` starts a comment. A missing file is
 # an empty list. A listed server is skipped with reason `run_off` in
 # /root/.odile/servury-renew.json and a RUN_OFF line in servury-renew.log: no
-# price, no balance check, no --max-charge alert, no renewal. Its provider term
-# is left to run out.
+# term, no price, no balance check, no --max-charge alert, no renewal. Its
+# provider term is left to run out.
 #
-# The rule, not only the list: every Blackbox Core (plan_id 108) is internal R&D
-# until it expires and is never renewed (Savio, 2026-11-24), so a Core a bench
-# test orders later is run-off without an edit here. The Blackbox Nano (plan
-# 138) is the kept tier. These three Cores are pinned because they are the boxes
-# the 2026-11-24 direction names, and because a pin survives an API that stops
-# reporting the plan. The current expiry is the provider's, printed by every run
-# in the status document and the RUN_OFF audit line.
+# The rule, a role and not a plan id: only a box named here is retired. Every
+# other box with a live account row — and the public demo (`status/status.py`'s
+# `DEMO_SLUGS`) — is renewed even on a Blackbox Core (plan 108). The old rule
+# retired every Core by plan, which would have let the demo (expiring 2026-12-22)
+# and a tenant machine recycled onto a Core die at their term's end. Those two
+# left this list on 2026-12-02.
+#
+# 998405b2 is bench account odl-a1758a, destroyed on the bench: the one box
+# meant to die. Nothing else belongs here.
 998405b2
-4b0f450a
-168020b4
