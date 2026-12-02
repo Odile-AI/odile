@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <title>{{TITLE}}</title>
-<meta name="description" content="The terms: acceptable use, egress, suspension and cancellation.">
+<meta name="description" content="The agreement between you and Odile: the machine, acceptable use, suspension, cancellation, liability and governing law.">
 <meta name="color-scheme" content="light">
 <meta name="robots" content="{{ROBOTS}}">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src data:; base-uri 'none'">
@@ -82,68 +82,121 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--serif)}
 <main id="main">
   <div class="top"><a class="brand" href="/">Odile</a></div>
   <h1>Terms</h1>
-  <p class="lede">One machine, one owner, month to month.</p>
+  <p class="lede">These terms are the agreement between you and Odile for your machine.</p>
+  <p class="note">Version 1.0 · 2 December 2026 · See also the <a href="/privacy">privacy policy</a>.</p>
 
   <section aria-labelledby="yours">
-    <h2 id="yours">Your side</h2>
-    <ul class="facts">
-      <li>A recovery code and a recovery file are the way back: the code resets your sign-in, the file opens your backup. Your first visit gives you both; keep them off the machine. While the machine is still running, the agent can replace the code and show you the new one. HQ cannot reset your machine's sign-in.</li>
-      <li>There is no passphrase to type.</li>
-      <li>After a reboot, it starts itself. The seal is the key.</li>
-      <li>You are root. Anything you install or change on the machine is yours.</li>
-    </ul>
+    <h2 id="yours">Your machine and your account</h2>
+    <p><strong>Who we are.</strong> Odile operates the service at odile.fyi. In these terms, “Odile”, “we”, “us” and “our” mean the operator of that service. “You” means the person who creates the account. Odile is operated from Hong Kong.</p>
+    <p><strong>What you get.</strong> One dedicated virtual machine on the internet with a Hermes agent inside it, a workspace you reach through a browser, a nightly encrypted backup, and support by grant. The machine runs on an AMD SEV-SNP confidential virtual machine. The disk is encrypted with LUKS2. There is no passphrase to type. After a reboot, it starts itself. The seal is the key.</p>
+    <p><strong>The alpha is free.</strong> The current service is a private, invitation-based alpha. Odile pays for the machine and for inference. Each tester receives 14 days and a ten-dollar inference key. There is no price and nothing is charged during the alpha. Payments begin in a later version, and the price and terms will be stated before you are charged.</p>
+    <p><strong>The trial.</strong> The trial starts when you register and ends on the date shown on your account page. In the alpha the end of the trial does not by itself stop the machine: a redeemed account and its machine run until you delete the account or Odile deletes it. An unredeemed invitation code expires 14 days after it is issued. Odile may issue as many invitation codes as it chooses.</p>
+    <p><strong>One person, one account, one machine.</strong> You must be at least 18 years old. Give us an email address you control and keep it current. You are responsible for everything done through your account and for keeping your password, recovery code and recovery file safe. The recovery code resets your sign-in; the recovery file opens your backup. Your first visit gives you both. Keep them off the machine. While the machine is running, the agent can replace the recovery code and show you the new one. HQ cannot reset your machine's sign-in. Tell us at <a href="mailto:help@odile.fyi">help@odile.fyi</a> if you believe someone else has used your account.</p>
+    <p><strong>Accepting these terms.</strong> By ticking the box and creating an account, or by using the service after a change to these terms, you agree to these terms and to the privacy policy. If you do not agree, do not create an account and do not use the service. These terms take effect when you create an account or first use the service, whichever is earlier.</p>
+    <p><strong>Term.</strong> These terms begin when you accept them and continue until you delete your account, Odile terminates the agreement, or the alpha ends.</p>
+    <p><strong>Your machine is yours.</strong> You are root on the machine. The agent runs as the <code>odile</code> user with sudo and can read every file on the machine. Anything you install, change or store on the machine is yours. No one at Odile can log in unless you grant it. A support grant can, for as long as you grant it.</p>
+    <p><strong>Who can get in.</strong> No one at Odile holds a key to your machine: no standing key, no root password, no disk passphrase. No one at Odile can log in unless you grant it: no standing key, no root password, no disk passphrase. Support access exists only when you grant it, for as long as you grant it. A grant is a handover, not a peek. We can stop it.</p>
+    <p><strong>What Odile keeps.</strong> Odile can stop or delete the machine; it controls DNS for your slug; and it can set a different boot image from the host panel. A changed image breaks the seal and the machine is rebuilt. These are availability and image-choice powers, not a way to read the disk.</p>
+    <p><strong>The end of the alpha.</strong> A redeemed account runs until you delete it or Odile ends the alpha. An unredeemed invitation code expires after 14 days. When an account is deleted, the machine returns to the recycle pool and the encrypted backup is kept for 30 days, then deleted. Odile can delete the backup; it cannot read it.</p>
   </section>
 
   <section aria-labelledby="use">
     <h2 id="use">Acceptable use</h2>
-    <p>One machine, one owner. Do not use it to carry other people's traffic or to break other people's machines.</p>
+    <p>One machine, one owner. Use the machine for your own lawful work. Do not use it to carry other people's traffic or to break other people's machines.</p>
+    <p>You must not use the service, or allow anyone else to use it, to:</p>
     <ul class="facts">
-      <li>No crypto mining.</li>
-      <li>No spam, bulk unsolicited mail or mailing lists you do not own.</li>
-      <li>No proxy, VPN resale, public file host or CDN.</li>
-      <li>No port scanning, flooding or attacking another machine.</li>
-      <li>No illegal content, phishing or impersonation of odile.fyi.</li>
+      <li>mine cryptocurrency;</li>
+      <li>send spam, unsolicited bulk mail, or mail to a mailing list you do not own or have permission to use;</li>
+      <li>run a proxy, VPN resale service, public file host or content delivery network;</li>
+      <li>scan, flood, probe or attack another machine without authorisation;</li>
+      <li>store or serve illegal content, including child sexual abuse material;</li>
+      <li>phish, defraud, impersonate odile.fyi or another person, or misrepresent an AI-generated output as human-created where the law requires disclosure;</li>
+      <li>distribute malware or knowingly infringe another person's copyright, trade mark or other rights;</li>
+      <li>break export control or sanctions law, or use the service in a country or by a person subject to sanctions;</li>
+      <li>use the service for a high-risk activity where a failure could cause death, personal injury, or a major environmental or financial loss, unless you have tested it yourself and accepted that risk; or</li>
+      <li>do anything else that breaks the law or these terms.</li>
     </ul>
+    <p>These restrictions include the rules Odile must pass through from the company that hosts the machine. You are responsible for the content on your machine and for every action taken through it. Odile may remove content, throttle the machine or suspend it to enforce these terms.</p>
   </section>
 
   <section aria-labelledby="egress">
-    <h2 id="egress">Egress</h2>
-    <p>There is no egress meter. Fair use is the limit: a machine that saturates its link for hours, or carries traffic for other people, is outside these terms.</p>
-    <p>Odile can suspend a machine that breaks these terms. A suspended machine is stopped; its disk stays.</p>
+    <h2 id="egress">Egress and fair use</h2>
+    <p>There is no egress meter. Fair use is the limit. A machine that saturates its link for hours, or carries traffic for other people, is outside these terms.</p>
+    <p>Odile may throttle or suspend a machine that breaks this section. A suspended machine is stopped; its disk stays.</p>
   </section>
 
   <section aria-labelledby="suspension">
-    <h2 id="suspension">Suspension and deletion</h2>
-    <ul class="facts">
-      <li>An expired or unpaid machine is suspended.</li>
-      <li>A suspended machine can be resumed while the subscription is open.</li>
-      <li>Repeated abuse ends the subscription, and the machine is deleted.</li>
-      <li>We can stop it.</li>
-    </ul>
+    <h2 id="suspension">Suspension, deletion and ending the agreement</h2>
+    <p>Odile may suspend a machine, with notice where it can reasonably give it, if you break these terms, if the machine is used for something illegal or abusive, if the host requires it, if the machine threatens the security or stability of the service, or if a payment is overdue after payments begin.</p>
+    <p>Where the breach can be fixed, Odile will normally give you a chance to fix it. Odile may suspend immediately, without notice, for illegal content, an attack on another system, spam, cryptocurrency mining, or a security risk.</p>
+    <p>Repeated abuse, or a breach that is not fixed, ends the agreement and the machine is deleted. A suspended machine can be resumed while the agreement is open. When the machine is deleted, the encrypted backup is kept for 30 days, then deleted, and the machine returns to the recycle pool.</p>
+    <p>You may end the agreement at any time by deleting your account or by emailing <a href="mailto:help@odile.fyi">help@odile.fyi</a>. Odile may end the alpha, or stop offering the service, on at least 30 days' notice to the email address on your account. When payments begin, if Odile ends the agreement other than for your breach, Odile will refund the unused part of any prepaid period.</p>
   </section>
 
   <section aria-labelledby="cancel">
-    <h2 id="cancel">Cancellation</h2>
-    <ul class="facts">
-      <li>Cancel by email to help@odile.fyi. The machine is stopped, then deleted.</li>
-    </ul>
+    <h2 id="cancel">Cancellation and refunds</h2>
+    <p><strong>The alpha is free.</strong> There is nothing to cancel and nothing to refund. You can delete your account at any time from the account page, or by emailing <a href="mailto:help@odile.fyi">help@odile.fyi</a>.</p>
+    <p><strong>When payments begin</strong>, the service will be monthly, and the price, billing period, renewal terms and cancellation route will be stated before you pay. The subscription will renew each month until you cancel. You will be able to cancel at any time, and the machine will run to the end of the period you have paid for. Odile will not charge a cancellation fee. Except where the law requires a refund, a period already started is not refunded.</p>
+    <p><strong>Payment errors.</strong> If you are charged in error, email <a href="mailto:help@odile.fyi">help@odile.fyi</a> and Odile will correct it. If you raise a chargeback, Odile may suspend the machine while the dispute is open.</p>
+    <p><strong>Consumers in the European Union and the United Kingdom.</strong> When the service is paid for, a consumer who buys at a distance has 14 days to withdraw from the contract without giving a reason, unless the service has been fully performed with the consumer's consent. To withdraw, email <a href="mailto:help@odile.fyi">help@odile.fyi</a> before the 14 days end. Odile will refund the price paid, less a proportionate amount for the service already supplied if you asked for it to start during the withdrawal period. Nothing in these terms removes a statutory right you have as a consumer.</p>
   </section>
 
   <section aria-labelledby="uptime">
-    <h2 id="uptime">Availability</h2>
-    <ul class="facts">
-      <li>Runs around the clock. Uptime is published on <a href="/status">the status page</a>.</li>
-      <li>Backed up nightly. Rebuildable in under an hour — without a key.</li>
-    </ul>
+    <h2 id="uptime">Availability, backups and support</h2>
+    <p>Runs around the clock. Uptime is published on <a href="/status">the status page</a>. The alpha has no service-level agreement and no uptime credit. Odile may take the service down for maintenance, and will give notice of planned maintenance where it can.</p>
+    <p>Backed up nightly. Rebuildable in under an hour — without a key.</p>
+    <p>The backup is encrypted on the machine. The backup password is generated on the machine and only you hold it. The recovery file holds the backup password and the certificate fingerprint. The last day may be lost. Keep a copy of anything you cannot lose. A backup is a safety net, not a substitute for your own copy.</p>
+    <p>Support and abuse mail goes to <a href="mailto:help@odile.fyi">help@odile.fyi</a> and is read by a person; the target is an answer within 24 hours. Support access to the machine exists only when you grant it, for as long as you grant it.</p>
   </section>
 
   <section aria-labelledby="changes">
-    <h2 id="changes">Changes, and the small print</h2>
-    <ul class="facts">
-      <li>We email you before a change that matters.</li>
-      <li>The machine is provided as it is. Keep a copy of anything you cannot lose.</li>
-      <li>The privacy page lists exactly what Odile holds. Read it with these terms.</li>
-    </ul>
+    <h2 id="changes">Changes to these terms</h2>
+    <p>Odile may change these terms. Odile will email the address on your account before a change that matters, at least 14 days before it takes effect (and at least 30 days before a price increase), and will put the new version and its date on this page. If you do not agree to a change that materially reduces what you get, you may delete your account before it takes effect. If you keep using the service after the change takes effect, the new terms apply.</p>
+  </section>
+
+  <section>
+    <h2 id="content">Your content, our content, and AI output</h2>
+    <p>You own everything you put on the machine and everything the agent creates for you on it. Odile does not claim ownership of it. You give Odile the limited permission it needs to host the machine, run the agent, make the nightly backup, send a heartbeat, and provide support when you grant it. That permission ends when the content is deleted, except for the 30-day backup window.</p>
+    <p>Odile owns the service, the software it provides, the Odile name, the brand and this page. You may not copy, resell or redistribute the service except as these terms allow. If you send feedback, Odile may use it without restriction or payment.</p>
+    <p>You must have the rights needed to put content on the machine. Do not put another person's confidential information or personal data on the machine unless you are allowed to.</p>
+    <p>The agent is an AI system. Its output can be wrong, incomplete or out of date. Check anything that matters before you rely on it. You are responsible for the prompts you send and for the output you use.</p>
+  </section>
+
+  <section>
+    <h2 id="warranty">Disclaimers</h2>
+    <p>The service is provided “as is” and “as available”. To the fullest extent the law allows, Odile disclaims all warranties, express or implied, including fitness for a particular purpose, merchantability, non-infringement, and uninterrupted or error-free operation. The alpha is a test service: features may change, break or be withdrawn.</p>
+    <p>Odile does not warrant that the machine will never lose data, that the backup will always be available, or that the host, the network or the inference provider will never fail. Nothing in this section removes a warranty or right that Hong Kong law does not allow Odile to exclude, including the statutory rights of a consumer under the Supply of Services (Implied Terms) Ordinance (Cap. 457) and the Control of Exemption Clauses Ordinance (Cap. 71).</p>
+  </section>
+
+  <section>
+    <h2 id="liability">Limitation of liability</h2>
+    <p>To the fullest extent the law allows, Odile is not liable for indirect, incidental, special, consequential or punitive loss, or for loss of profit, revenue, goodwill, data, or savings, however caused, even if Odile was told the loss was possible.</p>
+    <p>Odile's total liability under these terms is limited to the amount you paid Odile for the service in the 12 months before the event giving rise to the claim. During the free alpha, that amount is HK$1,000.</p>
+    <p>Nothing in these terms limits Odile's liability for death or personal injury caused by Odile's negligence, for fraud or fraudulent misrepresentation, for gross negligence, or for anything else the law does not allow to be limited. If you deal as a consumer, the limit must be reasonable under the Control of Exemption Clauses Ordinance (Cap. 71), and the statutory rights of a consumer prevail over any inconsistent term.</p>
+  </section>
+
+  <section>
+    <h2 id="indemnity">Indemnity</h2>
+    <p>You will indemnify Odile against a claim, loss or cost (including reasonable legal fees) that Odile suffers because of your content, your use of the machine, your breach of these terms, or your breach of another person's rights or of the law. This indemnity does not apply to the extent the claim is caused by Odile's own negligence or breach. It is subject to the reasonableness requirement in the Control of Exemption Clauses Ordinance (Cap. 71).</p>
+  </section>
+
+  <section>
+    <h2 id="copyright">Copyright complaints</h2>
+    <p>If you believe material on a machine infringes your copyright, email <a href="mailto:help@odile.fyi">help@odile.fyi</a> with your name and contact details, the work you own, the material you say infringes it and where it is, a statement that you have a good-faith belief the use is unauthorised, a statement that the information is accurate and that you are the owner or are authorised to act for the owner, and your signature. Odile will remove or disable access to the material and will tell the account holder. The account holder may send a counter-notice to the same address. Odile may terminate the accounts of repeat infringers.</p>
+  </section>
+
+  <section>
+    <h2 id="law">Governing law and disputes</h2>
+    <p>These terms are governed by the laws of Hong Kong. The courts of Hong Kong have exclusive jurisdiction, except that a consumer may bring a claim in the courts of the place where the consumer lives if the law there gives that right.</p>
+    <p>Before starting a claim, email <a href="mailto:help@odile.fyi">help@odile.fyi</a> with the facts and the outcome you want. Odile will try to resolve the dispute within 30 days. Nothing in this section prevents either party from applying for urgent injunctive relief.</p>
+  </section>
+
+  <section>
+    <h2 id="general">General</h2>
+    <p>These terms, the privacy policy and any price or order page that applies to you are the entire agreement between you and Odile. If they conflict, the order of precedence is these terms, the privacy policy, then the price or order page. If a provision is found invalid, the rest remains in force. Odile may assign these terms to an affiliate or to a successor of the service; you may not assign them without Odile's consent. A failure to enforce a term is not a waiver. Odile is not liable for a delay caused by an event outside its reasonable control, including a host, network, power or inference-provider failure. A person who is not a party to these terms has no right to enforce any term of them under the Contracts (Rights of Third Parties) Ordinance (Cap. 623). Nothing in these terms creates a partnership, agency or employment relationship.</p>
+    <p>The clauses that by their nature should survive termination do so, including the cancellation, content, disclaimer, liability, indemnity, governing-law and general sections.</p>
+    <p>Notices to you go to the email address on your account. Notices to Odile go to <a href="mailto:help@odile.fyi">help@odile.fyi</a>. The English version of these terms prevails over a translation. Headings are for convenience only.</p>
+    <p>Questions about these terms: <a href="mailto:help@odile.fyi">help@odile.fyi</a>. Odile is operated from Hong Kong.</p>
   </section>
 
   <p class="back"><a href="/">Back to the list</a></p>
