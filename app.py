@@ -824,6 +824,43 @@ def render_index(*, done: bool = False, email: str = "", error: str = "",
     return body.replace("{{EMAIL}}", html.escape(email, quote=True))
 
 
+def home_enabled() -> bool:
+    """Whether `/` serves the v3 home page instead of the waitlist.
+
+    The bench's unit sets ``ODILE_HOME=home``; production's unit sets nothing,
+    so production's `/` stays the waitlist until Savio approves the flip
+    (docs/product/HOMEPAGE.md §10). Unset, empty or misspelled is the waitlist:
+    the flag fails closed like ``register_open()``.
+    """
+    return (os.environ.get("ODILE_HOME") or "").strip().lower() == "home"
+
+
+# The closed door's band is one state of the page, not a second file: the
+# comp emits home-open/home-closed from one template (docs/design/homepage-v3/
+# build.py), and the served page keeps that shape with a block.
+HOME_WAITLIST_RE = re.compile(r"<!--waitlist-->(.*?)<!--/waitlist-->", re.S)
+
+
+def render_home(*, robots: str = "noindex") -> str:
+    """The home page: one template, two door states, no hard-coded door.
+
+    The door labels and hrefs come from ``register_open()``, so the bench
+    (``ODILE_REGISTER=open``) reads "Register" and a closed host reads "Join
+    waitlist" and carries the band. ``robots`` is ``noindex`` while the page is
+    bench-only; the production flip (docs/product/HOMEPAGE.md §10) passes
+    ``index`` in the same commit that sets the flag.
+    """
+    open_door = register_open()
+    body = page(
+        "home.html",
+        ROBOTS=robots,
+        DOOR_LABEL="Register" if open_door else "Join waitlist",
+        DOOR_HREF="/register" if open_door else "#waitlist",
+    )
+    return HOME_WAITLIST_RE.sub(lambda match: "" if open_door else match.group(1),
+                                body)
+
+
 def valid_email(raw: str) -> str | None:
     email = raw.strip().strip("<>").lower()
     if len(email) < 6 or len(email) > 254:
@@ -2900,6 +2937,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, render_index(
                         done=True, email=row["email"],
                         title="You're on the list \u2014 Odile", robots="noindex"), head=head)
+            # The bench serves the v3 home page at `/`; production, which does
+            # not set ODILE_HOME, keeps the shipped waitlist (t_a7052e95).
+            if home_enabled():
+                return self._send(200, render_home(), head=head)
             return self._send(200, render_index(), head=head)
         if path == "/register":
             # The door is the bench's until A7 (ODL-949): production answers
