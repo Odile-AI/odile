@@ -64,9 +64,9 @@ RECOVERY_CODE = "M3XK9PVT2QWR7HCL5BSD"
 D13 = ("Enter your email and your recovery code, then choose a new account "
        "password. This changes your account password only; your machine's "
        "sign-in is reset on the machine with the same code.")
-D16 = ("Lost your code? There is no other way back: ask us to delete your "
-       "account and machine, then register again. Your backup is the only way "
-       "to bring the files.")
+D16 = ("Lost your code? There is no other way back: delete your account and "
+       "machine from your account page (or ask us to), then register again. "
+       "Your backup is the only way to bring the files.")
 D12 = ("This changes your account password. Your machine's sign-in is "
        "unchanged; change it on the machine.")
 MISMATCH = "That email and recovery code do not match."
