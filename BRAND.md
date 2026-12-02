@@ -1,9 +1,9 @@
 # Odile — brand sheet
 
 A quiet, classical identity for a product whose promise is that nothing is seen.
-A single word set very large on a pool of paper, with a seventeenth-century
-painting filling the rest of the screen. No accent colour, no ornament, nothing
-that moves.
+A single word — or, once the page has a header, the one headline — set very
+large on a pool of paper, with a seventeenth-century painting filling the rest of
+the screen. No accent colour, no ornament, nothing that moves.
 
 This sheet is the build contract. Every value below is copyable: a hex, a size
 in pixels or rem, a weight, a duration, a measured contrast ratio. Where a rule
@@ -25,7 +25,7 @@ and the sheet's completeness.
 | Iconography | The glyph set, the stroke, and the no-icon-family rule |
 | Motion | Durations, easing, what moves, reduced motion |
 | Art direction | The Ruysch, its grade, its crop, the veil, product artwork |
-| The landing page | The four elements and the confirmation, with values |
+| The landing page | The home page's header, hero, sections and both door states; the waitlist page and its confirmation, with values |
 | Voice | Rules, five before/after pairs, formats, lexicon |
 | Email | Invite, confirmation, ready, the booking receipt and the brief, with subject lines and structure |
 | Video | Title, caption and end cards at 1440 and 390 |
@@ -85,15 +85,17 @@ and the lexicon: `docs/brand/ST-ODILE.md`.
 - **Text:** `Odile`, title case, one word. Never `ODILE`, `odile`, `Odile.`,
   `Odile™` or a typographic ligature.
 - **Face:** Cormorant Garamond 500, roman (not italic).
-- **Size:** `clamp(5rem, 7.1vw, 6.7rem)` on the landing — 80.0 px at 390 and
-  102.24 px at 1440. The floor is 5rem, not 4.6rem; the old floor rendered
+- **Size:** `clamp(5rem, 7.1vw, 6.7rem)` on the waitlist page — 80.0 px at 390
+  and 102.24 px at 1440. The floor is 5rem, not 4.6rem; the old floor rendered
   73.6 px and contradicted this sheet. On a product page the wordmark is the
   header mark, not the page's voice: `1.5rem` (24 px) on the document and form
   pages and `2rem` (32 px) on the report pages, the first-visit pages and the
-  demo sign-in — the pairing is §Typography, *Two section-title roles*.
+  demo sign-in — the pairing is §Typography, *Two section-title roles*. The home
+  page takes the document shell: its wordmark is the 24 px header masthead and
+  its voice is the `<h1>` (§The landing page).
 - **Line height:** .88. **Tracking:** −.03em. **Colour:** `--ink`. One line.
 - **Clear space:** 0.5 × the rendered type size on all four sides — 12 px at
-  24, 16 px at 32, 40 px at 390 and 51 px at 1440 on the landing — measured to
+  24, 16 px at 32, 40 px at 390 and 51 px at 1440 on the waitlist page — measured to
   other elements, not to the viewport edge (the page inset may be smaller).
   Nothing enters it: no rule, image edge, caption, button or second line. The
   shipped pages hold it, measured from the wordmark's box to the h1's box: the
@@ -111,13 +113,21 @@ and the lexicon: `docs/brand/ST-ODILE.md`.
   further from the h1 — 20.1 / 28.1 px on claim, 29.8 / 39.8 px on privacy,
   33.5 / 41.5 px on `/verify` — because the wordmark's line box is taller than
   its glyphs; the box is the figure this rule measures.)
-- **Minimum size:** 24 px on a page — the product header. The landing's floor
-  is 80 px, and the video card's 390 rendition is 27.6 px, which is above the
+- **Minimum size:** 24 px on a page — the product header. The waitlist page's
+  floor is 80 px, and the video card's 390 rendition is 27.6 px, which is above the
   minimum and needs no exception (§Video). Nothing on a page sets the wordmark
   below 24 px.
-- **Position:** top of the 520 px marketing column, 22 px above the
-  description. It is the loudest thing on the page and the only thing at that
-  size.
+- **Position:** on the waitlist page, top of the 520 px marketing column, 22 px
+  above the description; it is the loudest thing on that page and the only
+  thing at that size. On the home page it is the first box of the header — 10 px
+  from the top at ≥981 and 8 px at ≤980 (the glyphs' 21.1 px line box is centred
+  in a 44 px hit box). Its clear space is measured box to box: 12.0 px to the nav row,
+  which is the header's second row at ≤980 (the `gap` is 12 px for that
+  reason), 737.4 px to the nav at 1440 where the nav sits in the right-hand
+  group, and 101.0 px above the h1 at 1440 and 105.0 px at 390. Superseded
+  2026-12-02: the editorial home page's `88.0 / 182.7 px` and its 26.0 px
+  reading were measured against a header whose nav followed the wordmark
+  directly; v3's nav is right-aligned and the hero is a split.
 
 ### The website icon
 
@@ -190,7 +200,7 @@ and the lexicon: `docs/brand/ST-ODILE.md`.
   no `Odile — <tagline>`, no "by Odile" endorsement, no partner lockup.
 - The only approved arrangement *as a unit* is the video end card: wordmark,
   claim and two addresses at fixed positions (§Video). That is a card layout,
-  not a lockup. The landing page's wordmark above its description is not a
+  not a lockup. The waitlist page's wordmark above its description is not a
   lockup either; the description follows 22 px below and stands on its own.
 - There are no logo files. No SVG wordmark, no PNG wordmark, no outlined
   wordmark: the wordmark is live text in Cormorant every time. The website
@@ -406,6 +416,8 @@ so it cannot swap and does not move the first paint.
 | Wordmark | Display | `clamp(5rem, 7.1vw, 6.7rem)` — 80.0 / 102.24 px | 500 | .88 | −.03em | `--ink` | one line |
 | Product header wordmark | Display | `1.5rem` — 24 px on the document pages; `2rem` — 32 px on the report pages, the first-visit pages and the demo sign-in | 500 | .88 | −.03em | `--ink` | one line |
 | Marketing description | Text | 18 px | 400 | 1.6 | 0 | `--soft` | 36ch |
+| Home hero trust strip (superseded 2026-12-02) | Text | 16 px | 400 | 1.6 | 0 | `--soft`; 2 px `--error` left rule, 16 px padding-left | 38ch — v3 has no rule and a 40ch measure; see *Landing notice* |
+| Home step numeral (retired 2026-12-02) | Display | `1.45rem` — 23.2 px | 500 | 1 | 0 | `--error` | one numeral — no page draws one; see the note below |
 | Marketing field text | Text | 16.8 px | 400 | 1.4 | 0 | `--ink` | field width |
 | Marketing placeholder | Text italic | same | 400 | 1.4 | 0 | `--placeholder` | field width |
 | Primary button | Text | 10 px caps | 600 | 1 | .28em | `--paper` on `--ink` | one line |
@@ -414,6 +426,14 @@ so it cannot swap and does not move the first paint.
 | Confirmation address | Text | 16 px | 400 | 1.5 | 0 | `--ink` | 36ch, wrap anywhere |
 | Marketing error | Text italic | 16 px | 400 | 1.5 | 0 | `--error` | field width |
 | Page title (h1) | Display | `clamp(2.5rem, 5vw, 4.1rem)` — 40 / 65.6 px | 500 | 1.02 | −.025em | `--ink` | 18ch |
+| Landing h1 | Display | `clamp(2.9rem, 4.6vw, 4.2rem)` — 46.4 / 66.24 px (67.2 at ≥1461) | 500 | .96 | −.028em | `--ink` | 15ch (14ch at ≤980) |
+| Landing lede, split (§The landing page) | Display | `clamp(1.5rem, 2.3vw, 2rem)` — 24 / 32 px | 500 | 1.18 | −.01em | `--soft` | 26ch |
+| Landing lede, one column | Text | 18 px | 400 | 1.5 | 0 | `--soft` | 34ch |
+| Landing notice (trust strip) | Text | 16 px | 400 | 1.6 | 0 | `--soft` | 40ch, `text-wrap:balance` |
+| Landing display sentence | Display | `clamp(2.2rem, 3.4vw, 3.05rem)` — 35.2 / 48.8 px | 500 | 1.06 | −.02em | `--ink` | 20ch |
+| Landing section lede (`L1`) | Text | 20 px | 400 | 1.5 | 0 | `--ink` | 40ch |
+| Landing step label | Display | 26 px (24 px at ≤980) | 500 | 1.15 | −.02em | `--ink` | one line |
+| Landing primary action | Text | 12 px caps | 600 | 1 | .28em | `--paper` on `--ink` | one line |
 | Section title (h2) — report pages | Display | `clamp(1.9rem, 3vw, 2.6rem)` — 30.4 / 41.6 px | 500 | 1.04 | −.02em | `--ink` | 48ch |
 | Section title (h2) — document pages | Display | `1.34rem` — 21.44 px | 600 | 1.2 | 0 | `--ink` | 48ch |
 | Subsection (h3) | Display | `1.45rem` — 23.2 px | 500 | 1.1 | −.01em | `--ink` | 52ch |
@@ -448,12 +468,29 @@ Rules that are not in the table:
   the report h2 −.02em, h3 −.01em). The document h2 and every form field are
   untracked: no `input`, `textarea` or `select` rule declares `letter-spacing`,
   and `tools/brand_lint.py` fails on one.
+- **Retired 2026-12-02: the home step numeral.** The `Home step numeral` row
+  above described the editorial page's `<ol>` counter in `--error`. The v3
+  landing's steps are a definition list whose term is a 26 px Display label, so
+  the element is gone and the role goes with it; no page draws a numeral. The
+  oxblood "numerals" in §Palette's token row and in its contrast pair are kept
+  for the pages that still draw one.
+- **The landing is the one page at display scale, and it adds three rows,
+  not a shell.** Its `<h1>` is the *Landing h1* row, its four section
+  sentences are the *Display sentence* row in a `<p>`, and its step terms are
+  the *Step label* row; its `<h2>` stays the 10 px caps label, because the
+  sheet has two h2 roles and a 48.8 px `<h2>` would be a third. The product
+  pages keep the original page-title row and the document or report shell. The
+  landing takes the document shell's **24 px wordmark** and neither of its two
+  `h2` roles: its section title is the 10 px caps label. A paragraph on the
+  landing is always the text face — the 32–48.8 px lines are titles, never
+  reading sentences.
 - **Two section-title roles, and each travels with the wordmark.** A paper page
   takes one shell, never a mix. The **document** shell — a 24 px wordmark and
   the `1.34rem`/600 h2 — is the default for a page read as a document or
   filled as a form (claim, ceremony, faq, privacy, terms, register, forgot,
   account, the console `admin` — `web/admin.html`, the page an operator reads
-  as a form — and the `/signin` form `app.py` renders, which declares the same
+  as a form — and the
+  `/signin` form `app.py` renders, which declares the same
   24 px mark and `1.34rem`/600 h2 in its own shell):
   a section is separated from 18 px prose by weight, not by size, because the
   step is only 1.19×, and that is why the weight is 600 rather than the h1's
@@ -510,7 +547,7 @@ A 4 px base. Use `4 / 8 / 12 / 16 / 24 / 32 / 48 / 64` px (tokens
 | Step | Token | Use |
 |---|---|---|
 | 4 | `--space-1` | Icon-to-text, hairline gaps |
-| 8 | `--space-2` | Label to field (new work; the landing page keeps 6), error to field, inline groups |
+| 8 | `--space-2` | Label to field (new work; the waitlist page keeps 6), error to field, inline groups |
 | 12 | `--space-3` | Compact padding, stacked metadata |
 | 16 | `--space-4` | Form gap, panel padding, paragraph gap |
 | 24 | `--space-6` | Panel padding, section gap inside a card |
@@ -518,20 +555,32 @@ A 4 px base. Use `4 / 8 / 12 / 16 / 24 / 32 / 48 / 64` px (tokens
 | 48 | `--space-12` | Section gap on product pages, two-column grid gap |
 | 64 | `--space-16` | Page section gap, large empty space |
 
-Three optical exceptions exist in the shipped landing page and are frozen
+Three optical exceptions exist in the shipped waitlist page and are frozen
 there: 6 px from a label to its field (4 + 2), 22 px from the wordmark to the
 description (20 + 2) and 34 px from the description to the action (32 + 2). New
-work uses 8, 24 and 32; the three exceptions may be rounded in the next landing
-edit without re-measuring. A hanging indent inside a control's own row is not a
+work uses 8, 24 and 32; the three exceptions may be rounded in the next
+waitlist-page edit without re-measuring. A hanging indent inside a control's own row is not a
 margin: a sub-line set under the text of the choice it explains sits at that
 control's geometry — an 18 px box and the 12 px gap, 30 px — which is derived,
 not chosen.
 
 ### Containers and breakpoints
 
-- **Marketing column:** 520 px, inset `clamp(22px, 6vw, 76px)` from the left
-  on wide screens and 22 px at ≤820. Optically centred vertically at ≥821;
-  top-aligned at ≤820 with `padding-top: clamp(28px, 7vh, 54px)`.
+- **Marketing column (waitlist page):** 520 px, inset `clamp(22px, 6vw, 76px)`
+  from the left on wide screens and 22 px at ≤820. Optically centred vertically
+  at ≥821; top-aligned at ≤820 with `padding-top: clamp(28px, 7vh, 54px)`.
+- **Home page (v3, the split):** one page edge, `--rail: 1240px` inside
+  `--cap: 1440px`, inset by `clamp(20px, 4vw, 56px)` — 156 px at 1440 and 20 px
+  at 390. The masthead, the hero's copy, every section's first line and the
+  footer's first link sit on that edge; the page does not otherwise centre a
+  column. The one object that leaves the text rail is the plate, whose right
+  edge sits on the paper inset (1384 px at 1440) and on the same line as the
+  header's door pair. Sections are 88 px apart at ≥981 and 64 at ≤980, each
+  with a 1 px `--line` on its top edge; the sand band's two 1 px `--ink` rules
+  replace that line. **Superseded 2026-12-02:** the editorial home page's
+  single 760 px column, 520 px type block, 64/48 px rhythm and "the only rules
+  are the trust strip's and the footer's" are not v3's; the trust strip has no
+  rule, and no section is a card.
 - **Product page:** one column, max 760 px; the stage max 1180 px. Wide
   two-column grids use a 48 px gap (the shipped prototype measures 54/50/40;
   round to 48 in new work). Page inset 18 px at ≤560 and 24 px above (the
@@ -554,7 +603,9 @@ not chosen.
 - **Measure:** 36ch marketing, 60–72ch product, 66ch email, 1100 px video.
 - **Above the fold:** the rule is measured at 390×844, the reference handset.
   There the marketing page's one action is visible without scrolling (the
-  landing's button ends at 399.58 px); a form page's action follows its own
+  waitlist page's button ends at 399.58 px, and the home page's ends at 517 px with
+  its trust strip at 334–436 px and its plate's foot at 831 px); a form page's
+  action follows its own
   fields — the console's `Re-point the address` ends at 704 px with a
   77-character admin address (64-character local part) and at 876.78 px with
   the longest address the form accepts (254 characters, `app.valid_email`'s
@@ -574,7 +625,7 @@ not chosen.
   pushed under ornament — and these measured cases are the pages' own fields
   and their own trust block, not ornament. The trust moment — no one at
   Odile holds the disk key, the seal is the key, and there is no reboot wait —
-  sits above the fold on the landing and claim screens. The support-grant
+  sits above the fold on the home page's hero and the claim screens. The support-grant
   sentence is the grant's own row: ODL-217 proved the grant and ODL-474 landed
   the A10 row, so a tenant's `/verify` names a live grant by its id, expiry and
   key fingerprint rather than showing a bare FAIL, and a machine with no grant
@@ -599,7 +650,8 @@ copies.
 | Component | State | Values |
 |---|---|---|
 | Primary button | Default | 44 px min-height; padding 0 24 px; 1 px `--ink` border; `--ink` fill; label `--paper`, 10 px caps, 600, .28em; radius 0 |
-| Primary button | Width | 340 px at ≥561 on a single-column form; full width at ≤560. The landing's 340 px block at the product page's own inset breakpoint: 820 px is the marketing wash and top alignment (§Containers and breakpoints), not a form rule, and at 561–820 the claim column is 513–672 px, where full width would be a bar |
+| Primary button | Landing variant | 52 px min-height; padding 0 32 px; label `--paper`, 12 px caps, 600, .28em; full width at ≤560; the same fill, hover, focus-visible, active and disabled values as Default. It is the landing's only filled object, and the closed door's waitlist submit takes the same variant |
+| Primary button | Width | 340 px at ≥561 on a single-column form; full width at ≤560. The landing surfaces' 340 px block at the product page's own inset breakpoint: 820 px is the marketing wash and top alignment (§Containers and breakpoints), not a form rule, and at 561–820 the claim column is 513–672 px, where full width would be a bar |
 | Primary button | Hover | Fill and border `--ink-hover` `#2A241C`; no transform, no shadow |
 | Primary button | Active | Hover values; no movement; the label does not shift |
 | Primary button | Focus-visible | 2 px `--ink` outline, 3 px offset (13.33:1 on paper) |
@@ -701,9 +753,11 @@ credit sits in the HTML comment beside its link.
 ### The Ruysch backdrop
 
 - **Artwork:** Rachel Ruysch, *Still-Life with Flowers*, c. 1717 — public
-  domain. Provenance lives in an HTML comment on the landing page. No second
+  domain. Provenance lives in an HTML comment on the pages that carry it. No second
   image on the page, no collage, no carousel, no frame, no gold border, no
-  vignette.
+  vignette. **One frame exists in the system:** the home page's plate is framed
+  in a 4 px `--ink` rule with a 16 px `--card` mat (§The landing page). It is
+  the only frame; no second rule, no shadow, no gold, no bevel anywhere else.
 - **File:** `web/bg-ruysch.webp`, 1400×875, WebP quality 68, 96,726 bytes
   (97 KB). Served `cache-control: public, max-age=31536000, immutable`. One
   request, first-party. The painting is decorative: no alt text; the credit is
@@ -728,10 +782,10 @@ credit sits in the HTML comment beside its link.
   the scale is 1.561 and the source window is x 372–1028 — the middle 47 % of
   the width, height whole. Keep the position at centre; the bouquet stays in
   the right half of the frame at every width above 820.
-- **Veil, ≥821 px:** one radial gradient,
+- **Veil on the waitlist page, ≥821 px:** one radial gradient,
   `radial-gradient(78% 96% at 4% 46%, #EADFC4 0%, rgba(234,223,196,.985) 26%, rgba(234,223,196,.88) 43%, rgba(234,223,196,.50) 58%, rgba(234,223,196,.12) 70%, rgba(234,223,196,0) 78%)`.
   At 1440 the type sits on `#E5DBC0`, 4–10 RGB levels darker than paper.
-- **Veil, ≤820 px:** one linear wash,
+- **Veil on the waitlist page, ≤820 px:** one linear wash,
   `linear-gradient(180deg, rgba(234,223,196,.90) 0%, rgba(234,223,196,.95) 22%, rgba(234,223,196,.93) 62%, rgba(234,223,196,.62) 84%, rgba(234,223,196,.30) 100%)`.
   At 390 the type sits on `#E6D8BA`, 4–10 RGB levels darker than paper.
 - **The veil is the contract.** Never put body text directly on the painting.
@@ -739,6 +793,22 @@ credit sits in the HTML comment beside its link.
   measured against the composited surface, never against `--paper`.
 - **The only gradient is the paper light.** No decorative gradient, no mesh, no
   glow, no gradient text.
+- **On the home page the plate is an object on paper (v3, superseding the
+  editorial hero).** The painting is not the room and there is no veil, no
+  scrim, no `center / cover` and no full-bleed on this page: the hero is a
+  split, the type sits on `--paper` in the left column, and the whole canvas
+  sits in the right one inside a 4 px `--ink` frame and a 16 px `--card` mat.
+  The frame is the only frame in the system, the mat is the only `--card` fill
+  on the page, and nothing is cropped at any width (§The landing page has the
+  measured box at 1440, 390 and 320).
+  **Superseded 2026-12-02:** the editorial home page's `min-height: 100svh`
+  hero, its Ruysch `center / cover`, its absolutely positioned veil, and the
+  masthead's paper scrim (`rgba(234,223,196,.985) 0%, .98 88%, 0 100%`) were
+  measured with the plate full-bleed beneath them; v3 has no surface to scrim.
+  The two veil recipes above are the **waitlist page's** and are unchanged —
+  measured on that page, `--soft` on the composited room is 6.59:1 at 390×844,
+  6.27 at 320×568, 6.26 at 390×600, 6.58 at 720×900, 5.94 at 844×390 and
+  6.12 at 1440×900.
 
 ### The website icon
 
@@ -754,7 +824,8 @@ Product surfaces are paper, not gallery. The Webapp, claim, verify,
 status, demo and email pages use the paper field and ink type. One contained
 artwork is allowed in an empty state or onboarding: longest side ≤320 px at 390
 and ≤480 px at 1440, at least 24 px from text, never behind controls, tables or
-terminal output, no frame, no shadow, no caption.
+terminal output, no frame, no shadow, no caption (the home page's framed plate
+is not an empty state and is the system's only frame — §The landing page).
 
 The hosted demo sign-in carries one **plate
 band** instead: a detail crop of the same Ruysch file above the landing line,
@@ -786,10 +857,271 @@ painting.
 
 ## The landing page
 
-The page is one 520 px column: wordmark, description, field, button. No rail,
-no card, no rule.
+Two pages share this section. The **home page** (`web/home.html`) is the
+multi-section landing: a header, a split hero with the framed plate, four
+sections on paper and a footer (the closed door adds the waitlist band as the
+last section before it). The **waitlist page** (`web/index.html`) is the
+one-column page this sheet described until 2026-12-02: wordmark, description,
+field, button, confirmation. Production's `/` serves the waitlist until Savio
+approves the flip; the bench serves the home page behind `ODILE_HOME=home` only
+(`deploy/bench/odile-bench.service.in`), so the bench never renders the closed
+door.
 
-### Backdrop
+The home page's copy is `docs/product/HOMEPAGE.md` §4, letter for letter
+(Product lead, `t_9478160a`; **v1.3** `7cb57a4b…`, whose §4.3 and §4.4 record
+the v3 placement — `H2` under the headline and `L1` as §1's intro — with no
+sentence added, removed or reworded); section order is its §2 and every URL its
+§6. No sentence on the page is outside that deck, and a later seat that needs
+one sends it back rather than writing it on the page. The spec behind these
+rows is `docs/design/HOMEPAGE-SPEC.md` §2–§9 and the comp is
+`docs/design/homepage-v3/`.
+
+### The home page — the quiet split (v3)
+
+**This re-cut supersedes the editorial home page of 2026-12-02.** That page was
+a full-bleed Ruysch hero with the veil, a paper scrim across the masthead, one
+760 px column below it and a `--card` waitlist panel. Savio called it ugly and
+noisy at 09:02; two frontier reads then preferred the held page's *presence* over
+the quiet draft's *calm*, and the defect list that followed (a dead band above
+and below the hero, a three-line headline, the plate reading as a postage stamp,
+tiny actions) is what this cut answers — without putting back the machine
+window, the section numbers, the badges, the mono labels or the PASS
+certificate that made the first comp noise.
+
+The superseded rows are kept, marked, in the four places they bound the page:
+§Name and mark (the header geometry), §Spacing and layout (the 760 px column
+and the 64/48 px rhythm), §Art direction (the hero-only room and the scrim) and
+§Typography (the editorial h1). A reader of an older commit can still see what
+each rule was; a builder reads this section.
+
+#### Document
+
+- `<title>` is `Odile — your own computer, with an agent inside it.`; the meta
+  description and `og:description` carry the approved lede, `og:title` is
+  `Odile`.
+- `robots: noindex` while the page is bench-only; the production flip changes
+  it to `index`. The CSP is `web/index.html`'s: `default-src 'none';
+  style-src 'unsafe-inline'; img-src 'self' data:; font-src data:;
+  form-action 'self'; base-uri 'none'`. No script, no cookie, no third-party
+  request.
+- One `<h1>` (the hero) and one `<header>`; five named regions in the open
+  state (`hero-h`, `own-h`, `how-h`, `conf-h`, `demo-h`) and six in the closed
+  state (`wait-h`), each `aria-labelledby` resolving to its own heading. The
+  first tab stop is the skip link to `#main`, with the sheet's exact `.skip`
+  rules (156 px inset at 1440, 20 px at 390; `top: 12px` on focus; 175 × 44).
+
+#### The page grid
+
+- **One left edge.** `--rail: 1240px` inside `--cap: 1440px`, inset by
+  `clamp(20px, 4vw, 56px)`: `--page-inset` is 156 px at 1440 and 20 px at 390.
+  The wordmark, the hero's copy, every section's first line and the footer's
+  first link sit on it: at 1440 the glyphs of all four start at 156, and the
+  wordmark's and the footer link's boxes begin at 150 because each carries a
+  6 px hit box with a −6 px margin.
+- **Two right edges, on purpose.** Prose ends on its measure and never reaches
+  a rail. The two things read as *objects* — the header's door pair and the
+  plate's frame — end together on the paper inset: 1384 px at 1440, 370 at 390,
+  300 at 320, measured as the rightmost dark pixel of each (both 1383 at 1440).
+  The plate overhangs the text rail by 100 px at 1440; nothing else does.
+- **The 1440 cap.** Above 1440 the page stops growing and the paper margins
+  grow: at 1680 the wordmark is at 270 and the plate ends at 1504, and at 1920
+  they are 390 and 1624. The h1 stays 400 px wide and two lines at every one of
+  those widths.
+- **The 4 px scale** (4/8/12/16/24/32/48/64/88) is the only one used. Two
+  numbers are not improvised: the plate's 4 px frame and 16 px mat.
+- **One column below 981** — the existing 980 px breakpoint, not a new one.
+  The split needs 480 px of copy column at the h1's 46.4 px floor; below that
+  the two columns starve and the hero stacks.
+
+#### Header
+
+- **One row at ≥981:** 65 px (64 px box + the 1 px `--line`), the wordmark on
+  the page inset, the nav right-aligned in its own group, the door pair on the
+  paper inset, every box 44 px tall, 32 px between the boxes and 24 px between
+  the nav's links.
+- **Two rows at ≤980:** 117 px — wordmark and door pair on row 1, the nav
+  spanning both columns on row 2, `gap: 12px 20px`, `padding: 8px 0`. The 12 px
+  is the wordmark's clear-space floor (§Name and mark), so the nav may not come
+  closer.
+- **The nav never collapses into a menu.** The page has no JavaScript, so
+  nothing hides and nothing needs a toggle: `How it works` → `#how-it-works`,
+  `Privacy` → `/privacy`, `FAQ` → `/faq` are visible at every width. DOM order
+  is wordmark → nav → door; at ≤980 the door pair is *drawn* on row 1, so the
+  nav's links come before the account pair in tab order — the desktop reading
+  order, accepted.
+- The wordmark is `1.5rem` (24 px) Cormorant 500, `−.03em`, `.88`, `--ink`
+  (§Name and mark): the document shell's masthead, not the page's voice — the
+  `<h1>` is the voice. It is not repeated in the footer.
+- The nav is 16 px/1.6 `--soft` with a 1 px `--edge` underline at 3 px offset;
+  hover takes both to `--ink`. The footer's link row is the page's second nav
+  and there is no third.
+- **The door pair** is two 10 px caps / 600 / `.20em` controls in the quiet
+  role, 44 px tall: the door's action (`Register` at `/register` when
+  `register_open()` is true, `Join waitlist` at `#waitlist` when it is not)
+  carries a 1 px `--ink` underline, `Log in` a 1 px `--edge` one. Neither is
+  filled — the hero holds the page's only fill. Neither label is hard-coded.
+- The header scrolls away; it is not sticky.
+
+#### Hero — the split
+
+- **A split, not an overlay.** At ≥981 the hero is two columns,
+  `minmax(0,.74fr) minmax(0,1fr)`: the copy on paper at the page inset, the
+  plate on paper filling the right column. At 1440 that is 605 px of copy cell
+  (406 px of text) and an 828 px art cell holding a 760 px plate. Below 981 the
+  copy comes first and the plate follows it.
+- **The hero is as tall as its content** — 618 px at 1440, 754 at 390. There is
+  no `min-height: 100svh`, no `max-height`, and no centred column floating in a
+  paper band: the copy block and the plate are centred against each other. The
+  editorial hero was 836 px tall with 224 px of paper above and below a 388 px
+  plate, and that is the "dead band" the defect list named.
+- **Order: `<h1>`, the `H2` line, the `T1` notice, the actions.** The trust
+  strip sits *above* the action so the reason to press is read first. Blocks
+  are 24 px apart; the actions are 32 px below.
+- **h1** — the landing's page-title role (§Typography, *Landing h1*):
+  `clamp(2.9rem, 4.6vw, 4.2rem)` / .96 / −.028em, `--ink`, `15ch` (`14ch` at
+  ≤980), `text-wrap: balance`. Two lines at every width measured, 320–1920.
+- **The `H2` line has two faces.** At ≥981 it is the Display face at
+  `clamp(1.5rem, 2.3vw, 2rem)` (32 px at 1440) / 1.18 / −.01em in `--soft`,
+  26 ch — the hero speaks in one face and the text face begins at the trust
+  strip. At ≤980 it is the text face at 18 px/1.5 in `--soft`, 34 ch, because a
+  32 px line there pushes the plate's foot past the 390 × 844 fold and the
+  whole plate is worth more than the one-face hero on a phone.
+- **The `T1` notice** is 16 px/1.6 `--soft`, 40 ch, `text-wrap: balance` — four
+  even lines at both widths, 35/33/33/39 characters at 1440. It carries no
+  rule: the editorial strip's 2 px oxblood left rule was the accent rail the
+  first comp was criticised for, and the strip is above the action, at 16 px,
+  where it is read.
+- **Actions:** the filled primary is the page's only filled object — 52 px
+  tall, `0 32px` padding, 12 px caps / 600 / `.28em` in `--paper` on `--ink`,
+  159 × 52 at 1440 and full width at ≤560. `Live demo` is the quiet link
+  (10 px caps / `.20em`, 44 px, 1 px `--edge` underline, mono `→` at 13 px) to
+  `https://demo.odile.fyi/login`; at ≤560 it keeps its own width — a full-width
+  underline under a full-width button reads as a divider, not a link.
+- The hero never contains a form in either door state.
+
+#### The framed plate
+
+- **One frame, one mat.** The plate is 4 px solid `--ink` with a 16 px `--card`
+  mat, both literal CSS on the `<img>` (`border`, `padding`, `background`), both
+  on the 4 px scale. No second rule, no inner border, no shadow, no gold, no
+  bevel. The `--card` mat is the only `--card` fill on the page, and the ink
+  rule bounds it, so the 1.10:1 fill never stands alone.
+- **The whole canvas, at every width.** The source is 1400 × 875 and the
+  `width`/`height` attributes hold that aspect; the plate box is 760 × 490 at
+  1440 (720 × 450 of painting), 350 × 234 at 390 (310 × 194) and 280 × 190 at
+  320 (240 × 150) — 1.6:1 at all three, nothing cropped. Never `object-fit:
+  cover`, never a `background-image`, never a crop at 320–390.
+- **It ends on the paper inset**, on the same line as the header's door pair
+  (1384 / 370 / 300), and it fills its column up to 760 px; below 981 it is
+  `min(100%, 720px)` so a tablet does not get a 900 px picture band.
+- **It is an object on paper, not a room.** No veil, no scrim, no gradient, no
+  body text on the painting: the type sits on `--paper` in the other column.
+- **Decorative.** `alt=""`; the credit is the HTML comment above it (Rachel
+  Ruysch, *Still-Life with Flowers*, c. 1717, public domain, the whole canvas,
+  one 4 px ink rule, a 16 px card mat, decorative, no caption). No visible
+  caption — the deck has no sentence for one.
+
+#### Sections
+
+Paper from the hero's edge down. Each section's top edge carries a 1 px
+`--line`; the sand band's two 1 px `--ink` rules replace that line. 88 px of
+air above and below at ≥981, 64 at ≤980. The section title is the 10 px caps
+label in `<h2>` and the sentence under it is a Display `<p>` — the sheet has two
+`<h2>` roles (1.34rem/600 and the report clamp) and a 48.8 px `<h2>` would be a
+third. Four compositions, no two alike; no card, icon, badge, counter or
+numeral on the page.
+
+- **Your own computer** — two columns `.9fr / 1.1fr`, 80 px apart at 1440 (32
+  at 390): the label and `One machine per person. Nothing is shared.` (Display,
+  13 ch) on the left; `L1` as the lede (20 px/1.5 `--ink`, 40 ch) and `F3` and
+  `F4` (19 px/1.58 `--soft`, 36 ch, 20 px apart) on the right. `L1` is the
+  section's lead sentence and the page's only `L1` (deck v1.3 §4.4).
+- **How it works** — a definition list, not a numbered one: `<ol class="steps">`
+  with a 1 px `--ink` rule on top, four `<li>` on `280px minmax(0,1fr)`, 48 px
+  gap, 24 px padding, a 1 px `--line` under each. The label is Display 26 px
+  (24 at ≤980); the line is 18 px/1.6 `--soft` at 46 ch. **No numerals:** the
+  editorial page's `::before` counter in `--error` is retired with the list
+  that carried it, and the order is the `<ol>`'s. The single `--ink` rule above
+  the list is the one strong rule in the section; it marks the sequence.
+- **Confidential computing** — a full-bleed sand band: `--panel` fill, a 1 px
+  `--ink` rule on both long edges, 88 px of padding (64 at ≤980), `.9fr / 1.1fr`
+  inside. The label and `Memory is encrypted by the CPU.` (12 ch) on the left,
+  `P2` and `P3` then `P4` with `Check the machine` as the inline link to
+  `/verify` on the right (18 px, `--soft`, underline `--edge`). No second verify
+  link. `--soft` on `--panel` is 6.53:1 and `--ink` 11.52:1.
+- **Live demo** — the page's one centred composition, 720 px: the label, one
+  20 px sentence at 50 ch, the caveat in 16 px italic `--soft` at 44 ch, then
+  the ghost action (`Open the demo →`, 52 px, 1 px `--ink` border, ink fill on
+  hover). It is the page's only non-filled button and its last section.
+- **Join the waitlist** (closed door only) — the last section before the
+  footer, `max-width: 720px`, **no panel**: the label, `The waitlist hears
+  first.` at 19 px, then a 560 px form with a *visible* `Email address` label
+  (10 px caps `.20em` `--soft`) above a 46 px field (no box, a 1 px `--edge`
+  underline) and the filled submit at 52 px; one column below 561 px. The
+  visible label is the one difference from the waitlist page's hidden label —
+  this band has the room, and a labelled field is the calmer screen; the field
+  keeps every shipped attribute and the honeypot (§The waitlist page). It posts
+  to `/waitlist`; the confirmation is that page's `/?t=<token>` state,
+  unchanged. No band renders in the open state.
+- **Footer** — a 1 px `--line` rule, then **one row of five links** (`FAQ`,
+  `Privacy`, `Terms`, `Status`, `Verify`) at 16 px/1.6 `--soft`, 44 px boxes,
+  24 px gaps, with 24 px of air above and below; 16 px of air and a 3 + 2 grid
+  below 561 px. No sentence and **no second wordmark** (deck §4.9).
+
+#### The three type roles this page adds
+
+The landing is the only page at display scale, so it adds three rows to
+§Typography and takes nothing else:
+
+1. **Landing h1** — `clamp(2.9rem, 4.6vw, 4.2rem)` (46.4 px at the floor,
+   66.24 at 1440, 67.2 at ≥1461) / .96 / −.028em, `--ink`, 15ch. The product
+   pages keep the original `clamp(2.5rem, 5vw, 4.1rem)` page-title row; this is
+   a second, marketing-only row, not a replacement.
+2. **Display sentence** — `clamp(2.2rem, 3.4vw, 3.05rem)` (35.2 / 48.8 px) /
+   1.06 / −.02em, `--ink`, 20ch. It sets the four section sentences and is
+   never a reading paragraph: every sentence that is read at length is the text
+   face.
+3. **Step label** — Display 26 px (24 at ≤980) / 1.15 / −.02em, `--ink`, one
+   line. It is the definition list's term, and the reason the steps need no
+   numerals: a term at 26 px in the display face does the work a numeral did.
+
+#### Both door states
+
+| | Bench (`ODILE_REGISTER=open`) | Production (closed) |
+|---|---|---|
+| Header action | `Register` → `/register` | `Join waitlist` → `#waitlist` |
+| Hero action | `Register` → `/register` | `Join waitlist` → `#waitlist` |
+| Waitlist band | absent | last section before the footer |
+| Everything else | identical | identical |
+
+The label and the band come from the server's `register_open()`; the page
+hard-codes neither. The bench is the review surface, so the closed state is
+proved by a unit render of the same template, not by a live page.
+
+#### Measured on the comps
+
+`docs/design/homepage-v3/probe.json`, `device_scale_factor` 1: no horizontal
+overflow at 320, 360, 390, 560, 820, 980, 981, 1024, 1280 or 1440 in either
+door state; h1 66.24 px / 406 × 127 px at 1440 and 41.34 / 276 × 79 at 390, two
+lines at every width from 320 to 1920; the primary action ends at 593 px at
+1440 and 517 at 390 with the notice at 406–508 and 334–436; the plate
+624–1384 × 129–619 at 1440 and 20–370 × 597–831 at 390, whole and uncropped,
+with the header's door pair ending on the same right edge; contrast sampled off
+the render, not the token table — 13.33:1 for ink roles on paper, 7.55:1 for
+`--soft` roles on paper, 11.52:1 and 6.53:1 in the band, 13.33:1 for the button
+label; scripts 0, cookies none, requests none, one `<img>`, one `<h1>`; every
+control has the 2 px ink ring at 3 px and the skip link is the first tab stop;
+reduced motion is 0 s.
+
+### The waitlist page
+
+This page is unchanged: one 520 px column, the full-bleed painting on the
+`<body>`, the 80 px wordmark, the description, the email field and button, and
+the confirmation. It is the only page that keeps the 80 px wordmark and the
+three frozen optical gaps (6, 22 and 34 px). Production's `/` serves it until
+the flip.
+
+#### Backdrop
 
 Rachel Ruysch, full-bleed, with the paper veil from §Art direction. At 1440 the
 whole plate shows; at 390 the vertical wash carries the type and the bouquet
@@ -797,19 +1129,19 @@ emerges at the bottom. The `<body>` background is `--backdrop-base`, with the
 image `center / cover no-repeat fixed`; at ≤820 the attachment becomes
 `scroll` and the position `center 42%` (x 50 %, y 42 %).
 
-### Wordmark
+#### Wordmark
 
 80.0 px Cormorant 500 in `--ink` at 390; 102.24 px at 1440. Top of the column,
 22 px above the description. Line height .88, tracking −.03em.
 
-### Description
+#### Description
 
 18 px text serif 400 in `--soft`, 1.6 line height, 36ch measure (about
 325–415 px depending on the platform face), left-aligned. It is a subset of the
 approved sentences in `docs/CLAIMS.md`; no new trust sentence may be introduced
 here.
 
-### Email field and button
+#### Email field and button
 
 - No box: a full-width line of ink on a 1 px underline in `--edge`; placeholder
   italic in `--placeholder` `#5D5244` (5.75:1 on paper, 5.52:1 on the 1440 veil,
@@ -838,10 +1170,10 @@ destructive action from the confirmation.
 
 ### Document
 
-`<title>` is `Odile` on the landing and `You're on the list — Odile` on the
-confirmation. `robots: index` on the landing, `noindex` on the confirmation.
-The meta description and `og:description` carry the same approved sentence as
-the visible lede. No script, no cookie, no third-party request.
+`<title>` is `Odile` on the waitlist page and `You're on the list — Odile` on
+the confirmation. `robots: index` on the waitlist, `noindex` on the
+confirmation. The meta description and `og:description` carry the same approved
+sentence as the visible lede. No script, no cookie, no third-party request.
 
 ## Voice
 
@@ -1477,6 +1809,10 @@ names the `docs/CLAIMS.md` row that moved with it.
 | 2026-11-28 | **Containers and breakpoints:** a data table's stack is its own column's width, not the viewport's. The console's account table now asks `@container tablecol (max-width: calc(35rem - 1px))` of its own wrapper (named, so a wrapper added later cannot answer for it): 35rem is the table's 560 px minimum at a 16 px root — the query's threshold there is 559 px, the same 607 px viewport, and the smallest rem value that keeps t_b3a11451's 561–607 band closed — and 1119 px at a 32 px root, where the `.76rem` header labels double, the six columns' min-content is 856.94 px, and the wrapper scrolled 297 px at 608, 205 at 700, 145 at 760, 55 at 850, 5 at 900. Measured in Chromium at device_scale_factor 1 from the page this tree's `render_admin` returns: at a 16 px root the full `th`/`td`/row geometry is identical to `ecf88c3` at 1440/981/900/720/608/607/390/320 and both table sections are pixel-identical at 1440 and 390; across twelve roots from 16 to 40 and thirty widths from 320 to 1440 (360 cases) the page and both wrappers scroll 0 and no cell overhangs its wrapper, against 74 bad cases (worst 498 px) on the same sweep of `ecf88c3`; the six-column fixed table returns at 1168 at a 32 px root (stacked at 1167, 0 scroll on both), and between 981 and 1167 it stacks although the table fits, which reads calmer at 200 % text. The log keeps its 66ch column and the 560 px viewport breakpoint. Not a sixth breakpoint. No palette, typeface, artwork or public sentence changed. | Designer | verifier, t_036dd607 |
 | 2026-11-29 | **Component states: the radio joins the checkbox family, and a hanging indent is geometry.** `web/admin.html`'s delete form (ODL-964) is the first product surface to carry a radio group, and the sheet named only the checkbox: the page shipped the platform's control — measured at 390, an 18×44 box, a `#767676` ring (3.43:1 on paper) and the UA's `auto 1px` focus outline hugging the circle — beside five `web/` pages that draw the sheet's checkbox (`1 px --edge`, `--paper` fill, a 10×10 `--ink` mark, the `2 px --ink` ring at 3 px, a `forced-colors` branch). Three radio rows pin the family: an 18×18 visual at radius 50 % in a label of at least 44 px, the label the target; a 1 px `--edge` ring on `--paper`; a 1 px `--ink` ring and a 10×10 `--ink` dot when checked; the focus ring on the label at 2 px `--ink` / 3 px offset, with `forced-colors` painting the ring and dot `ButtonText`. §Spacing gains one sentence: a sub-line set under the text of the choice it explains sits at that control's geometry (18 + 12 = 30 px), which is derived, not an off-scale margin. No palette, typeface, artwork or public sentence changed. | Designer | verifier, t_ddedae5d |
 | 2026-11-30 | **Email, the invitation code is twenty characters in five groups of four.** The `invite.txt` row of §The four templates and the paragraph under §Invitation both said the invitation carries "an eight-character code", which is the console's identifier for a code and not the value a reader redeems. The measurement: `app.py` mints `INVITATION_LENGTH` = `INVITATION_GROUP` × `INVITATION_GROUPS` = 20 symbols from its 32-symbol alphabet (24 letters and 8 digits, `0`/`O` and `1`/`I` dropped), `format_invitation_code` prints five groups of four, and `new_invitation_code` returns `code_prefix` as `normalised[:INVITATION_PREFIX]` = the first 8 — two groups, without the hyphen; `/register` (ODL-967) accepts the whole twenty-character code and refuses a prefix with its one sentence, and the register event's row records the prefix as `code_prefix`. The table row now names the twenty-character code in five groups of four; the paragraph separates the code a reader redeems from the prefix the console lists and the event log records. `docs/product/PRFAQ-ALPHA0.md` l.39's "From A7" row carries the same correction — twenty characters in five groups of four — and its meaning, that A7 adds the code the register form asks for, is unchanged. That file is HQ-only (untracked; `tests/test_public_tree_shape.py`'s `LOCAL_ONLY_GLOBS` holds `docs/product/PRFAQ-*`), so the edit is on disk at HQ and recorded in this card's handoff, not in this tree, and it is a factual correction to a number made under the Designer's brand authority rather than a Product Lead re-cut of the row. A length is not a public claim, so no `docs/CLAIMS.md` row moved and Savio is not asked. No palette, typeface, artwork or surface rule changed. | Designer | verifier, t_b3471910 |
+| 2026-12-02 | **The landing is re-cut into the home page.** `web/home.html` (bench-only, `ODILE_HOME=home`, `noindex`) is the multi-section landing: one row at ≥821 and two at ≤820 for a header of wordmark, nav (`How it works` → `#how-it-works`, `Privacy` → `/privacy`, `FAQ` → `/faq`) and the door pair, then a 100svh hero that carries the Ruysch and the veil, four paper sections (the closed door's band is the fifth) and a footer. The copy is `docs/product/HOMEPAGE.md` §4 (v1.3 `7cb57a4b…`; §4.3/§4.4 record the H2 + L1 placement and no sentence changed), section order §2, URLs §6; the `<title>` is `Odile — your own computer, with an agent inside it.` and the meta description is the approved lede. **What moved:** the painting is the hero's room only, the body below it is paper and the veil is absolute inside the hero (the wash extends to `(max-width:820px),(max-height:520px)` with .86/.80 last stops); the header nav is admitted (the "no nav on a marketing page" prohibition now names the waitlist page, and the home body still has no second nav but the footer's row); the wordmark on the home page is the 24 px document-shell masthead and the h1 is the page's voice, so the 80 px wordmark is the waitlist page's alone; the home page takes the document shell's `1.34rem`/600 section titles; the hero's one filled object is the door's action (the header's `Register` / `Join waitlist` is a quiet 10 px caps control, as is `Log in`), and the trust strip (16 px/1.6 `--soft`, 38ch, 2 px oxblood rule) sits above the action; sections share one left-aligned 760 px column at the hero's inset, 64/48 px apart; the closed door adds one `--card` waitlist band with the shipped field attributes, honeypot and `/waitlist` post. Measured at 390×844 and 1440×900 on the comps (`docs/design/homepage/`): no horizontal overflow at 320, 390, 720, 844 or 1440; hero h1 40.0/65.6 px; the action ends at 542 / 697 px; the trust strip ends at 466 / 621 px and measures 6.59 / 6.12:1 on the composited room, with 6.27 / 6.26 / 6.58 / 5.94 at 320×568, 390×600, 720×900 and 844×390; the wordmark clears the nav by 12.0 px at 390 and 26.0 px at 1440 and the h1 by 88.0 / 182.7 px; every control has the 2 px ink ring at 3 px and the skip link is the first tab stop; reduced motion is 0 s. **Also re-cut:** §Name and mark (size and position), §Typography (the two home roles and the home page in the document shell), §Spacing and layout (the home column and the home fold figure), §Art direction (the hero-only room) and §Do/Don't (the nav sentence). The waitlist page, its confirmation, the palette, the faces and the artwork are unchanged, and no `docs/CLAIMS.md` row moved: T1 is its §1 Access row verbatim and every other sentence is a §1 row, a subset, or the flow `web/register.html` already states. | Designer | verifier, t_e16abb72 |
+| 2026-12-02 | **The home page's masthead carries a paper scrim.** The header was absolute over the painting, and at 1440 the door pair sat on the painting's dark corner — measured 1.01:1 (ink `#1C1813` on the floral black), effectively invisible, while the wordmark and nav measured 8.76 and 7.46 over the pool. The masthead now carries the paper scrim, the same paper light as the veil: `rgba(234,223,196,.985) 0%, .98 88%, 0 100%` across the banner's height (60 px at ≥821, 108 at ≤820); the plate is whole and full-bleed beneath it and keeps its `center / cover` scale, so the 1440×900 crop is unchanged, and the ≤820 wash's first stop is 1.0 paper at the hero's top so the scrim's foot and the wash meet on paper. Measured on the comps after the change, at 390×844 and 1440×900: wordmark and nav 13.2; the door pair 13.2 and 12.83; h1 11.96 and 8.19; trust strip 6.59 and 6.12. No palette, face or copy change; no `docs/CLAIMS.md` row moved. | Designer | verifier, t_e16abb72 |
+| 2026-12-02 | **The landing's sheet rows match the artifact.** Review round 1 corrected the sheet to the page and the comp, with no change to the shipped page: the footer's rule sits 64 px below the last section at both widths, then 32 px of air above the links and 64 px below them at ≥821 (24 and 48 at ≤820); the step numeral declares `0` tracking, because −.01em on a single glyph is invisible and the artifact computed `normal`; the copy deck pin moves to v1.3 `7cb57a4b…` (§4.3/§4.4 record the H2 + L1 placement; no sentence changed); the section count names the closed door's band as the fifth; and the change-log rows below the 2026-11-30 row sit inside the table instead of after a blank line, where they rendered as loose paragraphs with visible pipes. | Designer | verifier, t_e16abb72 |
+| 2026-12-02 | **The landing's sheet rows are re-cut for the quiet split (v3).** The home page's rows now describe the comp at `docs/design/homepage-v3/`: a **split hero** (the copy on paper at the page edge, the whole Ruysch in the right column), a **framed plate** (4 px `--ink` frame, 16 px `--card` mat, the whole canvas at every width, its right edge on the paper inset so it ends on the same line as the header's door pair), **four section compositions** that are not alike (a two-column spread, a **definition list** with 26 px Display labels and no numerals, an ink-ruled `--panel` **sand band**, a **centred demo**), the closed door's waitlist band as a section on paper with a visible label, and a footer of five links with no second wordmark. **New values** (the sheet's rows and theirs alone): the *Landing h1* `clamp(2.9rem,4.6vw,4.2rem)`/.96/−.028em/15ch, the *Display sentence*, the *Step label*, the landing's lede and notice rows, and one *Primary button — Landing variant* (52 px, 12 px caps, `.28em`). **Superseded, not deleted:** the hero-only/full-bleed room and the masthead's paper scrim (§Art direction), the 760 px single column with its 64/48 px rhythm (§Spacing and layout), the editorial h1 (§Typography), the trust strip's 2 px oxblood rule and the `--card` waitlist panel (§The landing page), and the wordmark's 88.0/182.7 px clear-space figures (§Name and mark); the **Home step numeral** row is retired because the element is gone. **Measured** on the comps (`probe.json`, `device_scale_factor` 1): no horizontal overflow at 320/360/390/560/820/980/981/1024/1280/1440 in both door states; the h1 is 66.24 px at 1440 and 41.34 at 390 and two lines at every width from 320 to 1920 (`text-wrap: balance`); the primary action ends at 593 / 517 px with the notice at 406–508 / 334–436; the plate is 760 × 490 at 1440 and 350 × 234 at 390, uncropped, and the header's door pair ends on the same right edge (1384 / 370, both 1383 in the render); the editorial hero's 224 px dead bands above and below the plate are gone (the hero is content-height, 618 px, not 836); contrast is sampled off the render with the text hidden, not read off the token table — 13.33:1 and 7.55:1 on paper, 11.52:1 and 6.53:1 in the band, 13.33:1 for the button label; scripts 0, cookies none, requests none; reduced motion 0 s. The copy is `docs/product/HOMEPAGE.md` v1.3 `7cb57a4b…` — the Product Lead's placement answer (`H2` under the headline, `L1` as §1's intro) leaves every visible string where the comp already had it — and no `docs/CLAIMS.md` row moved. The public-page model pass is `docs/design/homepage-v3/vision/` (Sonnet 5.5 pairwise both orders, Opus 5.5 defect list; no tenant frame). | Designer | verifier, t_09971430 |
 
 ## Do / Don't
 
@@ -1484,7 +1820,7 @@ names the `docs/CLAIMS.md` row that moved with it.
 |---|---|
 | One filled button per screen; everything else quiet. | Two filled buttons, or a primary below the fold under ornament. |
 | Paper `#EADFC4`, ink `#1C1813`, soft `#4A4136`, oxblood rules `#6E2A2A`. | Pure white `#FFF` or neutral black `#000`; both fight the paper. |
-| One painting on a page: full-bleed on marketing, one contained detail band on the demo's verify and the demo sign-in; one painted head in the tab. | A second image on a page, a collage, a carousel, a frame, a vignette, a gold border. |
+| One painting on a page: full-bleed on the waitlist page, framed on the home page, one contained detail band on the demo's verify and the demo sign-in; one painted head in the tab. | A second image on a page, a collage, a carousel, a frame, a vignette, a gold border. |
 | The wordmark alone, live text in Cormorant 500. | A lockup, a monogram, a tagline beside it, or the wordmark set in a sans. |
 | Put the trust moment above the fold on the tenant surfaces: no one at Odile holds the disk key, the seal is the key, there is no reboot wait, and a live grant is named on `/verify` by its id, expiry and key fingerprint. | Bury it under decoration or explain the flow with a disclaimer. |
 | 44×44 px targets and a 2 px ink focus ring at 3 px offset. | 32 px links, `outline: none`, or focus signalled by colour alone. |
@@ -1498,8 +1834,10 @@ names the `docs/CLAIMS.md` row that moved with it.
 | A link that is a link: ink, underlined, one action. | A filled button drawn as an image, or a link styled as a second primary. |
 | The confirmation removes the form and offers no control. | A remove link, a still-active form, or a "sign up again" button. |
 
-The absolute prohibitions that have no pair: no nav on a marketing page, no
-eyebrow, no artwork caption, no accent colour; no email address in a link or a URL (the token does
+The absolute prohibitions that have no pair: no nav on the waitlist page — the
+home page's one header nav is the exception, and the home body has no second nav
+except the footer's link row — no eyebrow, no artwork caption, no accent
+colour; no email address in a link or a URL (the token does
 that job); no saint on a page — the one painted head is the browser icon — no
 crozier, Latin or feast-day promotion, and no blindness used as a metaphor; no
 JavaScript, cookie or third-party request on a public page.
