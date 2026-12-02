@@ -276,7 +276,7 @@ class ClaimsDeckTests(unittest.TestCase):
         # v3.11 (ODL-577) re-cut the three sentences this test pinned, so the
         # version pin moves and the two passages D-6 keeps verbatim stay.
         deck = (ROOT / "docs" / "CLAIMS.md").read_text(encoding="utf-8")
-        self.assertIn("v3.11", deck.splitlines()[0])
+        self.assertIn("v3.12", deck.splitlines()[0])
         self.assertIn("| 2026-11-14 | v3.10:", deck)
         faq = (ROOT / "web" / "faq.html").read_text(encoding="utf-8")
         terms = (ROOT / "web" / "terms.html").read_text(encoding="utf-8")

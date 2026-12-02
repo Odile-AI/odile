@@ -1,8 +1,8 @@
-# Odile — claims deck (v3.11, the strict bar: no user SSH key, no passphrase, sealed boot, one password written once at provision; one recovery code for both surfaces; one NEAR key per user, no meter)
+# Odile — claims deck (v3.12, the strict bar: no user SSH key, no passphrase, sealed boot, one password written once at provision; one recovery code for both surfaces; one NEAR key per user, no meter)
 
 **Rule:** no public sentence about privacy, security or reliability ships unless it is in this file. If a sentence is not here, it is not approved. `docs/MVP-V0.1.md` §7 is the rationale; this is the copy.
 
-**Last reviewed:** 22 November 2026 · **Owner:** Savio · **Lint:** `tests/test_claims.py` (M0)
+**Last reviewed:** 2 December 2026 · **Owner:** Savio · **Lint:** `tests/test_claims.py` (M0)
 
 **Evidence verdict:** `docs/security/CLAIMS-VERDICT-strict.md` (ODL-466, evidence base `main` `8c2ad99`). Every access row carries its verdict there. A row marked **BLOCK** is approved here and **held from the public pages** until its card lands — the list is §1a, and the rule is the re-cut's §6: a row whose proof has not run is not published.
 
@@ -251,6 +251,79 @@ claim and no surface may coin a fourth wording. `docs/product/DECISION-one-recov
 | **D-16** | the `/forgot` and account-page lost-code block, and the FAQ's support ladder | "Lost your code? There is no other way back: delete your account from your account page (or ask us to), then register again. Your backup is the only way to bring the files." (D-5) |
 | **D-17** | the account page's one line | "Your Odile password opens your machine too." (D-10) |
 | **D-19** | the FAQ's answer 2, its support answer and §5's same answer | "A lost Odile sign-in is reset on the machine with your recovery code; HQ cannot reset your machine's sign-in." (D-4) |
+
+### Privacy notice — the 2026-12-02 legal text
+
+These are the sentences the rewritten privacy page carries (the notice's prose,
+not its tables). They are approved as a block on 2 December 2026: the General
+Counsel drafted them, the Product Lead owns this deck, and the verifier reviews
+the page against them. They restate the rows above, add the controller and contact, the legal bases, the rights, the subprocessors, the transfers, the security, the AI and cookie notices, the age floor, the change procedure and the page's part in the agreement. They do not widen an access
+row or a reliability row.
+
+- "A person who kept the plaintext at registration could sign in with it until you change the machine's sign-in."
+- "We hold your account data and the operational records needed to run your machine; we do not hold your disk key, your password, your prompts or your files."
+- "You can ask us for a copy, correction, deletion, restriction, portability or objection, and you can complain to a regulator."
+- "We keep mail logs for four weeks, and the signup rate limit in memory for ten minutes."
+- "We keep the event log, the admin log and the invitation record after the account is deleted; they hold no password or key."
+- "We delete or anonymise other data when the purpose ends."
+- "If you believe a child has given us personal data, email help@odile.fyi and we will delete it."
+- "The agent on your machine is an AI system."
+- "Its output can be wrong, incomplete or out of date."
+- "We get your account data from you, from your machine's heartbeat, and from Stripe when payments begin."
+- "You must give us the account data to create an account; without it, we cannot provide the service."
+- "We have not appointed a data protection officer; our privacy contact handles requests."
+- "You are the controller of what is on your machine; Odile hosts it and cannot read it without a support grant."
+- "For the prompts your machine sends to NEAR AI, Odile acts as your processor and NEAR AI is its subprocessor."
+- "If you need a data processing agreement, email help@odile.fyi."
+- "Odile is the controller of your account data."
+- "This page explains what we hold, why, where it goes, and what you can ask us to do with it."
+- "Version 1.0, 2 December 2026."
+- "See also the terms of service."
+- "We hold your account data and the records needed to build, run, back up and delete your machine."
+- "We do not hold your disk key, your password, your prompts or your files."
+- "This table names every field in the HQ database, by its store and column."
+- "NEAR AI processes your prompts in a hardware enclave under its own terms, which say it does not use them to train models."
+- "NEAR AI is a US company; it does not publish the region where inference runs."
+- "The backup is encrypted on the machine, and only you hold its password, except a support grant you make while the recovery file remains on the machine."
+- "The backup is in Finland."
+- "Odile does not hold your disk key, your password, your prompts or your files."
+- "Odile does not hold a standing key to your machine."
+- "Odile cannot read the encrypted backup."
+- "We keep your account data while your account is open."
+- "You can ask us for a copy of your personal data."
+- "You can ask us to correct it, delete it, restrict its use, object to its use, or port it."
+- "You can ask us to stop using your data for direct marketing at any time."
+- "You can complain to the Privacy Commissioner for Personal Data in Hong Kong, or to the regulator where you live."
+- "To exercise a right, email help@odile.fyi."
+- "We answer within 40 days for a Hong Kong data access or correction request, and within one month for a request under the EU or UK GDPR."
+- "If we refuse, we will tell you why and how to complain."
+- "We may need to verify your identity first."
+- "We process your account data to perform our contract with you."
+- "We process it to comply with law."
+- "We process it for our legitimate interests in running, securing and improving the service."
+- "Where we rely on consent, you can withdraw it at any time."
+- "We do not use automated decision-making that produces legal or similarly significant effects about you."
+- "The account cookie is strictly necessary, so the site shows no cookie banner."
+- "We set no advertising or analytics cookie."
+- "We share personal data only with these providers, with a regulator or court when the law requires it, and with a successor if the service is sold."
+- "We do not sell your personal data or share it for cross-border behavioural advertising."
+- "Your account data is held in Canada; the backup is in Finland; inference runs at NEAR AI."
+- "Canada is the subject of an EU adequacy decision for organisations subject to PIPEDA; Finland is in the EEA."
+- "NEAR AI's data processing agreement includes the EU and UK standard contractual clauses."
+- "Where data leaves Hong Kong or the EEA, we use a lawful transfer mechanism."
+- "The disk is encrypted with LUKS2."
+- "Passwords and recovery codes are stored as scrypt hashes."
+- "The account cookie is HttpOnly and signed with a key held on the server."
+- "No method of transmission or storage is completely secure."
+- "If a breach affects your personal data, we will tell you and the regulator when the law requires it."
+- "The service is for people aged 18 and over."
+- "We do not knowingly collect personal data from children."
+- "We will email you before a change that matters to this page."
+- "The new version and its date will appear here."
+- "The controller is Odile, operated from Hong Kong."
+- "Our privacy contact is help@odile.fyi."
+- "If you are in the EEA or the UK, you can contact us at the same address until we appoint a representative."
+- "This page is part of the agreement between you and Odile; the terms of service govern the service."
 
 ## 1a. Held from the public pages — the row is approved, its proof or its landing has not run
 
@@ -675,3 +748,4 @@ your password, never the password.
 | 2026-12-01 | v3.11g: **the retention row returns to 30 days; A6's two choices are retired.** Savio answered ODL-976 on 2026-12-01T06:52Z (comment on `t_e0eb0a1f`): a redeemed invitation runs until the account holder deletes the account from the account page, or Savio deletes it from the console; on either delete the encrypted backup is kept 30 days, then deleted, and the machine returns to the recycle pool rather than being terminated. §1 *Money and place*, §5's "Where is the machine?" answer, `web/privacy.html`'s retention list, `web/faq.html`'s place answer and `templates/recovery-kit.md` carry the row verbatim: "When your account is deleted, the encrypted backup is kept 30 days, then deleted. Odile can delete it, not read it." ODL-982's `odilectl destroy` offers only `keep30`, which writes `purge_after = now + 30 days` for the daily `odile-purge.timer`, the delete path releases the machine into the `machine_pool` table instead of terminating the prepaid box, and the account page now deletes the account. This is a row replacement, not a new sentence class, under `docs/AGENT-ORG.md` §3; `tests/test_claims.py` pins it on both pages and `tests/test_recovery_kit.py` pins the kit. Card `t_42e7f786` (ODL-982); the sentence is Savio's answer, landed by the builder; verifier review. | Savio (2026-12-01) |
 | 2026-12-02 | v3.11h: **D-16's lost-code block names the account page's own delete; the instruction that sent a signed-in user to support is retired.** ODL-982 gave the account page `POST /account/delete` and the console a `keep30` delete (v3.11g), so the reduction of D-5 on `web/forgot.html` and `web/account.html` (every signed-in state), and the same sentence in `docs/FAQ.md`'s support ladder step 6, now read "Lost your code? There is no other way back: delete your account and machine from your account page (or ask us to), then register again. Your backup is the only way to bring the files." The no-other-way-back rule, the new account and the backup as the only data path are unchanged; what moves is who deletes — the account page, with support as the fallback for a user who cannot sign in. `tests/test_reset.py` re-pins the sentence on `/forgot` and on every signed-in account state, and `docs/product/DECISION-one-recovery-code.md` §4 carries the same reduction. No new claim, no access-model change. Card `t_6b5ea3fd`; by the Product Lead under `docs/AGENT-ORG.md` §3 (D-002); verifier review. | Product lead |
 | 2026-12-02 | v3.11i: **D-16's instruction names the account, not the machine: the machine is recycled, not deleted.** The Designer's Should 1 on `t_6b5ea3fd` (`docs/brand/REVIEW-t_6b5ea3fd.md`) measured the lost-code block 478.7 px above the account page's own delete note — "The machine goes back to the recycle pool instead of being destroyed, and its address and your NEAR AI key go with the account." — so the instruction told the reader to delete a machine the page says is recycled. The clause now reads "delete your account from your account page (or ask us to), then register again": it names the action the page's own control performs, and the delete section's heading ("Delete your account") and its note carry the machine. D-16 moves together on `web/account.html` (every signed-in state), `web/forgot.html`, `docs/FAQ.md`'s support ladder step 6 and `tests/test_reset.py`'s pin; `docs/product/DECISION-one-recovery-code.md` §3.4, §4 and §5 carry the same reduction. The no-other-way-back rule, the new account, the 30-day backup retention and the backup as the only data path are unchanged; what moves is the verb's object. No new claim, no access-model change. Card `t_5a06502a`; by the Product Lead under `docs/AGENT-ORG.md` §3 (D-002); Designer review; verifier review. | Product lead |
+| 2026-12-02 | v3.12: **the privacy notice is rewritten as a legal notice; the terms are rewritten as a contract.** Savio asked the Chief of Staff to research why a terms of service and a privacy policy are needed, how comparable projects prepare them, and what applies to Odile, then to review and update both pages. The General Counsel's memo is `docs/legal/2026-12-02-terms-and-privacy.md`. `web/privacy.html` gains the controller and contact, the legal bases, the rights and the complaint route, the subprocessors and their locations, the transfer mechanism, the security summary, the age floor, the AI notice and the change procedure, while keeping every inventory column, the access rows, the cookie row and the retention row verbatim; the schema inventory remains the appendix. `web/terms.html` is rewritten as a complete contract: identity and acceptance, eligibility, the free alpha and what happens at its end, acceptable use with the host's flow-down, egress, suspension and deletion, cancellation and refunds, availability and backups, changes, IP and AI output, disclaimers, liability, indemnity, governing law and general terms. The new privacy sentences are entered in §1 *Privacy notice*; the deck's version moves to v3.12. No approved access row is retired or widened; the page adds the password exception, scopes the inventory's completeness sentence to the HQ database, and cuts the held image and disk-seal wording to held-free text. No price or reliability row changes. Card `t_0ed157f0`; by the Chief of Staff on the General Counsel's draft; Product Lead review; verifier review. | Product lead |
