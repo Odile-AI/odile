@@ -336,6 +336,13 @@ band starts at 3284): no 844 px screen shows two filled controls.
 - **Reflow:** no horizontal overflow at 320, 360, 390, 560, 820, 980, 981,
   1024, 1280 or 1440, in either door state (`scrollWidth − clientWidth = 0` at
   all twenty renders).
+- **Images and fonts missing:** with the plate absent the `<img>`'s
+  `width`/`height` attributes still reserve its box (760 × 490 at 1440, 350 ×
+  234 at 390), so the frame stays and nothing shifts; with the display face absent the
+  h1 falls back to the platform serif and sets three lines at 1440 instead of
+  two (191 px, no overflow — the measure band is the contract, not the pixel
+  width). Measured by stripping the `@font-face` and the `src` from the comp:
+  `scrollWidth − clientWidth = 0` at 1440, 390 and 320 in both cases.
 - **Text at 200 %:** a 32 px root at 1440, 390 and 320 reflows with no
   horizontal overflow (`scrollWidth − clientWidth = 0` at all three); the h1
   goes to three lines, the hero grows to 812 / 895 / 877 px, and nothing clips.
