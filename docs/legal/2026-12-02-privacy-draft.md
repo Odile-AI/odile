@@ -1,8 +1,13 @@
 # Privacy Policy — exact proposed wording
 
-**How to use this file.** Replace the body of `web/privacy.html` (everything inside `<main id="main">` after the `<h1>`) with the sections below. Keep the `<h1>Privacy</h1>`, the brand link, the existing section ids and order — `short`, `hq`, `onboard`, `leaves`, `never`, `retention`, `access`, `logs` — and add only `<h3>` subsections inside them. Do **not** add `aria-labelledby` to a new section. Do **not** add any `http(s)://` link, `<script>`, iframe or third-party request. The inventory tables under `hq`, `onboard` and `leaves` are reproduced at the end as the schema appendix; they must be applied in full, because `tests/test_legal.py` checks every `table.column` in every store against a `table.inventory`.
+> **Superseded at `2bc5d07d` (2 December 2026).** This file is the proposed
+> wording, kept as the drafting record. The applied text is `web/privacy.html`;
+> the differences are recorded in `docs/legal/2026-12-02-terms-and-privacy.md`
+> §7.2. Do not apply this draft again.
 
-Every sentence of prose below is listed verbatim in Appendix A (the proposed `docs/CLAIMS.md` block). The Product Lead must publish that block before this page is applied, or `tests/test_claims.py::PrivacyTests` will fail.
+**How to use this file.** Replace the body of `web/privacy.html` (everything inside `<main id="main">` after the `<h1>`) with the sections below. Keep the `<h1>Privacy</h1>`, the brand link, the existing section ids and order — `short`, `hq`, `onboard`, `leaves`, `never`, `retention`, `access`, `logs` — and add only `<h3>` subsections inside them. Give every section `aria-labelledby="<its id>"`, as the applied page does. Do **not** add any `http(s)://` link, `<script>`, iframe or third-party request. The inventory tables under `hq`, `onboard` and `leaves` are reproduced at the end as the schema appendix; they must be applied in full, because `tests/test_legal.py` checks every `table.column` in every store against a `table.inventory`.
+
+Every sentence of prose below was listed in the memo's Appendix A; the applied block is `docs/CLAIMS.md` §1 *Privacy notice* (v3.12), and `tests/test_claims.py::PrivacyTests` maps the page to it.
 
 ---
 

@@ -1,6 +1,13 @@
 # Terms of Service — exact proposed wording
 
-**How to use this file.** Replace the body of `web/terms.html` (everything inside `<main id="main">` after the `<h1>`) with the sections below, keeping the existing `<h1>Terms</h1>`, the brand link, the `.lede`/`.note` classes, the seven required section ids in this order — `yours`, `use`, `egress`, `suspension`, `cancel`, `uptime`, `changes` — and adding the later sections **without** `aria-labelledby` (so `tests/test_web_pages.py` sees the same named regions). Do not add any `http(s)://` link, script or third-party request. Placeholders in square brackets are the open questions for Savio; they must be filled before publication.
+> **Superseded at `7c177088` (2 December 2026).** This file is the proposed
+> wording, kept as the drafting record. The applied text is `web/terms.html`;
+> clause 5.2's monthly / no-fee model and clause 5.3's pro-rata refund were
+> replaced by §5 of the applied page, and the differences are recorded in
+> `docs/legal/2026-12-02-terms-and-privacy.md` §7.2. Do not apply this draft
+> again.
+
+**How to use this file.** Replace the body of `web/terms.html` (everything inside `<main id="main">` after the `<h1>`) with the sections below, keeping the existing `<h1>Terms</h1>`, the brand link, the `.lede`/`.note` classes, the seven required section ids in this order — `yours`, `use`, `egress`, `suspension`, `cancel`, `uptime`, `changes` — and adding the later sections **with** `aria-labelledby="<the section id>"` (the applied page's pattern). Do not add any `http(s)://` link, script or third-party request. Placeholders in square brackets are the open questions for Savio; they must be filled before publication.
 
 ---
 
@@ -223,7 +230,7 @@
 ## Applying this draft
 
 1. Replace the `<main>` content after `<h1>Terms</h1>` with these sections; keep the `<h1>`, the brand link, the `.lede`/`.note` classes and the seven required ids.
-2. Do **not** add `aria-labelledby` to the new sections (`content`, `warranty`, `liability`, `indemnity`, `law`, `general`); `tests/test_web_pages.py` pins the named regions to the seven existing ids.
+2. Add `aria-labelledby="<the section id>"` to the new sections (`content`, `warranty`, `liability`, `indemnity`, `copyright`, `law`, `general`); the applied page does, and `tests/test_web_pages.py` checks every region.
 3. Do **not** add any `https?://` string, `<script>`, iframe or third-party request.
 4. Keep “Backed up nightly. Rebuildable in under an hour — without a key.” byte-for-byte.
 5. Run `python3 tools/claims_lint.py --root .` and `python3 -m unittest tests.test_legal tests.test_claims tests.test_web_pages`.

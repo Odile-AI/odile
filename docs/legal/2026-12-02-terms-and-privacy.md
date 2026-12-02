@@ -19,7 +19,7 @@ These are the facts the memo relies on. Each is taken from the repository or a d
 ### 2.1 The machine and the access model
 
 - Odile sells one dedicated AMD SEV-SNP confidential virtual machine per person, with a Hermes agent inside it; one machine per person, nothing shared (`docs/MVP-V0.1.md` §0, §2; `docs/CLAIMS.md` §1 *The machine*).
-- The disk is encrypted with LUKS2; the disk key is sealed to the measured boot; there is no passphrase to type; after a reboot the machine starts itself (`docs/CLAIMS.md` §1 *Access*, *Confidential computing*; `docs/MVP-V0.1.md` §2).
+- The disk is encrypted with LUKS2; a keyslot key is sealed to the measured boot; there is no passphrase to type; after a reboot the machine starts itself (`docs/CLAIMS.md` §1 *Access*, *Confidential computing*; `web/privacy.html`'s LUKS keyslot row; `docs/MVP-V0.1.md` §2).
 - Odile holds no operator key, no root password, no disk passphrase and no escrow. The user’s password is the only app-layer sign-in; support access is a time-boxed grant the user starts (`docs/CLAIMS.md` §1 *Access*; `docs/product/DECISION-one-recovery-code.md` §1–§3).
 - One recovery code resets both the account password and the machine sign-in; a recovery file holds the backup password and the certificate fingerprint (`docs/product/DECISION-one-recovery-code.md` §2–§3; `docs/CLAIMS.md` §1 *Access*).
 - Odile can stop or delete a machine, change DNS and set a boot image: availability and impersonation powers, not confidentiality (`docs/MVP-V0.1.md` §2; `docs/CLAIMS.md` §3 gap 3).
@@ -536,7 +536,7 @@ Still open and unchanged on the page: the legal entity and registered address (�
 
 ### 7.2 Verifier round 1 (2 December 2026, 13:20 UTC)
 
-The verifier's first review found three musts and two nits. The branch answers them at `3eccf66`:
+The verifier's first review found three musts and two nits. The branch answers them at `2bc5d07d`:
 
 - **Held wording.** The privacy page no longer says the disk key is sealed to the measured boot; it says “The disk is encrypted with LUKS2.” The terms page no longer says a changed image breaks the seal and rebuilds the machine; it says “A different image runs as a different machine; check the measurement before you sign in.” “Not a standing key to the disk” is cut.
 - **Cancellation.** The terms no longer choose a monthly auto-renewal, a no-cancellation-fee promise or a pro-rata refund. They state the decided facts: the price, billing period, renewal terms and cancellation route are stated before payment; the user can cancel at any time; a period already started is not refunded except where the law requires.
@@ -563,7 +563,7 @@ The short list; the full two-option table is §5.7.
 
 ## Appendix A — Proposed `docs/CLAIMS.md` section and version row
 
-The Product Lead owns `docs/CLAIMS.md`; this is the exact block to add (or to replace the in-worktree v3.12 block with) before the privacy page is applied. It lists every prose sentence in the privacy draft. The tables are not sentences and are checked by `tests/test_legal.py` against the schema.
+The Product Lead owns `docs/CLAIMS.md`. This appendix is the drafting record of the block; the applied block is §1 *Privacy notice* at the branch head, and §7.2 records the differences from this draft. Do not apply this appendix again. It lists every prose sentence in the privacy draft. The tables are not sentences and are checked by `tests/test_legal.py` against the schema.
 
 **Header change:** `# Odile — claims deck (v3.12, …)` and `**Last reviewed:** 2 December 2026`.
 
@@ -601,7 +601,7 @@ row or a reliability row.
 - "For the prompts your machine sends to NEAR AI, Odile acts as your processor and NEAR AI is its subprocessor."
 - "NEAR AI processes your prompts under its own terms, which say it does not use them to train models."
 - "NEAR AI is a US company; it does not publish the region where inference runs."
-- "The backup is encrypted on the machine, and only you hold its password."
+- "The backup is encrypted on the machine, and only you hold its password, except a support grant you make while the recovery file remains on the machine."
 - "The backup is in Finland."
 - "The waitlist keeps the address, the day it arrived and the link in the confirmation; deleting the address leaves the count."
 - "The machine record stays after the machine is destroyed; the event log is append-only and holds no credential."
@@ -642,7 +642,7 @@ row or a reliability row.
 - "Canada is the subject of an EU adequacy decision for organisations subject to PIPEDA; Finland is in the EEA."
 - "NEAR AI's data processing agreement includes the EU and UK standard contractual clauses."
 - "Where data leaves Hong Kong or the EEA, we use a lawful transfer mechanism."
-- "The disk is encrypted with LUKS2 and the key is sealed to the measured boot."
+- "The disk is encrypted with LUKS2."
 - "Passwords and recovery codes are stored as scrypt hashes."
 - "The account cookie is HttpOnly and signed with a key held on the server."
 - "No method of transmission or storage is completely secure."
@@ -661,10 +661,10 @@ row or a reliability row.
 - "This page is a notice, not a contract; the terms of service govern the service."
 ```
 
-**Version row for §6 change log:**
+**Version row for §6 change log (as landed at v3.12):**
 
 ```markdown
-| 2026-12-02 | v3.12: **the privacy notice is rewritten as a legal notice; the terms are rewritten as a contract.** Savio asked the Chief of Staff for a legal review of why the pages are needed, how comparable projects prepare them and what applies to Odile, then a rewrite. The General Counsel's memo is `docs/legal/2026-12-02-terms-and-privacy.md`; the exact wording is in `docs/legal/2026-12-02-terms-draft.md` and `docs/legal/2026-12-02-privacy-draft.md`. `web/privacy.html` gains the controller and contact, the legal bases, the rights and the complaint route, the subprocessors and their locations, the transfer mechanism, the security summary, the age floor, the AI notice and the change procedure, while keeping every inventory column, the access rows, the cookie row and the retention row verbatim; the schema inventory remains the appendix. `web/terms.html` is rewritten as a complete contract: identity and acceptance, eligibility, the free alpha and what happens at its end, acceptable use with the host's flow-down, egress, suspension and deletion, cancellation and refunds, availability and backups, changes, IP and AI output, disclaimers, liability, indemnity, governing law and general terms. The new privacy sentences are entered in §1 *Privacy notice*; the deck's version moves to v3.12. No access-model sentence, price, or reliability row changes. Card `t_0ed157f0`; by the Chief of Staff on the General Counsel's draft; Product Lead review; verifier review. | Product lead |
+| 2026-12-02 | v3.12: **the privacy notice is rewritten as a legal notice; the terms are rewritten as a contract.** Savio asked the Chief of Staff to research why a terms of service and a privacy policy are needed, how comparable projects prepare them, and what applies to Odile, then to review and update both pages. The General Counsel's memo is `docs/legal/2026-12-02-terms-and-privacy.md`. `web/privacy.html` gains the controller and contact, the legal bases, the rights and the complaint route, the subprocessors and their locations, the transfer mechanism, the security summary, the age floor, the AI notice and the change procedure, while keeping every inventory column, the access rows, the cookie row and the retention row verbatim; the schema inventory remains the appendix. `web/terms.html` is rewritten as a complete contract: identity and acceptance, eligibility, the free alpha and what happens at its end, acceptable use with the host's flow-down, egress, suspension and deletion, cancellation and refunds, availability and backups, changes, IP and AI output, disclaimers, liability, indemnity, governing law and general terms. The new privacy sentences are entered in §1 *Privacy notice*; the deck's version moves to v3.12. No approved access row is retired or widened; the page adds the password exception and cuts the held image and disk-seal wording to held-free text. No price or reliability row changes. Card `t_0ed157f0`; by the Chief of Staff on the General Counsel's draft; Product Lead review; verifier review. | Product lead |
 ```
 
 ## Appendix B — Source-reading log (what was actually read)
