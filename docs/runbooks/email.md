@@ -898,3 +898,99 @@ No webhook, no automatic suppression list, no inbound human mail beyond
 are follow-ups; today the certificate is self-signed, a tenant pins it from its
 seed (`mail_relay.tls_ca`, cached at `/etc/odile/mail-ca.pem`), and the test
 client pins the same PEM.
+
+## 14. The outbox mailer — the account emails, with no operator
+
+The account site does not talk to Postfix. It writes each message as one file
+under an outbox, and one root consumer submits it:
+
+| What | Where |
+|---|---|
+| The tool | `tools/outbox_mailer.py`, installed at `/opt/odile/tools/outbox_mailer.py` |
+| The unit | `deploy/mailer/odile-mailer.service` → `/etc/systemd/system/odile-mailer.service` |
+| The timer | `deploy/mailer/odile-mailer.timer` → `/etc/systemd/system/odile-mailer.timer`, every minute, `Persistent=true` |
+| Production queue | `/var/lib/odile/outbox/{confirm,ready,repoint}/` |
+| Bench queue | `/var/lib/odile-test/outbox/{confirm,ready,repoint}/` |
+| What was sent | `<outbox>/sent/<queue>/` — the message bytes and one JSON receipt beside each |
+
+`scripts/deploy.sh` installs both units, runs `systemctl enable --now
+odile-mailer.timer`, starts one tick and prints the tick's line. The service
+runs the tool over both outboxes; a host with no bench prints
+`outbox /var/lib/odile-test/outbox: absent (skipped)` and is not broken.
+
+**What it replaces.** Until ODL-983 the first human tester's confirmation (and
+the ready email) was handed to Postfix by hand, as ODL-975 recorded:
+
+```sh
+/usr/sbin/sendmail -f invite@mail.odile.fyi -t < /var/lib/odile-test/outbox/confirm/<id>.eml
+```
+
+Do not do that by hand while the timer is live: the file is still in the queue
+and the next tick would submit it again. If the timer is stopped, the manual
+command is still the fallback; move the `.eml` out of the queue after sending,
+or run the tool once with `--apply`.
+
+**One message, one submission.** `sendmail(1)` has no idempotency key, so the
+tool uses the card's fallback, at-most-once:
+
+1. it writes a receipt at `sent/<queue>/<name>.json` with `status: claimed`,
+   the source path, sha256, From, recipients and Message-ID;
+2. it renames the `.eml` from the queue into `sent/<queue>/` (the rename is
+   atomic, and the receipt is already on disk);
+3. only then does it run `/usr/sbin/sendmail -f <the message's From> -t -i`
+   with the copy under `sent/` as stdin, and rewrites the receipt to `sent`
+   with the exit code (or `failed` with the exit code and stderr).
+
+The accepted crash case is between steps 2 and 3: the host may lose one
+message. It can never send one twice. A receipt left at `claimed` means a run
+died before it recorded an outcome, and there are two windows to tell apart by
+where the `.eml` is:
+
+- **the `.eml` is already under `sent/`** — the run died between the rename and
+  the record. The next tick marks the receipt `unknown` and never resends it.
+  Check the MTA log by Message-ID; if the message never left, copy the `.eml`
+  back into its queue directory by hand.
+- **the `.eml` is still in the queue** — the run died between the receipt write
+  and the rename. The next tick marks the receipt `unknown`, renames the file
+  into `sent/` and submits it once. Nothing is lost, and nothing is sent twice.
+
+A file that reappears at the same queue path is a new queue item: a resent
+confirmation (the app replaces `<id>.eml` with fresh bytes) or a second press
+of the ready mail. It is sent again, and the earlier bytes are kept under a
+name suffixed with the content hash instead of being overwritten. A file whose
+submission fails is recorded `failed` and is not retried automatically; copy it
+back into the queue to try again.
+
+**Reading `sent/`.** Every send has two files: the bytes and the receipt.
+
+```sh
+find /var/lib/odile/outbox/sent -name '*.eml' -printf '%TY-%Tm-%TdT%TH:%TMZ %p %s\n' | sort
+for r in /var/lib/odile/outbox/sent/*/*.json; do
+  /usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["status"], d["at"], d["to"], d["sha256"][:12], d.get("exit", ""))' "$r"
+done
+```
+
+`status` is `sent` (sendmail exited 0), `failed` (it did not; the exit and
+stderr are in the receipt), or `unknown` (a run died between the move and the
+record; never resent). The receipt's `sha256` is the hash of the file that was
+handed to sendmail, so it can be compared with the producer's bytes. The
+`sent/` copy is the message as queued — Postfix adds its own `Received:` at
+delivery and OpenDKIM adds the signature, so the received copy will differ from
+the file by those headers, not by the body.
+
+**Sandbox and lock.** The unit runs as root because the outbox is 0700 `odile`
+and submission is the host's own MTA; it holds `ProtectSystem=strict` with
+`ReadWritePaths=/var/lib/odile /var/spool/postfix -/var/lib/odile-test`. It
+takes `flock` on `<outbox>/.mailer.lock`, so a second consumer skips rather
+than duplicating. A dry run is the same command without `--apply`; it lists
+From, recipients and sha256 and writes nothing.
+
+**Rollback.** `systemctl disable --now odile-mailer.timer` stops the consumer;
+queued files stay queued, and nothing is lost. Starting the timer again resumes
+from the queue; sent files stay in `sent/`.
+
+**Not in this consumer yet.** The owner's change-of-address pair is queued at
+`<outbox>/change/` (ODL-962) and is not one of the three directories this unit
+drains; it is a follow-up. A `change/` file stays where the app wrote it until
+that directory is added to the tool's list and its fixture.
+

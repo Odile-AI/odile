@@ -188,6 +188,8 @@ if [ "$DRY" -eq 1 ]; then
   echo "would record the checkout's short sha at /var/lib/odile/roadmap-source"
   echo "would install odile-purge.service and odile-purge.timer (daily, Persistent=true)"
   echo "would enable and start odile-purge.timer (one due run now: the rows whose purge_after has passed)"
+  echo "would install odile-mailer.service and odile-mailer.timer (every minute, Persistent=true)"
+  echo "would enable and start odile-mailer.timer, and run one mailer tick over both outboxes"
   echo "would install /etc/sudoers.d/odile-delete (one program, one verb) and the odile.service delete-verb drop-in"
   echo "dry run only — nothing installed, service untouched"
   exit 0
@@ -254,6 +256,14 @@ install -m 644 deploy/purge/odile-purge.service \
   /etc/systemd/system/odile-purge.service
 install -m 644 deploy/purge/odile-purge.timer \
   /etc/systemd/system/odile-purge.timer
+# The outbox mailer (ODL-983). The account emails were queued as files and
+# nothing submitted them; one root oneshot now drains both outboxes every minute
+# through the host's own sendmail, so OpenDKIM signs each message. It reads no
+# credential and writes only under /var/lib/odile and the bench state.
+install -m 644 deploy/mailer/odile-mailer.service \
+  /etc/systemd/system/odile-mailer.service
+install -m 644 deploy/mailer/odile-mailer.timer \
+  /etc/systemd/system/odile-mailer.timer
 # The console's one root verb (ODL-964). odile.service runs as uid odile; the
 # provider, Cloudflare and NEAR AI credentials are 0600 root under /root/.odile,
 # so `POST /admin/delete` runs the same `odilectl destroy` a human runs through
@@ -298,6 +308,14 @@ systemctl start odile-keys-usage.service
 systemctl enable --now odile-purge.timer
 systemctl start odile-purge.service
 
+# The outbox mailer (ODL-983). The timer is the whole of "the confirmation and
+# ready emails need no operator"; one tick now proves the unit, sendmail and
+# both outboxes, and prints the line the deploy's record carries. A host with
+# no bench prints `absent (skipped)` for the second outbox, which is expected.
+systemctl enable --now odile-mailer.timer
+systemctl start odile-mailer.service
+journalctl -u odile-mailer.service --no-pager -n 3 -o cat || true
+
 # The roadmap page (ODL-490). /opt/odile carries no .git — the rsync excludes
 # it — so the footer's source sha is recorded here, from the checkout this
 # deploy ran from, and the generator reads it. The page is generated state:
@@ -312,6 +330,7 @@ systemctl is-active odile-attest-refresh.timer
 systemctl is-active odile-claim.timer
 systemctl is-active odile-keys-usage.timer
 systemctl is-active odile-purge.timer
+systemctl is-active odile-mailer.timer
 systemctl is-active odile-roadmap.timer
 curl -s -o /dev/null -w "page %{http_code}\n" https://odile.fyi/
 curl -s -o /dev/null -w "verify %{http_code}\n" https://odile.fyi/verify

@@ -425,6 +425,9 @@ UNITS = (
     # ODL-964: the daily purge and the console's one root verb.
     "deploy/purge/odile-purge.service",
     "deploy/purge/odile-purge.timer",
+    # ODL-983: the outbox mailer and its one-minute timer.
+    "deploy/mailer/odile-mailer.service",
+    "deploy/mailer/odile-mailer.timer",
     "deploy/console/odile-service-delete.conf",
     "deploy/console/odile-delete.sudoers",
 )
