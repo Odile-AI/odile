@@ -942,11 +942,17 @@ tool uses the card's fallback, at-most-once:
    with the exit code (or `failed` with the exit code and stderr).
 
 The accepted crash case is between steps 2 and 3: the host may lose one
-message. It can never send one twice. A receipt left at `claimed` means exactly
-that a run died there; the next tick changes it to `unknown` and never resends
-it. The `.eml` is still in `sent/`, so nothing is lost silently — check the MTA
-log by Message-ID and copy the `.eml` back into its queue directory by hand if
-the message never left.
+message. It can never send one twice. A receipt left at `claimed` means a run
+died before it recorded an outcome, and there are two windows to tell apart by
+where the `.eml` is:
+
+- **the `.eml` is already under `sent/`** — the run died between the rename and
+  the record. The next tick marks the receipt `unknown` and never resends it.
+  Check the MTA log by Message-ID; if the message never left, copy the `.eml`
+  back into its queue directory by hand.
+- **the `.eml` is still in the queue** — the run died between the receipt write
+  and the rename. The next tick marks the receipt `unknown`, renames the file
+  into `sent/` and submits it once. Nothing is lost, and nothing is sent twice.
 
 A file that reappears at the same queue path is a new queue item: a resent
 confirmation (the app replaces `<id>.eml` with fresh bytes) or a second press
