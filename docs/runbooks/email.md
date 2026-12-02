@@ -983,3 +983,8 @@ From, recipients and sha256 and writes nothing.
 queued files stay queued, and nothing is lost. Starting the timer again resumes
 from the queue; sent files stay in `sent/`.
 
+**Not in this consumer yet.** The owner's change-of-address pair is queued at
+`<outbox>/change/` (ODL-962) and is not one of the three directories this unit
+drains; it is a follow-up. A `change/` file stays where the app wrote it until
+that directory is added to the tool's list and its fixture.
+
