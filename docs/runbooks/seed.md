@@ -301,7 +301,8 @@ cron jobs keep running — inference stops, nothing else does.
 odilectl destroy odl-7f3a2c --export ~/odl-7f3a2c.tar.gz --apply
 ```
 
-After the machine is gone, `destroy` lists the workspace's keys
+`destroy` revokes the key before it releases the machine (the plan's
+`key.revoke` step, after the DNS delete): it lists the workspace's keys
 (`GET /v1/workspaces/<workspace>/api-keys`), finds the one whose `name` **and**
 `key_prefix` match the record, and `DELETE`s that id (`204`). The record is
 marked `revoked` with the reason, and the waiting raw key (if any) is removed
