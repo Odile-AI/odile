@@ -32,10 +32,10 @@ that this spec replaces:
 | Editorial rule (superseded) | v3 rule |
 |---|---|
 | Hero `min-height: 100svh`, Ruysch `center / cover`, veil inside the hero, paper scrim in the masthead | The hero is a split on paper; the plate is framed, whole and on the right (§4). No veil, no scrim, no `center / cover` on this page. |
-| H1 `clamp(2.5rem, 5vw, 4.1rem)` / 1.02 / −.025em / 18ch | `clamp(2.9rem, 4.6vw, 4.2rem)` / .96 / −.028em / 15ch (§6) |
+| H1 `clamp(2.5rem, 5vw, 4.1rem)` / 1.02 / −.025em / 18ch | `clamp(2.9rem, 4.6vw, 4.2rem)` — and `clamp(2.4rem, 10.6vw, 3.1rem)` at ≤560 — / .96 / −.028em / 15ch (§6) |
 | Trust strip 16 px with a 2 px `--error` left rule | 16 px `--soft`, no rule; it sits above the actions (§4) |
 | Steps as an `<ol>` with a Display numeral in `--error` | A definition list, 26 px Display labels, no numerals (§5) |
-| Sections 64/48 px apart, no rule between them | 88/56 px, a 1 px `--line` between sections, one ink-ruled sand band (§5) |
+| Sections 64/48 px apart, no rule between them | `clamp(64px, 6vw, 88px)` of air between them (86.4 at 1440, 56 at ≤560), a 1 px `--line` between sections, one ink-ruled sand band (§5) |
 | Waitlist band is the page's one `--card` panel | The band is a section on paper: underlined field, one filled submit (§5) |
 | Footer 64 px above, 32/64 px of air | 24 px above and below a single row of five links; **no footer wordmark** (the deck's §4.9 forbids a second one) |
 
@@ -201,9 +201,10 @@ frame and mat are the two numbers a builder must not improvise (§4).
 - **The whole canvas, at every width.** The image is `width:100%; height:auto`
   with the source's 1400 × 875 aspect held by the `width`/`height` attributes.
   The plate box is 760 × 490 at 1440 (720 × 450 of painting), 350 × 234 at 390
-  (310 × 194) and 280 × 190 at 320 (240 × 150) — 1.6:1 at all three, nothing
-  cropped. Never `object-fit: cover`, never a `background-image`, never a crop
-  at 320–390.
+  (310 × 194) and 280 × 190 at 320 (240 × 150) — the painting is 1.6:1 in all
+  three (the box's outer edge is 1.55 / 1.50 / 1.47 because the 4 px frame and
+  16 px mat are fixed), nothing cropped. Never `object-fit: cover`, never a
+  `background-image`, never a crop at 320–390.
 - **Where it sits:** the art cell's right padding is `--inset`, so the frame's
   right edge lands on the same line as the header's door pair (1384 at 1440,
   370 at 390, 300 at 320 — measured, not assumed). `max-width: 760px` at ≥981;
@@ -222,8 +223,9 @@ frame and mat are the two numbers a builder must not improvise (§4).
 Each is `<section class="section" aria-labelledby="…">` with a `<h2>`; the page
 has exactly one `<h1>` (the hero). Paper from the hero's edge to the footer.
 
-- **Rhythm:** `padding: clamp(64px, 6vw, 88px)` top and bottom (88 at 1440, 64
-  at 390); a 1 px `--line` rule on each section's top edge, except where the
+- **Rhythm:** `padding: clamp(64px, 6vw, 88px)` top and bottom (86.4 at 1440,
+  64 from 561 to 1066, 56 at ≤560 — the 390 value is 56, not 64); a 1 px
+  `--line` rule on each section's top edge, except where the
   sand band's own ink rules take that job. No other rules, no cards, no icons,
   no numbers.
 - **Section title = the 10 px caps label (`h2.kicker`)**, then a Display
@@ -245,7 +247,8 @@ has exactly one `<h1>` (the hero). Paper from the hero's edge to the footer.
   figure. The 1 px `--ink` rule above the list is the one strong rule in the
   section; it marks the sequence's start.
 - **03 Confidential computing** — a full-bleed sand band: `--panel` fill, 1 px
-  `--ink` on both long edges, `padding: 88px 0` (64 at 390), `.9fr / 1.1fr`
+  `--ink` on both long edges, `padding: clamp(64px, 6vw, 88px) 0` (86.4 at
+  1440, 56 at ≤560), `.9fr / 1.1fr`
   inside. Left: the label and `Memory is encrypted by the CPU.` (12 ch).
   Right: `P2`, `P3`, then `P4` with `Check the machine` as the inline link to
   `/verify` (18 px, `--soft`, underline `--edge`). No second verify link.
@@ -271,7 +274,7 @@ has exactly one `<h1>` (the hero). Paper from the hero's edge to the footer.
 
 | Role | Face | 1440 | 390 | Weight | Line height | Tracking | Colour | Measure |
 |---|---|---|---|---|---|---|---|---|
-| Landing h1 | Display | `clamp(2.9rem,4.6vw,4.2rem)` → 66.24 px | 41.34 px | 500 | .96 | −.028em | `--ink` | 15ch / 14ch at ≤980 |
+| Landing h1 | Display | `clamp(2.9rem,4.6vw,4.2rem)` (≤560: `clamp(2.4rem,10.6vw,3.1rem)`) → 66.24 px | 41.34 px | 500 | .96 | −.028em | `--ink` | 15ch / 14ch at ≤980 |
 | Landing lede ≥981 | Display | `clamp(1.5rem,2.3vw,2rem)` → 32 px | — | 500 | 1.18 | −.01em | `--soft` | 26ch |
 | Landing lede ≤980 | Text | — | 18 px | 400 | 1.5 | 0 | `--soft` | 34ch |
 | Trust notice | Text | 18 px (≥981) / 16 px (≤980) | 16 px | 400 | 1.6 | 0 | `--soft` | 40ch (38 at the split) |
@@ -291,6 +294,17 @@ has exactly one `<h1>` (the hero). Paper from the hero's edge to the footer.
 
 Rules the table cannot hold:
 
+- **The h1 has two stops, and the second one is the phone's.** Above 560 px it
+  is `clamp(2.9rem, 4.6vw, 4.2rem)` — 46.4 px from 561 to 1008, 66.24 at 1440,
+  67.2 at ≥1461. At **≤560** it is `clamp(2.4rem, 10.6vw, 3.1rem)` — 49.6 at
+  560, 41.34 at 390, 38.4 at 320. Both are the comp's (`probe.json`
+  `widths.<state>.<width>.h1size`); the 560 value is the branch's `3.1rem`
+  cap, so the size steps up 3.2 px as the viewport crosses 561 → 560 — the
+  comp's, not a rounding slip, and two lines on both sides of it. The second
+  stop is what keeps the headline at
+  two lines and the plate's foot (831 px at 390) above the 844 fold. A Builder
+  who carries only the first formula sets 46.4 px at 390 and gets the round-1
+  defect back.
 - **The text face is the platform stack** (`Iowan Old Style`, `Palatino
   Linotype`, Palatino, Georgia, `DejaVu Serif`, serif). No text face is
   embedded. On this Linux box the stack resolves `DejaVu Serif`; on macOS and
@@ -395,7 +409,9 @@ Scripts 0, cookies none, requests none (the font and the plate are data URIs;
 the only external hrefs are the two demo links), one `<img>`, one `<h1>`, five
 named regions in the open state and six in the closed state (each
 `aria-labelledby` resolves). The heading order in the accessibility tree is the
-`<h1>`, then the four `<h2>` labels, then the four `<h3>` step terms; the
+`<h1>`, then each section's `<h2>` in page order — *Your own computer*, *How it
+works*, *Confidential computing*, *Live demo* — with the four `<h3>` step terms
+nested under *How it works*, between its `<h2>` and *Confidential computing*'s; the
 landmarks are one `banner`, one `main`, one `contentinfo` and two `navigation`
 (`Sections`, `Footer`). **Copy provenance** is a probe result, not a claim:
 `copy_open` and `copy_closed` compare every prose string on the page with
@@ -431,9 +447,11 @@ third-party request.
 3. **The four model passes, and what is left in them.** `vision/raw-round1.json`
    is the draft; `raw-round2` the re-cut before the wrap and type fixes;
    `raw-round3` before the notice size; `raw.json` the final comp. The pairwise
-   number is a signal, not a gate: Sonnet's winner moved with the image order in
-   all four runs (it is a close pair), and its *reason* is stable — the held
-   page has the presence, this comp has the hierarchy. Opus holds 4/10 and its
+   number is a signal, not a gate: the held page won both image orders in
+   rounds 1–3 (7–5, then 7–6 twice), and only the final run moved with the
+   order — the recut first, the held second, 6–7 both ways. Its *reason* is
+   stable all four times: the held page has the presence, this comp has the
+   hierarchy. Opus holds 4/10 and its
    list is stable. After the fixes it names six things, and five are not the
    page's to change: (a) no product is visible and (b) "full agent" is never
    defined — the Product Lead's recorded answer, `docs/ops/VISUAL-WAVE.md`'s

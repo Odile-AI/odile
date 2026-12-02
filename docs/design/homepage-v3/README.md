@@ -76,9 +76,10 @@ this comp — so Sonnet 5.5 and Opus 5.5 may see them. No tenant frame was sent;
 tenant surfaces stay with Qwen3-VL.
 
 Read them as the wave's rule says: **the pairwise number is a signal, the defect
-list is the instruction.** Sonnet's winner moved with the image order in all four
-runs (it is a close pair, 6–7 either way); its *reason* did not — the held page
-has the presence, this comp has the hierarchy, and both are called abstract.
+list is the instruction.** The held page won both image orders in rounds 1–3
+(7–5, then 7–6 twice); only the final run moved with the order — the recut
+first, the held second, 6–7 both ways. Sonnet's *reason* did not move: the held
+page has the presence, this comp has the hierarchy, and both are called abstract.
 Opus held 4/10 and its list is stable. Five of its six remaining findings are
 not the page's to change, and the spec §11.3 names each with its reason: no
 product is visible and "full agent" is undefined (the Product Lead's answer), the

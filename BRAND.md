@@ -426,7 +426,7 @@ so it cannot swap and does not move the first paint.
 | Confirmation address | Text | 16 px | 400 | 1.5 | 0 | `--ink` | 36ch, wrap anywhere |
 | Marketing error | Text italic | 16 px | 400 | 1.5 | 0 | `--error` | field width |
 | Page title (h1) | Display | `clamp(2.5rem, 5vw, 4.1rem)` — 40 / 65.6 px | 500 | 1.02 | −.025em | `--ink` | 18ch |
-| Landing h1 | Display | `clamp(2.9rem, 4.6vw, 4.2rem)` — 46.4 / 66.24 px (67.2 at ≥1461) | 500 | .96 | −.028em | `--ink` | 15ch (14ch at ≤980) |
+| Landing h1 | Display | `clamp(2.9rem, 4.6vw, 4.2rem)` — 46.4 / 66.24 px (67.2 at ≥1461); at ≤560 `clamp(2.4rem, 10.6vw, 3.1rem)` — 49.6 at 560, 41.34 at 390, 38.4 at 320 | 500 | .96 | −.028em | `--ink` | 15ch (14ch at ≤980) |
 | Landing lede, split (§The landing page) | Display | `clamp(1.5rem, 2.3vw, 2rem)` — 24 / 32 px | 500 | 1.18 | −.01em | `--soft` | 26ch |
 | Landing lede, one column | Text | 18 px | 400 | 1.5 | 0 | `--soft` | 34ch |
 | Landing notice (trust strip) | Text | 18 px at ≥981; 16 px at ≤980 | 400 | 1.6 | 0 | `--soft` | 40ch (38 at the split), `text-wrap:balance` |
@@ -575,11 +575,13 @@ not chosen.
   footer's first link sit on that edge; the page does not otherwise centre a
   column. The one object that leaves the text rail is the plate, whose right
   edge sits on the paper inset (1384 px at 1440) and on the same line as the
-  header's door pair. Sections are 88 px apart at ≥981 and 64 at ≤980, each
-  with a 1 px `--line` on its top edge; the sand band's two 1 px `--ink` rules
-  replace that line. **Superseded 2026-12-02:** the editorial home page's
-  single 760 px column, 520 px type block, 64/48 px rhythm and "the only rules
-  are the trust strip's and the footer's" are not v3's; the trust strip has no
+  header's door pair. Sections sit `clamp(64px, 6vw, 88px)` apart above 560 px
+  — 86.4 at 1440, 64 from 561 to 1066, 88 only above 1467 — and a flat 56 at
+  ≤560. Each section's top edge carries a 1 px `--line`; the sand band's two
+  1 px `--ink` rules replace that line. **Superseded 2026-12-02:** the
+  editorial home page's single 760 px column, 520 px type block, 64/48 px
+  rhythm and "the only rules are the trust strip's and the footer's" are not
+  v3's; the trust strip has no
   rule, and no section is a card.
 - **Product page:** one column, max 760 px; the stage max 1180 px. Wide
   two-column grids use a 48 px gap (the shipped prototype measures 54/50/40;
@@ -754,9 +756,10 @@ credit sits in the HTML comment beside its link.
 
 - **Artwork:** Rachel Ruysch, *Still-Life with Flowers*, c. 1717 — public
   domain. Provenance lives in an HTML comment on the pages that carry it. No second
-  image on the page, no collage, no carousel, no frame, no gold border, no
-  vignette. **One frame exists in the system:** the home page's plate is framed
-  in a 4 px `--ink` rule with a 16 px `--card` mat (§The landing page). It is
+  image on the page, no collage, no carousel, no frame on the waitlist page, no
+  gold border, no vignette. **One frame exists in the system:** the home page's
+  plate is framed in a 4 px `--ink` rule with a 16 px `--card` mat (§The landing
+  page). It is
   the only frame; no second rule, no shadow, no gold, no bevel anywhere else.
 - **File:** `web/bg-ruysch.webp`, 1400×875, WebP quality 68, 96,726 bytes
   (97 KB). Served `cache-control: public, max-age=31536000, immutable`. One
@@ -929,9 +932,10 @@ each rule was; a builder reads this section.
   those widths.
 - **The 4 px scale** (4/8/12/16/24/32/48/64/88) is the only one used. Two
   numbers are not improvised: the plate's 4 px frame and 16 px mat.
-- **One column below 981** — the existing 980 px breakpoint, not a new one.
-  The split needs 480 px of copy column at the h1's 46.4 px floor; below that
-  the two columns starve and the hero stacks.
+- **One column at ≤980** — the existing 980 px breakpoint, not a new one.
+  At the switch the copy cell is 417 px and the h1 box 332 (two lines, 89 px
+  tall; `probe.json` `widths.open.981`); below that the two columns starve and
+  the hero stacks.
 
 #### Header
 
@@ -979,7 +983,12 @@ each rule was; a builder reads this section.
   are 24 px apart; the actions are 32 px below.
 - **h1** — the landing's page-title role (§Typography, *Landing h1*):
   `clamp(2.9rem, 4.6vw, 4.2rem)` / .96 / −.028em, `--ink`, `15ch` (`14ch` at
-  ≤980), `text-wrap: balance`. Two lines at every width measured, 320–1920.
+  ≤980), `text-wrap: balance`. **At ≤560 the size is a second stop**,
+  `clamp(2.4rem, 10.6vw, 3.1rem)` — 49.6 px at 560 (the branch's cap, so the
+  size steps up 3.2 px across the breakpoint), 41.34 at 390, 38.4 at 320
+  — and that is the value the comp computes; a Builder who carries only the
+  first formula gets 46.4 px at 390. Two lines at every width measured,
+  320–1920.
 - **The `H2` line has two faces.** At ≥981 it is the Display face at
   `clamp(1.5rem, 2.3vw, 2rem)` (32 px at 1440) / 1.18 / −.01em in `--soft`,
   26 ch — the hero speaks in one face and the text face begins at the trust
@@ -1013,8 +1022,10 @@ each rule was; a builder reads this section.
 - **The whole canvas, at every width.** The source is 1400 × 875 and the
   `width`/`height` attributes hold that aspect; the plate box is 760 × 490 at
   1440 (720 × 450 of painting), 350 × 234 at 390 (310 × 194) and 280 × 190 at
-  320 (240 × 150) — 1.6:1 at all three, nothing cropped. Never `object-fit:
-  cover`, never a `background-image`, never a crop at 320–390.
+  320 (240 × 150) — the painting is 1.6:1 in all three (the box's outer edge is
+  1.55 / 1.50 / 1.47 because the 4 px frame and 16 px mat are fixed), nothing
+  cropped. Never `object-fit: cover`, never a `background-image`, never a crop
+  at 320–390.
 - **It ends on the paper inset**, on the same line as the header's door pair
   (1384 / 370 / 300), and it fills its column up to 760 px; below 981 it is
   `min(100%, 720px)` so a tablet does not get a 900 px picture band.
@@ -1028,8 +1039,9 @@ each rule was; a builder reads this section.
 #### Sections
 
 Paper from the hero's edge down. Each section's top edge carries a 1 px
-`--line`; the sand band's two 1 px `--ink` rules replace that line. 88 px of
-air above and below at ≥981, 64 at ≤980. The section title is the 10 px caps
+`--line`; the sand band's two 1 px `--ink` rules replace that line. The air is
+`clamp(64px, 6vw, 88px)` top and bottom above 560 px (86.4 at 1440, 64 from
+561 to 1066), a flat 56 at ≤560. The section title is the 10 px caps
 label in `<h2>` and the sentence under it is a Display `<p>` — the sheet has two
 `<h2>` roles (1.34rem/600 and the report clamp) and a 48.8 px `<h2>` would be a
 third. Four compositions, no two alike; no card, icon, badge, counter or
@@ -1048,7 +1060,8 @@ numeral on the page.
   that carried it, and the order is the `<ol>`'s. The single `--ink` rule above
   the list is the one strong rule in the section; it marks the sequence.
 - **Confidential computing** — a full-bleed sand band: `--panel` fill, a 1 px
-  `--ink` rule on both long edges, 88 px of padding (64 at ≤980), `.9fr / 1.1fr`
+  `--ink` rule on both long edges, `clamp(64px, 6vw, 88px)` of padding (86.4
+  at 1440, 56 at ≤560), `.9fr / 1.1fr`
   inside. The label and `Memory is encrypted by the CPU.` (12 ch) on the left,
   `P2` and `P3` then `P4` with `Check the machine` as the inline link to
   `/verify` on the right (18 px, `--soft`, underline `--edge`). No second verify
@@ -1078,7 +1091,9 @@ The landing is the only page at display scale, so it adds three rows to
 §Typography and takes nothing else:
 
 1. **Landing h1** — `clamp(2.9rem, 4.6vw, 4.2rem)` (46.4 px at the floor,
-   66.24 at 1440, 67.2 at ≥1461) / .96 / −.028em, `--ink`, 15ch. The product
+   66.24 at 1440, 67.2 at ≥1461), with a second stop at ≤560,
+   `clamp(2.4rem, 10.6vw, 3.1rem)` (49.6 at 560, 41.34 at 390, 38.4 at 320) —
+   / .96 / −.028em, `--ink`, 15ch. The product
    pages keep the original `clamp(2.5rem, 5vw, 4.1rem)` page-title row; this is
    a second, marketing-only row, not a replacement.
 2. **Display sentence** — `clamp(2.2rem, 3.4vw, 3.05rem)` (35.2 / 48.8 px) /
@@ -1817,6 +1832,7 @@ names the `docs/CLAIMS.md` row that moved with it.
 | 2026-12-02 | **The home page's masthead carries a paper scrim.** The header was absolute over the painting, and at 1440 the door pair sat on the painting's dark corner — measured 1.01:1 (ink `#1C1813` on the floral black), effectively invisible, while the wordmark and nav measured 8.76 and 7.46 over the pool. The masthead now carries the paper scrim, the same paper light as the veil: `rgba(234,223,196,.985) 0%, .98 88%, 0 100%` across the banner's height (60 px at ≥821, 108 at ≤820); the plate is whole and full-bleed beneath it and keeps its `center / cover` scale, so the 1440×900 crop is unchanged, and the ≤820 wash's first stop is 1.0 paper at the hero's top so the scrim's foot and the wash meet on paper. Measured on the comps after the change, at 390×844 and 1440×900: wordmark and nav 13.2; the door pair 13.2 and 12.83; h1 11.96 and 8.19; trust strip 6.59 and 6.12. No palette, face or copy change; no `docs/CLAIMS.md` row moved. | Designer | verifier, t_e16abb72 |
 | 2026-12-02 | **The landing's sheet rows match the artifact.** Review round 1 corrected the sheet to the page and the comp, with no change to the shipped page: the footer's rule sits 64 px below the last section at both widths, then 32 px of air above the links and 64 px below them at ≥821 (24 and 48 at ≤820); the step numeral declares `0` tracking, because −.01em on a single glyph is invisible and the artifact computed `normal`; the copy deck pin moves to v1.3 `7cb57a4b…` (§4.3/§4.4 record the H2 + L1 placement; no sentence changed); the section count names the closed door's band as the fifth; and the change-log rows below the 2026-11-30 row sit inside the table instead of after a blank line, where they rendered as loose paragraphs with visible pipes. | Designer | verifier, t_e16abb72 |
 | 2026-12-02 | **The landing's sheet rows are re-cut for the quiet split (v3).** The home page's rows now describe the comp at `docs/design/homepage-v3/`: a **split hero** (the copy on paper at the page edge, the whole Ruysch in the right column), a **framed plate** (4 px `--ink` frame, 16 px `--card` mat, the whole canvas at every width, its right edge on the paper inset so it ends on the same line as the header's door pair), **four section compositions** that are not alike (a two-column spread, a **definition list** with 26 px Display labels and no numerals, an ink-ruled `--panel` **sand band**, a **centred demo**), the closed door's waitlist band as a section on paper with a visible label, and a footer of five links with no second wordmark. **New values** (the sheet's rows and theirs alone): the *Landing h1* `clamp(2.9rem,4.6vw,4.2rem)`/.96/−.028em/15ch, the *Display sentence*, the *Step label*, the landing's lede and notice rows, and one *Primary button — Landing variant* (52 px, 12 px caps, `.28em`). **Superseded, not deleted:** the hero-only/full-bleed room and the masthead's paper scrim (§Art direction), the 760 px single column with its 64/48 px rhythm (§Spacing and layout), the editorial h1 (§Typography), the trust strip's 2 px oxblood rule and the `--card` waitlist panel (§The landing page), and the wordmark's 88.0/182.7 px clear-space figures (§Name and mark); the **Home step numeral** row is retired because the element is gone. **Measured** on the comps (`probe.json`, `device_scale_factor` 1): no horizontal overflow at 320/360/390/560/820/980/981/1024/1280/1440 in both door states; the h1 is 66.24 px at 1440 and 41.34 at 390 and two lines at every width from 320 to 1920 (`text-wrap: balance`); the primary action ends at 599 / 517 px with the notice at 400–515 / 334–436 (18 px at the split, 16 px in one column); the plate is 760 × 490 at 1440 and 350 × 234 at 390, uncropped, and the header's door pair ends on the same right edge (1384 / 370, both 1383 in the render); the editorial hero's 224 px dead bands above and below the plate are gone (the hero is content-height, 618 px, not 836); contrast is sampled off the render with the text hidden, not read off the token table — 13.33:1 and 7.55:1 on paper, 11.52:1 and 6.53:1 in the band, 13.33:1 for the button label; scripts 0, cookies none, requests none; reduced motion 0 s. The copy is `docs/product/HOMEPAGE.md` v1.3 `7cb57a4b…` — the Product Lead's placement answer (`H2` under the headline, `L1` as §1's intro) leaves every visible string where the comp already had it — and no `docs/CLAIMS.md` row moved. The public-page model pass is `docs/design/homepage-v3/vision/` (Sonnet 5.5 pairwise both orders, Opus 5.5 defect list; no tenant frame). | Designer | verifier, t_09971430 |
+| 2026-12-02 | **The landing's sheet rows are made to compute what the comp computes.** Review round 2 found the h1 and section-air rows, the frame prohibition and one evidence sentence stating values the artifact does not produce, plus three imprecise measured sentences. Corrected; no page pixel moved — `probe.json` re-runs identical across 10 widths × 2 door states and the 12 frames are byte-identical to `docs/brand/shots/homepage-v3/`. **The h1 row now carries its second stop:** `clamp(2.9rem,4.6vw,4.2rem)` above 560 px (46.4 from 561 to 1008, 66.24 at 1440, 67.2 at ≥1461) **and** `clamp(2.4rem,10.6vw,3.1rem)` at ≤560 — 49.6 at 560, 41.34 at 390, 38.4 at 320 — in §Typography, §The landing page, the three type roles and the spec's superseded table, type table and §6 note; a Builder carrying only the first formula set 46.4 px at 390 and got the round-1 three-line headline back. **The section and band air is one rule:** `clamp(64px,6vw,88px)` above 560 px (86.4 at 1440, 64 from 561 to 1066, 88 only above 1467), a flat 56 at ≤560 — in §Spacing and layout, §The landing page (twice, including the sand band) and the spec's three sites, replacing "88 at ≥981 and 64 at ≤980" and "88 at 1440, 64 at 390". **The split's reason is measured:** at the 981 switch the copy cell is 417 px and the h1 box 332 (two lines, 89 px tall; `probe.json` `widths.open.981`), not the 480 px floor that did not reproduce. **The ratio belongs to the painting:** 1.6:1 in all three boxes, with the box's outer edge 1.55 / 1.50 / 1.47 because the 4 px frame and 16 px mat are fixed. **The evidence sentence now matches its JSON:** the held page won both image orders in rounds 1–3 (7–5, then 7–6 twice) and only the final run moved with the order (recut first, held second, 6–7 both ways) — `README.md` and spec §11.3 say so. **And the frame prohibition is narrowed:** §Art direction says "no frame on the waitlist page" and §Do/Don't says "a second frame", because the home page's plate is the system's one frame. | Designer | verifier, t_09971430 |
 
 ## Do / Don't
 
@@ -1824,7 +1840,7 @@ names the `docs/CLAIMS.md` row that moved with it.
 |---|---|
 | One filled button per screen; everything else quiet. | Two filled buttons, or a primary below the fold under ornament. |
 | Paper `#EADFC4`, ink `#1C1813`, soft `#4A4136`, oxblood rules `#6E2A2A`. | Pure white `#FFF` or neutral black `#000`; both fight the paper. |
-| One painting on a page: full-bleed on the waitlist page, framed on the home page, one contained detail band on the demo's verify and the demo sign-in; one painted head in the tab. | A second image on a page, a collage, a carousel, a frame, a vignette, a gold border. |
+| One painting on a page: full-bleed on the waitlist page, framed on the home page, one contained detail band on the demo's verify and the demo sign-in; one painted head in the tab. | A second image on a page, a collage, a carousel, a second frame, a vignette, a gold border. |
 | The wordmark alone, live text in Cormorant 500. | A lockup, a monogram, a tagline beside it, or the wordmark set in a sans. |
 | Put the trust moment above the fold on the tenant surfaces: no one at Odile holds the disk key, the seal is the key, there is no reboot wait, and a live grant is named on `/verify` by its id, expiry and key fingerprint. | Bury it under decoration or explain the flow with a disclaimer. |
 | 44×44 px targets and a 2 px ink focus ring at 3 px offset. | 32 px links, `outline: none`, or focus signalled by colour alone. |
