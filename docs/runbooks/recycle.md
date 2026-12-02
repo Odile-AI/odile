@@ -312,7 +312,15 @@ in `docs/evidence/a2-recycle.md`):
    `detail.released`, so `reconcile` still reports it as a `zombie_vm` while it
    lives on and stops reporting it once B's live row records the same id; a
    second run and an already released row are success, and `--dry-run` prints
-   the same plan without a write. `dns delete` resolves the record name through
+   the same plan without a write. `machine_pool` is the **delete** path's
+   record, not this handover's: `odilectl destroy` writes one row (`server_id`,
+   `ipv4`, `hostname`, `released_at`, `state=available`, `detail`) after the
+   same `release`, while a bare `odilectl release` here keeps the machine in
+   `detail.released` and writes no pool row. No `provision` reads that table yet
+   (ODL-982's named no-go), so adopting a pooled machine is this runbook: step 2
+   renames that provider machine to B's slug and step 4 provisions B onto it by
+   hostname, and the destroy's row stays on record as `available`. `dns delete`
+   resolves the record name through
    `tenant_domain` when the config sets it — on the bench it removes
    `odl-<A>.test.odile.fyi`, the record `provision --worker` wrote — and
    through `dns_zone` in production, where no `tenant_domain` is set.

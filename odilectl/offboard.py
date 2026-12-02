@@ -730,6 +730,29 @@ def record_pool(connection: sqlite3.Connection, slug: str, released: dict[str, A
             "state": "available"}
 
 
+def pool_row(connection: sqlite3.Connection,
+             server_id: str | None) -> dict[str, Any] | None:
+    """The one `machine_pool` row for `server_id`, or None; read-only.
+
+    A host whose destroys never released a machine has no table yet, so a
+    missing table is an empty pool rather than an error — and a read that
+    creates the table would make "nothing to write" a write.
+    """
+    if not server_id:
+        return None
+    exists = connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'machine_pool'"
+    ).fetchone()
+    if not exists:
+        return None
+    row = connection.execute(
+        "SELECT server_id, ipv4, hostname, released_at, state FROM machine_pool"
+        " WHERE server_id = ?",
+        (server_id,),
+    ).fetchone()
+    return dict(row) if row is not None else None
+
+
 def _revoke_key(ctx: Context, survey: Survey, lines: list[str], state_db: Path) -> dict[str, Any]:
     """Revoke the tenant's inference key after its machine is gone.
 
@@ -884,6 +907,7 @@ def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
     store = StateStore.open(state_db)
     released: dict[str, Any] | None = None
     pooled: dict[str, Any] | None = None
+    released_id: str | None = None
     already_released = False
     try:
         tenant = None
@@ -896,6 +920,14 @@ def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
         elif tenant.state == "destroyed" and not tenant.server_id:
             already_released = True
             lines.append(f"  state:      {slug} was already destroyed and released")
+            # The row let go of the machine, so the pool row (if the first run
+            # wrote one) is found by the id `release` kept in the detail.
+            tenant_detail = tenant.detail if isinstance(tenant.detail, dict) else {}
+            released_id = (
+                (tenant_detail.get("released") or {}).get("server_id")
+                or (tenant_detail.get("machine") or {}).get("server_id")
+            )
+            pooled = pool_row(store.connection, released_id)
         else:
             if tenant.state != "destroyed":
                 detail = _detail(
@@ -930,7 +962,17 @@ def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
         store.close()
 
     if already_released:
-        lines.append("  pool:       the machine is already in machine_pool; nothing to write")
+        if pooled:
+            lines.append(
+                f"  pool:       machine_pool {pooled['server_id']} {pooled['state']} "
+                f"since {pooled['released_at']}; nothing to write"
+            )
+        elif released_id:
+            lines.append(
+                f"  pool:       no machine_pool row for {released_id}; nothing to write"
+            )
+        else:
+            lines.append("  pool:       no machine was released; nothing to pool")
 
     lines.append(
         f"  backup:     kept until {survey.backup['keep_until']} "
