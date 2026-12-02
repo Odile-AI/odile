@@ -1,0 +1,22 @@
+# Odile — run the outbox mailer every minute. ODL-983.
+#
+# Committed source of truth for /etc/systemd/system/odile-mailer.timer;
+# scripts/deploy.sh installs it and `systemctl enable --now
+# odile-mailer.timer` links it into timers.target. The [Install] section is the
+# boot path: without it the timer can be started by hand and does not come back
+# after a reboot.
+[Unit]
+Description=Odile outbox mailer — every minute
+
+[Timer]
+# The confirmation link lasts 24 hours and a person is waiting at the form;
+# one minute is the longest pause the account emails should ever see.
+OnCalendar=*-*-* *:*:00
+AccuracySec=10s
+RandomizedDelaySec=0
+# A missed run (host down, deploy restart) is caught up once after boot.
+Persistent=true
+Unit=odile-mailer.service
+
+[Install]
+WantedBy=timers.target
