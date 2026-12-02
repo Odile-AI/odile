@@ -169,7 +169,7 @@ class KeyboardContractTests(unittest.TestCase):
         "index.html": (1, [], 0),
         "privacy.html": (1, ["short", "hq", "onboard", "leaves", "never", "retention", "access", "logs"], 0),
         "roadmap.html": (1, ["now-title", "needs-title", "gates-title"], 1),
-        "terms.html": (1, ["yours", "use", "egress", "suspension", "cancel", "uptime", "changes"], 0),
+        "terms.html": (1, ["yours", "use", "egress", "suspension", "cancel", "uptime", "changes", "content", "warranty", "liability", "indemnity", "copyright", "law", "general"], 0),
     }
     ELSEWHERE = {"first-visit.html", "verify.html", "verify-public.html"}
 
