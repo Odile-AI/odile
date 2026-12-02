@@ -33,6 +33,15 @@ import prompt_lint  # noqa: E402
 RETIRED_SENTENCE = "Commit only `docs/backlog.yaml` as `plan: pulse <date>`"
 RETIRED_DOC = "docs/product/OPERATING.md:72"
 
+# C2 (2026-12-02): the gate packet's old `Verdict | Evidence | Card` table
+# sentence. The replacement names a seat owner on every row; this row keeps the
+# old wording from creeping back into an enabled prompt.
+GATE_TABLE_SENTENCE = (
+    "A table: every exit criterion, **met / not met**, the evidence link or "
+    "command, and the card that produced it."
+)
+GATE_TABLE_DOC = "docs/ops/OPERATING.md:1174"
+
 # The sentence ODL-959 replaced it with in the CoS pulse: it still mentions
 # `plan: pulse`, which is why a lint that greps for that token would red the
 # fixed prompt and miss nothing real.
@@ -92,6 +101,12 @@ class RetiredListTest(unittest.TestCase):
         self.assertEqual(rows[RETIRED_SENTENCE].doc, RETIRED_DOC)
         self.assertIn("ODL-958", rows[RETIRED_SENTENCE].retired_by)
         self.assertIn("ODL-959", rows[RETIRED_SENTENCE].retired_by)
+
+    def test_the_gate_table_sentence_carries_its_doc_and_line(self) -> None:
+        rows = {row.phrase: row for row in prompt_lint.RETIRED}
+        self.assertIn(GATE_TABLE_SENTENCE, rows)
+        self.assertEqual(rows[GATE_TABLE_SENTENCE].doc, GATE_TABLE_DOC)
+        self.assertIn("C2", rows[GATE_TABLE_SENTENCE].retired_by)
 
 
 class StoreTest(unittest.TestCase):

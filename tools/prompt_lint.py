@@ -61,6 +61,13 @@ RETIRED = (
         retired_by="ODL-958 (the CoS pulse, job 8798bce1c58c, was ODL-959; "
         "the default weekly plan was t_dc0690c5)",
     ),
+    Retired(
+        phrase="A table: every exit criterion, **met / not met**, the evidence "
+        "link or command, and the card that produced it.",
+        doc="docs/ops/OPERATING.md:1174",
+        retired_by="C2 upskilling (chief-of-staff), 2026-12-02 — the gate packet "
+        "is a decision table with a seat owner on every row",
+    ),
 )
 
 
