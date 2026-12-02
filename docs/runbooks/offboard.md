@@ -801,10 +801,11 @@ repository says `same` and the repository continues (the bench drill is §5.2,
 Netherlands; $9.49 per 31 days, billed $2.15 for the drill's 7 days), invoice
 `e0e6fbce` (§3). The live rebuild orders the live config's default — **plan
 113 / 31 days at the drill's date**, when `/root/.odile/config.yaml` carried
-`default_plan_id: 113` and `default_days: 31`. Since 2026-11-24 that file
-carries `default_plan_id: 138` and `default_days: 365`, so a rebuild today
-orders a **Blackbox Nano at the annual term** rather than a Plus
-(`docs/runbooks/deploy.md`; the default's measurement is
+`default_plan_id: 113` and `default_days: 31`. Since 2026-12-02 that file
+carries `default_plan_id: 138` and `default_days: 31`, so a rebuild today
+orders a **Blackbox Nano for 31 days** rather than a Plus — the monthly policy,
+not an annual term (`docs/runbooks/deploy.md`;
+`docs/ops/SERVURY-TERM-POLICY.md`; the tier's measurement is
 `docs/evidence/nano-baseline.md`). The live tenant itself is on
 plan 113 (`?action=server&id=0badc0de` → `plan_id: 113`, Blackbox Plus, Canada,
 $18.99 reseller / $19.99 retail per 31 days, active to 2026-12-10;
