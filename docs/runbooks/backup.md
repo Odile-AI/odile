@@ -1117,14 +1117,16 @@ sentence is quoted (ODL-474 lands it).
   password, `restic copy --from-repo <the R2 repository>`, one drill, a re-rendered
   recovery file (new URL and read-only key, same password line), then 30 days and
   the R2 bucket is emptied and deleted; ADR-004 §10 has the paragraph.
-- **Exit:** the console delete offers two choices (ODL-964, A6 exit criterion
-  3): the encrypted repository is deleted with the account, or kept seven more
-  days and then deleted by the daily `odile-purge.timer` (`odilectl purge
-  --due`). The user can download it with the password before then; Odile can
-  delete it, not read it. The manual path's date is the row's 30-day
-  `keep_until`; the deletion is `odilectl purge <slug>`
-  (`docs/runbooks/offboard.md` §4.1, **ODL-935**, measured 2026-11-26 on the
-  bench pair). On the BX11 it forgets and prunes every snapshot with the
+- **Exit:** `odilectl destroy` — the account page's `POST /account/delete` and
+  the console's `POST /admin/delete` — offers one backup choice, `keep30`
+  (ODL-982; `docs/CLAIMS.md` §1 *Money and place* is v3.11g, 1 December 2026):
+  the encrypted repository is kept 30 days — `purge_after = run + 30 days` on
+  the destroyed row — and the daily `odile-purge.timer` runs `odilectl purge
+  --due`, which deletes it on that day. The user can download it with the
+  password before then; Odile can delete it, not read it. The manual path's
+  date is the row's 30-day `keep_until`; the deletion is `odilectl purge
+  <slug>` (`docs/runbooks/offboard.md` §4.1, **ODL-935**, measured 2026-11-26
+  on the bench pair). On the BX11 it forgets and prunes every snapshot with the
   tenant's read-write key over SFTP on port 22 — or, when the user's password
   is not at hand (the production case), deletes the snapshot objects with that
   key, leaving the repository's `config` and `keys/` — then deletes **both**
