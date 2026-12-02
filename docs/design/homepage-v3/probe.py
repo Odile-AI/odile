@@ -81,6 +81,66 @@ CONTRAST = """() => {
 }"""
 
 
+# The deck's furniture row (`docs/product/HOMEPAGE.md` §5, last row): the only
+# strings on the page that are labels rather than sentences. Everything else in
+# a <p>, <h1>, <h2>, <h3>, <title> or meta description has to be the deck's own
+# words, so a paraphrase fails here instead of at the claims review.
+FURNITURE = {
+    "odile", "how it works", "privacy", "faq", "register", "join waitlist",
+    "log in", "live demo", "your own computer", "how it works",
+    "confidential computing", "open the demo", "email address", "terms",
+    "status", "verify", "join the waitlist", "skip to content",
+}
+DECK_NAME = ("docs", "product", "HOMEPAGE.md")
+
+
+def find_deck() -> pathlib.Path | None:
+    """The copy deck, without naming an operator checkout: walk up from the comp.
+
+    The deck is HQ-only, so it is not in this branch's tree — it is one or more
+    levels above the worktree. A clone that has neither gets `deck: absent` and
+    the provenance rows stay empty, which is the honest answer, not a pass.
+    """
+    for parent in (HERE, *HERE.parents):
+        candidate = parent.joinpath(*DECK_NAME)
+        if candidate.exists():
+            return candidate
+    return None
+
+
+DECK = find_deck()
+
+COPY_JS = """() => {
+  const norm = (t) => t.replace(/\s+/g, ' ').replace(/\u2192/g, '').trim();
+  const prose = [...document.querySelectorAll('p, h1, h2, h3, title')]
+    .filter(e => !e.querySelector('a, button, input, label'))
+    .map(e => norm(e.textContent)).filter(t => t.length > 0);
+  for (const m of document.querySelectorAll('meta[name=description], meta[property="og:description"]'))
+    prose.push(norm(m.getAttribute('content') || ''));
+  const labels = [...document.querySelectorAll('a, button, label, .door a')]
+    .map(e => norm(e.textContent)).filter(t => t.length > 0);
+  return {prose, labels};
+}"""
+
+
+def copy_provenance(prose: list[str], labels: list[str]) -> dict:
+    """Every prose string is in the deck; every label is in the deck's furniture row."""
+    if DECK is None:
+        return {"deck": "absent (HQ-only)", "prose_not_in_deck": [], "labels_not_in_deck": []}
+    deck = " ".join(DECK.read_text().lower().split())
+    out_prose, out_labels = [], []
+    for t in prose:
+        low = " ".join(t.lower().split())
+        if low not in deck:
+            out_prose.append(t)
+    for t in labels:
+        low = " ".join(t.lower().split())
+        if low not in FURNITURE and low not in deck:
+            out_labels.append(t)
+    return {"deck": "docs/product/HOMEPAGE.md", "prose_not_in_deck": out_prose,
+            "labels_not_in_deck": out_labels}
+
+
 def lum(rgb):
     def ch(v):
         v /= 255.0
@@ -208,6 +268,15 @@ async def main() -> None:
             "getComputedStyle(document.documentElement).scrollBehavior"
         )
         await page.close()
+
+        for state in ("open", "closed"):
+            page = await browser.new_page(viewport={"width": 1440, "height": 900})
+            await page.goto((HERE / f"home-{state}.html").as_uri())
+            await page.wait_for_timeout(200)
+            copy = await page.evaluate(COPY_JS)
+            out["checks"][f"copy_{state}"] = copy_provenance(
+                copy["prose"], copy["labels"])
+            await page.close()
         await browser.close()
     print(json.dumps(out, indent=1))
 

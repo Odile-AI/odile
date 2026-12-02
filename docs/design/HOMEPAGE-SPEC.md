@@ -387,7 +387,14 @@ each role's own box read back (not from the token table):
 Scripts 0, cookies none, requests none (the font and the plate are data URIs;
 the only external hrefs are the two demo links), one `<img>`, one `<h1>`, five
 named regions in the open state and six in the closed state (each
-`aria-labelledby` resolves).
+`aria-labelledby` resolves). The heading order in the accessibility tree is the
+`<h1>`, then the four `<h2>` labels, then the four `<h3>` step terms; the
+landmarks are one `banner`, one `main`, one `contentinfo` and two `navigation`
+(`Sections`, `Footer`). **Copy provenance** is a probe result, not a claim:
+`copy_open` and `copy_closed` compare every prose string on the page with
+`docs/product/HOMEPAGE.md` and every label with its §5 furniture row —
+`prose_not_in_deck: []` and `labels_not_in_deck: []` in both states, so a
+paraphrase fails the probe instead of the claims review.
 
 ## 10. What the page never carries
 

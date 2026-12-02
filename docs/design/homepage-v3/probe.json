@@ -5661,7 +5661,17 @@
   "resources": [],
   "cookies": "",
   "reduced_transition": "0s",
-  "reduced_scroll": "auto"
+  "reduced_scroll": "auto",
+  "copy_open": {
+   "deck": "docs/product/HOMEPAGE.md",
+   "prose_not_in_deck": [],
+   "labels_not_in_deck": []
+  },
+  "copy_closed": {
+   "deck": "docs/product/HOMEPAGE.md",
+   "prose_not_in_deck": [],
+   "labels_not_in_deck": []
+  }
  },
  "contrast": {
   "h1": {
