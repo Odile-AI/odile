@@ -1,10 +1,11 @@
-# Odile — the seven-day backup purge: every destroyed tenant whose date has passed. ODL-964.
+# Odile — the backup purge: every destroyed tenant whose date has passed. ODL-964;
+# re-cut for the one `keep30` choice by ODL-982.
 #
 # Committed source of truth for /etc/systemd/system/odile-purge.service.
 # scripts/deploy.sh installs it; odile-purge.timer runs it once a day. It is
-# the one writer of `detail.backup.subaccount_deleted_at` after a `keep7`
-# delete, and the retry for a `purge` whose exit failed after the machine was
-# gone (`detail.backup.purge_failed`).
+# the one writer of `detail.backup.subaccount_deleted_at` after a delete, and
+# the retry for a `purge` whose exit failed after the machine was gone
+# (`detail.backup.purge_failed`).
 #
 # Root, because the exit reads /root/.odile/config.yaml (0600), the pair's
 # store of record under /root/.odile/hetzner and its keys under
