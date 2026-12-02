@@ -1,6 +1,6 @@
 # Terms of Service — exact proposed wording
 
-> **Superseded at `7c177088` (2 December 2026).** This file is the proposed
+> **Superseded at `7c17708` (2 December 2026).** This file is the proposed
 > wording, kept as the drafting record. The applied text is `web/terms.html`;
 > clause 5.2's monthly / no-fee model and clause 5.3's pro-rata refund were
 > replaced by §5 of the applied page, and the differences are recorded in

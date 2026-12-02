@@ -536,7 +536,7 @@ Still open and unchanged on the page: the legal entity and registered address (�
 
 ### 7.2 Verifier round 1 (2 December 2026, 13:20 UTC)
 
-The verifier's first review found three musts and two nits. The branch answers them at `2bc5d07d`:
+The verifier's first review found three musts and two nits. The branch answers them at `2bc5d07`:
 
 - **Held wording.** The privacy page no longer says the disk key is sealed to the measured boot; it says “The disk is encrypted with LUKS2.” The terms page no longer says a changed image breaks the seal and rebuilds the machine; it says “A different image runs as a different machine; check the measurement before you sign in.” “Not a standing key to the disk” is cut.
 - **Cancellation.** The terms no longer choose a monthly auto-renewal, a no-cancellation-fee promise or a pro-rata refund. They state the decided facts: the price, billing period, renewal terms and cancellation route are stated before payment; the user can cancel at any time; a period already started is not refunded except where the law requires.

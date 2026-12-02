@@ -1,6 +1,6 @@
 # Privacy Policy — exact proposed wording
 
-> **Superseded at `2bc5d07d` (2 December 2026).** This file is the proposed
+> **Superseded at `2bc5d07` (2 December 2026).** This file is the proposed
 > wording, kept as the drafting record. The applied text is `web/privacy.html`;
 > the differences are recorded in `docs/legal/2026-12-02-terms-and-privacy.md`
 > §7.2. Do not apply this draft again.
