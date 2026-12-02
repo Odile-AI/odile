@@ -37,12 +37,18 @@
 #   TENANT=odl-340a1e.test.odile.fyi ./scripts/check_bench.sh
 #
 # ODL-936 adds `--probe`: one line, no record needed, and a non-zero exit
-# when https://test.odile.fyi/ is not 200 with `server: odile-bench`. The
-# line names the pid and command listening on the bench's port (8082 from
-# deploy/bench/bench.env), because the 21 November outage was an orphaned
-# `seed.py serve` holding that port while the unit restarted 17,060 times.
-# `deploy/bench/deploy_bench.py --probe-tick` runs this every five minutes
-# and feeds the existing HQ alert path when it is red.
+# when the account site's join form does not answer 200 with `server:
+# odile-bench`. The line names the pid and command listening on the bench's
+# port (8082 from deploy/bench/bench.env), because the 21 November outage was
+# an orphaned `seed.py serve` holding that port while the unit restarted 17,060
+# times. `deploy/bench/deploy_bench.py --probe-tick` runs this every five
+# minutes and feeds the existing HQ alert path when it is red.
+#
+# ODL-362: the join form is read at `$BENCH_ACCOUNT_URL` — `.../register` by
+# default — not at `/`. From ODL-980 on, a bench with `ODILE_HOME=home` serves
+# the homepage at `/` and that page carries no form while the door is open, so
+# a probe pinned to `/` reds a bench that is answering (measured
+# 2026-12-02T06:00:05Z: `/register` 200, the form's `id="register"` present).
 #
 #   ./scripts/check_bench.sh --probe
 #
@@ -53,6 +59,11 @@ set -eu
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 BENCH_HOST=${BENCH_HOST:-test.odile.fyi}
 BENCH_URL=${BENCH_URL:-https://$BENCH_HOST/}
+# ODL-362: `/` is the homepage whenever the bench's unit sets ODILE_HOME=home,
+# and that page carries no form while the door is open, so the probe reads the
+# join form at the page that renders it. Deriving it from BENCH_URL keeps the
+# tests and a hand run on one knob.
+BENCH_ACCOUNT_URL=${BENCH_ACCOUNT_URL:-${BENCH_URL%/}/register}
 BENCH_PORT=${BENCH_PORT:-8082}
 TENANT_HOST=${TENANT:-odl-340a1e.test.odile.fyi}
 PROD=${PROD:-https://odile.fyi}
@@ -81,7 +92,10 @@ while [ $# -gt 0 ]; do
         --expect) EXPECT=$2; shift 2 ;;
         --expect=*) EXPECT=${1#--expect=}; shift ;;
         -h|--help)
-            sed -n '2,51p' "$0" | sed 's/^# \{0,1\}//'
+            # The header block is the help: every `#` line after line 1, up to
+            # the first line of code. A fixed line range drifted the moment
+            # ODL-362 grew this comment by five lines.
+            awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
             exit 0 ;;
         *) printf 'check_bench: unknown argument: %s\n' "$1" >&2; exit 2 ;;
     esac
@@ -115,25 +129,30 @@ probe() {
     # so it proves the name reached the bench site, not that the bench app is
     # the thing behind it. On 2026-11-21 the holder was a same-port stranger;
     # today a foreign `http.server` on 8082 answers 200 through the same
-    # Caddy. The page's own join form is the app's identity, and the holder
-    # is named either way.
+    # Caddy. The account page's own join form is the app's identity, and the
+    # holder is named either way.
+    #
+    # ODL-362: that page is `$BENCH_ACCOUNT_URL` (`.../register`), because `/`
+    # is the homepage under ODILE_HOME=home and carries no form. The marker is
+    # the register form itself (`id="register"`), the same shape this check
+    # first used for the waitlist's `id="join"`.
     _body_file=$(mktemp)
-    _headers=$(curl -sS --max-time 20 -o "$_body_file" -D - "$BENCH_URL" 2>/dev/null || true)
+    _headers=$(curl -sS --max-time 20 -o "$_body_file" -D - "$BENCH_ACCOUNT_URL" 2>/dev/null || true)
     _code=$(printf '%s\n' "$_headers" | tr -d '\r' \
         | awk 'tolower($1) ~ /^http\// { print $2; exit }')
     _server=$(printf '%s\n' "$_headers" | tr -d '\r' \
         | awk 'tolower($1) == "server:" { print tolower($2); exit }')
     _account_page=no
-    grep -qs 'id="join"' "$_body_file" 2>/dev/null && _account_page=yes
+    grep -qs 'id="register"' "$_body_file" 2>/dev/null && _account_page=yes
     rm -f "$_body_file"
     _holder=$(port_holder "$BENCH_PORT")
     if [ "$_code" = 200 ] && [ "$_server" = odile-bench ] && [ "$_account_page" = yes ]; then
         printf 'bench probe: OK %s -> 200 server: odile-bench (the account site); 127.0.0.1:%s %s\n' \
-            "$BENCH_URL" "$BENCH_PORT" "$_holder"
+            "$BENCH_ACCOUNT_URL" "$BENCH_PORT" "$_holder"
         return 0
     fi
     printf 'bench probe: FAIL %s -> %s server: %s, account page: %s (want 200, server: odile-bench, the join form); 127.0.0.1:%s %s\n' \
-        "$BENCH_URL" "${_code:-000}" "${_server:-none}" "$_account_page" "$BENCH_PORT" "$_holder"
+        "$BENCH_ACCOUNT_URL" "${_code:-000}" "${_server:-none}" "$_account_page" "$BENCH_PORT" "$_holder"
     return 1
 }
 
