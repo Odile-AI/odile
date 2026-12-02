@@ -262,6 +262,7 @@ contact, the legal bases, the rights, the subprocessors, the transfers, the
 security, the age floor and the change procedure. They do not widen an access
 row or a reliability row.
 
+- "A person who kept the plaintext at registration could sign in with it until you change the machine's sign-in."
 - "We hold your account data and the operational records needed to run your machine; we do not hold your disk key, your password, your prompts or your files."
 - "You can ask us for a copy, correction, deletion, restriction, portability or objection, and you can complain to a regulator."
 - "We keep mail logs for four weeks, and the signup rate limit in memory for ten minutes."
@@ -273,7 +274,7 @@ row or a reliability row.
 - "We get your account data from you, from your machine's heartbeat, and from Stripe when payments begin."
 - "You must give us the account data to create an account; without it, we cannot provide the service."
 - "We have not appointed a data protection officer; our privacy contact handles requests."
-- "You are the controller of what is on your machine; Odile hosts it and cannot read it."
+- "You are the controller of what is on your machine; Odile hosts it and cannot read it without a support grant."
 - "For the prompts your machine sends to NEAR AI, Odile acts as your processor and NEAR AI is its subprocessor."
 - "If you need a data processing agreement, email help@odile.fyi."
 - "Odile is the controller of your account data."
@@ -285,7 +286,7 @@ row or a reliability row.
 - "This table names every field we hold at HQ, by its store and column."
 - "NEAR AI processes your prompts in a hardware enclave under its own terms, which say it does not use them to train models."
 - "NEAR AI is a US company; it does not publish the region where inference runs."
-- "The backup is encrypted on the machine, and only you hold its password."
+- "The backup is encrypted on the machine, and only you hold its password, except a support grant you make while the recovery file remains on the machine."
 - "The backup is in Finland."
 - "Odile does not hold your disk key, your password, your prompts or your files."
 - "Odile does not hold a standing key to your machine."
@@ -324,7 +325,7 @@ row or a reliability row.
 - "The controller is Odile, operated from Hong Kong."
 - "Our privacy contact is help@odile.fyi."
 - "If you are in the EEA or the UK, you can contact us at the same address until we appoint a representative."
-- "This page is a notice, not a contract; the terms of service govern the service."
+- "This page is part of the agreement between you and Odile; the terms of service govern the service."
 
 ## 1a. Held from the public pages — the row is approved, its proof or its landing has not run
 

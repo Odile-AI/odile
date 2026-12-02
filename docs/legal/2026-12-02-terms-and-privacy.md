@@ -519,6 +519,21 @@ The drivers, in order:
 9. **Do not publish a cookie banner.** The session cookie is strictly necessary; a banner would be a false signal and a third-party request risk.
 10. **Do not add analytics, pixels or embedded fonts.** The CSP and the “no trackers” row are a legal representation.
 
+### 7.1 Post-audit corrections (2 December 2026, 12:55 UTC)
+
+An independent audit of the applied pages found four internal contradictions and six over-absolute sentences. All but the entity and the EU/UK representative are fixed in the branch:
+
+1. **Privacy is part of the agreement.** The notice said it was “not a contract” while the Terms made it something the user “agree[s] to” and part of the “entire agreement.” The notice now says it is part of the agreement, and the Terms keep the same precedence order.
+2. **The password caveat.** “No one at Odile can log in unless you grant it” is true of standing credentials, but HQ sees the plaintext at registration and account sign-in. Both pages now say: “A person who kept the plaintext at registration could sign in with it until you change the machine’s sign-in.”
+3. **The image power is not a disk key.** “These are availability and image-choice powers, not a way to read the disk” became “not a standing key to the disk,” which is true even though a changed image breaks the seal.
+4. **Deletion is recycle, not destruction.** “The machine is deleted” became “the account is deleted; the machine returns to the recycle pool,” matching the next sentence and ODL-982.
+5. **Copyright removal is a request.** Odile cannot read the machine’s files, so it now “will ask the account holder to remove it or disable access, or suspend the machine,” instead of promising to remove the material itself. “Odile may remove content” became “may ask you to remove content.”
+6. **The backup password has one exception.** “Only you hold its password” now adds “except a support grant you make while the recovery file remains on the machine.”
+7. **One password, one recovery code.** The inventory cell said “both passwords”; it now says “the password and the recovery code are scrypt hashes.”
+8. **The controller sentence is qualified.** “Odile hosts it and cannot read it” now adds “without a support grant.”
+
+Still open and unchanged on the page: the legal entity and registered address (§5.7 question 1; human card `t_36aa3431`), the EU/UK representatives (§5.7 question 4; the page says “until we appoint a representative”), the DPA chain and the 7-year retention.
+
 ## 8. Open questions for Savio
 
 The short list; the full two-option table is §5.7.
