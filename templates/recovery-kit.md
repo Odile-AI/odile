@@ -87,9 +87,8 @@ A restore keeps the rebuilt machine's own /etc/odile: the recovery code you
 were shown after the rebuild is the one that works, not the one in the
 backup.
 
-When your account is deleted, you choose: the encrypted backup is deleted
-with the account, or kept seven more days and then deleted. Odile can delete
-it, not read it.
+When your account is deleted, the encrypted backup is kept 30 days, then
+deleted. Odile can delete it, not read it.
 
 If something is wrong
 ---------------------

@@ -155,8 +155,16 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
   <p class="note way"><a href="/account">Go to your account</a></p>
   <!--/link-closed-->
 
+  <!--deleted-->
+  <h1>Your account is deleted.</h1>
+  <p class="lede">The machine is back in the recycle pool and its address is gone.</p>
+  <p class="note">{{BACKUP_RETENTION}}</p>
+  <p class="note way"><a href="/register">Register again</a></p>
+  <!--/deleted-->
+
   <!--signed-in-->
   <p class="trial">Your trial ends on {{TRIAL}}.</p>
+  <p class="note">Your machine keeps running until you delete your account.</p>
   <p class="note password">Your Odile password opens your machine too.</p>
   <!--/signed-in-->
 
@@ -195,6 +203,21 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
       <input id="current_password" name="current_password" type="password" minlength="16" maxlength="1024" autocomplete="current-password"{{CURRENT_PASSWORD_INVALID}}>
       {{CURRENT_PASSWORD_ERROR}}
       <button class="secondary" type="submit">Change the email</button>
+    </form>
+  </section>
+  <section class="account" aria-labelledby="account-delete">
+    <h2 id="account-delete">Delete your account</h2>
+    <p class="note">{{BACKUP_RETENTION}}</p>
+    <p class="note">The machine goes back to the recycle pool instead of being destroyed, and its address and your NEAR AI key go with the account. This cannot be undone.</p>
+    <form method="post" action="/account/delete" novalidate>
+      {{ACCOUNT_DELETE_ERROR}}
+      <label for="delete_email">Type your account's address</label>
+      <input id="delete_email" name="delete_email" type="email" maxlength="254" autocomplete="email" inputmode="email" spellcheck="false"{{DELETE_EMAIL_INVALID}}>
+      {{DELETE_EMAIL_ERROR}}
+      <label for="delete_password">Your password</label>
+      <input id="delete_password" name="delete_password" type="password" minlength="16" maxlength="1024" autocomplete="current-password"{{DELETE_PASSWORD_INVALID}}>
+      {{DELETE_PASSWORD_ERROR}}
+      <button class="secondary" type="submit">Delete the account</button>
     </form>
   </section>
   <!--/actions-->

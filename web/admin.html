@@ -95,40 +95,6 @@ input[type=email]{width:100%;min-width:0;border-radius:0;min-height:44px;backgro
 input[type=email]:focus{outline:0;border-bottom-color:var(--ink)}
 input[type=email]:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 input[type=email][aria-invalid=true]{border-bottom-color:var(--error)}
-/* The delete form's choice group: the fieldset is a container, so it drops
-   the browser's native box and padding and keeps the form's single column.
-   Each row is a 44 px target: the wrapping label carries it, and the radio
-   is drawn as the sheet's own control — 18 px, a 1 px --edge ring, a 10 px
-   --ink dot when checked — never the platform's glyph (BRAND.md §Component
-   states, the three Radio rows; the same control the five other pages draw
-   for their checkbox). The keyboard ring is the sheet's 2 px --ink at a
-   3 px offset on the label, and forced-colors paints the ring and the dot
-   ButtonText. The sentence is reading-size prose, so it is the text face at
-   400, not the 600 of a short field label. The consequence line sits 30 px
-   in, under the sentence (an 18 px radio and the 12 px gap), 8 px clear of
-   its label and 12 px above the next choice, quiet in --soft at the notes'
-   16 px and roman, never italic — it is a fact beside the choice, not a
-   comment on it. */
-fieldset{display:flex;flex-direction:column;margin:0;padding:0;border:0;min-width:0}
-legend{margin:0 0 8px;padding:0;font-weight:600;line-height:1.3}
-.choice{display:flex;align-items:center;gap:12px;min-height:44px;font-weight:400;line-height:1.35;cursor:pointer}
-.choice input{appearance:none;-webkit-appearance:none;flex:none;width:18px;height:18px;margin:0;border:1px solid var(--edge);border-radius:50%;background:var(--paper);position:relative;cursor:pointer}
-.choice input:checked{border-color:var(--ink)}
-.choice input:checked::after{content:"";position:absolute;left:3px;top:3px;width:10px;height:10px;border-radius:50%;background:var(--ink)}
-/* The label carries the ring (above), so the input's own UA ring would paint
-   a second, darker ring inside it. A browser without `:has()` keeps the
-   input's ring instead, so the control is never keyboard-invisible. */
-.choice input:focus-visible{outline:0}
-.choice:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:3px}
-@supports not selector(:has(*)){
-  .choice input:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
-}
-@media (forced-colors:active){
-  .choice input{border-color:ButtonText}
-  .choice input:checked::after{background:ButtonText}
-  .choice:has(input:focus-visible){outline-color:ButtonText}
-}
-.consequence{margin:8px 0 12px 30px;color:var(--soft);font-size:16px;line-height:1.6;font-style:normal}
 /* A standalone way-back link is the whole content of its paragraph, so it is
    a 44 px target, not an inline prose link (BRAND.md §Accessibility tokens). */
 p.note a{display:inline-flex;align-items:center;min-height:44px}
@@ -422,19 +388,12 @@ input[type=number][aria-invalid=true]{border-bottom-color:var(--error)}
 
   <section aria-labelledby="delete">
     <h2 id="delete">Delete an account</h2>
-    <p class="note">The delete runs in this order: the machine, its DNS name and its NEAR AI key go first, then the account row is removed, and one line is written to the log. The machine's record stays.</p>
+    <p class="note">The delete releases the machine to the recycle pool — it is not terminated — and removes its DNS name and its NEAR AI key, then the account row, and one line is written to the log. The machine's record stays.</p>
+    <p class="note">{{BACKUP_RETENTION}}</p>
     <form method="post" action="/admin/delete" novalidate>
       <label for="delete_email">The account's address, typed exactly</label>
       <input id="delete_email" name="email" type="email" value="{{DELETE_EMAIL}}" maxlength="254" autocomplete="off" spellcheck="false"{{DELETE_EMAIL_INVALID}}>
       {{DELETE_EMAIL_ERROR}}
-      <fieldset>
-        <legend>What happens to the backup</legend>
-        <label class="choice"><input id="backup_purge" name="backup_choice" type="radio" value="purge" aria-describedby="{{DELETE_PURGE_DESC}}"{{DELETE_PURGE_CHECKED}}> Delete the backup with the account.</label>
-        <p class="note consequence" id="backup_purge-consequence">The encrypted backup and both of its storage sub-accounts are deleted in the same run.</p>
-        <label class="choice"><input id="backup_keep7" name="backup_choice" type="radio" value="keep7" aria-describedby="{{DELETE_KEEP7_DESC}}"{{DELETE_KEEP7_CHECKED}}> Keep only the backup for seven more days, then delete it.</label>
-        <p class="note consequence" id="backup_keep7-consequence">The machine and its key are deleted now, and the encrypted backup is deleted by a daily timer seven days after the run.</p>
-        {{DELETE_CHOICE_ERROR}}
-      </fieldset>
       {{DELETE_ERROR}}
       <button type="submit" class="secondary">Delete the account</button>
     </form>

@@ -99,26 +99,13 @@ if mode == "fail":
         "ok": False,
         "command": "destroy",
         "dry_run": False,
-        "error": ("destroy: provider.terminate failed for abc12345 (odl-test): "
+        "error": ("destroy: dns.delete failed for odl-test: "
                   "the account is suspended (HTTP 409)"),
     }))
     sys.exit(4)
-choice = "keep7"
+choice = "keep30"
 if "--backup-choice" in sys.argv:
     choice = sys.argv[sys.argv.index("--backup-choice") + 1]
-if mode == "purge-failed":
-    # The machine and the key are gone; the backup's exit failed after them,
-    # so the destroy stands and the report carries the reason (ODL-935's exit).
-    print(json.dumps({
-        "ok": True,
-        "command": "destroy",
-        "dry_run": False,
-        "slug": sys.argv[1] if len(sys.argv) > 1 else "",
-        "backup_choice": choice,
-        "backup": {},
-        "purge_failed": "the backup box answered 503",
-    }))
-    sys.exit(0)
 print(json.dumps({
     "ok": True,
     "command": "destroy",
@@ -380,7 +367,7 @@ class AdminBase(unittest.TestCase):
             cookie=self.admin_cookie if cookie is None else cookie,
             origin=origin)
 
-    def delete(self, email_address: str, choice: str = "keep7", *,
+    def delete(self, email_address: str, choice: str = "keep30", *,
                cookie: str | None = None, origin: str | None = None,
                body: str | None = None):
         payload = form(email=email_address, backup_choice=choice) \
@@ -401,7 +388,7 @@ class AdminBase(unittest.TestCase):
     def destroy_fails(self, yes: bool = True) -> None:
         self.destroy_mode_file.write_text("fail" if yes else "ok", encoding="utf-8")
 
-    def mark_destroyed(self, email_address: str, *, choice: str = "keep7",
+    def mark_destroyed(self, email_address: str, *, choice: str = "keep30",
                        purge_after: str | None = None) -> None:
         """The machine record the destroy leaves: `destroyed`, with its backup.
 
@@ -862,36 +849,27 @@ class DeleteTests(AdminBase):
     bench transcript in `docs/evidence/a6-delete.md`.
     """
 
-    def test_the_form_names_both_choices_and_their_consequence(self):
+    def test_the_form_has_no_choice_and_names_the_thirty_day_row(self):
+        """ODL-982: the two radios are gone; the delete always keeps 30 days."""
         status, _headers, body = request(
             self.port, "GET", "/admin", cookie=self.admin_cookie)
         self.assertEqual(status, 200)
         page = body.decode("utf-8")
         self.assertIn('action="/admin/delete"', page)
-        self.assertIn('name="backup_choice" type="radio" value="purge"', page)
-        self.assertIn('name="backup_choice" type="radio" value="keep7"', page)
-        self.assertIn("Delete the backup with the account.", page)
-        self.assertIn("Keep only the backup for seven more days, then delete it.", page)
-        self.assertIn("deleted in the same run", page)
-        self.assertIn("both of its storage sub-accounts", page)
+        self.assertNotIn('name="backup_choice"', page)
+        self.assertNotIn('type="radio"', page)
+        self.assertNotIn("kept seven more days", page)
+        self.assertNotIn("seven days after the run", page)
+        self.assertIn(
+            "When your account is deleted, the encrypted backup is kept 30 "
+            "days, then deleted. Odile can delete it, not read it.", page)
+        self.assertIn("releases the machine to the recycle pool", page)
+        self.assertIn("it is not terminated", page)
         self.assertIn("The machine's record stays.", page)
         self.assertIn("its NEAR AI key", page)
-        self.assertIn("deleted by a daily timer seven days after the run", page)
         self.assertIn("The account's address, typed exactly", page)
         self.assertIn("noindex", page)
         self.assertNotIn("<script", page.lower())
-
-    def test_each_radio_names_its_own_consequence_sentence(self):
-        """The two options differ only in the consequence; a screen reader
-        reaches it from the radio, not by reading on (Brand gate round 3)."""
-        status, _headers, body = request(
-            self.port, "GET", "/admin", cookie=self.admin_cookie)
-        self.assertEqual(status, 200)
-        page = body.decode("utf-8")
-        self.assertIn('aria-describedby="backup_purge-consequence"', page)
-        self.assertIn('id="backup_purge-consequence"', page)
-        self.assertIn('aria-describedby="backup_keep7-consequence"', page)
-        self.assertIn('id="backup_keep7-consequence"', page)
 
     def test_the_delete_submit_is_a_secondary_control(self):
         """BRAND: destructive actions are never the filled button, and one
@@ -924,7 +902,7 @@ class DeleteTests(AdminBase):
         self.mark_destroyed(target, purge_after="2026-12-05T09:00:00Z")
         before = len(self.log_rows())
         calls_before = len(self.destroy_calls())
-        status, _headers, body = self.delete(target, "keep7")
+        status, _headers, body = self.delete(target)
         self.assertEqual(status, 200, body[:400])
         page = body.decode("utf-8")
         self.assertIn("Deleted.", page)
@@ -937,7 +915,7 @@ class DeleteTests(AdminBase):
         self.assertEqual(argv[0], account["slug"])
         for flag in ("--skip-export", "--copy-is-backup", "--apply", "--json"):
             self.assertIn(flag, argv)
-        self.assertEqual(argv[argv.index("--backup-choice") + 1], "keep7")
+        self.assertEqual(argv[argv.index("--backup-choice") + 1], "keep30")
         self.assertIsNone(self.account(target), "the account row survived")
         self.assertEqual(self.tenant(account["slug"])["state"], "invited",
                          "the console moved the tenants row")
@@ -950,7 +928,7 @@ class DeleteTests(AdminBase):
         self.assertIsNone(line["account_id"])
         detail = json.loads(line["detail"])
         self.assertEqual(detail["email"], target)
-        self.assertEqual(detail["backup_choice"], "keep7")
+        self.assertEqual(detail["backup_choice"], "keep30")
         self.assertEqual(detail["slug"], account["slug"])
         connection = self.connect()
         try:
@@ -962,32 +940,32 @@ class DeleteTests(AdminBase):
         self.assertEqual(state_row["state"], "destroyed",
                          "the machine record did not stay destroyed")
 
-    def test_the_purge_choice_is_carried_into_the_destroy(self):
+    def test_the_one_choice_is_keep30_whatever_the_body_says(self):
         target = self.email()
         account = self.seed_account(target)
-        self.mark_destroyed(target, choice="purge")
-        status, _headers, body = self.delete(target, "purge")
+        self.mark_destroyed(target)
+        status, _headers, body = self.delete(
+            target, "purge")  # a stale form's value is ignored
         self.assertEqual(status, 200, body[:400])
-        self.assertIn("its NEAR AI key and its backup are gone",
-                      body.decode("utf-8"))
+        self.assertIn("back in the recycle pool", body.decode("utf-8"))
         argv = self.destroy_calls()[-1]["argv"]
         self.assertEqual(argv[0], account["slug"])
-        self.assertEqual(argv[argv.index("--backup-choice") + 1], "purge")
+        self.assertEqual(argv[argv.index("--backup-choice") + 1], "keep30")
         self.assertEqual(json.loads(self.log_rows()[-1]["detail"])["backup_choice"],
-                         "purge")
+                         "keep30")
 
     def test_a_mistyped_address_changes_nothing(self):
         target = self.email()
         self.seed_account(target)
         before_lines = len(self.log_rows())
         before_calls = len(self.destroy_calls())
-        status, _headers, body = self.delete(target.upper(), "keep7")
+        status, _headers, body = self.delete(target.upper())
         self.assertEqual(status, 404, body[:400])
         page = body.decode("utf-8")
         self.assertIn("No account has that address.", page)
         self.assertIn('aria-invalid="true"', page)
         self.assertIn(target.upper(), page, "the typed value was not kept")
-        status, _headers, body = self.delete("not an address", "keep7")
+        status, _headers, body = self.delete("not an address")
         self.assertEqual(status, 422)
         self.assertIn("doesn&#x27;t look like an email address", body.decode("utf-8"))
         self.assertIsNotNone(self.account(target))
@@ -995,23 +973,16 @@ class DeleteTests(AdminBase):
         self.assertEqual(len(self.destroy_calls()), before_calls,
                          "a mistyped address called the destroy")
 
-    def test_a_missing_choice_changes_nothing(self):
+    def test_a_body_with_no_choice_still_keeps_thirty_days(self):
+        """No choice field is required now: the delete has one behaviour."""
         target = self.email()
-        self.seed_account(target)
-        before_lines = len(self.log_rows())
-        before_calls = len(self.destroy_calls())
-        status, _headers, body = self.delete(
-            target, body=form(email=target))
-        self.assertEqual(status, 422, body[:400])
-        page = body.decode("utf-8")
-        self.assertIn("Choose what happens to the backup.", page)
-        self.assertIn('aria-describedby="backup_purge-consequence backup_choice-err"',
-                      page)
-        self.assertIn('aria-describedby="backup_keep7-consequence backup_choice-err"',
-                      page)
-        self.assertIsNotNone(self.account(target))
-        self.assertEqual(len(self.log_rows()), before_lines)
-        self.assertEqual(len(self.destroy_calls()), before_calls)
+        account = self.seed_account(target)
+        self.mark_destroyed(target)
+        status, _headers, body = self.delete(target, body=form(email=target))
+        self.assertEqual(status, 200, body[:400])
+        argv = self.destroy_calls()[-1]["argv"]
+        self.assertEqual(argv[0], account["slug"])
+        self.assertEqual(argv[argv.index("--backup-choice") + 1], "keep30")
 
     def _assert_one_alert_on_the_delete_form(self, page: str, expected_id: str):
         """One mistake is one alert, and it is on the form that made it."""
@@ -1028,51 +999,37 @@ class DeleteTests(AdminBase):
     def test_the_shape_error_is_one_alert_on_the_delete_form(self):
         target = self.email()
         self.seed_account(target)
-        status, _headers, body = self.delete("not an address", "keep7")
+        status, _headers, body = self.delete("not an address")
         self.assertEqual(status, 422)
         self._assert_one_alert_on_the_delete_form(
             body.decode("utf-8"), "delete_email-err")
 
-    def test_the_choice_error_is_one_alert_on_the_delete_form(self):
+    def test_the_retention_row_is_the_only_choice_copy_left(self):
+        """A stale `backup_choice` field is not an error and paints nothing."""
         target = self.email()
         self.seed_account(target)
-        status, _headers, body = self.delete(target, body=form(email=target))
-        self.assertEqual(status, 422)
-        self._assert_one_alert_on_the_delete_form(
-            body.decode("utf-8"), "backup_choice-err")
+        self.mark_destroyed(target)
+        status, _headers, body = self.delete(target)
+        page = body.decode("utf-8")
+        self.assertEqual(page.count("backup_choice-err"), 0)
+        self.assertNotIn("What happens to the backup", page)
 
     def test_the_destroy_failure_is_one_alert_above_the_delete_action(self):
         target = self.email()
         self.seed_account(target)
         self.destroy_fails(True)
         try:
-            status, _headers, body = self.delete(target, "purge")
+            status, _headers, body = self.delete(target)
         finally:
             self.destroy_fails(False)
         self.assertEqual(status, 502)
         page = body.decode("utf-8")
         self._assert_one_alert_on_the_delete_form(page, "delete-err")
-        # Directly above the action: after the choice group, before the button.
-        self.assertGreater(page.index('id="delete-err"'), page.index("<fieldset>"))
+        # Directly above the action: after the address field, before the button.
+        self.assertGreater(page.index('id="delete-err"'),
+                           page.index('id="delete_email"'))
         self.assertLess(page.index('id="delete-err"'),
                         page.index(">Delete the account</button>"))
-
-    def test_a_purge_failure_after_the_machine_is_gone_is_a_notice_with_a_stop(self):
-        """The provider's reason may carry no terminal stop; the notice adds
-        one so the sentence does not run into the timer clause (brand nit)."""
-        target = self.email()
-        self.seed_account(target)
-        self.destroy_mode_file.write_text("purge-failed", encoding="utf-8")
-        try:
-            status, _headers, body = self.delete(target, "purge")
-        finally:
-            self.destroy_mode_file.write_text("ok", encoding="utf-8")
-        self.assertEqual(status, 200, body[:400])
-        page = body.decode("utf-8")
-        self.assertIn(
-            "The backup purge failed: the backup box answered 503."
-            " The daily timer retries it.", page)
-        self.assertIsNone(self.account(target), "the account row survived")
 
     def test_the_error_line_breaks_an_unbroken_token(self):
         """BRAND §Product test: no horizontal overflow in the long-error state.
@@ -1092,17 +1049,18 @@ class DeleteTests(AdminBase):
         target = self.email()
         account = self.seed_account(target)
         before_lines = len(self.log_rows())
+        before_calls = len(self.destroy_calls())
         self.destroy_fails(True)
         try:
-            status, _headers, body = self.delete(target, "purge")
+            status, _headers, body = self.delete(target)
         finally:
             self.destroy_fails(False)
         self.assertEqual(status, 502, body[:400])
         page = body.decode("utf-8")
-        self.assertIn("provider.terminate", page)
+        self.assertIn("dns.delete", page)
         self.assertIn("the account is suspended", page)
         self.assertIsNotNone(self.account(target), "a failed destroy removed the row")
-        self.assertEqual(len(self.destroy_calls()), 1)
+        self.assertEqual(len(self.destroy_calls()), before_calls + 1)
         self.assertEqual(len(self.log_rows()), before_lines)
 
     def test_a_second_delete_answers_already_deleted_and_writes_nothing(self):
@@ -1110,7 +1068,7 @@ class DeleteTests(AdminBase):
         account = self.seed_account(target)
         slug = account["slug"]
         self.mark_destroyed(target)
-        status, _headers, body = self.delete(target, "keep7")
+        status, _headers, body = self.delete(target)
         self.assertEqual(status, 200, body[:400])
         lines = self.log_rows()
         calls = self.destroy_calls()
@@ -1126,7 +1084,7 @@ class DeleteTests(AdminBase):
                 connection.close()
 
         before = machine_record()
-        status, _headers, body = self.delete(target, "purge")
+        status, _headers, body = self.delete(target)
         self.assertEqual(status, 200, body[:400])
         self.assertIn("Already deleted.", body.decode("utf-8"))
         self.assertEqual(len(self.log_rows()), len(lines), "a second log line")

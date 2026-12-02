@@ -212,6 +212,19 @@ class OffboardTest(unittest.TestCase):
         with state.StateStore.open(self.db) as store:
             store.invite(slug)
 
+    def seed_machine(self, slug: str = SLUG) -> None:
+        """Put the provider's machine on the invited row, as provision writes it.
+
+        The delete releases what the row names; without this the row has no
+        machine columns and there is nothing to hand over (its own branch).
+        """
+        with state.StateStore.open(self.db) as store:
+            store.connection.execute(
+                "UPDATE tenant_state SET server_id = ?, hostname = ?, ipv4 = ?,"
+                " expires_at = ? WHERE slug = ?",
+                (SERVER_ID, slug, "203.0.113.120", int(NOW) + 365 * 86400, slug))
+            store.connection.commit()
+
     def seed_backup(self, slug: str = SLUG, *, repo: str | None = None) -> str:
         """One heartbeat carrying the guest's repository URL, as it sends it.
 
@@ -255,6 +268,13 @@ class OffboardTest(unittest.TestCase):
         with state.StateStore.open(self.db) as store:
             return {tenant.slug: tenant for tenant in store.tenants()}, store_events(store)
 
+    def pool_rows(self):
+        """The recycle pool's rows, as the next provision reads them."""
+        with state.StateStore.open(self.db) as store:
+            store.connection.executescript(offboard.POOL_SCHEMA)
+            return [dict(row) for row in store.connection.execute(
+                "SELECT * FROM machine_pool ORDER BY server_id")]
+
 
 def store_events(store):
     return store.events()
@@ -285,12 +305,13 @@ class PlanTest(OffboardTest):
                 "export.verify",
                 "support.check",
                 "dns.delete",
-                "provider.terminate",
-                "provider.absent",
-                # ODL-242: the inference key is revoked after the machine is
-                # gone and before the row is marked destroyed.
+                # ODL-242: the inference key is revoked before the row moves.
                 "key.revoke",
                 "state.destroy",
+                # ODL-982: the machine is released, never terminated, and the
+                # recycle pool records it before the backup's date.
+                "machine.release",
+                "pool.record",
                 "backup.retain",
             ],
         )
@@ -354,46 +375,56 @@ class PlanTest(OffboardTest):
 
 
 class ApplyTest(OffboardTest):
-    def test_apply_verifies_the_bundle_deletes_dns_terminates_and_marks_the_row(self):
+    def test_apply_verifies_the_bundle_deletes_dns_releases_and_marks_the_row(self):
         self.activate_row()
+        self.seed_machine()
         dns = FakeDNS(RECORD)
         code, out, err, transport = self.run_cli(
             ["destroy", SLUG, "--export", str(self.bundle), "--apply", "--json"],
-            routes={
-                ("GET", "servers"): [(200, servers_response()), (200, empty_servers())],
-                ("POST", "terminate"): [(200, {"success": True, "data": {"message": "Server terminated."}})],
-            },
+            routes={("GET", "servers"): [(200, servers_response())]},
             dns=dns,
         )
         self.assertEqual(code, 0, err)
         payload = json.loads(out)
-        self.assertTrue(payload["destroyed"])
-        self.assertEqual(payload["server_id"], SERVER_ID)
+        self.assertEqual(payload["released"]["server_id"], SERVER_ID)
+        self.assertFalse(payload["already_released"])
+        self.assertEqual(payload["pool"]["state"], "available")
         self.assertEqual(payload["dns"]["action"], "deleted")
         self.assertIsNone(dns.record, "the A record survived the destroy")
+        # The provider was read once, for the machine's facts; it was never
+        # asked to terminate the prepaid box.
         self.assertEqual(
             [(call["method"], call["action"]) for call in transport.calls],
-            [("GET", "servers"), ("POST", "terminate"), ("GET", "servers")],
+            [("GET", "servers")],
         )
         tenants, events = self.rows()
         tenant = tenants[SLUG]
         self.assertEqual(tenant.state, "destroyed")
+        self.assertIsNone(tenant.server_id, "the destroyed row still holds the machine id")
         detail = tenant.detail
         self.assertEqual(detail["export"]["sha256"], offboard.inspect_bundle(self.bundle).sha256)
         self.assertEqual(detail["grant"]["status"], "none")
         self.assertEqual(detail["dns"]["action"], "deleted")
         self.assertEqual(detail["machine"]["server_id"], SERVER_ID)
         self.assertEqual(detail["backup"]["days"], 30)
+        self.assertEqual(detail["backup"]["choice"], "keep30")
+        self.assertEqual(detail["backup"]["purge_after"], iso(NOW + 30 * 86400))
+        self.assertEqual(detail["released"]["server_id"], SERVER_ID)
         self.assertEqual([event.kind for event in events], ["invited", "destroyed"])
         destroyed_event = events[-1]
         self.assertEqual(destroyed_event.detail["export"]["entries"], 5)
+        # One pool row, in the state the next provision reads.
+        pooled = self.pool_rows()
+        self.assertEqual(len(pooled), 1)
+        self.assertEqual(pooled[0]["server_id"], SERVER_ID)
+        self.assertEqual(pooled[0]["ipv4"], "203.0.113.120")
+        self.assertEqual(pooled[0]["state"], "available")
+        self.assertEqual(pooled[0]["released_at"], iso(NOW))
 
-    def test_a_second_apply_converges(self):
+    def test_a_second_apply_converges_and_keeps_one_pool_row(self):
         self.activate_row()
-        first = {
-            ("GET", "servers"): [(200, servers_response()), (200, empty_servers())],
-            ("POST", "terminate"): [(200, {"success": True, "data": {"message": "Server terminated."}})],
-        }
+        self.seed_machine()
+        first = {("GET", "servers"): [(200, servers_response())]}
         code, out, err, _ = self.run_cli(
             ["destroy", SLUG, "--export", str(self.bundle), "--apply", "--json"],
             routes={key: list(value) for key, value in first.items()},
@@ -408,21 +439,21 @@ class ApplyTest(OffboardTest):
         )
         self.assertEqual(code, 0, err)
         payload = json.loads(out)
-        self.assertFalse(payload["destroyed"])
-        self.assertTrue(payload["already_gone"])
+        self.assertTrue(payload["already_released"])
+        self.assertIsNone(payload["released"])
         self.assertEqual(payload["dns"]["action"], "absent")
         self.assertEqual([call["action"] for call in transport.calls], ["servers"])
         tenants, events = self.rows()
         self.assertEqual(tenants[SLUG].state, "destroyed")
         self.assertEqual([event.kind for event in events], ["invited", "destroyed"])
+        self.assertEqual(len(self.pool_rows()), 1,
+                         "the second delete wrote a second pool row")
 
     def test_a_second_run_keeps_the_recorded_deletion_date(self):
         """The 30 days run from the destroy, not from the last look."""
         self.activate_row()
-        first = {
-            ("GET", "servers"): [(200, servers_response()), (200, empty_servers())],
-            ("POST", "terminate"): [(200, {"success": True, "data": {"message": "Server terminated."}})],
-        }
+        self.seed_machine()
+        first = {("GET", "servers"): [(200, servers_response())]}
         code, out, err, _ = self.run_cli(
             ["destroy", SLUG, "--export", str(self.bundle), "--apply", "--json"],
             routes={key: list(value) for key, value in first.items()},
@@ -439,41 +470,33 @@ class ApplyTest(OffboardTest):
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out)["backup"]["keep_until"], recorded)
 
-    def test_a_404_from_the_terminate_call_is_already_gone(self):
+    def test_the_machine_is_still_listed_at_the_provider_after_the_row_is_gone(self):
+        """The provider read-back the card asks for: no terminate was called."""
+        self.activate_row()
+        self.seed_machine()
+        code, out, err, transport = self.run_cli(
+            ["destroy", SLUG, "--export", str(self.bundle), "--apply", "--json"],
+            routes={("GET", "servers"): [(200, servers_response())]},
+            dns=FakeDNS(RECORD),
+        )
+        self.assertEqual(code, 0, err)
+        methods = [call["method"] for call in transport.calls]
+        self.assertNotIn("POST", methods, "the destroy asked the provider to change the machine")
+        self.assertEqual(self.pool_rows()[0]["server_id"], SERVER_ID)
+        self.assertEqual(self.rows()[0][SLUG].state, "destroyed")
+
+    def test_a_destroy_with_no_machine_records_nothing_in_the_pool(self):
         self.activate_row()
         code, out, err, _ = self.run_cli(
             ["destroy", SLUG, "--export", str(self.bundle), "--apply", "--json"],
-            routes={
-                ("GET", "servers"): [(200, servers_response()), (200, empty_servers())],
-                ("POST", "terminate"): [(404, {"success": False, "error": "Server not found."})],
-            },
+            routes={("GET", "servers"): [(200, empty_servers())]},
             dns=FakeDNS(RECORD),
         )
         self.assertEqual(code, 0, err)
         payload = json.loads(out)
-        self.assertFalse(payload["destroyed"])
-        self.assertTrue(payload["already_gone"])
-        tenants, _ = self.rows()
-        self.assertEqual(tenants[SLUG].state, "destroyed")
-
-    def test_a_machine_that_stays_listed_is_a_provider_error_and_the_row_stays_live(self):
-        self.activate_row()
-        code, out, err, _ = self.run_cli(
-            ["destroy", SLUG, "--export", str(self.bundle), "--apply", "--wait", "0"],
-            routes={
-                ("GET", "servers"): [
-                    (200, servers_response()),
-                    (200, servers_response()),
-                ],
-                ("POST", "terminate"): [(200, {"success": True, "data": {"message": "Server terminated."}})],
-            },
-            dns=FakeDNS(RECORD),
-        )
-        self.assertEqual(code, 4, err)
-        self.assertIn("still listed", err)
-        tenants, events = self.rows()
-        self.assertEqual(tenants[SLUG].state, "invited", "the row moved before the 404 was proved")
-        self.assertEqual([event.kind for event in events], ["invited"])
+        self.assertIsNone(payload["released"])
+        self.assertIsNone(payload["pool"])
+        self.assertEqual(self.pool_rows(), [])
 
 
 # -------------------------------------------------------------------- refusals
@@ -565,13 +588,14 @@ class AbsentTest(OffboardTest):
         )
         self.assertEqual(code, 0, err)
         payload = json.loads(out)
-        self.assertTrue(payload["already_gone"])
+        self.assertIsNone(payload["released"])
         self.assertEqual(payload["dns"]["action"], "deleted")
         self.assertIsNone(dns.record)
         self.assertEqual([call["action"] for call in transport.calls], ["servers"])
         tenants, events = self.rows()
         self.assertEqual(tenants, {})
         self.assertEqual(events, ())
+        self.assertEqual(self.pool_rows(), [])
 
     def test_a_hostname_that_is_not_a_slug_has_no_record_and_still_dies(self):
         """A machine named outside the tenant grammar has no record; no crash."""
@@ -580,9 +604,7 @@ class AbsentTest(OffboardTest):
             routes={
                 ("GET", "servers"): [
                     (200, {"success": True, "data": {"servers": [machine_row(hostname="scratch-box")], "total": 1}}),
-                    (200, empty_servers()),
                 ],
-                ("POST", "terminate"): [(200, {"success": True, "data": {"message": "Server terminated."}})],
             },
             dns=FakeDNS(RECORD),
         )
@@ -593,21 +615,22 @@ class AbsentTest(OffboardTest):
         self.assertEqual(
             payload["grant"]["source"], "https://scratch-box.odile.fyi/verify"
         )
-        self.assertTrue(payload["destroyed"])
+        self.assertEqual([call["method"] for call in transport.calls], ["GET"])
+        self.assertEqual(self.pool_rows(), [])
 
     def test_skip_export_destroys_a_machine_that_never_held_data(self):
         code, out, err, _ = self.run_cli(
             ["destroy", SLUG, "--skip-export", "--apply", "--json"],
-            routes={
-                ("GET", "servers"): [(200, servers_response()), (200, empty_servers())],
-                ("POST", "terminate"): [(200, {"success": True, "data": {"message": "Server terminated."}})],
-            },
+            routes={("GET", "servers"): [(200, servers_response())]},
             dns=FakeDNS(RECORD),
         )
         self.assertEqual(code, 0, err)
         payload = json.loads(out)
         self.assertNotIn("export", payload)
-        self.assertTrue(payload["destroyed"])
+        # No tenant row: there is nothing to release and nothing to pool, and
+        # the provider was not asked to terminate the machine either.
+        self.assertIsNone(payload["released"])
+        self.assertIsNone(payload["pool"])
 
 
 # ------------------------------------------------------------------- the export
@@ -818,25 +841,10 @@ class FakeExit:
                       subaccount_deleted_at=at)
 
 
-def purge_routes(*, machine=True):
-    """The provider's answers for a destroy that terminates one machine."""
-    routes = {
-        ("GET", "servers"): (
-            [(200, servers_response()), (200, empty_servers())]
-            if machine else [(200, empty_servers())]
-        ),
-    }
-    if machine:
-        routes[("POST", "terminate")] = [
-            (200, {"success": True, "data": {"message": "Server terminated."}})
-        ]
-    return routes
-
-
 class ChoicePlanTest(OffboardTest):
-    """The plan names the choice before the first write."""
+    """The plan names the one choice before the first write."""
 
-    def test_keep7_is_the_default_and_names_its_purge_date(self):
+    def test_keep30_is_the_only_choice_and_names_its_purge_date(self):
         self.activate_row()
         code, out, err, _transport = self.run_cli(
             ["destroy", SLUG, "--export", str(self.bundle), "--json"],
@@ -847,36 +855,24 @@ class ChoicePlanTest(OffboardTest):
         payload = json.loads(out)
         self.assertEqual([a["action"] for a in payload["actions"]],
                          ["export.verify", "support.check", "dns.delete",
-                          "provider.terminate", "provider.absent", "key.revoke",
-                          "state.destroy", "backup.retain"])
+                          "key.revoke", "state.destroy", "machine.release",
+                          "pool.record", "backup.retain"])
         backup = payload["actions"][-1]
-        self.assertEqual(backup["choice"], "keep7")
-        self.assertEqual(backup["purge_after"], iso(NOW + 7 * 86400))
-        self.assertEqual(payload["backup_choice"], "keep7")
+        self.assertEqual(backup["choice"], "keep30")
+        self.assertEqual(backup["purge_after"], iso(NOW + 30 * 86400))
+        self.assertEqual(payload["backup_choice"], "keep30")
+        self.assertEqual(payload["purge_after"], iso(NOW + 30 * 86400))
 
-    def test_purge_names_its_own_ninth_step(self):
+    def test_keep7_and_purge_are_gone_from_the_destroy_choices(self):
         self.activate_row()
-        code, out, err, _transport = self.run_cli(
-            ["destroy", SLUG, "--skip-export", "--backup-choice", "purge", "--json"],
-            routes={("GET", "servers"): [(200, servers_response())]},
-            dns=FakeDNS(RECORD),
-        )
-        self.assertEqual(code, 0, err)
-        payload = json.loads(out)
-        self.assertEqual(len(payload["actions"]), 9)
-        self.assertEqual(payload["actions"][-1]["action"], "backup.purge")
-        self.assertEqual(payload["actions"][-2]["choice"], "purge")
-        self.assertEqual(payload["backup_choice"], "purge")
-
-    def test_a_choice_outside_the_two_is_a_usage_error(self):
-        self.activate_row()
-        code, out, err, transport = self.run_cli(
-            ["destroy", SLUG, "--skip-export", "--backup-choice", "keep30", "--json"],
-            routes={},
-            factory=explode,
-        )
-        self.assertEqual(code, 2)
-        self.assertIn("--backup-choice", json.loads(out)["error"])
+        for retired in ("keep7", "purge"):
+            code, out, err, _transport = self.run_cli(
+                ["destroy", SLUG, "--skip-export", "--backup-choice", retired, "--json"],
+                routes={},
+                factory=explode,
+            )
+            self.assertEqual(code, 2, retired)
+            self.assertIn("--backup-choice", out + err, retired)
 
     def test_copy_is_backup_says_the_backup_is_the_copy(self):
         self.activate_row()
@@ -894,8 +890,7 @@ class ChoicePlanTest(OffboardTest):
         dns = FakeDNS(RECORD)
         before_rows, before_events = self.rows()
         code, out, err, _transport = self.run_cli(
-            ["destroy", SLUG, "--skip-export", "--backup-choice", "purge",
-             "--dry-run", "--json"],
+            ["destroy", SLUG, "--skip-export", "--dry-run", "--json"],
             routes={("GET", "servers"): [(200, servers_response())]},
             dns=dns,
         )
@@ -906,133 +901,75 @@ class ChoicePlanTest(OffboardTest):
         self.assertEqual(after_events, before_events)
         self.assertEqual(dns.calls, ["GET"])
         self.assertEqual(dns.record, RECORD)
+        self.assertEqual(self.pool_rows(), [])
 
 
-class ChoiceApplyTest(OffboardTest):
-    """One delete, and what the two choices leave on the row and the box."""
+class PoolApplyTest(OffboardTest):
+    """One delete: the machine is released, the pool records it, the backup stays."""
 
-    def test_keep7_writes_purge_after_and_touches_no_pair(self):
+    def destroy_with_backup(self, *extra, routes=None, now=None):
         self.activate_row()
+        self.seed_machine()
         self.seed_backup()
-        fake = FakeExit()
-        with mock.patch.object(purge, "tenant_exit", fake):
-            code, out, err, _transport = self.run_cli(
-                ["destroy", SLUG, "--skip-export", "--backup-choice", "keep7",
-                 "--apply", "--json"],
-                routes=purge_routes(),
-                dns=FakeDNS(RECORD),
-            )
+        return self.run_cli(
+            ["destroy", SLUG, "--skip-export", *extra, "--apply", "--json"],
+            routes=routes or {("GET", "servers"): [(200, servers_response())]},
+            dns=FakeDNS(RECORD),
+            now=now or NOW,
+        )
+
+    def test_keep30_writes_purge_after_and_touches_no_pair(self):
+        code, out, err, _transport = self.destroy_with_backup(
+            "--backup-choice", "keep30")
         self.assertEqual(code, 0, err)
         payload = json.loads(out)
-        self.assertEqual(payload["backup_choice"], "keep7")
-        self.assertEqual(fake.calls, [], "keep7 called the BX11 exit")
+        self.assertEqual(payload["backup_choice"], "keep30")
+        self.assertEqual(payload["purge_after"], iso(NOW + 30 * 86400))
         tenant = self.rows()[0][SLUG]
         self.assertEqual(tenant.state, "destroyed")
         backup = tenant.detail["backup"]
-        self.assertEqual(backup["choice"], "keep7")
-        self.assertEqual(backup["purge_after"], iso(NOW + 7 * 86400))
+        self.assertEqual(backup["choice"], "keep30")
+        self.assertEqual(backup["purge_after"], iso(NOW + 30 * 86400))
         self.assertNotIn("subaccount_deleted_at", backup)
         self.assertEqual(backup["keep_until"], iso(NOW + offboard.RETENTION_DAYS * 86400))
 
-    def test_purge_runs_the_same_exit_and_records_subaccount_deleted_at(self):
-        self.activate_row()
-        self.seed_backup()
+    def test_the_destroy_runs_no_backup_exit_of_its_own(self):
+        """`purge` is the timer's verb now: a destroy never enters it."""
         fake = FakeExit()
         with mock.patch.object(purge, "tenant_exit", fake):
-            code, out, err, _transport = self.run_cli(
-                ["destroy", SLUG, "--skip-export", "--backup-choice", "purge",
-                 "--apply", "--json"],
-                routes=purge_routes(),
-                dns=FakeDNS(RECORD),
-            )
+            code, out, err, _transport = self.destroy_with_backup()
         self.assertEqual(code, 0, err)
-        payload = json.loads(out)
-        self.assertEqual(payload["backup_choice"], "purge")
-        self.assertEqual(len(fake.calls), 1)
-        self.assertEqual(fake.calls[0]["slug"], SLUG)
-        self.assertEqual(fake.calls[0]["state"], "destroyed",
-                         "the exit ran before the row was destroyed")
-        tenant = self.rows()[0][SLUG]
-        backup = tenant.detail["backup"]
-        self.assertEqual(backup["subaccount_deleted_at"], "2026-11-13T03:06:40Z")
-        self.assertNotIn("purge_after", backup)
-        self.assertEqual(payload["purged"]["subaccount_deleted_at"],
-                         "2026-11-13T03:06:40Z")
+        self.assertEqual(fake.calls, [], "the destroy ran the BX11 exit")
 
-    def test_a_purge_failure_after_the_machine_is_gone_records_purge_failed(self):
-        """The destroy stands; the row says what failed, and the timer retries."""
-        self.activate_row()
-        self.seed_backup()
-        fake = FakeExit(reason="the read-write key cannot open the repository")
-        with mock.patch.object(purge, "tenant_exit", fake):
-            code, out, err, _transport = self.run_cli(
-                ["destroy", SLUG, "--skip-export", "--backup-choice", "purge",
-                 "--apply", "--json"],
-                routes=purge_routes(),
-                dns=FakeDNS(RECORD),
-            )
+    def test_the_pool_row_comes_from_the_release_and_is_idempotent(self):
+        code, out, err, _transport = self.destroy_with_backup()
         self.assertEqual(code, 0, err)
-        payload = json.loads(out)
-        self.assertEqual(payload["purge_failed"],
-                         "the read-write key cannot open the repository")
-        tenant = self.rows()[0][SLUG]
-        self.assertEqual(tenant.state, "destroyed")
-        backup = tenant.detail["backup"]
-        self.assertEqual(backup["purge_failed"]["reason"],
-                         "the read-write key cannot open the repository")
-        self.assertNotIn("subaccount_deleted_at", backup)
+        pooled = self.pool_rows()
+        self.assertEqual(len(pooled), 1)
+        self.assertEqual(pooled[0]["server_id"], SERVER_ID)
+        self.assertEqual(pooled[0]["hostname"], SLUG)
+        self.assertEqual(pooled[0]["state"], "available")
+        self.assertEqual(json.loads(pooled[0]["detail"])["reason"], "offboard")
 
-    def test_a_failed_terminate_leaves_the_row_and_names_the_step(self):
-        self.activate_row()
-        code, out, err, _transport = self.run_cli(
-            ["destroy", SLUG, "--skip-export", "--backup-choice", "purge",
-             "--apply", "--json"],
-            routes={
-                ("GET", "servers"): [(200, servers_response())],
-                ("POST", "terminate"): [
-                    (409, {"success": False, "error": "the account is suspended"})
-                ],
-            },
-            dns=FakeDNS(RECORD),
-        )
-        self.assertEqual(code, 4)
-        error = json.loads(out)["error"]
-        self.assertIn("provider.terminate", error)
-        self.assertIn("the account is suspended", error)
-        tenant = self.rows()[0][SLUG]
-        self.assertEqual(tenant.state, "invited", "the row moved on a failed destroy")
-        self.assertEqual(tenant.detail, {})
-
-    def test_a_second_destroy_hands_the_record_to_the_exit_and_changes_nothing(self):
-        self.activate_row()
-        self.seed_backup()
-        with mock.patch.object(purge, "tenant_exit", FakeExit()):
-            code, out, err, _transport = self.run_cli(
-                ["destroy", SLUG, "--skip-export", "--backup-choice", "purge",
-                 "--apply", "--json"],
-                routes=purge_routes(),
-                dns=FakeDNS(RECORD),
-            )
+    def test_a_second_destroy_changes_nothing_and_keeps_one_pool_row(self):
+        code, out, err, _transport = self.destroy_with_backup()
         self.assertEqual(code, 0, err)
         first = self.rows()[0][SLUG]
-        second_exit = FakeExit()
-        with mock.patch.object(purge, "tenant_exit", second_exit):
-            code, out, err, transport = self.run_cli(
-                ["destroy", SLUG, "--skip-export", "--backup-choice", "purge",
-                 "--apply", "--json"],
-                routes={("GET", "servers"): [(200, empty_servers())]},
-                dns=FakeDNS(),
-            )
+        pooled = self.pool_rows()
+        code, out, err, transport = self.run_cli(
+            ["destroy", SLUG, "--skip-export", "--apply", "--json"],
+            routes={("GET", "servers"): [(200, empty_servers())]},
+            dns=FakeDNS(),
+        )
         self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertTrue(payload["already_released"])
         self.assertEqual([call["action"] for call in transport.calls], ["servers"])
-        self.assertEqual(len(second_exit.calls), 1)
-        self.assertEqual(second_exit.calls[0]["backup"]["subaccount_deleted_at"],
-                         "2026-11-13T03:06:40Z",
-                         "the second run did not see the recorded deletion")
         second = self.rows()[0][SLUG]
         self.assertEqual(second.updated_at, first.updated_at,
-                         "the second destroy moved the destroyed row")
+                         "the second delete moved the destroyed row")
         self.assertEqual(second.detail, first.detail)
+        self.assertEqual(self.pool_rows(), pooled)
 
 
 # --------------------------------------------------- the due purge (ODL-964)

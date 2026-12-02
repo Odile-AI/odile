@@ -606,16 +606,16 @@ class PrivacyTests(unittest.TestCase):
         self.assertIn(self.PAGE.resolve(), scanned, "the claims lint does not scan the privacy page")
 
     def test_the_backup_retention_row_is_verbatim_on_both_pages(self):
-        # t_6d23b7ce: A6 exit criterion 3 gives the delete path two choices
-        # (ODL-964, merged 7dee0ac); the 30-day cancellation wording is
-        # retired. The privacy page's retention list is the row's home; the
-        # FAQ's place answer carries it beside the Montreal sentence, so a
-        # reader asking "where is the machine?" is told what happens to the
-        # copy when the account is deleted.
+        # ODL-982: Savio's 2026-12-01 answer to ODL-976 (06:52Z, comment on
+        # t_e0eb0a1f) restores the 30-day row and retires v3.11f's two
+        # choices (t_6d23b7ce / ODL-964): on either delete the encrypted
+        # backup is kept 30 days, then deleted. The privacy page's retention
+        # list is the row's home; the FAQ's place answer carries it beside
+        # the Montreal sentence, so a reader asking "where is the machine?"
+        # is told what happens to the copy when the account is deleted.
         row = (
-            "When your account is deleted, you choose: the encrypted backup "
-            "is deleted with the account, or kept seven more days and then "
-            "deleted. Odile can delete it, not read it."
+            "When your account is deleted, the encrypted backup is kept 30 "
+            "days, then deleted. Odile can delete it, not read it."
         )
         privacy = self.PAGE.read_text(encoding="utf-8")
         faq = FAQ.read_text(encoding="utf-8")

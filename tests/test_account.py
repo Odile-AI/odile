@@ -34,6 +34,7 @@ import http.client
 import json
 import os
 import re
+import shlex
 import socket
 import sqlite3
 import subprocess
@@ -53,6 +54,7 @@ import app  # noqa: E402
 from odilectl import claim  # noqa: E402
 
 SIGN_IN = "a long enough password"
+WRONG_SIGN_IN = "a different long password"
 TRIAL_START = "2026-11-20T09:00:00Z"
 TRIAL_END = "2026-12-04T09:00:00Z"
 BRAND_TRIAL = "4 December 2026"
@@ -65,6 +67,34 @@ FAILED_LEDE = "The build failed. Try again."
 #: measurement, distinct from the release pin on purpose (the two differ).
 MACHINE_MEASUREMENT = "c0" * 48
 MEASUREMENT_RE = re.compile(r"\b[0-9a-f]{96}\b")
+
+
+# ODL-982: the account page's delete runs the same `odilectl destroy` the
+# console runs. This fixture records the argv and answers the destroy's JSON,
+# so the HTTP-level behaviour is measured without a provider or a root
+# credential; the offboard itself is tests/test_offboard.py's.
+FAKE_DESTROY = '''#!/usr/bin/python3
+"""The account page's destroy, recorded: arguments to a log, one JSON answer."""
+import json
+import os
+import sys
+
+with open(os.environ["ODILE_DESTROY_LOG"], "a", encoding="utf-8") as handle:
+    handle.write(json.dumps({"argv": sys.argv[1:]}) + "\\n")
+mode = ""
+mode_file = os.environ.get("ODILE_DESTROY_MODE") or ""
+if mode_file:
+    with open(mode_file, encoding="utf-8") as handle:
+        mode = handle.read().strip()
+if mode == "fail":
+    print(json.dumps({"ok": False, "command": "destroy", "dry_run": False,
+                      "error": "destroy: dns.delete failed for odl-test: "
+                               "the account is suspended (HTTP 409)"}))
+    sys.exit(4)
+print(json.dumps({"ok": True, "command": "destroy", "dry_run": False,
+                  "slug": sys.argv[1] if len(sys.argv) > 1 else "",
+                  "backup_choice": "keep30", "backup": {}}))
+'''
 
 
 def free_port() -> int:
@@ -121,6 +151,12 @@ class AccountBase(unittest.TestCase):
         cls.dir = Path(cls.tmp.name)
         cls.db = cls.dir / "waitlist.db"
         cls.outbox = cls.dir / "outbox"
+        cls.destroy_log = cls.dir / "destroy-calls.jsonl"
+        cls.destroy_mode_file = cls.dir / "destroy-mode"
+        cls.destroy_mode_file.write_text("ok", encoding="utf-8")
+        cls.destroy_cmd = cls.dir / "fake-destroy.py"
+        cls.destroy_cmd.write_text(FAKE_DESTROY, encoding="utf-8")
+        cls.destroy_cmd.chmod(0o755)
         cls.port = free_port()
         env = dict(
             os.environ,
@@ -134,6 +170,10 @@ class AccountBase(unittest.TestCase):
             ODILE_ROADMAP=str(cls.dir / "roadmap.html"),
             ODILE_ACCOUNT_HOST="https://test.odile.fyi",
             ODILE_TENANT_DOMAIN="test.odile.fyi",
+            ODILE_DESTROY_CMD=" ".join(
+                shlex.quote(part) for part in (sys.executable, str(cls.destroy_cmd))),
+            ODILE_DESTROY_LOG=str(cls.destroy_log),
+            ODILE_DESTROY_MODE=str(cls.destroy_mode_file),
         )
         cls.proc = subprocess.Popen(
             [sys.executable, str(ROOT / "app.py")], env=env,
@@ -240,6 +280,29 @@ class AccountBase(unittest.TestCase):
     def retry(self, cookie: str, *, origin: str | None = None):
         return request(self.port, "POST", "/account/retry", body="",
                        cookie=cookie, origin=origin)
+
+    def delete_account(self, cookie: str | None, *, email: str,
+                       password: str = SIGN_IN, origin: str | None = None):
+        return request(
+            self.port, "POST", "/account/delete",
+            form(delete_email=email, delete_password=password),
+            cookie=cookie, origin=origin)
+
+    def destroy_calls(self) -> list[dict]:
+        """The argv the account page built for each destroy, oldest first."""
+        if not self.destroy_log.exists():
+            return []
+        return [json.loads(line) for line in
+                self.destroy_log.read_text(encoding="utf-8").splitlines()
+                if line.strip()]
+
+    def log_rows(self) -> list[sqlite3.Row]:
+        connection = self.connect()
+        try:
+            return connection.execute(
+                "SELECT * FROM admin_log ORDER BY id").fetchall()
+        finally:
+            connection.close()
 
     def queued_ready(self, slug: str) -> Path:
         return self.outbox / "ready" / ("%s.eml" % slug)
@@ -852,6 +915,183 @@ class ResendTests(AccountBase):
                                          body="")
         self.assertEqual(status, 303)
         self.assertEqual(headers.get("Location"), "/login")
+
+
+class DeleteTests(AccountBase):
+    """ODL-982: the account holder's own delete, in the page's own paper.
+
+    Savio's 2026-12-01 answer: a redeemed account runs until the holder
+    deletes it. The route is the console's one offboard path behind the
+    password and the address typed exactly; the session ends with the row, and
+    a second press is harmless.
+    """
+
+    def ready_account(self) -> tuple[str, str, str]:
+        address = self.email()
+        self.seed_account(address, "ready")
+        return address, self.slug_for(address), self.sign_in(address)
+
+    def test_the_page_carries_the_control_and_the_retention_row(self):
+        address, _slug, cookie = self.ready_account()
+        _headers, page = self.page(cookie)
+        self.assertIn('action="/account/delete"', page)
+        self.assertIn('id="delete_email" name="delete_email"', page)
+        self.assertIn('id="delete_password" name="delete_password"', page)
+        self.assertIn(
+            "When your account is deleted, the encrypted backup is kept 30 "
+            "days, then deleted. Odile can delete it, not read it.", page)
+        self.assertIn("goes back to the recycle pool instead of being destroyed",
+                      page)
+        # Savio's answer, in the page's own words: the trial's date is on the
+        # row, and the machine outlives it until the holder deletes it.
+        self.assertIn("Your machine keeps running until you delete your account.",
+                      page)
+        self.assertEqual(page.count('action="/account/delete"'), 1)
+        self.assertNotIn("<script", page.lower())
+        self.assertNotIn("http://", page)
+
+    def test_the_delete_removes_the_row_logs_one_line_and_clears_the_session(self):
+        address, slug, cookie = self.ready_account()
+        before = len(self.log_rows())
+        before_calls = len(self.destroy_calls())
+        status, headers, body = self.delete_account(cookie, email=address)
+        self.assertEqual(status, 200, body[:400])
+        page = body.decode("utf-8")
+        self.assertIn("Your account is deleted.", page)
+        self.assertIn(
+            "When your account is deleted, the encrypted backup is kept 30 "
+            "days, then deleted. Odile can delete it, not read it.", page)
+        # The session ends with the row.
+        self.assertIn(app.SESSION_COOKIE + "=;", headers.get("Set-Cookie", ""))
+        self.assertIn("Max-Age=0", headers.get("Set-Cookie", ""))
+        connection = self.connect()
+        try:
+            self.assertIsNone(connection.execute(
+                "SELECT * FROM accounts WHERE email = ?", (address,)).fetchone())
+        finally:
+            connection.close()
+        calls = self.destroy_calls()
+        self.assertEqual(len(calls), before_calls + 1)
+        argv = calls[-1]["argv"]
+        self.assertEqual(argv[0], slug)
+        for flag in ("--skip-export", "--copy-is-backup", "--apply", "--json"):
+            self.assertIn(flag, argv)
+        self.assertEqual(argv[argv.index("--backup-choice") + 1], "keep30")
+        lines = self.log_rows()
+        self.assertEqual(len(lines), before + 1)
+        line = lines[-1]
+        self.assertEqual(line["action"], "delete")
+        self.assertEqual(line["actor"], address)
+        self.assertEqual(line["previous_email"], address)
+        self.assertIsNone(line["account_id"])
+        detail = json.loads(line["detail"])
+        self.assertEqual(detail["email"], address)
+        self.assertEqual(detail["backup_choice"], "keep30")
+        self.assertEqual(detail["slug"], slug)
+        self.assertEqual(detail["surface"], "account page")
+
+    def test_a_wrong_password_changes_nothing(self):
+        address, _slug, cookie = self.ready_account()
+        before = len(self.destroy_calls())
+        status, _headers, body = self.delete_account(
+            cookie, email=address, password=WRONG_SIGN_IN)
+        self.assertEqual(status, 422, body[:400])
+        page = body.decode("utf-8")
+        self.assertIn("That password does not match.", page)
+        self.assertIn('aria-describedby="delete_password-err"', page)
+        connection = self.connect()
+        try:
+            self.assertIsNotNone(connection.execute(
+                "SELECT 1 FROM accounts WHERE email = ?", (address,)).fetchone())
+        finally:
+            connection.close()
+        self.assertEqual(len(self.destroy_calls()), before)
+
+    def test_a_mistyped_address_changes_nothing(self):
+        address, _slug, cookie = self.ready_account()
+        before = len(self.destroy_calls())
+        status, _headers, body = self.delete_account(
+            cookie, email=address.upper())
+        self.assertEqual(status, 422, body[:400])
+        page = body.decode("utf-8")
+        self.assertIn("Type the account&#x27;s address exactly.", page)
+        self.assertIn('aria-describedby="delete_email-err"', page)
+        connection = self.connect()
+        try:
+            self.assertIsNotNone(connection.execute(
+                "SELECT 1 FROM accounts WHERE email = ?", (address,)).fetchone())
+        finally:
+            connection.close()
+        self.assertEqual(len(self.destroy_calls()), before)
+
+    def test_a_cross_site_post_is_refused(self):
+        address, _slug, cookie = self.ready_account()
+        beforehand = len(self.destroy_calls())
+        status, _headers, body = self.delete_account(
+            cookie, email=address, origin="https://evil.example")
+        self.assertEqual(status, 403)
+        self.assertIn("That form came from another site.", body.decode("utf-8"))
+        connection = self.connect()
+        try:
+            self.assertIsNotNone(connection.execute(
+                "SELECT 1 FROM accounts WHERE email = ?", (address,)).fetchone())
+        finally:
+            connection.close()
+        self.assertEqual(len(self.destroy_calls()), beforehand)
+
+    def test_a_signed_out_post_goes_to_login_and_writes_nothing(self):
+        address = self.email()
+        self.seed_account(address, "ready")
+        beforehand = len(self.destroy_calls())
+        status, headers, _body = self.delete_account(None, email=address)
+        self.assertEqual(status, 303)
+        self.assertEqual(headers.get("Location"), "/login")
+        self.assertEqual(len(self.destroy_calls()), beforehand)
+
+    def test_a_second_delete_is_harmless(self):
+        address, _slug, cookie = self.ready_account()
+        status, headers, _body = self.delete_account(cookie, email=address)
+        self.assertEqual(status, 200)
+        cleared = headers["Set-Cookie"].split(";")[0]
+        before = len(self.log_rows())
+        calls = len(self.destroy_calls())
+        # The browser still sends the old cookie: the row is gone, so the
+        # route has no session and redirects; nothing is called or written.
+        status, headers, _body = self.delete_account(cleared, email=address)
+        self.assertEqual(status, 303)
+        self.assertEqual(headers.get("Location"), "/login")
+        self.assertEqual(len(self.log_rows()), before)
+        self.assertEqual(len(self.destroy_calls()), calls)
+
+    def test_the_answer_is_the_account_pages_own_paper(self):
+        """Brand round 1, Musts 1-2: not the sign-in seam.
+
+        The deleted answer is served from `web/account.html` so it carries the
+        sheet's `::selection` pair, the embedded Cormorant face, the sheet's
+        focus ring and the three icon links. The way back is a `way` note so
+        it stays a 44 px target, and none of the sign-in furniture survives.
+        """
+        address, _slug, cookie = self.ready_account()
+        status, _headers, body = self.delete_account(cookie, email=address)
+        self.assertEqual(status, 200, body[:400])
+        page = body.decode("utf-8")
+        self.assertIn("::selection{background:#1c1813;color:#eadfc4}", page)
+        self.assertIn('@font-face{font-family:"Cormorant Garamond"', page)
+        self.assertIn('<link rel="icon" href="/favicon.ico"', page)
+        self.assertIn('<link rel="icon" type="image/png"', page)
+        self.assertIn('<link rel="apple-touch-icon"', page)
+        self.assertIn("Lucas Cranach the Elder", page)
+        self.assertIn('p.way a{display:inline-flex;align-items:center;min-height:44px}', page)
+        self.assertIn('<p class="note way"><a href="/register">Register again</a></p>', page)
+        self.assertIn("a:focus-visible{outline:2px solid var(--ink);outline-offset:3px}", page)
+        # The signed-in page's trial line, the three forms and the delete
+        # section are gone; no unsubstituted slot and no `{{` reach the page.
+        self.assertNotIn("Your trial ends on", page)
+        self.assertNotIn("<form", page)
+        self.assertNotIn("Delete your account", page)
+        self.assertNotIn("{{", page)
+        self.assertNotIn("<script", page.lower())
+        self.assertNotIn("http://", page)
 
 
 class BrandSheetTests(AccountBase):
