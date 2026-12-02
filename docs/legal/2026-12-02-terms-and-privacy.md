@@ -534,6 +534,16 @@ An independent audit of the applied pages found four internal contradictions and
 
 Still open and unchanged on the page: the legal entity and registered address (§5.7 question 1; human card `t_36aa3431`), the EU/UK representatives (§5.7 question 4; the page says “until we appoint a representative”), the DPA chain and the 7-year retention.
 
+### 7.2 Verifier round 1 (2 December 2026, 13:20 UTC)
+
+The verifier's first review found three musts and two nits. The branch answers them at `3eccf66`:
+
+- **Held wording.** The privacy page no longer says the disk key is sealed to the measured boot; it says “The disk is encrypted with LUKS2.” The terms page no longer says a changed image breaks the seal and rebuilds the machine; it says “A different image runs as a different machine; check the measurement before you sign in.” “Not a standing key to the disk” is cut.
+- **Cancellation.** The terms no longer choose a monthly auto-renewal, a no-cancellation-fee promise or a pro-rata refund. They state the decided facts: the price, billing period, renewal terms and cancellation route are stated before payment; the user can cancel at any time; a period already started is not refunded except where the law requires.
+- **Brand.** The privacy subheads are an `h3` at 18px/600/1.4; `BRAND.md` gains the document-page h3 row and a 2026-12-02 change-log row; the Designer's review is `docs/brand/REVIEW-t_0ed157f0.md` with `Brand: pass`. The terms page keeps the `<p><strong>` pattern at 18px, so the pair agrees on size.
+- **Nits.** The duplicate “No one at Odile can log in…” sentence is removed from “Your machine is yours”; the seven bare terms sections now carry `aria-labelledby`, and the page-shape test names the seven regions.
+- **Gate.** `tests.test_legal tests.test_claims tests.test_web_pages` pass at the fixed head; `make check` is run on `3eccf66` before the handoff. The earlier full run at `d801430` was green (3,278 tests, 21 skipped), but the held-wording and h3 cuts came after it.
+
 ## 8. Open questions for Savio
 
 The short list; the full two-option table is §5.7.
