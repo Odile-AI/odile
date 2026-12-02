@@ -17,7 +17,7 @@ the panel drivable with a cookie jar — no headless browser, no brittle clickin
         --url … --sha256 … [--apply --confirm]
     ./tools/servury_panel.py --power --server <server:ukitest> --action restart
     ./tools/servury_panel.py --console --server <server:ukitest> --action on|off|read
-    ./tools/servury_panel.py --order --ssh-key-file key.pub --apply   # Nano 138, 365 days
+    ./tools/servury_panel.py --order --ssh-key-file key.pub --apply   # Nano 138, 31 days
     ./tools/servury_panel.py --reinstall --server <server:ukitest> --os debian13 \\
         --want-snp --want-fde --want-measured --ssh-key-file key.pub [--apply --confirm]
     ./tools/servury_panel.py --recycle --server <server:ukitest> \\
@@ -171,6 +171,14 @@ AUDIT = Path("/root/.odile/servury-panel.log")
 # (docs/ops/evidence/2026-11-19-servury-purchase-route/EVIDENCE.md).
 ORDER_ROUTE = "https://servury.com/api/reseller.php?action=create"
 ORDER_KEY_FILE = Path("/root/.odile/servury_reseller_key_lkbxu6i9")
+# The create default is **31 days** — the monthly policy (Savio, 2026-12-02;
+# docs/ops/SERVURY-TERM-POLICY.md): a user instance is bought one month at a
+# time and renewed monthly, $4.74 on a Nano at the partner price, under the $10
+# renewal cap. 31 is the Nano's minimum term; 90 / 180 / 365 stay on the
+# vendor's price ladder for an order that names its measured reason. `--days`
+# takes its default from here and the help prints this constant, so a copy of
+# the value cannot drift from the flag.
+ORDER_DAYS = "31"
 FORM_ACTION = re.compile(r"<form[^>]*action=\"([^\"]*)\"[^>]*>", re.I)
 FIELD = re.compile(r"<(input|select|textarea|button)\b[^>]*>", re.I)
 NAME = re.compile(r"name=[\"']([^\"']+)[\"']", re.I)
@@ -1308,12 +1316,12 @@ def _recycle_missing(args, cmdline: str) -> str | None:
 def build_parser() -> argparse.ArgumentParser:
     """The CLI surface, split out so the defaults are testable without a network.
 
-    The two order defaults are the provisioning default (Savio, 2026-11-24):
-    plan **138** is Blackbox Nano in Canada (1 vCPU / 2 GB / 25 GB) and **365**
-    days is the longest term and the biggest discount — $47.44 a year at the
-    partner price against $56.88 for twelve 31-day orders. A Core (108/127) is
-    never the default: Servury cannot downgrade a machine, so a tester placed on
-    a Core cannot move to a Nano without a rebuild.
+    The two order defaults are the create default (Savio, 2026-12-02;
+    docs/ops/SERVURY-TERM-POLICY.md): plan **138** is Blackbox Nano in Canada
+    (1 vCPU / 2 GB / 25 GB) and **31** days is the monthly term — $4.74 at the
+    partner price against $47.44 for a year, under the $10 renewal cap. A Core
+    (108/127) is never the default: Servury cannot downgrade a machine, so a
+    tester placed on a Core cannot move to a Nano without a rebuild.
     """
     parser = argparse.ArgumentParser(description="Drive Servury's panel (boot image, disk, power, console) without a browser.")
     parser.add_argument("--login", action="store_true", help="log in once and save the session cookies")
@@ -1357,8 +1365,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--os", dest="os_name", default=None,
                         help="the stock template id (required for --reinstall/--recycle; "
                              "default debian12 for --order)")
-    parser.add_argument("--days", default="365",
-                        help="the term in days; Nano's minimum is 31, the 365-day term carries the 15%% discount")
+    parser.add_argument("--days", default=ORDER_DAYS,
+                        help=f"the term in days; the default is {ORDER_DAYS} (the monthly policy, "
+                             "docs/ops/SERVURY-TERM-POLICY.md), Nano's minimum is 31, and a longer "
+                             "term on the vendor's ladder (90/180/365) carries its discount")
     parser.add_argument("--hostname", default="odl-dev")
     parser.add_argument("--key-file", default=str(ORDER_KEY_FILE),
                         help="the account's API key: what --order charges and what the "

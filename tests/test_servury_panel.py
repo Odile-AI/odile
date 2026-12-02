@@ -799,12 +799,13 @@ class PowerTests(AuditIsolatedTests):
 
 
 class OrderDefaultsTests(AuditIsolatedTests):
-    """The shipped order default is a Nano at the annual term, never a Core.
+    """The shipped order default is a Nano at the monthly term, never a Core.
 
-    Savio's 2026-11-24 direction makes the new machine a Blackbox Nano (plan
-    138, the Canada 1 vCPU / 2 GB / 25 GB tier) at 365 days. The tier matters
-    because Servury cannot downgrade a machine: a tester placed on a Core cannot
-    move to a Nano without a rebuild.
+    Savio's 2026-12-02 direction (docs/ops/SERVURY-TERM-POLICY.md) makes the
+    new machine a Blackbox Nano (plan 138, the Canada 1 vCPU / 2 GB / 25 GB
+    tier) for 31 days, renewed monthly. The tier matters because Servury cannot
+    downgrade a machine: a tester placed on a Core cannot move to a Nano without
+    a rebuild. The vendor's 90/180/365 ladder stays orderable with `--days`.
     """
 
     def setUp(self) -> None:
@@ -817,17 +818,29 @@ class OrderDefaultsTests(AuditIsolatedTests):
         self.pub = Path(self.audit_dir.name) / "id_ed25519.pub"
         self.pub.write_text("ssh-ed25519 AAAA test@host\n", encoding="utf-8")
 
-    def test_an_order_with_no_flags_is_a_nano_for_a_year(self) -> None:
+    def test_an_order_with_no_flags_is_a_nano_for_a_month(self) -> None:
         args = panel.build_parser().parse_args(["--order"])
         self.assertEqual(args.plan, "138")
-        self.assertEqual(args.days, "365")
+        self.assertEqual(args.days, "31")
+        self.assertEqual(panel.ORDER_DAYS, "31")
 
     def test_an_explicit_plan_and_term_still_win(self) -> None:
+        """A longer term on the vendor's ladder is still orderable explicitly."""
         args = panel.build_parser().parse_args(
-            ["--order", "--plan", "113", "--days", "31"])
-        self.assertEqual((args.plan, args.days), ("113", "31"))
+            ["--order", "--plan", "113", "--days", "365"])
+        self.assertEqual((args.plan, args.days), ("113", "365"))
 
-    def test_the_dry_run_of_the_defaults_names_the_nano_and_the_year(self) -> None:
+    def test_the_help_is_built_from_the_constant_not_a_second_literal(self) -> None:
+        """Move `ORDER_DAYS` and the help moves with it; a copy would not."""
+        with mock.patch.object(panel, "ORDER_DAYS", "41"):
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                with self.assertRaises(SystemExit):
+                    panel.build_parser().parse_args(["--help"])
+        self.assertIn("default is 41", printed.getvalue())
+        self.assertNotIn("default is 31", printed.getvalue())
+
+    def test_the_dry_run_of_the_defaults_names_the_nano_and_the_month(self) -> None:
         args = panel.build_parser().parse_args([
             "--order", "--hostname", "odl600",
             "--ssh-key-file", str(self.pub), "--key-file", str(self.key),
@@ -839,7 +852,7 @@ class OrderDefaultsTests(AuditIsolatedTests):
                 args.hostname, args.apply, args.ssh_key_file, args.key_file, args.preorder,
             )
         self.assertEqual(code, 0)
-        self.assertIn("would order plan 138 for 365 days", printed.getvalue())
+        self.assertIn("would order plan 138 for 31 days", printed.getvalue())
         self.assertIn("ORDER route=api plan=138", self.audit_lines()[0])
 
 
