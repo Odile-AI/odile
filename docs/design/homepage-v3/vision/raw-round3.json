@@ -1,0 +1,43 @@
+[
+ {
+  "test": "pair-v3recut-vs-held",
+  "image_1": "held",
+  "image_2": "recut",
+  "model": "anthropic/claude-sonnet-5-5",
+  "http": 200,
+  "usage": {
+   "prompt_tokens": 2240,
+   "completion_tokens": 186,
+   "total_tokens": 2426
+  },
+  "text": "{\"winner\": 1, \"rating_1\": 7, \"rating_2\": 6, \"reason\": \"Version 1 has stronger presence: the full-bleed painting gives a memorable, premium first impression, and the large serif headline and clear CTA hierarchy hold up against it, though the text sits on a fade over busy art. Version 2 is tidier and more legible, and it hints at the next section, but the framed image feels like a generic placeholder. Neither shows the product; both rely on a decorative painting and copy.\", \"product_visible_1\": false, \"product_visible_2\": false}"
+ },
+ {
+  "test": "pair-held-vs-v3recut",
+  "image_1": "recut",
+  "image_2": "held",
+  "model": "anthropic/claude-sonnet-5-5",
+  "http": 200,
+  "usage": {
+   "prompt_tokens": 2240,
+   "completion_tokens": 179,
+   "total_tokens": 2419
+  },
+  "text": "{\"winner\": 2, \"rating_1\": 6, \"rating_2\": 7, \"reason\": \"Version 2 has more presence: the full-bleed painting fades into the text, the headline is clear, and the page feels immersive and premium. Version 1 is tidy, with a clear hierarchy and a good subhead, but the framed painting feels like a museum plate. Neither shows the product, only a painting. Version 2's body copy sits over a busy gradient, which hurts legibility a little.\", \"product_visible_1\": false, \"product_visible_2\": false}"
+ },
+ {
+  "test": "opus-defects",
+  "images": [
+   "1440",
+   "390"
+  ],
+  "model": "anthropic/claude-opus-5-5",
+  "http": 200,
+  "usage": {
+   "prompt_tokens": 1644,
+   "completion_tokens": 971,
+   "total_tokens": 2615
+  },
+  "text": "```json\n{\n  \"rating\": 4,\n  \"product_visible_above_fold\": false,\n  \"weaknesses\": [\n    \"Desktop and phone hero: the framed floral still-life takes half the desktop fold and the bottom of the phone fold. It shows no agent, no interface and no machine, so the product itself never appears.\",\n    \"Desktop and phone headline 'Full agent with full privacy.': it never says what the agent does or what tasks it handles. 'Agent' remains an undefined abstraction across all three text tiers.\",\n    \"Desktop body paragraph: the small grey serif at about 13px is weaker than the phone version of the same copy. The key trust claim reads as fine print beside the oversized painting.\",\n    \"Desktop and phone body copy: 'No standing key, no root password, no disk passphrase' is unexplained operator jargon. It leads with mechanics before the benefit, and the 'confidential computer' concept sits below the fold.\",\n    \"Phone header: two-row navigation uses about 115px of the fold. It also places REGISTER in the header directly above the identical full-width REGISTER button, so the CTA appears twice.\",\n    \"Desktop and phone 'LIVE DEMO' link: tiny tracked caps with a detached underline give the secondary action, which is the only route to seeing the product, almost no visual weight.\"\n  ],\n  \"verdict\": \"Elegant gallery styling hides the product. Neither frame shows the agent working, and both lean on a decorative painting and jargon instead of demonstrating value.\"\n}\n```"
+ }
+]

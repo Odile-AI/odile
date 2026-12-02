@@ -1,0 +1,6 @@
+# The frames shoot.py writes are a working record, not tree content: the leak
+# scanner reads PNG bytes as text, and the card's rendered record is
+# docs/brand/shots/homepage-v3/ (HQ-only). `probe.json` — the numbers — is
+# committed one level up, and a clone gets identical frames back by running
+# shoot.py, because both comps are self-contained.
+shots/
