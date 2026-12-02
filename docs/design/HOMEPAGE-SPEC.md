@@ -336,10 +336,15 @@ band starts at 3284): no 844 px screen shows two filled controls.
 - **Reflow:** no horizontal overflow at 320, 360, 390, 560, 820, 980, 981,
   1024, 1280 or 1440, in either door state (`scrollWidth − clientWidth = 0` at
   all twenty renders).
-- **Text at 200 %:** the hero stacks at a 980 px media query, not at a px
-  device width, so a 2× root reflows the split into one column at the same
-  breakpoint the phone uses; the measures are `ch`-based and the plate is
-  width-bound, so nothing overflows.
+- **Text at 200 %:** a 32 px root at 1440, 390 and 320 reflows with no
+  horizontal overflow (`scrollWidth − clientWidth = 0` at all three); the h1
+  goes to three lines, the hero grows to 812 / 895 / 877 px, and nothing clips.
+  A px-based media query does not re-fire for text-only zoom, so the split
+  survives a 2× root at 1440 by reflowing the type, not by stacking. Browser
+  zoom to 200 % on a 390 phone puts the *viewport* at 195 CSS px, below the
+  sheet's 320 px reflow floor: there the masthead's 62 px wordmark and its
+  153 px door pair need 255 px, so a 195 px viewport scrolls 33 px. At 320 it
+  does not.
 
 ## 9. Measured on the comps (`device_scale_factor` 1)
 
