@@ -1047,13 +1047,14 @@ class FixtureFlowTest(TempConfigMixin):
         self.assertEqual(transport.calls[2]["id"], SERVER_ID)
 
     def test_provision_orders_the_nano_default_from_the_config(self):
-        """The fixture's 138 / 365 / 1 reaches the vendor as the order.
+        """A 138 / 365 / 1 config reaches the vendor as the order.
 
-        Measured through the create body, not the source text: a config carrying
-        that fixture must order plan 138 for 365 days with no --plan or --days
-        flag. The fixture keeps 365 to prove the config value is what orders —
-        the shipped default and the fallback are both 31 days (ODL-984). A Core
-        order (108/113) would fail here.
+        The shipped config's default term is 31 days (Savio, 2026-12-02,
+        `docs/ops/SERVURY-TERM-POLICY.md`); this fixture carries 365 on purpose,
+        so the create body measures that the term comes from the config and not
+        the source text: a config carrying the Nano defaults must order plan 138
+        for 365 days with no --plan or --days flag. A Core order (108/113) would
+        fail here.
         """
         transport = self._flow_transport(measured_release="2026.09.9")
         config_path = self.make_config(
