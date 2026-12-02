@@ -70,9 +70,11 @@ tenant's provision cannot record a machine an old row still names. `release`
 clears the machine columns of both tables in one transaction, leaves the row
 `destroyed` and its slug intact, and records the machine it let go in
 `detail.released` — which is how `reconcile` still reports a destroyed row
-whose machine lives on. This module still never edits the web schema;
-`release` is the one place it writes a web `tenants` row, and only to NULL
-that row's machine columns.
+whose machine lives on. This module still never edits the web schema. Three
+paths write rows in the web app's `tenants` table: `release` is the one place
+that NULLs the row's machine columns (`server_id`, `ipv4`), while
+`record_release` (the order's pin on a re-run) and `record_boot_release` (the
+machine's own boot record) each set its `release` column (ODL-947).
 """
 
 from __future__ import annotations
