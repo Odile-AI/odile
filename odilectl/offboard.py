@@ -2,9 +2,10 @@
 
 `odilectl destroy <slug>` is the offboard path. One run, in order, and each
 step is a line in the plan before the first one happens. The machine is **not
-terminated**: it is a prepaid 365-day box, so the delete releases it (the
-handover step `odilectl release` runs) and records it in `machine_pool` for
-the next provision to adopt. `--backup-choice keep30` keeps the encrypted
+terminated**: it is a prepaid box (31 days by default since 2026-12-02, per the
+term policy under `docs/ops/`), so the delete releases it (the handover step
+`odilectl release` runs) and records it in `machine_pool` for the next
+provision to adopt. `--backup-choice keep30` keeps the encrypted
 backup 30 days; the daily `odile-purge.timer` deletes it on the day.
 
 1. `export.verify` — the bundle the user downloaded: its SHA-256, its size and
