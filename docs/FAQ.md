@@ -207,9 +207,9 @@ solved.
    on the machine.
 5. **A rebuild.** Last resort when the disk will not open: We rebuild it; you ask
    the agent to restore last night's backup with the recovery file.
-6. **A lost recovery code.** There is no other way back: ask us to delete your
-   account and machine, then register again. Your backup is the only way to bring
-   the files.
+6. **A lost recovery code.** There is no other way back: delete your account and
+   machine from your account page (or ask us to), then register again. Your
+   backup is the only way to bring the files.
 
 In the Webapp the same three exits are one command: `/odile-help`. It prints
 the FAQ link, the `odile-diag` command and the grant command. Hermes's own
