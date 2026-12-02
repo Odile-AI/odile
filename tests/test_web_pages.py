@@ -166,6 +166,11 @@ class KeyboardContractTests(unittest.TestCase):
         "register.html": (3, [], 1),
         "faq.html": (1, ["short", "gaps", "keys", "failure", "support", "place", "when"], 0),
         "first-visit-preview.html": (1, ["signin-name"], 1),
+        # t_a7052e95: the bench-only home page (ODILE_HOME=home). One <h1>
+        # (the hero) and one <header>; the five open-door regions plus the
+        # closed door's band (wait-h), which render_home() removes when the
+        # door is open. docs/design/HOMEPAGE-SPEC.md §12.1.
+        "home.html": (1, ["hero-h", "own-h", "how-h", "conf-h", "demo-h", "wait-h"], 1),
         "index.html": (1, [], 0),
         "privacy.html": (1, ["short", "hq", "onboard", "leaves", "never", "retention", "access", "logs"], 0),
         "roadmap.html": (1, ["now-title", "needs-title", "gates-title"], 1),
