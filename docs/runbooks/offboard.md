@@ -22,10 +22,9 @@ step (`odilectl release`), clears the machine from `tenant_state` and
 `hostname`, `released_at`, `state=available`, `detail`). The daily
 `odile-purge.timer` runs `odilectl purge --due` and deletes the backup on the
 day the row's `purge_after` passes. The card's named no-go is the
-provision-side adoption of a pooled machine: until it lands, adopting a
-`machine_pool` row is the handover step in `docs/runbooks/recycle.md` §3a, and
-the machine is not terminated either way. `web/account.html` now carries the
-account holder's own
+provision-side adoption of a pooled machine: until it lands, the handover that
+reuses the machine is `docs/runbooks/recycle.md` §3a, and the machine is not
+terminated either way. `web/account.html` now carries the account holder's own
 delete (`POST /account/delete`, password and address typed exactly), and
 `POST /admin/delete` keeps the same 30 days with no radios. §2's transcript,
 §3's drill table and §4's 30-day paragraphs predate the re-cut: where they say
@@ -328,7 +327,10 @@ strings are `odilectl/offboard.py`'s, not a retelling):
   — the row let go of it (`odilectl release`, the handover step).
 - `pool:       machine_pool <server_id> available since <ts>`
   — the one recycle-pool row; a second run says
-  `pool: the machine is already in machine_pool; nothing to write`.
+  `pool: machine_pool <server_id> available since <ts>; nothing to write`,
+  naming the row it kept, and a second run of a destroy that never had a
+  machine says `pool: no machine was released; nothing to pool` instead of
+  naming a row that does not exist.
 - `backup:     kept until <date> (30 days)` and, in `--json`,
   `"purge_after": "<date>"` — the daily timer's date.
 
@@ -367,13 +369,17 @@ the live tenant the same step read the real page (`operator key PASS none …`,
 §2 step 2).
 
 A second run of the same command converges: `already_released: true`,
-`state: <slug> was already destroyed and released`, `pool: the machine is
-already in machine_pool; nothing to write`, one event, no new write (unit test
-`test_a_second_apply_converges_and_keeps_one_pool_row`). A machine the provider
+`state: <slug> was already destroyed and released`, `pool: machine_pool
+<server_id> available since <ts>; nothing to write`, one event, no new
+write (unit tests `test_a_second_apply_converges_and_keeps_one_pool_row` and
+`test_a_second_apply_names_the_pool_row_it_kept`). A machine the provider
 no longer lists is `machine: <slug> is not listed at <provider>` and records
 nothing in the pool
-(`test_a_destroy_with_no_machine_records_nothing_in_the_pool`); its DNS record
-is still deleted, and a second DNS delete is a no-op. There is no `--wait` and
+(`test_a_destroy_with_no_machine_records_nothing_in_the_pool`); a second run of
+that same destroy says `pool: no machine was released; nothing to pool`
+(`test_a_second_run_of_a_machine_less_destroy_names_no_pool_row`), so it never
+claims a `machine_pool` row the first run did not write; its DNS record is
+still deleted, and a second DNS delete is a no-op. There is no `--wait` and
 no exit-4 drift branch: the release is a database write, and §3.1's provider
 read-back — the box still listed — is what proves it.
 

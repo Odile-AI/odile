@@ -441,6 +441,8 @@ class ApplyTest(OffboardTest):
         payload = json.loads(out)
         self.assertTrue(payload["already_released"])
         self.assertIsNone(payload["released"])
+        self.assertEqual(payload["pool"]["server_id"], SERVER_ID)
+        self.assertEqual(payload["pool"]["state"], "available")
         self.assertEqual(payload["dns"]["action"], "absent")
         self.assertEqual([call["action"] for call in transport.calls], ["servers"])
         tenants, events = self.rows()
@@ -448,6 +450,55 @@ class ApplyTest(OffboardTest):
         self.assertEqual([event.kind for event in events], ["invited", "destroyed"])
         self.assertEqual(len(self.pool_rows()), 1,
                          "the second delete wrote a second pool row")
+
+    def test_a_second_apply_names_the_pool_row_it_kept(self):
+        """The rerun reports the row the first run wrote, not a write it made."""
+        self.activate_row()
+        self.seed_machine()
+        code, out, err, _ = self.run_cli(
+            ["destroy", SLUG, "--export", str(self.bundle), "--apply"],
+            routes={("GET", "servers"): [(200, servers_response())]},
+            dns=FakeDNS(RECORD),
+        )
+        self.assertEqual(code, 0, err)
+        code, out, err, _ = self.run_cli(
+            ["destroy", SLUG, "--export", str(self.bundle), "--apply"],
+            routes={("GET", "servers"): [(200, empty_servers())]},
+            dns=FakeDNS(),
+        )
+        self.assertEqual(code, 0, err)
+        self.assertIn(
+            f"pool:       machine_pool {SERVER_ID} available since", out)
+        self.assertIn("nothing to write", out)
+        self.assertNotIn("already in machine_pool", out)
+
+    def test_a_second_run_of_a_machine_less_destroy_names_no_pool_row(self):
+        """A row that never had a machine has no pool entry to claim on a rerun."""
+        self.activate_row()
+        code, _out, err, _ = self.run_cli(
+            ["destroy", SLUG, "--export", str(self.bundle), "--apply"],
+            routes={("GET", "servers"): [(200, empty_servers())]},
+            dns=FakeDNS(RECORD),
+        )
+        self.assertEqual(code, 0, err)
+        code, out, err, _ = self.run_cli(
+            ["destroy", SLUG, "--export", str(self.bundle), "--apply"],
+            routes={("GET", "servers"): [(200, empty_servers())]},
+            dns=FakeDNS(RECORD),
+        )
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.pool_rows(), [])
+        self.assertIn("pool:       no machine was released; nothing to pool", out)
+        self.assertNotIn("already in machine_pool", out)
+        code, out, err, _ = self.run_cli(
+            ["destroy", SLUG, "--export", str(self.bundle), "--apply", "--json"],
+            routes={("GET", "servers"): [(200, empty_servers())]},
+            dns=FakeDNS(RECORD),
+        )
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertTrue(payload["already_released"])
+        self.assertIsNone(payload["pool"], "the rerun claimed a pool row it never wrote")
 
     def test_a_second_run_keeps_the_recorded_deletion_date(self):
         """The 30 days run from the destroy, not from the last look."""
