@@ -206,16 +206,22 @@ noticed. Two things now do.
 
 ```sh
 ./scripts/check_bench.sh --probe
-# bench probe: OK https://test.odile.fyi/ -> 200 server: odile-bench (the account site); 127.0.0.1:8082 pid 2109529 /usr/bin/python3 /opt/odile-test/current/app.py
+# bench probe: OK https://test.odile.fyi/register -> 200 server: odile-bench (the account site); 127.0.0.1:8082 pid 3204328 /usr/bin/python3 /opt/odile-test/current/app.py
 ```
 
+That line is the bench's own output at `2026-12-02T11:39:40Z`; the pid and
+command are whoever holds 8082, so a later run prints its own.
+
 Green requires three things at once: `200`, `server: odile-bench`, and the
-account page's own join form in the body. The header alone is Caddy's — the
-bench block sets it — so it proves the name reached the bench, not which
+register form (`id="register"`, not the waitlist's `id="join"`) in the body of
+the account page at `$BENCH_ACCOUNT_URL` — `https://test.odile.fyi/register`
+by default, because `/` is the homepage whenever the unit sets
+`ODILE_HOME=home` and that page carries no form. The header alone is Caddy's —
+the bench block sets it — so it proves the name reached the bench, not which
 process answered; a foreign server on 8082 answers `200` through the same
 Caddy. A red probe prints exactly one line and exits 1, naming the pid and
-command that hold the port (or `nobody listening`). `BENCH_URL` and
-`BENCH_PORT` override the target for a drill.
+command that hold the port (or `nobody listening`). `BENCH_ACCOUNT_URL`,
+`BENCH_URL` and `BENCH_PORT` override the target for a drill.
 
 **The timer.** `deploy/bench/deploy_bench.py` installs and enables
 `odile-bench-probe.service` and `odile-bench-probe.timer`; the timer runs the
