@@ -82,6 +82,13 @@ RETIRED = (
         "drifted row, so the blanket revert would throw away a good card; the "
         "replacement runs `status --write --apply` and re-checks",
     ),
+    Retired(
+        phrase="If it fails, revert and report",
+        doc="cron job ff1f2ef7984e (default weekly plan)",
+        retired_by="t_45d90220, 2026-12-03 — the same `check`-exit-1 change; "
+        "the weekly plan's shortened copy of the blanket revert would throw "
+        "away a good card on a `drift ODL-xxx` line",
+    ),
 )
 
 

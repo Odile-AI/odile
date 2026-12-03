@@ -61,6 +61,31 @@ UPSKILL_DOC = "docs/ops/UPSKILLING.md:71"
 CHECK_REVERT_SENTENCE = "If the check fails, revert"
 CHECK_REVERT_DOC = "docs/product/OPERATING.md:81"
 
+# t_45d90220 (2026-12-03), the same change: the default weekly plan (cron job
+# ff1f2ef7984e) carried a shortened copy — "If it fails, revert and report."
+# That normalises differently from "If the check fails, revert", so it needs its
+# own row. Keep the phrase specific (not "If it fails, revert"), because the
+# live upskill job says "If it fails, fix only your files" and must stay green.
+WEEKLY_REVERT_SENTENCE = "If it fails, revert and report"
+WEEKLY_REVERT_DOC = "cron job ff1f2ef7984e (default weekly plan)"
+
+# The live upskill job's unrelated sentence: it shares "If it fails" but not
+# the clause, so the new row must not match it.
+UPSKILL_FIX_ONLY_SENTENCE = (
+    "If it fails, fix only your files; if it still fails, leave the `Landed` "
+    "cell empty, revert"
+)
+
+# The shipped weekly-plan replacement: a `! …` / exit-2 line is a bad row to
+# revert, a `drift ODL-xxx` line is fixed by the writeback and a re-check.
+WEEKLY_FIXED_PROMPT = (
+    "Validate with ./tools/board_sync.py check; if it passes run seed --apply, "
+    "release --milestone M0 --apply, then ./tools/board_sync.py status "
+    "--write --apply. If check exits 2 on a `! \u2026` line, revert the bad row "
+    "and report; a `drift ODL-xxx` line is fixed by status --write --apply and "
+    "a re-run of check, never by reverting a good card."
+)
+
 # The sentence ODL-959 replaced it with in the CoS pulse: it still mentions
 # `plan: pulse`, which is why a lint that greps for that token would red the
 # fixed prompt and miss nothing real.
@@ -138,6 +163,13 @@ class RetiredListTest(unittest.TestCase):
         self.assertIn(CHECK_REVERT_SENTENCE, rows)
         self.assertEqual(rows[CHECK_REVERT_SENTENCE].doc, CHECK_REVERT_DOC)
         self.assertIn("t_45d90220", rows[CHECK_REVERT_SENTENCE].retired_by)
+
+    def test_the_weekly_plan_revert_sentence_carries_its_record_and_author(self) -> None:
+        rows = {row.phrase: row for row in prompt_lint.RETIRED}
+        self.assertIn(WEEKLY_REVERT_SENTENCE, rows)
+        self.assertEqual(rows[WEEKLY_REVERT_SENTENCE].doc, WEEKLY_REVERT_DOC)
+        self.assertIn("t_45d90220", rows[WEEKLY_REVERT_SENTENCE].retired_by)
+        self.assertIn("2026-12-03", rows[WEEKLY_REVERT_SENTENCE].retired_by)
 
 
 class StoreTest(unittest.TestCase):
@@ -221,6 +253,59 @@ class StoreTest(unittest.TestCase):
             green = run_lint(green_store)
             self.assertEqual(green.returncode, 0, green.stderr)
             self.assertIn("1 jobs, 0 retired phrases", green.stdout)
+
+    def test_the_weekly_plan_revert_sentence_is_red_then_the_split_wording_is_green(
+        self,
+    ) -> None:
+        """The weekly plan's shortened copy fails; the shipped split wording passes."""
+        with tempfile.TemporaryDirectory() as tmp:
+            # The live layout, so the finding names the `default` profile.
+            store = FixtureStore(Path(tmp) / ".hermes")
+            red_store = store.default(
+                [
+                    job(
+                        "ff1f2ef7984e",
+                        "Odile weekly planner",
+                        "Validate with ./tools/board_sync.py check; if it passes "
+                        "run seed --apply.\nIf it fails, revert and report.",
+                    )
+                ]
+            )
+            red = run_lint(red_store)
+            self.assertEqual(red.returncode, 1, red.stderr)
+            self.assertIn(
+                "default ff1f2ef7984e Odile weekly planner \u2014 retired: "
+                f"{WEEKLY_REVERT_SENTENCE} ({WEEKLY_REVERT_DOC})",
+                red.stdout,
+            )
+            self.assertIn("1 jobs, 1 retired phrases", red.stdout)
+
+            green_store = store.default(
+                [job("ff1f2ef7984e", "Odile weekly planner", WEEKLY_FIXED_PROMPT)]
+            )
+            green = run_lint(green_store)
+            self.assertEqual(green.returncode, 0, green.stderr)
+            self.assertIn("1 jobs, 0 retired phrases", green.stdout)
+            self.assertNotIn("retired:", green.stdout)
+
+    def test_the_upskill_jobs_if_it_fails_sentence_stays_green(self) -> None:
+        """The new phrase must not match the upskill job's unrelated clause."""
+        with tempfile.TemporaryDirectory() as tmp:
+            store = FixtureStore(Path(tmp))
+            path = store.profile(
+                "chief-of-staff",
+                [
+                    job(
+                        "1492465f2043",
+                        "Odile upskill",
+                        UPSKILL_FIX_ONLY_SENTENCE,
+                    )
+                ],
+            )
+            result = run_lint(path)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("1 jobs, 0 retired phrases", result.stdout)
+            self.assertNotIn("retired:", result.stdout)
 
     def test_disabled_job_with_the_sentence_is_not_scanned(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
