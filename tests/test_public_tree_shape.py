@@ -74,6 +74,11 @@ LOCAL_ONLY_FILES = (
 # `docs/product/` is mixed: the builder's INCLUDE names three files and the
 # rest of the directory is the operating record (PR/FAQ, growth queue, decision
 # and review memos). A positive list is the only form that catches a new file.
+# t_7fdf2001 (2026-12-03): a product-lead upskill unit's artifact also lands
+# here and is operating record — P1's APPETITE-M1.md, P2's PRFAQ-A3.md and P3's
+# RELEASE-NOTE-SHAPE.md stay untracked; the upskill job's step 8 now says so.
+# Publishing one would need its path in this tuple and in the builder's INCLUDE
+# in the same commit.
 PRODUCT_PUBLIC = (
     "docs/product/POSITIONING.md",
     "docs/product/FIRST-RUN-SIX-ACTS.md",

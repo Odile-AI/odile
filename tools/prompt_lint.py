@@ -68,6 +68,13 @@ RETIRED = (
         retired_by="C2 upskilling (chief-of-staff), 2026-12-02 — the gate packet "
         "is a decision table with a seat owner on every row",
     ),
+    Retired(
+        phrase="the public file the unit names, e.g. `docs/security/SLSA-L2-GAP.md`",
+        doc="docs/ops/UPSKILLING.md:71",
+        retired_by="t_7fdf2001, 2026-12-03 — a product-lead unit artifact under "
+        "docs/product/ is operating record; the upskill job's commit reddened "
+        "main with RELEASE-NOTE-SHAPE.md and the verifier untracked it",
+    ),
 )
 
 

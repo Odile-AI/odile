@@ -96,6 +96,26 @@ class CheckIncludesThePublicationGate(unittest.TestCase):
         self.assertRegex(result.stdout, r"tools/leak_scan\.py --tree")
 
 
+class CheckFastRunsThePublicTreeFence(unittest.TestCase):
+    """The only gate every commit passes must run the public-tree fence.
+
+    On 2026-12-03 the upskill job committed
+    `docs/product/RELEASE-NOTE-SHAPE.md`; its pre-commit hook ran
+    `make check-fast`, whose smoke set did not include
+    `tests/test_public_tree_shape.py`, so the commit landed and `main` was red
+    for every card's merge gate until the verifier untracked it. The fence is
+    two tests and 0.02 s; it belongs in the smoke set, and this pins it there.
+    """
+
+    def test_the_fence_is_in_the_fast_smoke_set(self) -> None:
+        text = MAKEFILE.read_text(encoding="utf-8").replace("\\\n", " ")
+        lines = [line for line in text.splitlines()
+                 if line.startswith("FAST_SMOKE ?=")]
+        self.assertEqual(len(lines), 1, "FAST_SMOKE is not one ?= assignment")
+        self.assertIn("tests/test_public_tree_shape.py", lines[0],
+                      "make check-fast no longer runs the public-tree fence")
+
+
 def clean_env() -> dict[str, str]:
     """The environment a fixture `make` runs in: no inherited git pointing at HQ."""
     env = {key: value for key, value in os.environ.items()
