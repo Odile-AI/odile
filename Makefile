@@ -97,7 +97,8 @@ check:
 # lands on `main` — and the trade is recorded in docs/ops/WORKFLOW-CHANGES.md.
 # The test set is the modules the index touches (by basename), plus a smoke set
 # that covers the app, the claims/brand linters and the lock/machinery code.
-FAST_SMOKE ?= tests/test_flow.py tests/test_claims.py tests/test_brand.py tests/test_check_lock.py
+FAST_SMOKE ?= tests/test_flow.py tests/test_claims.py tests/test_brand.py \
+              tests/test_check_lock.py tests/test_public_tree_shape.py
 FAST_HEAVY ?= tests/test_sealed_image.py
 check-fast: prereqs secrets leak compile lint claims brand roadmap
 	@$(MAKE_BIN) --no-print-directory test-fast

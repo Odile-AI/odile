@@ -42,6 +42,16 @@ GATE_TABLE_SENTENCE = (
 )
 GATE_TABLE_DOC = "docs/ops/OPERATING.md:1174"
 
+# t_7fdf2001 (2026-12-03): the upskill job's step 8 told every seat to commit
+# the unit's "public" artifact. For a product-lead unit the artifact lands in
+# docs/product/, which is mixed and mostly operating record, so the job's commit
+# tracked RELEASE-NOTE-SHAPE.md and reddened main. The replacement names the
+# fence (`PRODUCT_PUBLIC`) as the oracle; this row keeps the old sentence out.
+UPSKILL_PUBLIC_SENTENCE = (
+    "the public file the unit names, e.g. `docs/security/SLSA-L2-GAP.md`"
+)
+UPSKILL_DOC = "docs/ops/UPSKILLING.md:71"
+
 # The sentence ODL-959 replaced it with in the CoS pulse: it still mentions
 # `plan: pulse`, which is why a lint that greps for that token would red the
 # fixed prompt and miss nothing real.
@@ -107,6 +117,12 @@ class RetiredListTest(unittest.TestCase):
         self.assertIn(GATE_TABLE_SENTENCE, rows)
         self.assertEqual(rows[GATE_TABLE_SENTENCE].doc, GATE_TABLE_DOC)
         self.assertIn("C2", rows[GATE_TABLE_SENTENCE].retired_by)
+
+    def test_the_upskill_public_artifact_sentence_carries_its_doc_and_line(self) -> None:
+        rows = {row.phrase: row for row in prompt_lint.RETIRED}
+        self.assertIn(UPSKILL_PUBLIC_SENTENCE, rows)
+        self.assertEqual(rows[UPSKILL_PUBLIC_SENTENCE].doc, UPSKILL_DOC)
+        self.assertIn("t_7fdf2001", rows[UPSKILL_PUBLIC_SENTENCE].retired_by)
 
 
 class StoreTest(unittest.TestCase):
