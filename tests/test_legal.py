@@ -59,6 +59,23 @@ PLANNED_ITEMS = (
     "The ready-email queue",
     "The seed-backup pairs",
     "The Hetzner env",
+    # ODL-995's follow-up (t_ad61c9ea): the stores the v3.12b row left outside
+    # the table -- six the code writes (the confirmation, re-point and
+    # change-of-address queues, the alert outbox, the console's admin address
+    # and the mailer's sent archive), the pre-mailer archive ODL-983's install
+    # moved aside, which no code writes and no runbook prunes, the pair's
+    # working keys under /root/.odile/keys/ and the backup box's usage
+    # readback. The schema cannot remind us about any of them; the inventory
+    # row is the only place they are named.
+    "The confirmation queue",
+    "The re-point queue",
+    "The change-of-address queue",
+    "The alert outbox",
+    "The console's admin address",
+    "The mailer's sent archive",
+    "The pre-mailer archive",
+    "The pair's working keys",
+    "The backup box's usage readback",
 )
 
 # The access model, exactly as the deck states it. The privacy page must carry
@@ -159,21 +176,29 @@ class InventoryTests(unittest.TestCase):
         for item in PLANNED_ITEMS:
             self.assertIn(item, text, "inventory row missing: %s" % item)
 
-    def test_the_completeness_sentence_stays_scoped_to_the_hq_database(self):
-        # ODL-995: the four stores outside the five schemas are on the page now,
-        # but the table still names no row for the confirmation and re-point
-        # queues, the alert outbox, the console's admin address or the mailer's
-        # sent archive; v3.12's scoped sentence is the true one until they land.
-        sentence = ("This table names every field in the HQ database, "
+    def test_the_completeness_sentence_names_every_field_we_hold_at_hq(self):
+        # ODL-995's follow-up (t_ad61c9ea): the stores v3.12b left outside the
+        # table have rows now -- the five the card names, the change-of-address
+        # queue ODL-962 writes, the pre-mailer archive ODL-983's install moved
+        # aside, the pair's working keys under /root/.odile/keys/ and the
+        # backup box's usage readback; the absolute sentence is true again,
+        # and the scoped sentence v3.12b pinned must be gone from both homes.
+        sentence = ("This table names every field we hold at HQ, "
                     "by its store and column.")
+        scoped = ("This table names every field in the HQ database, "
+                  "by its store and column.")
         page = PAGES["privacy"].read_text(encoding="utf-8")
-        deck = (ROOT / "docs" / "CLAIMS.md").read_text(encoding="utf-8")
+        deck_rows = [line.strip() for line in
+                     (ROOT / "docs" / "CLAIMS.md").read_text(
+                         encoding="utf-8").splitlines()]
         self.assertIn("<p>%s</p>" % sentence, page,
-                      "web/privacy.html does not carry the scoped completeness sentence")
-        self.assertIn('"%s"' % sentence, deck,
-                      "docs/CLAIMS.md does not carry the scoped completeness sentence")
-        self.assertNotIn("every field we hold at HQ", page)
-        self.assertNotIn("every field we hold at HQ", deck)
+                      "web/privacy.html does not carry the returned completeness sentence")
+        self.assertIn('- "%s"' % sentence, deck_rows,
+                      "docs/CLAIMS.md does not carry the returned completeness sentence")
+        self.assertNotIn("<p>%s</p>" % scoped, page,
+                         "web/privacy.html still carries the scoped completeness sentence")
+        self.assertNotIn('- "%s"' % scoped, deck_rows,
+                         "docs/CLAIMS.md still carries the scoped completeness sentence")
 
     def test_the_meter_row_is_retired_and_the_key_row_replaces_it(self):
         # Savio, 2026-11-13: the meter is gone; a tenant's inference runs on
