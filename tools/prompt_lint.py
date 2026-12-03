@@ -75,6 +75,13 @@ RETIRED = (
         "docs/product/ is operating record; the upskill job's commit reddened "
         "main with RELEASE-NOTE-SHAPE.md and the verifier untracked it",
     ),
+    Retired(
+        phrase="If the check fails, revert",
+        doc="docs/product/OPERATING.md:81",
+        retired_by="t_45d90220, 2026-12-03 — ODL-1000 made `check` exit 1 on a "
+        "drifted row, so the blanket revert would throw away a good card; the "
+        "replacement runs `status --write --apply` and re-checks",
+    ),
 )
 
 

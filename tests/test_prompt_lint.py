@@ -52,6 +52,15 @@ UPSKILL_PUBLIC_SENTENCE = (
 )
 UPSKILL_DOC = "docs/ops/UPSKILLING.md:71"
 
+# t_45d90220 (2026-12-03): the card-creation step ended "If the check fails,
+# revert and report". ODL-1000 made `check` exit 1 on a row whose card moved
+# (a board state, not a bad card), so that blanket revert would throw away a
+# good card; the replacement splits a `! …` validation error from a
+# `drift ODL-xxx` line and runs `status --write --apply`. This row keeps the old
+# sentence out of every enabled prompt.
+CHECK_REVERT_SENTENCE = "If the check fails, revert"
+CHECK_REVERT_DOC = "docs/product/OPERATING.md:81"
+
 # The sentence ODL-959 replaced it with in the CoS pulse: it still mentions
 # `plan: pulse`, which is why a lint that greps for that token would red the
 # fixed prompt and miss nothing real.
@@ -124,6 +133,12 @@ class RetiredListTest(unittest.TestCase):
         self.assertEqual(rows[UPSKILL_PUBLIC_SENTENCE].doc, UPSKILL_DOC)
         self.assertIn("t_7fdf2001", rows[UPSKILL_PUBLIC_SENTENCE].retired_by)
 
+    def test_the_check_revert_sentence_carries_its_doc_and_line(self) -> None:
+        rows = {row.phrase: row for row in prompt_lint.RETIRED}
+        self.assertIn(CHECK_REVERT_SENTENCE, rows)
+        self.assertEqual(rows[CHECK_REVERT_SENTENCE].doc, CHECK_REVERT_DOC)
+        self.assertIn("t_45d90220", rows[CHECK_REVERT_SENTENCE].retired_by)
+
 
 class StoreTest(unittest.TestCase):
     def test_odl_959_shape_is_red_then_green(self) -> None:
@@ -164,6 +179,48 @@ class StoreTest(unittest.TestCase):
             self.assertEqual(green.returncode, 0, green.stderr)
             self.assertIn("1 jobs, 0 retired phrases", green.stdout)
             self.assertNotIn("retired:", green.stdout)
+
+    def test_the_check_revert_sentence_is_red_then_the_writeback_wording_is_green(self) -> None:
+        """The old blanket revert fails; the new split wording passes."""
+        with tempfile.TemporaryDirectory() as tmp:
+            store = FixtureStore(Path(tmp))
+            red_store = store.profile(
+                "product-lead",
+                [
+                    job(
+                        "b073063c164a",
+                        "Odile product pulse",
+                        "Run board_sync check, then seed --apply. If\nthe check fails, revert.",
+                    )
+                ],
+            )
+            red = run_lint(red_store)
+            self.assertEqual(red.returncode, 1, red.stderr)
+            self.assertIn(
+                "product-lead b073063c164a Odile product pulse \u2014 retired: "
+                f"{CHECK_REVERT_SENTENCE} ({CHECK_REVERT_DOC})",
+                red.stdout,
+            )
+            self.assertIn("1 jobs, 1 retired phrases", red.stdout)
+
+            # The replacement names the writeback for drift and still allows a
+            # revert for a validation error (`! …`, exit 2).
+            green_store = store.profile(
+                "product-lead",
+                [
+                    job(
+                        "b073063c164a",
+                        "Odile product pulse",
+                        "Run board_sync check, seed --apply, release --all --apply, "
+                        "then ./tools/board_sync.py status --write --apply. A "
+                        "`drift ODL-xxx` line is fixed by the writeback and a "
+                        "re-check; a `! \u2026` validation line is a bad row: revert it.",
+                    )
+                ],
+            )
+            green = run_lint(green_store)
+            self.assertEqual(green.returncode, 0, green.stderr)
+            self.assertIn("1 jobs, 0 retired phrases", green.stdout)
 
     def test_disabled_job_with_the_sentence_is_not_scanned(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
