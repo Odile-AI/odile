@@ -60,16 +60,21 @@ a missing machine is marked destroyed (the finding names the same-slug rebuild),
 an expired ready machine suspended, and an unknown machine is left for a human
 to adopt or destroy.
 
-`release()` is the handover step (ODL-348 follow-up): `destroy` terminates the
-machine and keeps its id as the zombie marker, but a recycled machine must
-outlive the tenant it served. `tenant_state.server_id` and `tenants.server_id`
-are `UNIQUE`, so the next tenant's provision cannot record a machine an old row
-still names. `release` clears the machine columns of both tables in one
-transaction, leaves the row `destroyed` and its slug intact, and records the
-machine it let go in `detail.released` — which is how `reconcile` still reports
-a destroyed row whose machine lives on. This module still never edits the web
-schema; `release` is the one place it writes a web `tenants` row, and only to
-NULL that row's machine columns.
+`release()` is the handover step (ODL-348 follow-up): the `destroy` command
+runs it and writes the `machine_pool` row, because a recycled machine must
+outlive the tenant it served. What keeps the id as the zombie marker is the
+`destroyed` transition taken by `StateStore.destroy` (`transition(slug,
+"destroyed")`), which leaves the machine columns in place;
+`tenant_state.server_id` and `tenants.server_id` are `UNIQUE`, so the next
+tenant's provision cannot record a machine an old row still names. `release`
+clears the machine columns of both tables in one transaction, leaves the row
+`destroyed` and its slug intact, and records the machine it let go in
+`detail.released` — which is how `reconcile` still reports a destroyed row
+whose machine lives on. This module still never edits the web schema. Three
+paths write rows in the web app's `tenants` table: `release` is the one place
+that NULLs the row's machine columns (`server_id`, `ipv4`), while
+`record_release` (the order's pin on a re-run) and `record_boot_release` (the
+machine's own boot record) each set its `release` column (ODL-947).
 """
 
 from __future__ import annotations

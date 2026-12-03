@@ -1,0 +1,48 @@
+# Odile — the outbox mailer: one consumer for the account emails. ODL-983.
+#
+# Committed source of truth for /etc/systemd/system/odile-mailer.service.
+# scripts/deploy.sh installs it; odile-mailer.timer starts it every minute.
+#
+# Before this unit, `app.py`'s `queue_confirm` and the claim path wrote `.eml`
+# files under `/var/lib/odile/outbox` and `/var/lib/odile-test/outbox` and
+# nothing submitted them, so the first human tester's confirmation was handed to
+# Postfix by hand. `tools/outbox_mailer.py` submits each file from its own bytes
+# through `/usr/sbin/sendmail -f <its From> -t`, then keeps it under `sent/`
+# with a receipt; the runbook's §14 states the once-only rule and its crash case.
+#
+# Root, because the outbox is 0700 `odile` and the submitted message must leave
+# from `invite@mail.odile.fyi` on the host's own MTA. The account emails carry
+# no credential; the tool reads no secret.
+[Unit]
+Description=Odile outbox mailer — submit every queued account email once
+Documentation=https://odile.fyi
+# A run while Postfix is down would burn queued messages: sendmail would fail
+# and the tool's at-most-once rule leaves the copy in sent/ as `failed`. The
+# MTA's own pid is the condition, so a stopped Postfix simply skips ticks and
+# the files stay queued until it is back.
+After=postfix.service
+Wants=postfix.service
+ConditionPathExists=/var/spool/postfix/pid/master.pid
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/odile
+# Two outboxes: production, and the bench. A host with no bench has no
+# /var/lib/odile-test; the tool prints `absent (skipped)` and the leading `-`
+# on that ReadWritePaths entry keeps systemd from failing the start with
+# 226/NAMESPACE.
+ExecStart=/usr/bin/python3 /opt/odile/tools/outbox_mailer.py --apply --outbox /var/lib/odile/outbox --outbox /var/lib/odile-test/outbox
+# The card's cap. A message that hangs submission is bounded at 60 s inside the
+# tool, so a full tick of a few queued messages fits.
+TimeoutStartSec=300
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+# /var/lib/odile: the production queue, sent copies and receipts.
+# /var/spool/postfix: sendmail's maildrop — a read-only /var/spool would make
+# every submission fail after the message had already moved to sent/.
+# -/var/lib/odile-test: the bench queue, absent on a production-only host.
+ReadWritePaths=/var/lib/odile /var/spool/postfix -/var/lib/odile-test

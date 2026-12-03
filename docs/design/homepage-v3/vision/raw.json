@@ -1,0 +1,43 @@
+[
+ {
+  "test": "pair-v3recut-vs-held",
+  "image_1": "held",
+  "image_2": "recut",
+  "model": "anthropic/claude-sonnet-5-5",
+  "http": 200,
+  "usage": {
+   "prompt_tokens": 2240,
+   "completion_tokens": 193,
+   "total_tokens": 2433
+  },
+  "text": "{\"winner\": 2, \"rating_1\": 6, \"rating_2\": 7, \"reason\": \"Version 1 has a dramatic full-bleed painting with strong presence, but the text fades into the image, the headline is small relative to the canvas, and nothing shows the product. Version 2 has cleaner hierarchy, a clear headline, a concrete subhead ('Your own computer, with an agent inside it'), and a hint of the next section. Both rely on a decorative painting instead of showing the product, so neither is truly concrete.\", \"product_visible_1\": false, \"product_visible_2\": false}"
+ },
+ {
+  "test": "pair-held-vs-v3recut",
+  "image_1": "recut",
+  "image_2": "held",
+  "model": "anthropic/claude-sonnet-5-5",
+  "http": 200,
+  "usage": {
+   "prompt_tokens": 2240,
+   "completion_tokens": 197,
+   "total_tokens": 2437
+  },
+  "text": "```json\n{\"winner\": 2, \"rating_1\": 6, \"rating_2\": 7, \"reason\": \"Version 2 has more presence: the full-bleed painting makes a memorable first impression, and the serif headline and CTA sit clearly on the left. The fade into the image is a little muddy, and the body copy is small. Version 1 is tidy, with a clean split layout and a clear hierarchy, but the framed painting reads as decoration and the page feels conventional. Neither shows the actual product, such as an agent interface or a machine.\", \"product_visible_1\": false, \"product_visible_2\": false}\n```"
+ },
+ {
+  "test": "opus-defects",
+  "images": [
+   "1440",
+   "390"
+  ],
+  "model": "anthropic/claude-opus-5-5",
+  "http": 200,
+  "usage": {
+   "prompt_tokens": 1644,
+   "completion_tokens": 1032,
+   "total_tokens": 2676
+  },
+  "text": "```json\n{\n  \"rating\": 4,\n  \"product_visible_above_fold\": false,\n  \"weaknesses\": [\n    \"Desktop hero right half and mobile lower third: a framed floral still life shows no agent, task, conversation, or computer. The largest visual element gives no evidence of what Odile does.\",\n    \"Headline 'Full agent with full privacy.' (both frames): 'full agent' is undefined, and nothing above the fold names a single task the agent performs. It sells an abstraction, not a capability.\",\n    \"Body paragraph (both frames): 'no standing key, no root password, no disk passphrase' is sysadmin jargon framed as negatives. 'The password you chose' assumes the visitor has already registered.\",\n    \"Body copy and nav links (both frames) render in a generic DejaVu-like system serif beside the refined display serif. It reads like a font fallback and cheapens the editorial typography.\",\n    \"'LIVE DEMO \u2192' and nav 'LOG IN'/'REGISTER' (both frames): tiny letterspaced caps with low contrast. The mobile Live Demo underline overruns the text and sits detached, and its tap target is weak.\",\n    \"Mobile header: logo, auth links and a second nav row consume about 115px, and Register appears twice in the first screen. The framed image is cropped at the fold, adding clutter without information.\"\n  ],\n  \"verdict\": \"Tasteful wrapper with nothing inside: decorative art replaces the product, and the copy explains what is absent rather than what the agent does.\"\n}\n```"
+ }
+]

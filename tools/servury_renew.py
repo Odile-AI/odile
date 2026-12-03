@@ -4,37 +4,77 @@
 Why this exists: the panel's auto-renew charges **list price**. Invoice
 `58093838` on 2026-11-19 was "Auto-renewal for 7 days" $9.03 on Blackbox Max —
 exactly 39.99/31*7 — on an account whose key carries the 5% partner discount.
-`?action=renew` with the same key charges the partner price (8.58 for that
-term then). So auto-renew is turned off on the boxes we can reach and this tool
-does the renewing, while there is still slack to retry.
+`?action=renew` with the same key charges the partner price. So auto-renew is
+turned off on the boxes we can reach and this tool does the renewing, while
+there is still slack to retry.
 
     ./tools/servury_renew.py                      # dry run, every configured key
     ./tools/servury_renew.py --apply              # renew what is inside the window
-    ./tools/servury_renew.py --server 168020b4 --threshold 30 --days 7 --apply
+    ./tools/servury_renew.py --server 168020b4 --days 7 --threshold 5 --apply
 
-Policy: 7-day terms inside a 5-day window. Servury prices a term by its length
-(measured 2026-11-24, not inferred): the retail term is `rate/31 * days` rounded
-to the cent; a term under 31 days adds a 15% short-term fee; terms of 90, 180
-and 365 days take 5%, 10% and 15% off, the highest reached applying; and the
-account's partner discount comes last. Every step rounds to the cent. Seven days
-therefore keeps every charge under $10 — a $9.99 box is $2.47, not the $2.15 the
-old linear model quoted — and leaves five daily runs to retry a failure before
-the 24-hour deletion window. A longer term costs less per day and needs a card
-that names the amount: 365 days on that box is $94.98.
+Policy (Savio, 2026-12-02; `docs/ops/SERVURY-TERM-POLICY.md`): a user instance
+is bought **31 days** at a time and renewed inside a **7-day** window. HQ is not
+a user instance: it buys **7 days** inside a **5-day** window. No config key
+names a class, so the class is the key label (ODL-985's no-go):
+
+    | key label | account          | class         | term    | window  |
+    |-----------|------------------|---------------|---------|---------|
+    | `dev`     | shared dev/test  | user instance | 31 days | 7 days  |
+    | `host`    | HQ's own account | HQ            | 7 days  | 5 days  |
+
+An unrecognised label is a user instance and the notes name it. `--days` and
+`--threshold` override the table for one run, for every class.
+
+Why 31 days: it is Servury's "month" and the Nano's minimum term, and one day
+longer than the mean calendar month (30.44), so a monthly subscription can never
+outlive its machine. Why a 7-day window on a 31-day term: Servury deletes a
+machine 24 hours after its term ends, so the window is the number of daily runs
+that can retry a failed charge; seven days is 23% of the term. HQ buys 7 days
+because 31 days on a Blackbox Max is $37.99, above the $10 per-charge cap. A
+7-day term inside a 7-day window would renew on every daily run and pull cash
+forward, so HQ keeps 5 days of window: two days of consumption per renewal and
+still five retries before the 24-hour deletion.
+
+The plans on the two accounts, priced by `term_price()` at the 5% partner rate
+(provider read-back 2026-12-02):
+
+    | plan ids      | plan          | 31-day charge | note                             |
+    |---------------|---------------|---------------|----------------------------------|
+    | 138           | Blackbox Nano | $4.74         | under the $10 cap                |
+    | 108           | Blackbox Core | $9.49         | under the cap; renewed when live |
+    | 113, 121, 128 | Blackbox Plus | $18.99        | above the cap — an alert         |
+    | 114           | Blackbox Max  | $37.99        | HQ buys 7 days ($9.86) instead   |
+
+A charge above `--max-charge` (default $10) is an alert naming the server and
+the amount, never a silent skip: a tenant moved to a larger tier becomes a card,
+not a dead machine. A balance below the price alerts the same way, because a
+monthly cadence turns an empty balance into a deleted customer machine within
+31 days.
+
+Servury prices a term by its length (measured 2026-11-24, not inferred): the
+retail term is `rate/31 * days` rounded to the cent; a term under 31 days adds a
+15% short-term fee; terms of 90, 180 and 365 days take 5%, 10% and 15% off, the
+highest reached applying; and the account's partner discount comes last. Every
+step rounds to the cent, so the price is not one multiplication.
 
 A server whose `auto_renew` is true is skipped and named: renewing it as well
 would stack days and pull cash forward while the panel still charges list price.
 That applies to any box whose account we have no panel session on.
 
-A server that is being retired by policy buys no more days. The list is
-`deploy/servury/run-off.txt` (one 8-character id per line, `#` starts a
-comment, a missing file means none; `--run-off-file` names another), and every
-Blackbox Core is on it by plan: the three Cores on the dev account are pinned
-there, and a Core a bench test orders later is skipped without an edit. Such a
-server is recorded as `run_off` in the status document and the audit log — no
-price, no balance check, no `--max-charge` alert, no renewal — and its provider
-term is left to run out. `run_off` says the fleet is being retired and beats
-every account decision below.
+Run-off is a role, not a plan id. A server named in `deploy/servury/run-off.txt`
+is retired: no term, no price, no balance check, no `--max-charge` alert, no
+renewal — its provider term is left to run out. Only a name retires a box. The
+old rule retired every Blackbox Core by plan id 108, which let the public demo
+and a tenant machine recycled onto a Core die at term end. A box that is a live
+account's machine, or the demo, is now renewed on any plan.
+`deploy/servury/run-off.txt` states the rule in its own comment.
+
+The demo is the one machine with no account row. `status/status.py` owns
+`DEMO_SLUGS` — the page leaves the demo out of its aggregates — and this tool
+imports that set rather than copying it, so the live slug stays out of this file
+and the two cannot drift. The provider records the box's hostname as the same id
+with the hyphen dropped, so the comparison strips separators and a demo box
+renews like a user instance even though no row pays for it.
 
 The account row is the entitlement. Each tenant DB the service writes — the
 bench's `/var/lib/odile-test/waitlist.db` and production's
@@ -45,8 +85,8 @@ the account: `trial_ends_at` is a fact on the row and no longer stops renewal.
 A server with no account row (when a database carries the accounts table) is
 skipped and recorded as `no_account`; a row whose `tenant_state` is `destroyed`
 is skipped and recorded as `destroyed`; either way its provider term is left to
-expire. A database that is absent or has no accounts table is a note, and its
-servers renew as they did before.
+expire. The demo is the exception to the missing row; it renews. A database
+that is absent or has no accounts table is a note, and its servers renew.
 
 Exit: 0 nothing due or everything renewed; 3 an alert (balance, cap, failure);
 2 usage. Stdlib only, so the cron job needs no virtualenv.
@@ -67,6 +107,17 @@ import urllib.request
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
+# `status/status.py` owns the public demo's tenancy ids — it is the page that
+# leaves the demo out of its aggregates — and this tool imports the set rather
+# than copying it, so the two cannot drift and the live slug stays out of this
+# file (the leak scan allowlists it only at that page, which the published build
+# scrubs). The import needs the repository root, not just tools/, on the path.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from status.status import DEMO_SLUGS  # noqa: E402
+
 API = "https://servury.com/api/reseller.php"
 AUDIT = Path("/root/.odile/servury-renew.log")
 STATUS = Path("/root/.odile/servury-renew.json")
@@ -86,12 +137,15 @@ TRIAL_DBS = (
 # this module: the policy changes without the tool changing. A missing file is
 # an empty list.
 RUN_OFF_FILE = Path(__file__).resolve().parents[1] / "deploy" / "servury" / "run-off.txt"
-# Blackbox Core, measured 2026-11-24 from `?action=servers`: the three boxes on
-# the dev account carry `plan_id` 108 and `plan` "Blackbox Core". Every Core is
-# internal R&D until it expires (Savio, 2026-11-24), so the plan is the rule and
-# the ids in the file are the pinned cases — a Core a bench test orders later is
-# retired without an edit. The Nano is plan 138 and is kept.
-RUN_OFF_PLAN_IDS = frozenset({108})
+# The class is the key label, because no config key names one (ODL-985's no-go).
+# The two accounts are already labelled where their key is read; an unknown
+# label is a user instance and the notes name it. The module docstring carries
+# the table and the reason for each term.
+CLASS_BY_KEY = {"dev": "user", "host": "hq"}
+DEFAULT_CLASS = "user"
+TERM_DAYS = {"user": 31, "hq": 7}
+WINDOW_DAYS = {"user": 7, "hq": 5}
+CLASS_LABELS = {"user": "user instance", "hq": "HQ", "run_off": "run-off"}
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 DAY = 86400
 
@@ -178,15 +232,36 @@ def looks_like_server_id(token: str) -> bool:
     return len(token) == 8 and all(ch in "0123456789abcdef" for ch in token)
 
 
+def slug_key(value: str | None) -> str:
+    """A tenancy id or provider hostname lowercased with separators removed.
+
+    The demo's tenancy id is hyphenated and the provider records its hostname
+    without the hyphen, so a respelled hostname must not turn the demo into an
+    orphan and let the machine die at term end.
+    """
+    return "".join(ch for ch in (value or "").lower() if ch.isalnum())
+
+
+DEMO_KEYS = frozenset(slug_key(slug) for slug in DEMO_SLUGS)
+
+
+def class_for(label: str, notes: list[str]) -> str:
+    """The box class for an account's key label; an unknown label is named."""
+    found = CLASS_BY_KEY.get(label)
+    if found is None:
+        notes.append(f"{label}: no class for this key label — treated as a user instance")
+        return DEFAULT_CLASS
+    return found
+
+
 def read_run_off(path: Path) -> tuple[set[str], list[str]]:
     """The ids retired by policy, and a note for anything the file got wrong.
 
     The file is data, not code: one 8-character id per line, `#` starts a
     comment to the end of the line, and blank lines are ignored. A missing file
-    is an empty list — the plan rule still retires every Blackbox Core — and a
-    line that is not an id is named in the notes rather than obeyed, so a typo
-    cannot silently retire the wrong box or silently fail to retire the right
-    one.
+    is an empty list — no box is retired by name — and a line that is not an id
+    is named in the notes rather than obeyed, so a typo cannot silently retire
+    the wrong box or silently fail to retire the right one.
     """
     ids: set[str] = set()
     if not path.is_file():
@@ -254,9 +329,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--apply", action="store_true", help="actually renew (default: dry run)")
     parser.add_argument("--dry-run", action="store_true",
                         help="print the plan and charge nothing (the default, named for a rehearsal)")
-    parser.add_argument("--days", type=int, default=7, help="term to buy, 7 to 365 (default 7)")
-    parser.add_argument("--threshold", type=float, default=5.0,
-                        help="renew when this many days or fewer are left (default 5)")
+    parser.add_argument("--days", type=int, default=None,
+                        help="term to buy, 7 to 365, for every class (default: the class "
+                             "term — 31 days for a user instance, 7 for HQ)")
+    parser.add_argument("--threshold", type=float, default=None,
+                        help="renew when this many days or fewer are left (default: the class "
+                             "window — 7 days for a user instance, 5 for HQ)")
     parser.add_argument("--server", default="", help="only this 8-character server id")
     parser.add_argument("--max-charge", type=Decimal, default=Decimal("10.00"),
                         help="refuse a single renewal above this amount (default 10.00, the card floor)")
@@ -271,7 +349,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="print the status document")
     args = parser.parse_args(argv)
 
-    if not 7 <= args.days <= 365:
+    if args.days is not None and not 7 <= args.days <= 365:
         print("servury-renew: --days must be 7 to 365", file=sys.stderr)
         return 2
     if args.apply and args.dry_run:
@@ -319,60 +397,35 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             balance = Decimal(str(account.get("balance", 0)))
             discount = account.get("discount_percent", 0)
-            key_accounts.append({"label": label, "balance": float(balance), "discount": discount,
-                                 "servers": len(servers)})
+            cls = class_for(label, notes)
+            term = args.days if args.days is not None else TERM_DAYS[cls]
+            window = args.threshold if args.threshold is not None else WINDOW_DAYS[cls]
+            key_accounts.append({"label": label, "class": cls, "term": term,
+                                 "window": window, "balance": float(balance),
+                                 "discount": discount, "servers": len(servers)})
 
             for brief in servers:
                 server_id = brief["id"]
                 if args.server and server_id != args.server:
                     continue
                 left = days_left(brief.get("expiration_date", 0), at)
-                if left > args.threshold:
-                    continue
-                plan_id = brief.get("plan_id")
+                hostname = brief.get("hostname")
                 listed = server_id.lower() in run_off_ids
-                if listed or plan_id in RUN_OFF_PLAN_IDS:
-                    # Retired by policy: buy no days, leave the last term to run
-                    # out, and raise no balance or cap alert — nothing is due.
-                    source = "listed" if listed else f"plan {plan_id}"
+                demo = slug_key(hostname) in DEMO_KEYS
+                if listed:
+                    # Retired by name: no term, no price, no balance or cap
+                    # check. Its provider term is left to run out.
                     expires = stamp_of(brief.get("expiration_date"))
                     actions.append({
-                        "key": label, "server": server_id, "hostname": brief.get("hostname"),
-                        "days_left": round(left, 1), "term": args.days,
-                        "plan_id": plan_id, "plan": brief.get("plan"),
-                        "expires": expires, "auto_renew": bool(brief.get("auto_renew")),
-                        "applied": False, "skipped": "run_off", "run_off_source": source,
-                    })
-                    notes.append(f"{server_id}: run-off ({source}) — not renewed; expires {expires}")
-                    audit(f"RUN_OFF key={label} server={server_id} expires={expires}")
-                    continue
-                acct = accounts.get(server_id)
-                if acct is None:
-                    if carries_accounts:
-                        # A database that carries the accounts table names every
-                        # machine it pays for; this one names no row here.
-                        actions.append({
-                            "key": label, "server": server_id, "hostname": brief.get("hostname"),
-                            "days_left": round(left, 1), "term": args.days,
-                            "auto_renew": bool(brief.get("auto_renew")),
-                            "applied": False, "skipped": "no_account",
-                        })
-                        notes.append(f"{server_id}: no account row names this machine — not renewed")
-                        audit(f"NO_ACCOUNT key={label} server={server_id}")
-                        continue
-                elif acct["state"] == "destroyed":
-                    # The account holder or Savio deleted the account: the
-                    # machine is in the recycle pool and buys no more days.
-                    actions.append({
-                        "key": label, "server": server_id, "hostname": brief.get("hostname"),
-                        "days_left": round(left, 1), "term": args.days,
-                        "trial_ends_at": acct["trial_ends_at"],
+                        "key": label, "server": server_id, "hostname": hostname,
+                        "class": "run_off", "term": None, "price": None,
+                        "days_left": round(left, 1), "plan_id": brief.get("plan_id"),
+                        "plan": brief.get("plan"), "expires": expires,
                         "auto_renew": bool(brief.get("auto_renew")),
-                        "applied": False, "skipped": "destroyed",
+                        "applied": False, "skipped": "run_off",
                     })
-                    notes.append(f"{server_id}: its account row is destroyed — not renewed; "
-                                 f"the machine is in the recycle pool")
-                    audit(f"ACCOUNT_DESTROYED key={label} server={server_id}")
+                    notes.append(f"{server_id}: run-off (listed) — not renewed; expires {expires}")
+                    audit(f"RUN_OFF key={label} server={server_id} expires={expires}")
                     continue
                 try:
                     detail = call("server", key, server_id=server_id).get("server", brief)
@@ -380,10 +433,41 @@ def main(argv: list[str] | None = None) -> int:
                     alerts.append(f"{server_id}: {error}")
                     continue
                 rate = detail.get("rate_monthly", brief.get("rate_monthly", 0))
-                price = term_price(rate, args.days, discount)
-                row = {"key": label, "server": server_id, "hostname": detail.get("hostname"),
-                       "days_left": round(left, 1), "term": args.days, "price": float(price),
+                price = term_price(rate, term, discount)
+                row = {"key": label, "server": server_id,
+                       "hostname": detail.get("hostname", hostname),
+                       "class": cls, "term": term, "window": window,
+                       "days_left": round(left, 1), "price": float(price),
+                       "plan_id": detail.get("plan_id", brief.get("plan_id")),
+                       "plan": detail.get("plan", brief.get("plan")),
                        "auto_renew": bool(detail.get("auto_renew")), "applied": False}
+                if demo:
+                    row["demo"] = True
+                if left > window:
+                    # Priced and classified for the plan, but not due yet.
+                    row["skipped"] = "outside window"
+                    actions.append(row)
+                    continue
+                acct = accounts.get(server_id)
+                if not demo:
+                    if acct is None and carries_accounts:
+                        # A database that carries the accounts table names every
+                        # machine it pays for; this one names no row here.
+                        row["skipped"] = "no_account"
+                        actions.append(row)
+                        notes.append(f"{server_id}: no account row names this machine — not renewed")
+                        audit(f"NO_ACCOUNT key={label} server={server_id}")
+                        continue
+                    if acct is not None and acct["state"] == "destroyed":
+                        # The account holder or Savio deleted the account: the
+                        # machine is in the recycle pool and buys no more days.
+                        row["trial_ends_at"] = acct["trial_ends_at"]
+                        row["skipped"] = "destroyed"
+                        actions.append(row)
+                        notes.append(f"{server_id}: its account row is destroyed — not renewed; "
+                                     f"the machine is in the recycle pool")
+                        audit(f"ACCOUNT_DESTROYED key={label} server={server_id}")
+                        continue
                 if acct is not None:
                     # A fact on the row, not a deadline: nothing gates on it.
                     row["trial_ends_at"] = acct["trial_ends_at"]
@@ -400,7 +484,8 @@ def main(argv: list[str] | None = None) -> int:
                     continue
                 if price > args.max_charge:
                     row["skipped"] = f"${price} above the ${args.max_charge} cap"
-                    alerts.append(f"{server_id}: ${price} for {args.days}d exceeds --max-charge ${args.max_charge}")
+                    alerts.append(f"{server_id}: ${price} for {term}d exceeds "
+                                  f"--max-charge ${args.max_charge}")
                     actions.append(row)
                     continue
                 if balance < price:
@@ -414,7 +499,7 @@ def main(argv: list[str] | None = None) -> int:
                     actions.append(row)
                     continue
                 try:
-                    result = call("renew", key, params={"days": args.days}, server_id=server_id)
+                    result = call("renew", key, params={"days": term}, server_id=server_id)
                 except RuntimeError as error:
                     row["skipped"] = str(error)
                     alerts.append(f"{server_id}: renewal failed — {error}")
@@ -427,7 +512,7 @@ def main(argv: list[str] | None = None) -> int:
                             "balance_after": float(balance)})
                 actions.append(row)
                 audit(
-                    f"RENEW key={label} server={server_id} days={args.days} "
+                    f"RENEW key={label} server={server_id} days={term} "
                     f"retail_rate={rate} charged={charged} new_expiration={result.get('new_expiration')} "
                     f"balance_after={balance}")
 
@@ -444,12 +529,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         print(json.dumps(status, indent=2))
     else:
+        for row in key_accounts:
+            print(f"{row['label']}: {CLASS_LABELS[row['class']]} — {row['term']}-day term, "
+                  f"{row['window']}-day window")
         for row in actions:
             if row.get("applied"):
                 print(f"renewed {row['server']} {row['term']}d ${row['charged']:.2f} "
                       f"balance ${row['balance_after']:.2f}")
-            elif row.get("skipped") != "dry run":
-                print(f"skipped {row['server']} — {row['skipped']}")
+            elif row["class"] == "run_off":
+                print(f"retired {row['server']} — run-off, no term; expires {row['expires']}")
+            else:
+                print(f"{row['server']} {CLASS_LABELS[row['class']]} {row['term']}d "
+                      f"${row['price']:.2f} — {row['skipped']}")
         for note in notes:
             print(note)
         for alert in alerts:

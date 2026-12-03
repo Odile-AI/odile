@@ -750,12 +750,14 @@ class ReprovisionTest(TempStoreMixin):
 class ReleaseTest(TempStoreMixin):
     """The handover step: detach the machine, keep the row and its slug.
 
-    ODL-348's drill freed tenant A by hand because `destroy` terminates the
-    machine and a destroyed row kept the provider id, so the next tenant's
-    provision died on the two `UNIQUE server_id` columns. `release` is the
-    missing move: the row ends `destroyed`, every machine column is NULL, the
-    departed machine is recorded in `detail.released`, and reconcile still sees
-    a machine that lives on.
+    Before ODL-982, `destroy` terminated the machine, so ODL-348's drill freed
+    tenant A by hand: a destroyed row kept the provider id, and the next
+    tenant's provision died on the two `UNIQUE server_id` columns. `destroy`
+    now runs this same release step and records the machine in `machine_pool`
+    instead of terminating it, so the id leaves the row without the box dying.
+    `release` is the move that makes that safe: the row ends `destroyed`, every
+    machine column is NULL, the departed machine is recorded in
+    `detail.released`, and reconcile still sees a machine that lives on.
     """
 
     MACHINE_FIELDS = ReprovisionTest.FIELDS

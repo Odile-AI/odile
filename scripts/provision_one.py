@@ -74,13 +74,16 @@ from odilectl.provision import DEFAULT_PIN, pinned_release  # noqa: E402
 BASE_URL = "https://servury.com/api/reseller.php"
 SECRET_FILE = "/root/.odile/servury_reseller_key"
 DEFAULT_DB = os.environ.get("ODILE_DB", "/var/lib/odile/waitlist.db")
-# Savio's 2026-11-24 direction: a new machine is a Blackbox Nano at the annual
-# term (docs/runbooks/deploy.md, docs/evidence/nano-baseline.md). The tier is
-# not a preference — Servury cannot downgrade a machine, so a tenant placed on a
-# larger plan cannot move to a Nano without a rebuild. 138 is the Canada Nano
-# (1 vCPU / 2 GB / 25 GB); 139 is the Netherlands Nano and 141 the US one.
+# Savio's 2026-12-02 direction: a new machine is a Blackbox Nano ordered 31
+# days at a time, renewed monthly while the account row is live
+# (docs/ops/SERVURY-TERM-POLICY.md, ODL-984). The tier is not a preference —
+# Servury cannot downgrade a machine, so a tenant placed on a larger plan cannot
+# move to a Nano without a rebuild. 138 is the Canada Nano (1 vCPU / 2 GB /
+# 25 GB); 139 is the Netherlands Nano and 141 the US one. 31 is the Nano's
+# minimum term and the vendor's "month"; the 90/180/365 discounts stay a price
+# ladder a longer term can still choose explicitly.
 DEFAULT_PLAN = 138  # Blackbox Nano, 1 vCPU / 2 GB / 25 GB, Canada
-DEFAULT_DAYS = 365
+DEFAULT_DAYS = 31
 MIN_RELEASE = (2026, 11, 1)
 
 SLUG_RE = re.compile(r"^odl-[0-9a-f]{6}$")

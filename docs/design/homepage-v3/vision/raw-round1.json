@@ -1,0 +1,43 @@
+[
+ {
+  "test": "pair-v3recut-vs-held",
+  "image_1": "held",
+  "image_2": "recut",
+  "model": "anthropic/claude-sonnet-5-5",
+  "http": 200,
+  "usage": {
+   "prompt_tokens": 2240,
+   "completion_tokens": 186,
+   "total_tokens": 2426
+  },
+  "text": "{\"winner\":1,\"rating_1\":7,\"rating_2\":5,\"reason\":\"Version 1 has real presence: a full-bleed still-life with a fading text panel, a strong serif headline and a clear CTA. Version 2 is tidy but reads as a generic template, with the painting boxed in a frame and the next section already crowding in. Neither shows the product. Version 2's 'Your own computer, with an agent inside it' is a bit more concrete, but Version 1 has the stronger hierarchy.\",\"product_visible_1\":false,\"product_visible_2\":false}"
+ },
+ {
+  "test": "pair-held-vs-v3recut",
+  "image_1": "recut",
+  "image_2": "held",
+  "model": "anthropic/claude-sonnet-5-5",
+  "http": 200,
+  "usage": {
+   "prompt_tokens": 2240,
+   "completion_tokens": 181,
+   "total_tokens": 2421
+  },
+  "text": "{\"winner\": 2, \"rating_1\": 5, \"rating_2\": 7, \"reason\": \"Version 2 has more presence: a full-bleed painting with a fade into the text gives a clear focal point and a confident, premium feel. Its headline, subhead and CTA read in order. Version 1 is tidy but feels like a template, with a framed image and a small headline. Neither shows the product (no UI, agent or device), so both stay abstract. Version 2's text over the image is slightly busy.\", \"product_visible_1\": false, \"product_visible_2\": false}"
+ },
+ {
+  "test": "opus-defects",
+  "images": [
+   "1440",
+   "390"
+  ],
+  "model": "anthropic/claude-opus-5-5",
+  "http": 200,
+  "usage": {
+   "prompt_tokens": 1644,
+   "completion_tokens": 900,
+   "total_tokens": 2544
+  },
+  "text": "```json\n{\"rating\": 4, \"product_visible_above_fold\": false, \"weaknesses\": [\"Desktop and phone hero: the only visual is a framed Dutch still-life flower painting. It shows no agent, interface, task, or computer, so half the desktop fold and the bottom of the phone fold explain nothing.\", \"Desktop hero copy: 'Full agent' is never defined. No example task, capability, or output appears above the fold, so a visitor cannot tell what Odile actually does for them.\", \"Body paragraph, both frames: it is a list of negations in sysadmin jargon ('standing key, root password, disk passphrase'). 'The password you chose' wrongly assumes the visitor already has an account.\", \"Desktop: the framed image's right edge (~1056px) overruns the nav's right edge (REGISTER ends ~980px), breaking the grid. Its heavy black border overpowers the hero's only primary CTA.\", \"Phone: REGISTER appears in the nav and again as the full-width hero button within roughly 400px. The LIVE DEMO arrow sits at the far right edge, detached from its label, and reads as a stray glyph.\", \"Both frames: the body and nav text appear in a generic fallback-looking serif against the"
+ }
+]

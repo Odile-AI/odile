@@ -11,13 +11,15 @@ state_db: /var/lib/odile/waitlist.db
 seed_db: /var/lib/odile/waitlist.db
 backup_repo: sftp://backup@example.invalid/odile
 support_public_key: /etc/odile/support/odile-support.pub
-# The provisioning defaults: a Blackbox Nano at the annual term — plan 138 is
-# the Canada tier (1 vCPU / 2 GB / 25 GB), 139 the Netherlands and 141 the US.
-# The tier is not a preference: Servury cannot downgrade a machine, so a plan
-# larger than the Nano cannot come back without a rebuild. See
-# docs/runbooks/deploy.md's config table and docs/evidence/nano-baseline.md.
+# The provisioning defaults: a Blackbox Nano ordered 31 days at a time — plan
+# 138 is the Canada tier (1 vCPU / 2 GB / 25 GB), 139 the Netherlands and 141
+# the US. The term is the monthly policy (Savio, 2026-12-02;
+# docs/ops/SERVURY-TERM-POLICY.md): 31 days is the Nano's minimum term, and a
+# copy of this file must not order a year. The tier is not a preference:
+# Servury cannot downgrade a machine, so a plan larger than the Nano cannot
+# come back without a rebuild. See docs/runbooks/deploy.md's config table.
 default_plan_id: 138
-default_days: 365
+default_days: 31
 default_vcpus: 1
 
 # Every instance's inference runs on its own NEAR AI key (ODL-242). The mint

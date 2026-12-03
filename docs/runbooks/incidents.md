@@ -821,10 +821,12 @@ installs and signs in rather than offering the recovery-file paste (`backup.md`
 **handover** instead goes to its new tenant by `recycle.md` §3a.
 
 With no `--plan` / `--days` flags step 2 orders what the live config carries —
-`default_plan_id: 138` (Blackbox Nano) and `default_days: 365` at HQ, the same
-tier and term as §3's live rule (`docs/runbooks/deploy.md`); the bench config
-deliberately carries `default_days: 31`. Pass explicit flags only to deviate,
-and name the measured reason on the card: Servury cannot downgrade a machine.
+`default_plan_id: 138` (Blackbox Nano) and `default_days: 31`, the monthly
+policy (`docs/ops/SERVURY-TERM-POLICY.md`; $4.74 at the partner price), the
+same tier and term as §3's live rule (`docs/runbooks/deploy.md`). The bench
+config carries the same 31 days; the one box that keeps a longer term is the
+paid 365-day `odl-c56ea7`. Pass explicit flags only to deviate, and name the
+measured reason on the card: Servury cannot downgrade a machine.
 
 The restore runs on the machine that holds the recovery file. From HQ,
 `odilectl restore --apply` needs `--repo`, the backup box's `--ssh-key` and

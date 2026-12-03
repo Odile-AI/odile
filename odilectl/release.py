@@ -1,10 +1,12 @@
 """`release` — let the machine go while the tenant row stays `destroyed`.
 
-The handover step of `docs/runbooks/recycle.md` §3a (ODL-348). `destroy`
-terminates the machine; a recycle keeps it, so the old tenant's row must let go
-of it instead. `tenant_state.server_id` and `tenants.server_id` are `UNIQUE`,
-and a destroyed row otherwise keeps the id as its zombie marker, so the next
-tenant's `provision --apply` died after its writes had started:
+The handover step of `docs/runbooks/recycle.md` §3a (ODL-348). The `destroy`
+command runs this step and records the machine in `machine_pool` for the next
+tenant; a recycle keeps it, so the old tenant's row must let go of it instead.
+`tenant_state.server_id` and `tenants.server_id` are `UNIQUE`, and the
+`destroyed` transition (`StateStore.destroy`) leaves the machine columns in
+place as the zombie marker, so the next tenant's `provision --apply` died after
+its writes had started:
 
     sqlite3.IntegrityError: UNIQUE constraint failed: tenant_state.server_id
 

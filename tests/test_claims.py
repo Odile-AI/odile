@@ -244,13 +244,14 @@ class ClaimsDeckTests(unittest.TestCase):
         # row on 19 November 2026; t_6d23b7ce re-cut it to A6's two choices on
         # 30 November 2026 (ODL-964); t_66fcaa02 landed the place row's
         # "Backups are off-site" on 28 November 2026 once ODL-938's BX11 drill
-        # measured the destination, so what is left is the disk-custody and
-        # sign-in clusters and the dropped timing. ODL-521/522/523 cleared the
-        # image's public bench password that §0.2 named; ODL-925 is what writes
-        # the registration verifier at provision and turns the first visit into
-        # a login.
+        # measured the destination, so what is left is the disk-custody
+        # cluster and the dropped timing. The homepage (t_a7052e95) landed
+        # D-3's tail on its trust strip, so the sign-in cluster is no longer
+        # held; the disk-custody rows and the dropped timing are.
+        # ODL-521/522/523 cleared the image's public bench password that
+        # §0.2 named; ODL-925 is what writes the registration verifier at
+        # provision and turns the first visit into a login.
         held = (
-            "The password you chose is the only sign-in.",
             "The disk unlocks only on the boot you verify.",
             "The disk key is sealed to the measured boot",
             "Not the disk key",

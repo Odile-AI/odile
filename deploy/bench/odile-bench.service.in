@@ -24,6 +24,10 @@ Environment=ODILE_TENANT_DOMAIN=test.odile.fyi
 # ODL-949: the bench is the one host that drains `accounts` and orders the
 # machine a registration asks for; production's door is closed until A7.
 Environment=ODILE_REGISTER=open
+# t_a7052e95: the bench's `/` is the v3 home page (web/home.html), not the
+# waitlist. Production's unit carries no ODILE_HOME, so its `/` stays the
+# waitlist until Savio approves the flip (docs/product/HOMEPAGE.md §10).
+Environment=ODILE_HOME=home
 Environment=PYTHONUNBUFFERED=1
 # runs as root (the + prefix) because /dev/sev-guest is 0600; the bench writes
 # its own report, never the production one
