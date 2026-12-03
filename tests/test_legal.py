@@ -59,16 +59,20 @@ PLANNED_ITEMS = (
     "The ready-email queue",
     "The seed-backup pairs",
     "The Hetzner env",
-    # ODL-995's follow-up (t_ad61c9ea): the five stores the v3.12b row left
-    # outside the table, and the change-of-address queue ODL-962 writes beside
-    # them. The schema cannot remind us about any of them; the inventory row is
-    # the only place they are named.
+    # ODL-995's follow-up (t_ad61c9ea): the stores the v3.12b row left outside
+    # the table -- six the code writes (the confirmation, re-point and
+    # change-of-address queues, the alert outbox, the console's admin address
+    # and the mailer's sent archive) and the pre-mailer archive ODL-983's
+    # install moved aside, which no code writes and no runbook prunes. The
+    # schema cannot remind us about any of them; the inventory row is the only
+    # place they are named.
     "The confirmation queue",
     "The re-point queue",
     "The change-of-address queue",
     "The alert outbox",
     "The console's admin address",
     "The mailer's sent archive",
+    "The pre-mailer archive",
 )
 
 # The access model, exactly as the deck states it. The privacy page must carry
@@ -170,10 +174,11 @@ class InventoryTests(unittest.TestCase):
             self.assertIn(item, text, "inventory row missing: %s" % item)
 
     def test_the_completeness_sentence_names_every_field_we_hold_at_hq(self):
-        # ODL-995's follow-up (t_ad61c9ea): the five stores v3.12b left outside
-        # the table have rows now, and so does the change-of-address queue
-        # ODL-962 writes; the absolute sentence is true again, and the scoped
-        # sentence v3.12b pinned must be gone from both homes.
+        # ODL-995's follow-up (t_ad61c9ea): the seven stores v3.12b left outside
+        # the table have rows now -- the five the card names, the
+        # change-of-address queue ODL-962 writes and the pre-mailer archive
+        # ODL-983's install moved aside; the absolute sentence is true again,
+        # and the scoped sentence v3.12b pinned must be gone from both homes.
         sentence = ("This table names every field we hold at HQ, "
                     "by its store and column.")
         scoped = ("This table names every field in the HQ database, "
