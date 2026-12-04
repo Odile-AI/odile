@@ -1,6 +1,6 @@
 Hello,
 
-Open this link to confirm your address:
+Open this link to confirm your email:
 
 {{CONFIRM}}
 

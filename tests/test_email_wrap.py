@@ -84,6 +84,8 @@ class WrapBandTest(unittest.TestCase):
     def test_the_invitation_fits_the_band(self) -> None:
         written = template_bytes("invite.txt").decode("utf-8")
         self.assertLessEqual(longest_line(written), LIMIT, "invite.txt")
+        self.assertIn("Use the email address this invitation reached.", written)
+        self.assertNotIn("Use the address this email reached.", written)
 
     def test_the_sheets_blocks_are_their_templates(self) -> None:
         sheet = (ROOT / "BRAND.md").read_text(encoding="utf-8")
@@ -108,6 +110,10 @@ class WrapBandTest(unittest.TestCase):
         state, so the mail does not describe it.
         """
         written = template_bytes("confirm.txt").decode("utf-8")
+        # Savio's 2026-12-04 vocabulary (Product Lead, t_586bb3f5): the
+        # mailbox is "email"; the subject keeps the full "email address".
+        self.assertIn("Open this link to confirm your email:", written)
+        self.assertNotIn("confirm your address", written)
         self.assertIn("{{CONFIRM}}", written)
         self.assertIn("If you did not register, ignore this message.", written)
         self.assertNotIn("machine is built", written)
