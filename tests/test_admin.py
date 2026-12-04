@@ -767,8 +767,15 @@ def visible(markup: str) -> str:
 
 
 def machine_lines(markup: str) -> list[str]:
-    """The Machine cell's first line, in row order."""
-    return re.findall(r'<span class="machine-line">(.*?)</span>', markup)
+    """The Machine cell's first line, in row order, as the reader sees it.
+
+    The line carries nowrap spans around the id and the date (BRAND.md's
+    numbers bullet), so the boundary below is the slug span that starts the
+    cell's second line, and the captured markup is read as text.
+    """
+    return [visible(line) for line in re.findall(
+        r'<span class="machine-line">(.*?)</span>'
+        r'<span class="machine-slug">', markup, re.S)]
 
 
 class MachineCellTests(unittest.TestCase):
@@ -795,9 +802,9 @@ class MachineCellTests(unittest.TestCase):
 
     def render(self, rows) -> tuple[str, list[tuple[str, str]]]:
         text = app.render_admin(allowed=True, actor=ADMIN, accounts=rows)
-        cells = re.findall(
+        cells = [(visible(line), slug) for line, slug in re.findall(
             r'<span class="machine-line">(.*?)</span>'
-            r'<span class="machine-slug">(.*?)</span>', text)
+            r'<span class="machine-slug">(.*?)</span>', text, re.S)]
         return text, cells
 
     def test_every_first_line_branch_in_the_cards_order(self):
@@ -840,6 +847,30 @@ class MachineCellTests(unittest.TestCase):
         # The slug is the cell's second line on every row, including the
         # failed ones: it is the identifier an operator traces them by.
         self.assertEqual({slug for _line, slug in cells}, {"odl-tester"})
+
+    def test_the_id_and_the_date_are_unbreakable_tokens(self):
+        """BRAND.md's numbers bullet: wrap the line, not the token.
+
+        The cell's first line is inline text that wraps at its spaces; the
+        provider id and the tenant's date each sit in a nowrap span, because
+        a hyphen inside the date is a break opportunity even at
+        `overflow-wrap:normal` (Brand gate round 2).
+        """
+        text, _cells = self.render([
+            self.row(tenant_state="active",
+                     tenant_expires_at=BOUND_ACTIVE_AT,
+                     tenant_server_id="srv-1")])
+        self.assertIn(
+            '<span class="machine-line"><span class="machine-id">srv-1</span>'
+            " \u00b7 active to "
+            '<span class="machine-when">2027-11-27</span></span>', text)
+        # The dash for a missing machine is one character: no span around it,
+        # and a line with no date carries no `machine-when`.
+        text, _cells = self.render([
+            self.row(provision_state="queued", server_id=None)])
+        self.assertIn(
+            '<span class="machine-line">\u2014 \u00b7 queued</span>', text)
+        self.assertNotIn('<span class="machine-when">', text)
 
     def test_the_summary_counts_and_agrees_with_its_nouns(self):
         one_live = self.row(tenant_state="active",
@@ -1621,9 +1652,15 @@ class ConsoleSheetTests(unittest.TestCase):
     """
 
     def states(self) -> list[str]:
-        row = {"email": "tester@example.com", "slug": "odl-tester",
+        # The row is a bound, live machine, so the Machine cell's nowrap id
+        # and date spans (BRAND.md's numbers bullet) are on a rendered state,
+        # not only in the sheet.
+        row = {"id": 1, "email": "tester@example.com", "slug": "odl-tester",
                "email_verified_at": None, "key_label": "odile-odl-tester",
-               "key_prefix": "sk-test****"}
+               "key_prefix": "sk-test****", "provision_state": "ready",
+               "server_id": "13474647", "tenant_state": "active",
+               "tenant_expires_at": TRIAL_START,
+               "tenant_server_id": "13474647"}
         log_row = {"account_email": "tester@example.com",
                    "created_at": TRIAL_START, "actor": ADMIN,
                    "action": "repoint", "previous_email": None,

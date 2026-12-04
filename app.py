@@ -2362,6 +2362,31 @@ def machine_state(row) -> tuple[str, bool]:
         "\u2014 \u00b7 not bound", False)
 
 
+def _machine_cell(first: str) -> str:
+    """The Machine cell's first line as markup, its tokens unbreakable.
+
+    `machine_state()` returns the plain sentence the tests assert; this is
+    presentation only. The provider id and the tenant's expiry date are short
+    machine values (BRAND.md §Typography, the numbers bullet), so each gets a
+    nowrap span and the line wraps between them, never through one — a hyphen
+    is a break opportunity even under `overflow-wrap:normal`, so the date
+    needs its own span. The em dash that stands in for a missing id is one
+    character and needs nothing.
+    """
+    lead, separator, rest = first.partition(" \u00b7 ")
+    if not separator:
+        return html.escape(first)
+    shown = ("\u2014" if lead == "\u2014"
+             else '<span class="machine-id">%s</span>' % html.escape(lead))
+    state, separator, date = rest.rpartition(" to ")
+    if separator and len(date) == 10:
+        tail = '%s to <span class="machine-when">%s</span>' % (
+            html.escape(state), html.escape(date))
+    else:
+        tail = html.escape(rest)
+    return "%s \u00b7 %s" % (shown, tail)
+
+
 def _key_cell(row) -> str:
     """The key's label and first six characters, or an em dash when none yet."""
     label = _row_field(row, "key_label")
@@ -2516,7 +2541,7 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(), codes=(), log=(
             "<td>%s</td><td>%s</td>"
             "<td><a href=\"%s\" target=\"_blank\" rel=\"noopener\""
             " aria-label=\"Open the console for %s\">Open</a></td></tr>"
-            % (html.escape(row["email"]), html.escape(machine),
+            % (html.escape(row["email"]), _machine_cell(machine),
                html.escape(row["slug"]), html.escape(state), _key_cell(row),
                _credit_cell(prefix, usage), NEAR_CONSOLE_URL,
                html.escape(row["email"])))
