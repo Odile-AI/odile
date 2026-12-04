@@ -2,7 +2,7 @@
 """Render the Odile recovery kit — one plain-text file, no secret Odile can use.
 
 The kit attached to the ready email is the machine's own document: its facts
-(slug, address, URL, machine id, release, vCPUs, measurement, signing key), the
+(slug, IP address, URL, machine id, release, vCPUs, measurement, signing key), the
 tokenless first-sign-in page, and the two ways back — the recovery code resets
 the sign-in, the recovery file opens the backup (A9, A7 and A5 of
 `docs/product/CLAIMS-RECUT-STRICT.md`). It carries no terminal, no key the user

@@ -721,7 +721,7 @@ class ProvisionTests(ClaimBase):
         self.assertRegex(kit_text, rf"(?m)^Measurement:\s+{MEASUREMENT}$")
         self.assertRegex(kit_text, r"(?m)^Machine ID:\s+srv-fixture0001$")
         self.assertIn(f"Machine:                {SLUG}", kit_text)
-        self.assertIn(f"Address:                {IPV4}", kit_text)
+        self.assertIn(f"IP address:             {IPV4}", kit_text)
         self.assertEqual(os.stat(result.kit_path).st_mode & 0o777, 0o600)
         self.assertEqual(os.stat(result.email_path).st_mode & 0o777, 0o600)
 

@@ -108,8 +108,8 @@ recovery file again. If it is gone, the rebuild makes a new machine.
 >
 > Backed up nightly. Rebuildable in under an hour — without a key.
 >
-> Reply with the address you want the rebuild on and I will take the next step
-> with you.
+> Reply with the email address you want the rebuild sent to and I will take the
+> next step with you.
 
 **Deck:** v3.9 §5 — "We rebuild it; you ask the agent to restore last night's
 backup with your recovery file — the one you downloaded on your first visit." ·
@@ -243,18 +243,18 @@ answers.
 | Reply-To | `help@odile.fyi` |
 | Envelope sender | `help@mail.odile.fyi` (the only domain the submission account may use) |
 | Subject | `Re: <their subject>` |
-| Body | plain text; the answer above, under three short sentences before an address |
+| Body | plain text; the answer above, under three short sentences before an email address |
 | Sign-off | `— Odile` |
 
 The copy-paste bodies and the structure rules are in
 `templates/emails/support.md`.
 
 One deliverability fact, measured on 9 November 2026: Gmail files the first
-message from a new sender address in Spam until the recipient marks it not
+message from a new sender's address in Spam until the recipient marks it not
 spam. `invite@mail.odile.fyi` is warm from the soak and the invites;
 `help@mail.odile.fyi`, `support@mail.odile.fyi` and `desk@mail.odile.fyi` all
 landed in Spam on first contact, and `help@` landed in the Inbox after one
-not-spam action. Warm the support address to a seed list before the first
+not-spam action. Warm the support mailbox to a seed list before the first
 tenant, and tell the first ten to mark it once.
 
 ## How this is tested
@@ -266,7 +266,7 @@ The round trip is proved from outside the building, not by reading a config:
 ls -t /var/mail/help/Maildir/new | head -1
 grep -E '^(X-Original-To|Delivered-To|Authentication-Results)' <that file>
 
-# 2. Outbound: the reply, from the support address
+# 2. Outbound: the reply, from the support mailbox
 printf '%s\n' 'From: Odile <help@mail.odile.fyi>' \
   'Reply-To: help@odile.fyi' 'To: <the user>' \
   'Subject: Re: the machine restarted' '' '<the answer above>' \
