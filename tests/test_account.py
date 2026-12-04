@@ -1137,6 +1137,19 @@ class BrandSheetTests(AccountBase):
         self.assertIn(".trial{font-size:16px;line-height:1.6;color:var(--soft);",
                       text)
 
+    def test_prose_wraps_a_legal_long_email_instead_of_widening_the_page(self):
+        """A 64-character local part is legal; unbreakable prose widened the
+        page by +1253 px at a 390 viewport (ODL-1002 brand round 1). The `p`
+        rule carries the same `overflow-wrap` as `h1` and `.record dd`."""
+        email = self.email()
+        self.seed_account(email, "confirm")
+        _headers, account = self.page(self.sign_in(email))
+        register = (ROOT / "web" / "register.html").read_text(encoding="utf-8")
+        for name, page in (("account", account), ("register", register)):
+            self.assertIn(
+                "p{margin:0 0 16px;max-width:66ch;overflow-wrap:anywhere}",
+                page, name)
+
 
 if __name__ == "__main__":
     unittest.main()
