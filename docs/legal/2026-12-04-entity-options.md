@@ -404,7 +404,7 @@ That form has **no brackets** and names a natural person. If Savio’s passport 
 
 - **A:** payments can start in 1–2 weeks; A8 does not slip for lack of an entity. The cost is a Hong Kong company to manage from Canada.
 - **B:** payments can start when the existing entity is verified; fastest if the entity is clean.
-- **C:** payments wait until the Canadian entity; A8/V0.0.5 slip to late 2027/2028. If the alpha stays free, the product can continue; revenue waits.
+- **C:** payments wait until the Canadian entity; A8/V0.0.5 slip to late 2027/2028. If the alpha stays free, the product can continue; revenue waits. On the conservative business-registration reading, the HK$2,350 registration is filed by **2026-12-23**.
 - **D:** payments can start; fastest route to revenue without a company. The cost is unlimited personal liability and a later migration.
 - **C→D:** payments start under D; the Canadian entity follows on return. This is the only route that both keeps “no company until late 2027” and lets A8 pay before then.
 
@@ -479,7 +479,7 @@ The drivers, in order:
 
 ### 7.1 The recommendation
 
-**C — defer to the Canadian entity and keep alpha.0 free — is the recommendation.** It honours “no entity until late 2027” in the sense Savio used it: no company, no incorporation and no Stripe merchant record. On the **permissive** reading of “carried on for the purpose of gain”, no business registration is needed while the alpha is free, and registration falls due one month after the first paid charge. On the **conservative** reading — that a free, invitation-only alpha run to build a paid service is itself carried on for gain in Hong Kong — registration was due within one month of the alpha’s commencement; on the 2026-11-23 live-bench anchor, **by 2026-12-23**, and failure to register is an offence (fine HK$5,000 and imprisonment for 1 year) [S2]. Because the one-year certificate costs HK$2,350 [S3], **file the business registration by 2026-12-23** unless the place-of-business analysis says the alpha is not carried on in Hong Kong. A business registration is not an entity and does not break “no entity until late 2027”. The cost is that payments wait until the Canadian entity is ready; A8/V0.0.5 slip to late 2027/2028. The benefit is that the free alpha’s legal exposure is small, and the Canadian entity is formed where Savio will actually be.
+**C — defer to the Canadian entity and keep alpha.0 free — is the recommendation.** It honours “no entity until late 2027” in the sense Savio used it: no company, no incorporation and no Stripe merchant record. On the **permissive** reading of “carried on for the purpose of gain”, no business registration is needed while the alpha is free, and registration falls due one month after the first paid charge. On the **conservative** reading — that a free, invitation-only alpha run to build a paid service is itself carried on for gain in Hong Kong — registration is due within one month of the alpha’s commencement; on the 2026-11-23 live-bench anchor, **by 2026-12-23**, and failure to register is an offence (fine HK$5,000 and imprisonment for 1 year) [S2]. Because the one-year certificate costs HK$2,350 [S3], **file the business registration by 2026-12-23** unless the place-of-business analysis says the alpha is not carried on in Hong Kong. A business registration is not an entity and does not break “no entity until late 2027”. The cost is that payments wait until the Canadian entity is ready; A8/V0.0.5 slip to late 2027/2028. The benefit is that the free alpha’s legal exposure is small, and the Canadian entity is formed where Savio will actually be.
 
 **If A8/V0.0.5 cannot slip, the named re-cut is C→D:** register a Hong Kong sole proprietorship at the first paid charge, contract personally as Savio trading as Odile, open a Stripe Hong Kong account as an individual, and migrate to the Canadian entity on return. D is not an entity; it is Savio personally. It is the only route that both keeps “no company until late 2027” and lets payments start before then.
 
@@ -540,7 +540,7 @@ The drivers, in order:
 3. **Update the Privacy notice and `docs/CLAIMS.md`** with the controller sentence; run the claims tests.
 4. **Update the Terms cl. 1.1** with the contracting-party sentence; run the claims lint.
 5. **For D:** register the business within one month of commencement — **by 2026-12-23** on the conservative reading — and open the Stripe Hong Kong account as an individual; put the price, renewal, cancellation and refund terms on the page before the first charge [S49][S50].
-6. **For C:** no Stripe; keep the alpha free; diary the Canadian incorporation and the migration.
+6. **For C:** file the business registration by **2026-12-23** on the conservative reading (HK$2,350; it is not an entity); no Stripe; keep the alpha free; diary the Canadian incorporation and the migration.
 7. **For A:** incorporate, appoint the company secretary and registered office, open the bank and Stripe accounts, and diary the NAR1/audit/BR dates.
 8. **Record the choice** in the decision log and on the card so the dates are tracked.
 
