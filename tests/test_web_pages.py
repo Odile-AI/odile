@@ -144,7 +144,11 @@ class KeyboardContractTests(unittest.TestCase):
         # heading inside the actions block. ODL-982's brand round 1 moves the
         # delete's answer (an eleventh heading) into this file so it inherits
         # the selection pair and the display face, so the <h1> count is 11.
-        "account.html": (11, ["account-password", "account-email", "account-delete"], 0),
+        # ODL-1002: the comp's document shell puts the wordmark in a
+        # `<header class="top">` inside `<main>` — a header, not a banner
+        # landmark — so the file now carries one header. The 11 headings and
+        # the three named settings regions are unchanged.
+        "account.html": (11, ["account-password", "account-email", "account-delete"], 1),
         # ODL-582: the console is two states (the admin's page and the
         # refusal), one visible per render; the admin's page names the one
         # action and the account table as two regions, in that order — the
@@ -160,10 +164,12 @@ class KeyboardContractTests(unittest.TestCase):
         # form and the success page, one visible per render — with no named
         # regions of its own.
         "forgot.html": (2, [], 1),
-        # ODL-341: the register page is claim.html's three-state shape — the
-        # form, the check-your-email page and the confirm button, one visible
-        # per render — with no aria-labelledby regions of its own.
-        "register.html": (3, [], 1),
+        # ODL-341/ODL-1002: the register page is one visible state per render —
+        # the form, the check-your-email page and the four confirm answers
+        # (`confirm` for a rate-limited live link, `used`, `used-ready`,
+        # `expired`, `invalid`). The confirm button became an answer with the
+        # GET that spends (ODL-1001 §10), so the file's heading count is 7.
+        "register.html": (7, [], 1),
         "faq.html": (1, ["short", "gaps", "keys", "failure", "support", "place", "when"], 0),
         "first-visit-preview.html": (1, ["signin-name"], 1),
         # t_a7052e95: the bench-only home page (ODILE_HOME=home). One <h1>

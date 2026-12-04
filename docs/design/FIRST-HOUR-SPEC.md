@@ -115,8 +115,8 @@ geometry; the filled control is the only ink-filled object on the screen.
 | Register, rate-limited | `register-refused-rate` | Register an account | Create account | 696 / 853 | 687 / 860 |
 | Check your email | `register-done` | Check your email. | sign in here (quiet) | — / 475 | — / 467 |
 | Confirm, first open lands | `confirm-landing` | Building. | Send the email again (secondary) | 363 / 712 | 397 / 570 |
-| Confirm, already confirmed | `confirm-used` | This address is already confirmed. | Sign in to your account (quiet) | — / 383 | — / 460 |
-| Confirm, already confirmed, ready | `confirm-used-ready` | This address is already confirmed. | Open your machine (quiet) | — / 383 | — / 460 |
+| Confirm, already confirmed | `confirm-used` | This email is already confirmed. | Sign in to your account (quiet) | — / 383 | — / 460 |
+| Confirm, already confirmed, ready | `confirm-used-ready` | This email is already confirmed. | Open your machine (quiet) | — / 383 | — / 460 |
 | Confirm, expired (410) | `confirm-expired` | That confirmation link has expired. | Register again (quiet) | — / 383 | — / 460 |
 | Confirm, invalid (404) | `confirm-invalid` | That confirmation link is not valid. | Register again (quiet) | — / 383 | — / 460 |
 | Account, confirm | `account-confirm` | Check your email. | Send the email again (secondary) | 375 / 724 | 447 / 620 |
@@ -237,8 +237,10 @@ paints more than one ink-filled control (`filled_control_over_one: []`).
   short password, mismatch, missing consent, rate limit.
 - **The button** is 340 px at ≥561 and full width at ≤560; at 390 it ends at
   635 px, above the 844 px fold, with the five fields above it.
-- **The invitation code is six characters, shown four and two** (`ABCD-EF` in
-  the comp; Product Lead, 2026-12-04T05:05Z, `t_20f63b09` comment 5852). The
+- **The invitation code is six characters, shown as one block** (`ABCDEF`; the
+  comp's `ABCD-EF` is a typed value and the normaliser accepts the hyphen;
+  Product Lead, 2026-12-04T05:05Z, `t_20f63b09` comment 5852; display change,
+  Savio, 2026-12-04T13:22Z). The
   call measured 4 characters at 20 bits (68.4 % at 100 rotating IPs inside 14
   days, ~100 % at 1,000), 6 at 30 bits (0.11 % at 100, 1.1 % at 1,000) and 8 at
   40 bits (≈0.01 % at 1,000 with ten codes). The console's stored prefix must
@@ -246,7 +248,7 @@ paints more than one ink-filled control (`filled_control_over_one: []`).
   characters, 20 bits, stay hidden); at 8 it is 4. The 1,024-value prefix
   ceiling is the named alpha.1 trigger. Single use, the 14-day expiry and the
   `/register` rate limit are unchanged. If the Product Lead's re-record lands
-  at 8 instead, the comp shows `ABCD-EFGH` and the rest of this bullet stands.
+  at 8 instead, the comp shows `ABCDEFGH` and the rest of this bullet stands.
 - **What the page loses:** D-15's two-sentence lede, the machine-ordering note,
   the “works once, for 24 hours” line, and the “Nothing to pay” notice. The
   trust moment moves to the first visit and `/verify`; the register page is a
@@ -274,7 +276,7 @@ accepted.
 |---|---|---|---|
 | First open, machine not ready | 303 → `/account` | the account's **building** state (`confirm-landing`, identical to `account-building`) | Send the email again |
 | First open, machine already ready | 303 → the machine's `/login` | the machine's sign-in (`first-visit-signin`) | Sign in |
-| Second open, confirmed | 200 | `This address is already confirmed.` (`confirm-used`) | Sign in to your account |
+| Second open, confirmed | 200 | `This email is already confirmed.` (`confirm-used`) | Sign in to your account |
 | Second open, confirmed and ready | 200 | the same h1 (`confirm-used-ready`) | Open your machine |
 | Expired | 410 | `That confirmation link has expired.` (`confirm-expired`) | Register again |
 | Invalid / unknown token | 404 | `That confirmation link is not valid.` (`confirm-invalid`) | Register again |
@@ -516,8 +518,9 @@ words).
 - **Two new labels:** “Open the first-visit page” and “Write to help@odile.fyi”
   on `/verify`; both are labels, not claims. The `confirm-used-ready` action
   “Open your machine” reuses the shipped account label.
-- **The invitation code** in the comp is illustrative (`ABCD-EF`); the
-  mechanism call is six characters shown four and two and belongs to ODL-1002's
+- **The invitation code** in the comp is illustrative (`ABCD-EF`, a typed value
+  the normaliser accepts); the mechanism call is six characters shown as one
+  block and belongs to ODL-1002's
   code path. Its `code_prefix` must be 2 characters, or the console stores the
   whole code in plaintext.
 - **The confirm GET spends the token**; a mail scanner's prefetch confirms the
