@@ -1436,36 +1436,49 @@ def attestation_report(path: Path) -> dict | None:
             "meta": "version %d, %d bytes" % (version, size)}
 
 
+def access_verdict(text: str) -> str:
+    """The verdict word on an access report's last line: PASS, FAIL or OPEN."""
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    match = re.match(r"\s*(PASS|FAIL|OPEN)\b", lines[-1])
+    return match.group(1) if match else ""
+
+
+# The comp's two /verify sentences and its one action per state (ODL-1003).
+VERIFY_PASS_SENTENCE = ("PASS means the machine booted the image whose fingerprint "
+                        "is in the ready email. Check the report before you sign in; "
+                        "it says PASS or FAIL.")
+VERIFY_FAIL_SENTENCE = ("Do not sign in. Write to help@odile.fyi with the "
+                        "measurement; the machine is rebuilt before the first visit.")
+VERIFY_PASS_ACTION = '<a class="quiet" href="/first-visit">Open the first-visit page</a>'
+VERIFY_FAIL_ACTION = ('<a class="quiet" href="mailto:help@odile.fyi">'
+                      'Write to help@odile.fyi</a>')
+VERIFY_RETRY_ACTION = '<a class="quiet" href="/verify">Try again</a>'
+
+
 def render_verify_page(template: str, report: dict, attestation: dict | None) -> str:
     """The tenant's /verify: the same template HQ serves, in its tenant state.
 
     One chrome block (tenant) and one access block (machine, or noaccess when
-    the report is missing or malformed) survive; the demo's "Check it yourself"
-    section and the 10 November bench block are removed. Values go in after the
-    blocks are chosen, so a slot in a dropped block never reaches a browser.
+    the report is missing or malformed) survive. The card's state word is the
+    access report's own verdict (PASS, or OPEN while a grant is live, both pass
+    the five rows; FAIL fails one). Values go in after the blocks are chosen,
+    so a slot in a dropped block never reaches a browser.
     """
     if attestation is None:
-        report_values = {
-            "REPORT_STATE": "unavailable",
-            "REPORT_LINE": "Report unavailable.",
-            "REPORT_CAUSE": '<p class="note">The CPU has not produced a report yet. <a href="/verify">Try again</a> in a minute.</p>',
-            "DEMO_NOTE": "",
-            "FETCHED_AT": "unavailable",
-            "MEASUREMENT": "unavailable",
-            "REPORT_META": "unavailable",
-        }
+        report_values = {"FETCHED_AT": "unavailable", "MEASUREMENT": "unavailable",
+                         "REPORT_META": "unavailable"}
     else:
         report_values = {
-            "REPORT_STATE": "available",
-            "REPORT_LINE": "Report available.",
-            "REPORT_CAUSE": "",
-            "DEMO_NOTE": "",
             "FETCHED_AT": html.escape(attestation["fetched_at"]),
             "MEASUREMENT": html.escape(attestation["measurement"]),
             "REPORT_META": html.escape(attestation["meta"]),
         }
+    verdict = ""
     if report["state"] == "ok":
         keep = {"tenant", "machine"}
+        verdict = access_verdict(report["text"])
         report_values["REPORT_AT"] = html.escape(report["at"])
         report_values["REPORT_TEXT"] = html.escape(report["text"])
         report_values["ACCESS_CAUSE"] = ""
@@ -1481,12 +1494,28 @@ def render_verify_page(template: str, report: dict, attestation: dict | None) ->
         report_values["REPORT_TEXT"] = ""
         report_values["ACCESS_CAUSE"] = ("The machine has not written its access "
                                         "report yet. <a href=\"/verify\">Try again</a> in a minute.")
+    if verdict == "FAIL":
+        state, line = "fail", "FAIL"
+        sentence, action = VERIFY_FAIL_SENTENCE, VERIFY_FAIL_ACTION
+    elif verdict:
+        state, line = "pass", "PASS"
+        sentence, action = VERIFY_PASS_SENTENCE, VERIFY_PASS_ACTION
+    else:
+        state, line = "unavailable", "Report unavailable."
+        sentence = "The CPU has not produced a report yet. Try again in a minute."
+        action = VERIFY_RETRY_ACTION
+    report_values.update({"REPORT_STATE": state, "REPORT_LINE": line,
+                          "REPORT_SENTENCE": html.escape(sentence),
+                          "REPORT_ACTION": action, "REPORT_CAUSE": "",
+                          "TITLE": html.escape("Verify \u2014 Odile"),
+                          "ROBOTS": "noindex"})
     body = VERIFY_BLOCK_RE.sub(
         lambda match: match.group(2) if match.group(1) in keep else "", template)
-    body = body.replace("{{TITLE}}", html.escape("Verify \u2014 Odile"))
-    body = body.replace("{{ROBOTS}}", "noindex")
     for name, value in report_values.items():
         body = body.replace("{{%s}}" % name, value)
+    leftover = re.search(r"\{\{[A-Z_]+\}\}", body)
+    if leftover:
+        raise SystemExit("error: the verify page left %s unfilled" % leftover.group(0))
     return body
 
 

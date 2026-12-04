@@ -6,6 +6,10 @@ written, and at most 78 once a `{{WINDOW}}` or `{{DEADLINE}}` value is filled �
 the longest value is 29 characters.  The template is hard-wrapped, so the file
 is the instrument, and the sheet's own block is the same bytes.
 
+The confirmation is the one account email with no footer and no machine
+sentence (ODL-1003, 4 December 2026): its bytes are the sheet's §Confirmation
+block exactly, and the tests here hold that cut against a quiet re-widening.
+
     /usr/bin/python3 -m unittest tests.test_email_wrap -v
 """
 
@@ -81,10 +85,12 @@ class WrapBandTest(unittest.TestCase):
         written = template_bytes("invite.txt").decode("utf-8")
         self.assertLessEqual(longest_line(written), LIMIT, "invite.txt")
 
-    def test_the_sheets_two_blocks_are_their_templates(self) -> None:
+    def test_the_sheets_blocks_are_their_templates(self) -> None:
         sheet = (ROOT / "BRAND.md").read_text(encoding="utf-8")
         for heading, name in (
             ("### Invitation (`invite.txt`)", "invite.txt"),
+            ("### Confirmation (`confirm.txt`)", "confirm.txt"),
+            ("### Ready (`ready.txt`)", "ready.txt"),
             ("### Upgrade booking (`upgrade-booked.txt`)", "upgrade-booked.txt"),
         ):
             self.assertEqual(
@@ -92,6 +98,32 @@ class WrapBandTest(unittest.TestCase):
                 template_bytes(name),
                 heading,
             )
+
+    def test_the_confirmation_is_the_link_and_the_ignore_sentence_only(self) -> None:
+        """ODL-1003's cut: no machine sentence, no footer, no new sentence.
+
+        Savio's 4 December dogfood finding: the confirmation mail carries the
+        link and ``If you did not register, ignore this message.`` and nothing
+        about the machine or money. The landing after the click carries the
+        state, so the mail does not describe it.
+        """
+        written = template_bytes("confirm.txt").decode("utf-8")
+        self.assertIn("{{CONFIRM}}", written)
+        self.assertIn("If you did not register, ignore this message.", written)
+        self.assertNotIn("machine is built", written)
+        self.assertNotIn("starts itself", written)
+        self.assertNotIn("Odile pays", written)
+        self.assertNotIn("Private alpha", written)
+        self.assertLessEqual(longest_line(written), LIMIT, "confirm.txt")
+
+    def test_the_invitation_and_ready_keep_the_alpha_footer(self) -> None:
+        footer = ("Private alpha · Odile pays for the machine and the inference "
+                  "· no price")
+        for name in ("invite.txt", "ready.txt"):
+            with self.subTest(template=name):
+                written = template_bytes(name).decode("utf-8")
+                self.assertIn(footer, written)
+                self.assertLessEqual(longest_line(written), LIMIT, name)
 
 
 if __name__ == "__main__":

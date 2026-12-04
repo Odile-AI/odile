@@ -108,6 +108,32 @@ MANIFEST_SIG = "/etc/odile/manifest.json.sig"
 MANIFEST_KEY = "/etc/odile/odile-signing-key.pub"
 AUDIT_PROGRAM = "/usr/local/bin/odile-audit"
 SUPPORT_PROGRAM = "/usr/local/sbin/odile-support"
+#: The machine's own access report, written by `verify_and_unlock.sh --mode
+#: access --out` on the boot oneshot and quoted on the page as the comp's one
+#: pre. Its last line is the verdict the card's state word takes (PASS, FAIL, or
+#: OPEN while a support grant is live).
+ACCESS_REPORT = "/var/lib/odile/access-report.txt"
+ACCESS_REPORT_MAX = 64 * 1024
+ACCESS_TAGS = ("usable keys", "boot key", "seal", "sign-in hash", "operator key")
+ACCESS_GRANT_TAG = "support grant"
+ACCESS_HEAD = "read from your machine, "
+ACCESS_TITLE = "verify_and_unlock \u2014 access report"
+#: One chrome state (tenant) and one access state (machine, or noaccess) survive
+#: a render; the rest are removed, so a slot in a dropped block never reaches a
+#: browser. The same markers app.py and installer/first_visit.py read.
+VERIFY_BLOCK_RE = re.compile(
+    r"<!--(demo|tenant|bench|machine|noaccess)-->(.*?)<!--/\1-->", re.S)
+#: The comp's two card sentences and one action per state (/verify, ODL-1003).
+PASS_SENTENCE = ("PASS means the machine booted the image whose fingerprint is in the "
+                 "ready email. Check the report before you sign in; it says PASS or FAIL.")
+FAIL_SENTENCE = ("Do not sign in. Write to help@odile.fyi with the measurement; the "
+                 "machine is rebuilt before the first visit.")
+PASS_ACTION = '<a class="quiet" href="/first-visit">Open the first-visit page</a>'
+FAIL_ACTION = '<a class="quiet" href="mailto:help@odile.fyi">Write to help@odile.fyi</a>'
+RETRY_ACTION = '<a class="quiet" href="/verify">Try again</a>'
+UNAVAILABLE_LINE = "Report unavailable."
+UNAVAILABLE_SENTENCE = "The CPU has not produced a report yet. Try again in a minute."
+
 GRANT_STATE = "/var/lib/odile/support-grant.json"
 STATUS_URL = "https://odile.fyi/status"
 # The deck's own command for the header, printed on every LUKS row. The LUKS
@@ -194,6 +220,53 @@ def read_json(path: Path) -> dict | None:
     except (OSError, ValueError):
         return None
     return document if isinstance(document, dict) else None
+
+
+def access_report(path: Path) -> dict:
+    """The machine's own access report, or why the page cannot show it.
+
+    ``{"state": "ok", "at": <ISO>, "text": <the report>, "verdict": <word>}``,
+    ``{"state": "missing"}`` when the file does not exist, ``{"state": "bad"}``
+    when it does and is not what ``--mode access --out`` writes. The shape is
+    the same parser app.py and installer/first_visit.py keep: two shapes are
+    the script's own, five rows and a PASS/FAIL verdict, or the same five plus
+    a ``support grant`` row and an OPEN verdict while a grant is live.
+    """
+    try:
+        data = path.read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return {"state": "missing"}
+    except OSError:
+        return {"state": "bad"}
+    if len(data) > ACCESS_REPORT_MAX:
+        return {"state": "bad"}
+    lines = data.splitlines()
+    if len(lines) not in (10, 11) or not lines[0].startswith(ACCESS_HEAD):
+        return {"state": "bad"}
+    at = lines[0][len(ACCESS_HEAD):]
+    if not ISO_RE.match(at):
+        return {"state": "bad"}
+    if lines[1] != ACCESS_TITLE or lines[2] != "":
+        return {"state": "bad"}
+    granted = len(lines) == 11
+    tags = ACCESS_TAGS + ((ACCESS_GRANT_TAG,) if granted else ())
+    for index, tag in enumerate(tags):
+        row = lines[3 + index]
+        if tag == ACCESS_GRANT_TAG:
+            if not re.match(r"^  %s +OPEN +" % re.escape(tag), row):
+                return {"state": "bad"}
+        elif not re.match(r"^  %s +(PASS|FAIL) +" % re.escape(tag), row):
+            return {"state": "bad"}
+    if lines[3 + len(tags)] != "":
+        return {"state": "bad"}
+    verdict = lines[4 + len(tags)]
+    match = re.match(r"^  (PASS|FAIL|OPEN) \u2014 ", verdict)
+    if not match:
+        return {"state": "bad"}
+    if granted != (match.group(1) == "OPEN"):
+        return {"state": "bad"}
+    return {"state": "ok", "at": at, "text": "\n".join(lines[1:]),
+            "verdict": match.group(1)}
 
 
 def sha256_hex(data: bytes) -> str:
@@ -344,12 +417,16 @@ class Machine:
     luks_dump: Path | None = None
     audit_program: Path | None = None
     support_program: Path | None = None
+    #: The access report to quote (default ACCESS_REPORT under the root).
+    access_report: Path | None = None
     now_pinned: bool = False
     #: The audit's answer when the caller already has one (``--serve`` keeps it
     #: for ``AUDIT_TTL``); None means collect() reads the audit itself.
     cached_audit: Cached | None = None
     rows: list[Row] = field(default_factory=list)
     values: dict[str, str] = field(default_factory=dict)
+    #: The machine's own access report, parsed (``access_report``'s dict).
+    access: dict = field(default_factory=dict)
 
     def path(self, absolute: str) -> Path:
         if str(self.root) == "/":
@@ -763,6 +840,8 @@ def collect(machine: Machine) -> Machine:
         if vcpus is None and isinstance(recorded, int) and not isinstance(recorded, bool):
             vcpus = recorded
 
+    machine.access = access_report(
+        machine.access_report or machine.path(ACCESS_REPORT))
     machine.values = {
         "stamp": stamp_text,
         "measurement": document.get("measurement") if document else "",
@@ -770,6 +849,11 @@ def collect(machine: Machine) -> Machine:
         "release": release or "",
         "vcpus": str(vcpus) if vcpus is not None else "",
         "report_fingerprint": sha256_hex(report) if report else "",
+        "report_format": ("SEV-SNP v%d" % document["report_version"]
+                          if document is not None
+                          and isinstance(document.get("report_version"), int)
+                          and not isinstance(document.get("report_version"), bool)
+                          else ""),
         "fetched_at": document.get("fetched_at") if document and isinstance(
             document.get("fetched_at"), str) else "",
         "boot_key": boot_fingerprint,
@@ -1038,42 +1122,59 @@ def row_html(row: Row) -> str:
 
 
 def render(machine: Machine, template: str) -> str:
+    """The page, with the card's one state and the machine's own access report.
+
+    The state word is the access report's own verdict (PASS, or OPEN while a
+    support grant is live, both pass the five rows; FAIL fails one), so the card
+    the machine shows is the check the machine ran. A missing or malformed
+    report is the card's ``Report unavailable.`` state with one retry action.
+    """
     values = machine.values
-    available = values["state"] == "available"
-    state_block = ""
-    if not available:
-        state_block = (
-            '<p class="state state-unavailable">Report unavailable.</p>'
-            '<p class="note">%s. <a href="/verify">Try again</a> in a minute.</p>'
-            % html.escape(values["state_text"] or "The CPU has not produced a report yet"))
-    head = ""
-    parts = []
-    if available:
-        if values["release"]:
-            parts.append("release <span class=\"mono\">%s</span>" % html.escape(values["release"]))
-        if values["vcpus"]:
-            parts.append("<span class=\"mono\">%s</span> vCPU" % html.escape(values["vcpus"]))
-        if values["measurement_short"]:
-            parts.append("measurement <span class=\"mono\">%s\u2026</span>" % html.escape(
-                values["measurement_short"]))
-    # An audit kept from an earlier request is named as such: the stamp is this
-    # request's clock, and these rows were read before it.
-    if values.get("audit_as_of"):
-        parts.append("audit as of <span class=\"mono\">%s</span>" % html.escape(
-            values["audit_as_of"]))
-    if parts:
-        head = " <span class=\"mono\">\u00b7</span> " + " <span class=\"mono\">\u00b7</span> ".join(parts)
-    body = template
+    report = machine.access
+    if report.get("state") == "ok":
+        keep = {"tenant", "machine"}
+        report_at = html.escape(report.get("at") or "")
+        report_text = html.escape(report.get("text") or "")
+        access_cause = ""
+        failed_rows = [row for row in machine.rows if row.state == "FAIL"]
+        if report.get("verdict") == "FAIL" or failed_rows:
+            state, line = "fail", "FAIL"
+            sentence, action = FAIL_SENTENCE, FAIL_ACTION
+        else:  # PASS, or OPEN (the five access rows still pass)
+            state, line = "pass", "PASS"
+            sentence, action = PASS_SENTENCE, PASS_ACTION
+    else:
+        keep = {"tenant", "noaccess"}
+        state, line = "unavailable", UNAVAILABLE_LINE
+        sentence, action = UNAVAILABLE_SENTENCE, RETRY_ACTION
+        report_at = report_text = ""
+        if report.get("state") == "bad":
+            access_cause = ("The report file on this machine is not in the shape the "
+                            "reporter writes. Run it again.")
+        else:
+            access_cause = ('The machine has not written its access report yet. '
+                            '<a href="/verify">Try again</a> in a minute.')
+    body = VERIFY_BLOCK_RE.sub(
+        lambda match: match.group(2) if match.group(1) in keep else "", template)
     for name, value in (
         ("TITLE", "Verify \u2014 Odile"),
+        ("ROBOTS", "noindex"),
         ("STAMP", html.escape(values["stamp"])),
         # The demo page's one-line verifier command carries {{MEASUREMENT}}
-        # (deploy/demo-host/apply_demo_public.py); a customer page has no
-        # such slot. Filled here, never left to a second renderer.
+        # (deploy/demo-host/apply_demo_public.py), and the card's table shows
+        # the same value. Filled here, never left to a second renderer.
         ("MEASUREMENT", html.escape(values.get("measurement") or "unavailable")),
-        ("ROBOTS", "noindex"),
-        ("STATE_BLOCK", state_block),
-        ("HEAD", head),
+        ("FETCHED_AT", html.escape(values.get("fetched_at") or "unavailable")),
+        ("REPORT_META", html.escape(values.get("report_format") or "unavailable")),
+        ("REPORT_STATE", state),
+        ("REPORT_LINE", line),
+        ("REPORT_SENTENCE", html.escape(sentence)),
+        ("REPORT_ACTION", action),
+        ("REPORT_AT", report_at),
+        ("REPORT_TEXT", report_text),
+        ("ACCESS_CAUSE", access_cause),
+        ("STATE_BLOCK", ""),
+        ("HEAD", ""),
         ("LAPTOP_ROWS", "".join(row_html(row) for row in machine.rows
                                 if row.tag == "laptop")),
         ("MACHINE_ROWS", "".join(row_html(row) for row in machine.rows
@@ -1110,6 +1211,7 @@ class Handler(BaseHTTPRequestHandler):
     luks_dump: Path | None = None
     audit_path: Path | None = None
     support_path: Path | None = None
+    access_report: Path | None = None
     audit_cache: AuditCache | None = None
     stamp: datetime | None = None
     template_path: Path = TEMPLATE_PATH
@@ -1126,7 +1228,8 @@ class Handler(BaseHTTPRequestHandler):
         cached = self.audit_cache.get() if self.audit_cache is not None else None
         return Machine(root=self.root, now=self.stamp or now_utc(),
                        luks_dump=self.luks_dump, audit_program=self.audit_path,
-                       support_program=self.support_path, cached_audit=cached)
+                       support_program=self.support_path,
+                       access_report=self.access_report, cached_audit=cached)
 
     def _send(self, status: int, body: bytes, content_type: str) -> None:
         self.send_response(status)
@@ -1172,7 +1275,7 @@ def serve(machine: Machine, template_path: Path, bind: str, port: int,
     handler = type("BoundHandler", (Handler,), {
         "root": machine.root, "luks_dump": machine.luks_dump,
         "audit_path": machine.audit_program, "support_path": machine.support_program,
-        "audit_cache": cache,
+        "access_report": machine.access_report, "audit_cache": cache,
         "stamp": machine.now if machine.now_pinned else None,
         "template_path": template_path})
     with ThreadingHTTPServer((bind, port), handler) as server:
@@ -1202,6 +1305,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--audit", help="the handoff audit program (default %s)" % AUDIT_PROGRAM)
     parser.add_argument("--support", help="the grant program (default %s)" % SUPPORT_PROGRAM)
     parser.add_argument("--luks-dump", help="read this luksDump output instead of a live device")
+    parser.add_argument("--access-report", help="the access report to quote (default %s)" % ACCESS_REPORT)
     parser.add_argument("--now", help="pin the provenance clock (ISO-8601 UTC)")
     parser.add_argument("--audit-ttl", type=float, default=AUDIT_TTL,
                         help="seconds one handoff audit answers every request "
@@ -1228,9 +1332,11 @@ def main(argv: list[str] | None = None) -> int:
     if luks_dump is not None and not luks_dump.is_file():
         print("verify: --luks-dump does not exist: %s" % luks_dump, file=sys.stderr)
         return 2
+    access_path = Path(args.access_report).resolve() if args.access_report else None
     machine = Machine(root=root, now=stamp, luks_dump=luks_dump,
                       audit_program=Path(args.audit) if args.audit else None,
                       support_program=Path(args.support) if args.support else None,
+                      access_report=access_path,
                       now_pinned=bool(args.now))
     template_path = Path(args.template).resolve()
 

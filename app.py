@@ -2823,47 +2823,57 @@ def register_open() -> bool:
     return (os.environ.get("ODILE_REGISTER") or "").strip().lower() == "open"
 
 
+def access_verdict(text: str) -> str:
+    """The verdict word on an access report's last line: PASS, FAIL or OPEN."""
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    match = re.match(r"\s*(PASS|FAIL|OPEN)\b", lines[-1])
+    return match.group(1) if match else ""
+
+
+# The comp's two /verify sentences and its one action per state (ODL-1003).
+VERIFY_PASS_SENTENCE = ("PASS means the machine booted the image whose fingerprint "
+                        "is in the ready email. Check the report before you sign in; "
+                        "it says PASS or FAIL.")
+VERIFY_FAIL_SENTENCE = ("Do not sign in. Write to help@odile.fyi with the "
+                        "measurement; the machine is rebuilt before the first visit.")
+VERIFY_PASS_ACTION = (
+    '<a class="quiet" href="%s">Open the first-visit page</a>')
+VERIFY_FAIL_ACTION = (
+    '<a class="quiet" href="mailto:help@odile.fyi">Write to help@odile.fyi</a>')
+VERIFY_RETRY_ACTION = '<a class="quiet" href="/verify">Try again</a>'
+
+
 def render_verify(role: str = "") -> str:
-    """The proof page: the report, the verifier command, the three gaps.
+    """The proof page: the report card, the access report, the three gaps.
 
     The sentence set is docs/CLAIMS.md §3 and the attestation rows; the page
-    adds no claim of its own. `fetched_at` is shown so a reader knows how old
-    the report is, and the raw JSON stays one click away at /attestation.
+    adds no claim of its own. The card's state word is the access report's own
+    verdict (PASS, or OPEN while a support grant is live, both pass the five
+    rows; FAIL fails one). On the demo role with no report file the page keeps
+    the 10 November bench block, whose own verdict is PASS.
 
-    ``role`` is ``demo`` on HQ and ``tenant`` on a tenant machine. On a tenant
-    the access section is the machine's own report file (ODL-473), tagged
-    `read from your machine`; the 10 November bench block is only the demo's
-    fallback when no report file exists. Every value goes in escaped: the file
-    is root-written but the page is public.
-
-    There is no demo note. The public demo moved to the tenant (ODL-503), so
-    HQ's copy of the old demo-reset note published a reliability claim the deck
-    had retired; the demo's own page is the tenant's (t_9c2d31f1).
+    ``role`` is ``demo`` on HQ and ``tenant`` on a tenant machine. Every value
+    goes in escaped: the file is root-written but the page is public. There is
+    no demo note: the public demo moved to the tenant (ODL-503).
     """
     role = app_role(role)
+    values: dict[str, str] = {}
     report = cached_report()
     if report is None:
-        values = {
-            "REPORT_STATE": "unavailable",
-            "REPORT_LINE": "Report unavailable.",
-            "REPORT_CAUSE": '<p class="note">The CPU has not produced a report yet. <a href="/verify">Try again</a> in a minute.</p>',
-            "FETCHED_AT": "unavailable",
-            "MEASUREMENT": "unavailable",
-            "REPORT_META": "unavailable",
-        }
+        values.update({"FETCHED_AT": "unavailable", "MEASUREMENT": "unavailable",
+                       "REPORT_META": "unavailable"})
     else:
         measurement, fetched_at, meta = report
-        values = {
-            "REPORT_STATE": "available",
-            "REPORT_LINE": "Report available.",
-            "REPORT_CAUSE": "",
-            "FETCHED_AT": html.escape(fetched_at),
-            "MEASUREMENT": html.escape(measurement),
-            "REPORT_META": html.escape(meta),
-        }
+        values.update({"FETCHED_AT": html.escape(fetched_at),
+                       "MEASUREMENT": html.escape(measurement),
+                       "REPORT_META": html.escape(meta)})
     access = access_report()
+    verdict = ""
     if access["state"] == "ok":
         keep = {"machine"}
+        verdict = access_verdict(access["text"])
         values["REPORT_AT"] = html.escape(access["at"])
         values["REPORT_TEXT"] = html.escape(access["text"])
         values["ACCESS_CAUSE"] = ""
@@ -2875,6 +2885,7 @@ def render_verify(role: str = "") -> str:
                                   "shape the reporter writes. Run it again.")
     elif role == "demo":
         keep = {"bench"}
+        verdict = "PASS"
         values["REPORT_AT"] = ""
         values["REPORT_TEXT"] = ""
         values["ACCESS_CAUSE"] = ""
@@ -2884,12 +2895,29 @@ def render_verify(role: str = "") -> str:
         values["REPORT_TEXT"] = ""
         values["ACCESS_CAUSE"] = ("The machine has not written its access report "
                                   "yet. <a href=\"/verify\">Try again</a> in a minute.")
+    if verdict == "FAIL":
+        state, line = "fail", "FAIL"
+        sentence, action = VERIFY_FAIL_SENTENCE, VERIFY_FAIL_ACTION
+    elif verdict:
+        state, line = "pass", "PASS"
+        href = "https://demo.odile.fyi/first-visit" if role == "demo" else "/first-visit"
+        sentence, action = VERIFY_PASS_SENTENCE, VERIFY_PASS_ACTION % href
+    else:
+        state, line = "unavailable", "Report unavailable."
+        sentence = "The CPU has not produced a report yet. Try again in a minute."
+        action = VERIFY_RETRY_ACTION
+    values.update({"REPORT_STATE": state, "REPORT_LINE": line,
+                   "REPORT_SENTENCE": html.escape(sentence),
+                   "REPORT_ACTION": action, "REPORT_CAUSE": ""})
     keep.add(role)
     body = page("verify-public.html", TITLE="Verify \u2014 Odile", ROBOTS="noindex")
     body = VERIFY_BLOCK_RE.sub(
         lambda match: match.group(2) if match.group(1) in keep else "", body)
     for name, value in values.items():
         body = body.replace("{{%s}}" % name, value)
+    leftover = re.search(r"\{\{[A-Z_]+\}\}", body)
+    if leftover:
+        raise ValueError("the verify page left %s unfilled" % leftover.group(0))
     return body
 
 
