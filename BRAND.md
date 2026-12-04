@@ -28,6 +28,7 @@ and the sheet's completeness.
 | The landing page | The home page's header, hero, sections and both door states; the waitlist page and its confirmation, with values |
 | Voice | Rules, five before/after pairs, formats, lexicon |
 | Email | Invite, confirmation, ready, the booking receipt and the brief, with subject lines and structure |
+| Account and machine pages | The state block, the machine record, the first hour's forms, confirm, `/verify` and the recovery moment |
 | Video | Title, caption and end cards at 1440 and 390 |
 | Product surfaces | What each surface carries and what it never carries |
 | Interaction | One primary, destructive actions, overlays, keyboard |
@@ -450,6 +451,7 @@ so it cannot swap and does not move the first paint.
 | Micro-label (caps) | Text | 9 px caps | 600 | 1 | .20em | `--soft` | one line |
 | Mono body | Mono | 12.5 px | 400 | 1.55 | 0 | `--ink` or `--term-ink` | 72ch, no wrap inside a token |
 | Mono value | Mono | 12.5 px | 400 | 1.5 | 0 | `--ink` | right-aligned, `overflow-wrap:anywhere` |
+| Recovery code (machine value) | Mono | `clamp(1.05rem,4.2vw,1.35rem)` — 16.8 / 21.6 px | 400 | 1.5 | .06em | `--ink` on `--panel` | wraps anywhere; `user-select:all`; measured 11.52:1 on the panel |
 | Terminal command | Mono | 12.5 px | 400 | 1.55 | 0 | `--term-command` | 72ch |
 | Email heading (HTML only) | Text (system serif) | 24 px | 500 | 1.1 | −.02em | `--ink` | 48ch |
 | Email body | Text (system serif) | 17 px | 400 | 1.55 | 0 | `--ink` | 66ch |
@@ -1363,7 +1365,10 @@ on it.
   line `Private alpha · Odile pays for the machine and the inference · no
   price` — every one, the booking receipt included, because its one action is a
   reply: a message that asks the reader to write back names who is writing. No
-  footer carries a price, a cohort size or a clock. The brief carries its date,
+  footer carries a price, a cohort size or a clock. **The confirmation is the
+  one exception:** it closes at `— Odile` with no footer line, because its only
+  job is the link and the landing after the click carries the state (ODL-1001,
+  4 December 2026). The brief carries its date,
   the time of the run in the owner's zone, the machine's slug and one line
   naming `mail.odile.fyi` (§Brief email). When an unsubscribe flow exists, its
   link lives in the footer, never on the confirmation page.
@@ -1373,8 +1378,8 @@ on it.
 
 | Template | From | Subject | The one action | Footer |
 |---|---|---|---|---|
-| `invite.txt` | Savio, personally, in alpha.0; `Odile <invite@mail.odile.fyi>` from A7, with a twenty-character invitation code in five groups of four | `Your Odile machine` | Register at the link, and bring one real task | the alpha footer |
-| `confirm.txt` | `Odile <invite@mail.odile.fyi>`, Reply-To `help@odile.fyi` | `Confirm your email address` | Open the link to confirm | the alpha footer |
+| `invite.txt` | Savio, personally, in alpha.0; `Odile <invite@mail.odile.fyi>` from A7, with a six-character invitation code, shown four and two | `Your Odile machine` | Register at the link, and bring one real task | the alpha footer |
+| `confirm.txt` | `Odile <invite@mail.odile.fyi>`, Reply-To `help@odile.fyi` | `Confirm your email address` | Open the link to confirm | **none** — the one exception (below) |
 | `ready.txt` | `Odile <invite@mail.odile.fyi>`, Reply-To `help@odile.fyi` | `Your machine is waiting.` (the `READY_SUBJECT` constant) | Check the report, then sign in with the password you chose when you registered | the alpha footer |
 | `upgrade-booked.txt` | `Odile <invite@mail.odile.fyi>`, Reply-To `help@odile.fyi` | `Your upgrade is booked` (the `UPGRADE_SUBJECT` constant) | Reply before the window if it is wrong | the alpha footer |
 
@@ -1426,10 +1431,11 @@ The register link is the bench's account host, `https://test.odile.fyi/register`
 where every alpha.0 tester is. It is written out because the invitation is a
 person's message and must be sendable as it stands. The A7 re-cut makes it a
 transactional template carrying the invitation code the register form asks for:
-twenty characters in five groups of four, a printed value and not a second
-action. The eight-character `code_prefix` is the console's identifier for that
-code — the first two groups without the hyphen, the value the console lists and
-the event row records — never the value a reader redeems. The A9 re-cut names
+six characters, shown four and two (`ABCD-EF`), a printed value and not a second
+action. The two-character `code_prefix` is the console's identifier for that
+code — the first two characters without the hyphen, the value the console lists
+and the event row records — never the value a reader redeems; the 8-character
+fallback stores four. The A9 re-cut names
 `https://odile.fyi/register` in production.
 
 ### Confirmation (`confirm.txt`)
@@ -1441,21 +1447,21 @@ Open this link to confirm your address:
 
 {{CONFIRM}}
 
-After you confirm, the machine is built and starts itself. If you did not
-register, ignore this message.
+If you did not register, ignore this message.
 
 — Odile
-
-Private alpha · Odile pays for the machine and the inference · no price
 ```
 
 `{{CONFIRM}}` names the configured account host, not the request's `Host`
 header: `https://test.odile.fyi/confirm?t=<64 hex>` on the bench and
 `https://odile.fyi/confirm?t=<64 hex>` in production
 (`docs/product/DECISION-password-reset.md` §3.1). The link is single-use; the
-GET renders a button and the POST spends the token, so a mail scanner's prefetch
-does not confirm the address. The email states no expiry, because no clock is
-measured.
+**GET spends the token** (Product Lead, 4 December 2026, card `t_95d40a00`), so
+a mail scanner's prefetch now confirms the address — the named, accepted
+consequence of dropping the intermediate button. The email states no expiry,
+because no clock is measured. The message carries no machine sentence and no
+footer: it is the one account email whose only job is the link, and the landing
+after the click says what the machine is doing.
 
 ### Ready (`ready.txt`)
 
@@ -1620,6 +1626,87 @@ it from the tenant, one message per day.
   return: the sealed machine has no unlock step, and the dispatch record is the
   only source of lateness.
 
+## Account and machine pages
+
+The account site — `/register`, check-your-email, `/confirm`, `/account`,
+`/signin`, `/forgot`, the signed-in 404 — is a paper document; the machine's
+first-hour pages — `/verify`, `/first-visit`, the reset and recovery pages — are
+the report shell. Both take the shell in §Typography; neither takes the
+marketing veil, the painting or the confirmation copy. The comp is
+`docs/design/first-hour/`, the spec is `docs/design/FIRST-HOUR-SPEC.md`.
+
+- **The h1 is the state.** `Register an account`, `Check your email.`,
+  `Building.`, `Your machine is ready.`, `That page is not here.`, `Sign in`,
+  `Verify`. No kicker, eyebrow or status pill above it. Sentence case
+  (§Voice, capitalisation).
+- **One lede, one action.** A state carries at most one sentence of lede at
+  18 px `--soft`; the one filled control is the next action. Every other
+  control is a secondary (1 px `--edge`, transparent) or a quiet link (10 px
+  caps, `.20em`, a 1 px underline, 44 px). The failed build's **Try again** is
+  the only filled control on that state; the signed-in 404's way back is
+  filled; `/verify` has no filled control, because it is a check.
+- **The machine record is the one panel.** `--card` `#F2E9D4`, padding 24
+  (16 at ≤560), no border, no shadow, radius 0. It carries three rows at most:
+  the address (12.5 px mono, ink), the trial's last day (18 px, ink) and, when
+  the machine answers, a 44 px quiet **Check the report** link. Labels are
+  16 px `--soft`; a 1 px `--line` separates rows; no status colour, no pill, no
+  icon. At ≥980 it is the right 260 px of a 760 px `1fr 48px 260px` grid,
+  top-aligned with the h1; below 980 it follows the action, 32 px down. It is
+  absent on the failed state and the signed-in 404, which carry the trial date
+  as a 16 px note instead.
+- **Register is one thing.** H1 `Register an account`; the five fields (code,
+  email, password, repeat, consent) and the honeypot; no lede, no pre-submit
+  promise, no money notice. The password's hint `At least 16 characters.` is
+  persistent, 16 px under its label and tied by `aria-describedby`. Fields
+  paint as typed without a POST: `:user-invalid` gives the `--error` underline,
+  `:user-valid` the ink one, with `novalidate` so the platform bubble never
+  replaces the brand's line. No JavaScript checklist. The confirmation promise
+  is the next screen's, not this one's.
+- **Check your email reads in the reader's order:** the address first
+  (`Confirmation email sent to <address>.`), then
+  `Click the link within to confirm your email address.`, then
+  `After confirming, sign in here.` One quiet action; no resend on this screen.
+- **Confirm has no button.** The GET spends the token; a first open lands on
+  the account's building state, or on the machine's `/login` when the machine
+  is already ready. A second open is the already-confirmed page; an expired
+  link is 410 and an unknown one 404. Every answer is the h1 — `This address is
+  already confirmed.`, `That confirmation link has expired.`, `That
+  confirmation link is not valid.` — with one quiet action (sign in, open the
+  machine when ready, or **Register again**), no second line and no `--error`. The mail scanner's prefetch confirms the address; that is the
+  accepted cost of the one-click link.
+- **Building is the post-confirm destination.** H1 `Building.`; the lede names
+  the slow part (the first boot prepares the encrypted disk); the note
+  `You can close this page. We email you when the machine is ready.`; the record
+  and the secondary **Send the email again**. No spinner, no progress rule, no
+  percentage: the page is a state, not a clock.
+- **Ready carries one filled action.** **Open your machine** goes to the
+  machine's `/first-visit`; the report is the record's link; the D-17 line
+  `Your Odile password opens your machine too.` follows. The three settings
+  sections — password (D-12), email, delete (D-16) — sit 64 px below the state
+  above 560 px and 48 px at ≤560 (the comp's `build.py:143`, `:214`), each a
+  21.44 px/600 h2, one note and a **secondary** button; delete is last and
+  never filled.
+- **`/verify` is the report card.** `--panel` `#DDD0AE`, padding 24. The state
+  line takes the status-figure role — mono `clamp(2rem,4.5vw,3.1rem)`, 400,
+  1.0, −.02em — and is always a word: PASS in `--ink` (11.52:1 on the panel),
+  FAIL in `--error` (6.76:1); colour is never the only signal. The 96-hex
+  measurement is 12.5 px mono and wraps inside its cell. One quiet action per
+  state: **Open the first-visit page** on PASS, **Write to help@odile.fyi** on
+  FAIL. The demo plate band is the only artwork, and only on the hosted
+  fallback; a machine's `/verify` is paper only.
+- **The first visit is a sign-in, then one showing.** The report shell, the
+  fixed row `Sign-in name` + `odile` in mono, one password field, one filled
+  **Sign in**, D-1's clause below. A wrong password is a form-level line
+  (`id=notice`, `role=alert`) above the button. The recovery page shows the
+  code once, in the code role (`clamp(1.05rem,4.2vw,1.35rem)` mono on
+  `--panel`); **Download your recovery file** is the one filled control, the
+  saved-checkbox follows, and **Open your workspace** is quiet.
+- **Emails.** The three first-hour emails follow §Email; the confirmation is
+  the one named exception to the footer rule, and the invitation's code is
+  six characters, shown four and two (`ABCD-EF`).
+- **No JavaScript, no cookie, no third-party request.** The forms are
+  server-rendered; the only pre-submit feedback is CSS and the persistent hint.
+
 ## Video
 
 The video is a paper surface with a 1440×900 canvas; H.264 High, 25 fps, no
@@ -1696,6 +1783,8 @@ the literal `Repo: <REPO_URL>` and is replaced with one command; never
 | Hosted demo sign-in (`demo.odile.fyi/login`) | Paper field; one contained plate band — the same Ruysch, `center 50%`, 84 px at 320, 120 px at 390 and 140 px at 1440, inlined as a data URI between the landing line and the boundary note; the 32 px wordmark, the h1 role for `The demo machine`, the landing line, the boundary note with its 2 px oxblood rule, one filled **Sign in** and one quiet `Check the boot report →` to the same host's `/verify`; no card | Display for the wordmark and h1; text serif for the landing line, the boundary note and the button; the one arrow glyph in mono | Core + product extension |
 | First-visit preview (`odile.fyi/first-visit-preview`) | Paper field; no painting; the reviewed first-visit form in a read-only state, with one disabled primary and its reason within 8 px | Display for the wordmark and h1; text serif for prose; mono for the sign-in name and the masked values | Core + product extension |
 | Email | Plain text first; HTML only when a link needs it, no images by default | System serif fallback; mono for values | Core |
+| Account site (`/register`, check-your-email, `/confirm`, `/account`, `/signin`, `/forgot`, the signed-in 404) | Paper field; no painting; the account states carry one `--card` machine record | Document shell; text serif for prose; display for headings; mono for the machine address | Core |
+| Machine first hour (`/verify`, `/first-visit`, reset and recovery) | Paper field; the report card is `--panel`; a tenant page carries no painting | Report shell; text serif for prose; mono for machine values and the recovery code | Core + product extension |
 | Video | Paper cards and caption plates; no painting; the recording is evidence | Cormorant embedded; mono for addresses | Core |
 | Prototype | May simulate the product and use JavaScript; same tokens and art rules | Display + text serif + mono | Core + product extension |
 
@@ -1833,6 +1922,7 @@ names the `docs/CLAIMS.md` row that moved with it.
 | 2026-12-02 | **The landing's sheet rows match the artifact.** Review round 1 corrected the sheet to the page and the comp, with no change to the shipped page: the footer's rule sits 64 px below the last section at both widths, then 32 px of air above the links and 64 px below them at ≥821 (24 and 48 at ≤820); the step numeral declares `0` tracking, because −.01em on a single glyph is invisible and the artifact computed `normal`; the copy deck pin moves to v1.3 `7cb57a4b…` (§4.3/§4.4 record the H2 + L1 placement; no sentence changed); the section count names the closed door's band as the fifth; and the change-log rows below the 2026-11-30 row sit inside the table instead of after a blank line, where they rendered as loose paragraphs with visible pipes. | Designer | verifier, t_e16abb72 |
 | 2026-12-02 | **The landing's sheet rows are re-cut for the quiet split (v3).** The home page's rows now describe the comp at `docs/design/homepage-v3/`: a **split hero** (the copy on paper at the page edge, the whole Ruysch in the right column), a **framed plate** (4 px `--ink` frame, 16 px `--card` mat, the whole canvas at every width, its right edge on the paper inset so it ends on the same line as the header's door pair), **four section compositions** that are not alike (a two-column spread, a **definition list** with 26 px Display labels and no numerals, an ink-ruled `--panel` **sand band**, a **centred demo**), the closed door's waitlist band as a section on paper with a visible label, and a footer of five links with no second wordmark. **New values** (the sheet's rows and theirs alone): the *Landing h1* `clamp(2.9rem,4.6vw,4.2rem)`/.96/−.028em/15ch, the *Display sentence*, the *Step label*, the landing's lede and notice rows, and one *Primary button — Landing variant* (52 px, 12 px caps, `.28em`). **Superseded, not deleted:** the hero-only/full-bleed room and the masthead's paper scrim (§Art direction), the 760 px single column with its 64/48 px rhythm (§Spacing and layout), the editorial h1 (§Typography), the trust strip's 2 px oxblood rule and the `--card` waitlist panel (§The landing page), and the wordmark's 88.0/182.7 px clear-space figures (§Name and mark); the **Home step numeral** row is retired because the element is gone. **Measured** on the comps (`probe.json`, `device_scale_factor` 1): no horizontal overflow at 320/360/390/560/820/980/981/1024/1280/1440 in both door states; the h1 is 66.24 px at 1440 and 41.34 at 390 and two lines at every width from 320 to 1920 (`text-wrap: balance`); the primary action ends at 599 / 517 px with the notice at 400–515 / 334–436 (18 px at the split, 16 px in one column); the plate is 760 × 490 at 1440 and 350 × 234 at 390, uncropped, and the header's door pair ends on the same right edge (1384 / 370, both 1383 in the render); the editorial hero's 224 px dead bands above and below the plate are gone (the hero is content-height, 618 px, not 836); contrast is sampled off the render with the text hidden, not read off the token table — 13.33:1 and 7.55:1 on paper, 11.52:1 and 6.53:1 in the band, 13.33:1 for the button label; scripts 0, cookies none, requests none; reduced motion 0 s. The copy is `docs/product/HOMEPAGE.md` v1.3 `7cb57a4b…` — the Product Lead's placement answer (`H2` under the headline, `L1` as §1's intro) leaves every visible string where the comp already had it — and no `docs/CLAIMS.md` row moved. The public-page model pass is `docs/design/homepage-v3/vision/` (Sonnet 5.5 pairwise both orders, Opus 5.5 defect list; no tenant frame). | Designer | verifier, t_09971430 |
 | 2026-12-02 | **Typography: the subsection has a document role.** The sheet's one h3 row (`1.45rem`/500/1.1/−.01em) is the report shell's subsection; on a document page it would print 23.2 px above the 21.44 px h2 — a subsection larger than its section. `web/privacy.html`'s twelve h3 subheads were cut at `1rem`/600/1.4 in `d801430`, where 16 px Cormorant renders an x-height of 6 px against the 18 px body's 10 px, so the subhead was smaller than the prose it introduced; `bc25305` re-cuts them at `1.125rem` (18 px)/600/1.4. Measured from the tree render at 390×844 and 1440×900, both widths compute h2 21.44 px/600/1.2, h3 18 px/600/25.2 px with 20 px above and 6 px below, and body 18 px/400/1.6 — the subsection is one 1.19× step under the section title and level with the prose, separated by weight and the display face, the same weight-not-size step the document h2 uses. At 390 and 1440 the five inventory tables fit their 354 px and 712 px columns (`scrollWidth == clientWidth`) and the page does not widen. `web/terms.html` carries the same sub-role as an inline `<p><strong>` at 18 px/700 in the text face, so the pair now agrees on size. No palette, typeface, artwork or public sentence changed. | Designer | verifier, t_74538e73 |
+| 2026-12-04 | **The first hour's account and machine pages, and the email re-cut.** A new §Account and machine pages pins the comp's rules: the h1 is the state (no eyebrow); one lede and one filled action per state; the machine record is the one `--card` panel (760 px `1fr 48px 260px` at ≥980, 24/16 px padding, 12.5 px mono address, three rows, no colour); `/register` is one thing with a persistent password hint and `:user-invalid`/`:user-valid` and no pre-submit copy; check-your-email reads address → instruction → sign in; the confirmation GET spends the token and has no button (landing, already-confirmed, 410, 404); building is the post-confirm destination; the ready state's settings are secondary; `/verify`'s state line uses the status-figure role and one quiet action per answer; the first visit's recovery page is the one showing (code role `clamp(1.05rem,4.2vw,1.35rem)` mono on `--panel`, the download is the filled control). **§Email** is re-cut: the invitation code is **six characters, shown four and two** (was twenty in five; Product Lead, 2026-12-04T05:05Z, `t_20f63b09` comment 5852; the console's stored prefix drops 8→2 with it), the confirmation's block loses the machine sentence and the **footer is its one named exception**, and the scanner sentence is inverted — the GET spends the token, so a prefetch confirms the address. The confirmation block is byte-equal to `templates/emails/confirm.txt` at the ODL-1003 cut. Measured on the comp at 390×844 and 1440×900: 33 states, no overflow at 320/390/1440, one filled control per state, every role ≥4.5:1, 0 scripts. Review round 1 corrected two of this row's surfaces: §Invitation's `code_prefix` now reads two characters, the first two (it had kept “eight-character … the first two groups” under a two-group code), and the confirm answers state the answer in the h1 instead of a `.status-line` — the success line was painted `--error` and the h1 instructed a reader whose work was already done. Review round 2 corrected one value in the same row's surfaces: the ready state's settings gap now names both stops (64 px below the state above 560, 48 px at ≤560; the comp computes both at `build.py:143` and `:214`, and `probe.json` measures 667→715 = 48 at 390), where the sheet had said 64 px flat. No palette, face or artwork change; no `docs/CLAIMS.md` row moved (D-15's register home moves to the first visit, recorded by the Product Lead on `t_20f63b09`). | Designer | verifier, ODL-1001 |
 | 2026-12-02 | **The landing's sheet rows are made to compute what the comp computes.** Review round 2 found the h1 and section-air rows, the frame prohibition and one evidence sentence stating values the artifact does not produce, plus three imprecise measured sentences. Corrected; no page pixel moved — `probe.json` re-runs identical across 10 widths × 2 door states and the 12 frames are byte-identical to `docs/brand/shots/homepage-v3/`. **The h1 row now carries its second stop:** `clamp(2.9rem,4.6vw,4.2rem)` above 560 px (46.4 from 561 to 1008, 66.24 at 1440, 67.2 at ≥1461) **and** `clamp(2.4rem,10.6vw,3.1rem)` at ≤560 — 49.6 at 560, 41.34 at 390, 38.4 at 320 — in §Typography, §The landing page, the three type roles and the spec's superseded table, type table and §6 note; a Builder carrying only the first formula set 46.4 px at 390 and got the round-1 three-line headline back. **The section and band air is one rule:** `clamp(64px,6vw,88px)` above 560 px (86.4 at 1440, 64 from 561 to 1066, 88 only above 1467), a flat 56 at ≤560 — in §Spacing and layout, §The landing page (twice, including the sand band) and the spec's three sites, replacing "88 at ≥981 and 64 at ≤980" and "88 at 1440, 64 at 390". **The split's reason is measured:** at the 981 switch the copy cell is 417 px and the h1 box 332 (two lines, 89 px tall; `probe.json` `widths.open.981`), not the 480 px floor that did not reproduce. **The ratio belongs to the painting:** 1.6:1 in all three boxes, with the box's outer edge 1.55 / 1.50 / 1.47 because the 4 px frame and 16 px mat are fixed. **The evidence sentence now matches its JSON:** the held page won both image orders in rounds 1–3 (7–5, then 7–6 twice) and only the final run moved with the order (recut first, held second, 6–7 both ways) — `README.md` and spec §11.3 say so. **And the frame prohibition is narrowed:** §Art direction says "no frame on the waitlist page" and §Do/Don't says "a second frame", because the home page's plate is the system's one frame. | Designer | verifier, t_09971430 |
 
 ## Do / Don't
