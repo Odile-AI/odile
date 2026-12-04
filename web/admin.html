@@ -117,17 +117,22 @@ p.note a{display:inline-flex;align-items:center;min-height:44px}
 /* Fixed columns: the accounts table's widths must not joggle when one
    row's credit text is longer than another's. At 1440 the fixture's address,
    key and the credit's two phrases each sit on one line; a legal
-   254-character address wraps inside its own cell. MACHINE is 12 % because a
+   254-character address wraps inside its own cell. MACHINE is 14 % because a
    ten-character slug measures 90.19 px and 9 % collided with the next cell
-   in the 901–1040 px band (Brand gate round 2, must 2). The credit column
-   is the widest because "$0.011749728 of $10 at HH:MMZ" is the longest fact
-   the table carries. */
+   in the 901–1040 px band (Brand gate round 2, must 2), and because the cell
+   now carries the provider id and the tenant's date as unbreakable tokens:
+   at the narrowest fixed width (981 px, a 933 px table) a 12-character id
+   measures 113 px and a 12 % cell gave it 111.95 px, one line's overflow;
+   14 % gives it 130.6 px. The other two points come from the credit column,
+   whose longest fact still fits its own cell there. The credit column is the
+   widest because "$0.011749728 of $10 at HH:MMZ" is the longest fact the
+   table carries. */
 table.accounts{width:100%;min-width:560px;border-collapse:collapse;margin:6px 0 0;font-size:16px;line-height:1.5;table-layout:fixed}
 table.accounts th:nth-child(1){width:20%}
-table.accounts th:nth-child(2){width:12%}
+table.accounts th:nth-child(2){width:14%}
 table.accounts th:nth-child(3){width:12%}
 table.accounts th:nth-child(4){width:20%}
-table.accounts th:nth-child(5){width:28%}
+table.accounts th:nth-child(5){width:26%}
 table.accounts th:nth-child(6){width:8%}
 /* A header label never overprints the next column. At the sheet's 200 % text
    test (a 32 px root) these .76rem caps render at 24.32 px inside fixed
@@ -150,6 +155,28 @@ table.accounts td a{display:inline-flex;align-items:center;justify-content:cente
 /* The credit's two phrases are each unbreakable: the figure with its limit,
    and the read's time (BRAND.md §Typography, the numbers bullet). */
 table.accounts td .figure,table.accounts td .when{white-space:nowrap}
+/* The Machine cell carries the state first and the slug beneath it (ODL-1005).
+   The state is the answer to the operator's question ("is there a machine?");
+   the slug is the account's machine name and the join key to the tenant
+   record, so it stays on every row — a failed order included — as the cell's
+   second line in the sheet's soft ink. The state is inline so the stacked
+   row's `Machine ·` label prefixes it (every other field's label is inline
+   too); the slug is a block, so it never shares a line with the state at any
+   width. The six column widths do not move; the state is a property of the
+   machine, not a seventh noun.
+
+   The id and the date are short machine values (BRAND.md §Typography, the
+   numbers bullet): each gets its own nowrap span in `render_admin()` so the
+   line wraps between them, never through one. `overflow-wrap:normal` keeps
+   the state's words whole, and the nowrap token also gives the auto layout
+   below 980 a min-content the column can honour, instead of the one
+   character a break-anywhere cell claims (Brand gate round 2). A hyphen is a
+   break opportunity even under `normal`, which is why the date needs its own
+   span. */
+table.accounts td:nth-child(2){overflow-wrap:normal}
+table.accounts td .machine-line{display:inline}
+table.accounts td .machine-slug{display:block;white-space:nowrap;color:var(--soft)}
+table.accounts td .machine-id,table.accounts td .machine-when{white-space:nowrap}
 /* Below 980 the fixed percentages are narrower than the header's own
    "confirmed" and the credit's two phrases; the auto layout (and letting the
    phrases break) keeps the table inside its column instead of scrolling at
@@ -422,6 +449,7 @@ input[type=number][aria-invalid=true]{border-bottom-color:var(--error)}
   <section aria-labelledby="accounts">
     <h2 id="accounts">Accounts</h2>
     <p class="note">{{CREDIT_NOTE}}</p>
+    <p class="note">{{ACCOUNTS_STATE}} Machine state is the HQ record, not a live read from Servury. Active means the machine's first visit was recorded and the tenant record names it; not bound means the account says ready but the tenant record does not name its machine.</p>
     <div class="scroll">
       <table class="accounts">
         <thead><tr><th scope="col">Address</th><th scope="col">Machine</th><th scope="col">Address confirmed</th><th scope="col">Key</th><th scope="col">Credit</th><th scope="col">Console</th></tr></thead>
