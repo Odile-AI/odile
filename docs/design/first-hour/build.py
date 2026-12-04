@@ -709,8 +709,8 @@ is reserved for you in the private alpha.
 
 Register here: https://test.odile.fyi/register
 
-Use the address this email reached. Your Odile password opens your machine and
-your account page. No one at Odile holds a key to your machine.
+Use the email address this invitation reached. Your Odile password opens your
+machine and your account page. No one at Odile holds a key to your machine.
 
 Bring one real thing you would do by hand this week — a page of notes to turn
 into a brief, a page to watch, a meeting to write up. After five short
@@ -727,7 +727,7 @@ reply to this email — there is no support desk in the alpha.
 Private alpha · Odile pays for the machine and the inference · no price""",
         "confirm": """Hello,
 
-Open this link to confirm your address:
+Open this link to confirm your email:
 
 https://test.odile.fyi/confirm?t=9f2bc74b1a5d3c7e0f2b4d6a8c1e3f5b
 

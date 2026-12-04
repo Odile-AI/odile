@@ -2801,6 +2801,9 @@ print(json.dumps({"checks": checks}))
         self.assertIn(self.FAIL_SENTENCE, body)
         self.assertIn('href="mailto:help@odile.fyi"', body)
         self.assertIn("FAIL \u2014 the access report did not pass", body)
+        # The deck's sign-in sentence belongs to PASS only; FAIL says "Do not
+        # sign in", so the two must never share a paragraph.
+        self.assertNotIn("Check the report before you sign in", body)
         self.assertEqual(body.count('class="quiet"'), 1)
 
     def test_a_failed_audit_row_fails_the_card(self) -> None:
@@ -2832,6 +2835,7 @@ print(json.dumps({"checks": checks}))
         self.assertIn('<h2 id="machine-h">The access report, from your machine</h2>',
                       body)
         self.assertNotIn('<pre class="report-pre">', body)
+        self.assertNotIn("Check the report before you sign in", body)
         self.assertEqual(body.count('class="quiet"'), 1)
 
     def test_a_malformed_access_report_is_not_the_bench(self) -> None:

@@ -122,7 +122,7 @@ ACCESS_TITLE = "verify_and_unlock \u2014 access report"
 #: a render; the rest are removed, so a slot in a dropped block never reaches a
 #: browser. The same markers app.py and installer/first_visit.py read.
 VERIFY_BLOCK_RE = re.compile(
-    r"<!--(demo|tenant|bench|machine|noaccess)-->(.*?)<!--/\1-->", re.S)
+    r"<!--(demo|tenant|bench|machine|noaccess|pass)-->(.*?)<!--/\1-->", re.S)
 #: The comp's two card sentences and one action per state (/verify, ODL-1003).
 #: The deck's sign-in sentence is written once, in the release page itself
 #: (templates/verify.html), so the tree's release page carries it as bytes a
@@ -1147,6 +1147,9 @@ def render(machine: Machine, template: str) -> str:
         else:  # PASS, or OPEN (the five access rows still pass)
             state, line = "pass", "PASS"
             sentence, action = PASS_SENTENCE, PASS_ACTION
+            # The deck's sign-in sentence is the release page's own bytes,
+            # kept only in this state: FAIL says "Do not sign in".
+            keep.add("pass")
     else:
         keep = {"tenant", "noaccess"}
         state, line = "unavailable", UNAVAILABLE_LINE

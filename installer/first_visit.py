@@ -1355,7 +1355,7 @@ ACCESS_TITLE = "verify_and_unlock \u2014 access report"
 ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 HEX96_RE = re.compile(r"^[0-9a-f]{96}$")
 VERIFY_BLOCK_RE = re.compile(
-    r"<!--(demo|tenant|bench|machine|noaccess)-->(.*?)<!--/\1-->", re.S)
+    r"<!--(demo|tenant|bench|machine|noaccess|pass)-->(.*?)<!--/\1-->", re.S)
 
 
 def access_report(path: Path) -> dict:
@@ -1500,6 +1500,9 @@ def render_verify_page(template: str, report: dict, attestation: dict | None) ->
     elif verdict:
         state, line = "pass", "PASS"
         sentence, action = VERIFY_PASS_SENTENCE, VERIFY_PASS_ACTION
+        # The deck's sign-in sentence is the release page's own bytes, kept
+        # only in this state: FAIL says "Do not sign in".
+        keep.add("pass")
     else:
         state, line = "unavailable", "Report unavailable."
         sentence = "The CPU has not produced a report yet. Try again in a minute."

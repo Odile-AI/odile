@@ -4328,7 +4328,7 @@ printf 'members %s\n' "${members# }"
 # The first-visit service and its page are the reviewed files, byte for
 # byte, so the signed installer carries exactly the program and page it
 # writes to /usr/local/lib/odile/. --self-test fails on a one-byte edit.
-FIRST_VISIT_SHA256 = "b7edec38bb37caff74f9e90c4e23599c06e728079b3cba754502dd848940ce15"
+FIRST_VISIT_SHA256 = "102de510191766486471f916a39c328008dc459a5f468c45abed915c7ce6a102"
 FIRST_VISIT_SOURCE = r'''#!/usr/bin/python3
 """odile first-visit service — sign in to the guest and show the recovery code.
 
@@ -5686,7 +5686,7 @@ ACCESS_TITLE = "verify_and_unlock \u2014 access report"
 ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 HEX96_RE = re.compile(r"^[0-9a-f]{96}$")
 VERIFY_BLOCK_RE = re.compile(
-    r"<!--(demo|tenant|bench|machine|noaccess)-->(.*?)<!--/\1-->", re.S)
+    r"<!--(demo|tenant|bench|machine|noaccess|pass)-->(.*?)<!--/\1-->", re.S)
 
 
 def access_report(path: Path) -> dict:
@@ -5831,6 +5831,9 @@ def render_verify_page(template: str, report: dict, attestation: dict | None) ->
     elif verdict:
         state, line = "pass", "PASS"
         sentence, action = VERIFY_PASS_SENTENCE, VERIFY_PASS_ACTION
+        # The deck's sign-in sentence is the release page's own bytes, kept
+        # only in this state: FAIL says "Do not sign in".
+        keep.add("pass")
     else:
         state, line = "unavailable", "Report unavailable."
         sentence = "The CPU has not produced a report yet. Try again in a minute."
@@ -7423,7 +7426,7 @@ ICON_SET = (
 # audit, are the reviewed files, byte for byte, so the signed installer
 # carries exactly the surface it writes under /usr/local/. --self-test
 # fails on a one-byte edit.
-VERIFY_PROGRAM_SHA256 = "75eac849a38f9cce086fda42548b6b799587b4208c163f9a4cf75c735c96cea4"
+VERIFY_PROGRAM_SHA256 = "efea1fb1da32db01242ac1551ee9ff0ecafa384041d78aa58f8299a7aad3d405"
 VERIFY_PROGRAM = r'''#!/usr/bin/python3
 """The machine's own /verify page: every claim, with where it was checked.
 
@@ -7548,7 +7551,7 @@ ACCESS_TITLE = "verify_and_unlock \u2014 access report"
 #: a render; the rest are removed, so a slot in a dropped block never reaches a
 #: browser. The same markers app.py and installer/first_visit.py read.
 VERIFY_BLOCK_RE = re.compile(
-    r"<!--(demo|tenant|bench|machine|noaccess)-->(.*?)<!--/\1-->", re.S)
+    r"<!--(demo|tenant|bench|machine|noaccess|pass)-->(.*?)<!--/\1-->", re.S)
 #: The comp's two card sentences and one action per state (/verify, ODL-1003).
 #: The deck's sign-in sentence is written once, in the release page itself
 #: (templates/verify.html), so the tree's release page carries it as bytes a
@@ -8573,6 +8576,9 @@ def render(machine: Machine, template: str) -> str:
         else:  # PASS, or OPEN (the five access rows still pass)
             state, line = "pass", "PASS"
             sentence, action = PASS_SENTENCE, PASS_ACTION
+            # The deck's sign-in sentence is the release page's own bytes,
+            # kept only in this state: FAIL says "Do not sign in".
+            keep.add("pass")
     else:
         keep = {"tenant", "noaccess"}
         state, line = "unavailable", UNAVAILABLE_LINE
@@ -8800,7 +8806,7 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     sys.exit(main())
 '''
-VERIFY_TEMPLATE_SHA256 = "bbdf1980910273f763da5064db2031381b9cfb7badc65fe23bf14fba08d86a46"
+VERIFY_TEMPLATE_SHA256 = "4b68081462dfaedded0c7c844d184b1620d5da71281f853c59da35388f06dace"
 VERIFY_TEMPLATE = r'''<!doctype html>
 <html lang="en">
 <head>
@@ -9082,7 +9088,7 @@ thead th{font:600 .72rem/1.3 var(--mono);letter-spacing:.12em;text-transform:upp
 
   <div class="report-card">
     <p class="report-state state state-{{REPORT_STATE}}">{{REPORT_LINE}}</p>
-    <p class="lede">{{REPORT_SENTENCE}} Check the report before you sign in; it says PASS or FAIL.</p>
+    <p class="lede">{{REPORT_SENTENCE}}<!--pass--> Check the report before you sign in; it says PASS or FAIL.<!--/pass--></p>
     <table class="report-table">
       <tbody>
         <tr><th scope="row">measurement</th><td>{{MEASUREMENT}}</td></tr>

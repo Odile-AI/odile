@@ -2748,7 +2748,7 @@ ACCESS_TITLE = "verify_and_unlock \u2014 access report"
 # Blocks: one chrome state and one access state survive a render; the rest are
 # removed, so a slot in a dropped block can never reach a browser.
 VERIFY_BLOCK_RE = re.compile(
-    r"<!--(demo|tenant|bench|machine|noaccess)-->(.*?)<!--/\1-->", re.S)
+    r"<!--(demo|tenant|bench|machine|noaccess|pass)-->(.*?)<!--/\1-->", re.S)
 
 
 def access_report() -> dict:
@@ -2902,6 +2902,7 @@ def render_verify(role: str = "") -> str:
         state, line = "pass", "PASS"
         href = "https://demo.odile.fyi/first-visit" if role == "demo" else "/first-visit"
         sentence, action = VERIFY_PASS_SENTENCE, VERIFY_PASS_ACTION % href
+        keep.add("pass")
     else:
         state, line = "unavailable", "Report unavailable."
         sentence = "The CPU has not produced a report yet. Try again in a minute."

@@ -388,7 +388,7 @@ It must be worth landing on:
   and the alpha footer. From/Subject are the table's.
 - **Confirmation:** the one named exception to the footer rule. The body is
   exactly the link and the ignore sentence:
-  `Hello,` / `Open this link to confirm your address:` / `{{CONFIRM}}` /
+  `Hello,` / `Open this link to confirm your email:` / `{{CONFIRM}}` /
   `If you did not register, ignore this message.` / `— Odile`. No
   “the machine is built and starts itself” (that half moved to the landing),
   no footer, no expiry. The exact bytes are ODL-1003's (`t_a2ac426c`).
