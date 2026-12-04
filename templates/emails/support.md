@@ -16,7 +16,7 @@ that is not in either.
 | From | `Odile <help@mail.odile.fyi>` |
 | Reply-To | `help@odile.fyi` |
 | Envelope sender | `help@mail.odile.fyi` |
-| To | the address that wrote to `help@odile.fyi` |
+| To | the sender's address |
 | Subject | `Re: <their subject>` — or the first sentence when they wrote none |
 | Format | plain text; no HTML unless a link needs it; no attachment unless they sent one |
 | Sign-off | `— Odile` |
@@ -32,7 +32,7 @@ that domain, and a From on another domain would not align with it.
 2. One paragraph. The answer, in three short sentences at most. The grant body
    (5) and the machine-dies body (3) are the long answers: both carry the deck's
    §5 text verbatim, and shortening them would drop a fact the user needs.
-3. The address or the next step. One command, or one link, never a menu.
+3. The email address or the next step. One command, or one link, never a menu.
 4. `— Odile`.
 
 No "Hope this helps", no "Please don't hesitate", no exclamation mark, no emoji.
@@ -89,8 +89,8 @@ a machine.
 
 Backed up nightly. Rebuildable in under an hour — without a key.
 
-Reply with the address you want the rebuild on and I will take the next step
-with you.
+Reply with the email address you want the rebuild sent to and I will take the
+next step with you.
 
 — Odile
 ```
@@ -153,11 +153,11 @@ a recovery code or a token, tell the user to rotate it and say which file.
 ## The round trip, in one block
 
 ```sh
-# inbound: a real message from outside to the support address
+# inbound: a real message from outside to the support mailbox
 ls -t /var/mail/help/Maildir/new | head -1
 grep -E '^(X-Original-To|Delivered-To|Authentication-Results)' "$(ls -t /var/mail/help/Maildir/new | head -1)"
 
-# outbound: answer it from the support address
+# outbound: answer it from the support mailbox
 printf '%s\n' \
   'From: Odile <help@mail.odile.fyi>' \
   'Reply-To: help@odile.fyi' \

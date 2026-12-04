@@ -2,7 +2,7 @@ Odile recovery kit — {{slug}}
 ========================================
 
 Machine:                {{slug}}
-Address:                {{ipv4}}
+IP address:             {{ipv4}}
 URL:                    {{url}}
 Machine ID:             {{instance_id}}
 Release:                {{release}}

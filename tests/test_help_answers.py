@@ -298,6 +298,28 @@ class SupportAnswers(unittest.TestCase):
         page = (ROOT / "web" / "faq.html").read_text(encoding="utf-8")
         self.assertNotIn("backed up nightly", page.lower())
 
+    def test_the_rebuild_reply_asks_for_the_email_address(self):
+        # ODL-1008: rule A says "email" for the account's mailbox and "email
+        # address" for the reply line; the support template's five bodies are
+        # subsets of the FAQ, so the reply a user reads and the body a person
+        # sends move as one pair. The retired wording asked for "the address
+        # you want the rebuild on", which could be read as a machine URL.
+        sentence = ("Reply with the email address you want the rebuild sent to "
+                    "and I will take the next step with you.")
+        retired = ("Reply with the address you want the "
+                   "rebuild on")
+        faq = FAQ.read_text(encoding="utf-8")
+        email = EMAIL.read_text(encoding="utf-8")
+        self.assertIn(flat(sentence), flat(quoted(section(faq, 3))),
+                      "docs/FAQ.md moment 3 does not ask for the email address")
+        body = email[email.index("### 3. "):email.index("### 4. ")]
+        self.assertIn(flat(sentence), flat(plain(body)),
+                      "templates/emails/support.md body 3 does not ask for the email address")
+        for label, text in (("docs/FAQ.md", faq),
+                            ("templates/emails/support.md", email)):
+            self.assertNotIn(retired, text,
+                             f"{label} still carries the retired rebuild reply")
+
     def test_the_landed_answers_are_verbatim(self):
         # ODL-474's DoD says "verbatim", not "the same fact": the first writer
         # shipped "ask me" where the deck says "ask the agent". Each passage is
