@@ -569,6 +569,107 @@ class AdminGateTests(AdminBase):
                 os.environ["ODILE_ADMIN_EMAIL_FILE"] = previous_file
 
 
+class SigninLandingTests(AdminBase):
+    """ODL-999: the admin's sign-in lands on the console, everyone else's does not.
+
+    Savio asked on 2026-12-04T03:22Z why signing in did not reach `/admin`.
+    The bench answered 303 `location: /account` for the admin, `/account` then
+    rendered an unverified dead end, and `/admin` with the same cookie was 200
+    — so the landing and the gate disagreed. This test pins the pair together:
+    the account the sign-in sends to `/admin` is exactly the account the gate
+    admits, and no other account is sent there or admitted.
+    """
+
+    def test_the_admin_lands_on_the_console_and_every_other_account_on_the_account_page(self):
+        non_admin = self.email()
+        self.seed_account(non_admin)
+
+        status, headers, body = request(
+            self.port, "POST", "/signin", form(email=ADMIN, password=SIGN_IN))
+        self.assertEqual(status, 303, body[:300])
+        self.assertEqual(headers.get("Location"), "/admin",
+                         "the admin's sign-in did not land on the console")
+        admin_cookie = headers["Set-Cookie"].split(";")[0]
+        status, _headers, body = request(
+            self.port, "GET", "/admin", cookie=admin_cookie)
+        self.assertEqual(status, 200, body[:300])
+        self.assertIn("<h1>The console.</h1>", body.decode("utf-8"))
+        status, _headers, body = request(
+            self.port, "GET", "/account", cookie=admin_cookie)
+        self.assertEqual(status, 200, body[:300])
+
+        status, headers, body = request(
+            self.port, "POST", "/signin", form(email=non_admin, password=SIGN_IN))
+        self.assertEqual(status, 303, body[:300])
+        self.assertEqual(headers.get("Location"), "/account",
+                         "a non-admin's sign-in left /account")
+        other_cookie = headers["Set-Cookie"].split(";")[0]
+        status, _headers, body = request(
+            self.port, "GET", "/admin", cookie=other_cookie)
+        self.assertEqual(status, 403, body[:300])
+
+        # The bench's row is unverified and the console still admits it. The
+        # landing must not grow a verification check the gate does not have.
+        admin_row = self.account(ADMIN)
+        self.assertIsNotNone(admin_row)
+        assert admin_row is not None
+        original_verified = admin_row["email_verified_at"]
+        connection = self.connect()
+        try:
+            connection.execute(
+                "UPDATE accounts SET email_verified_at = NULL WHERE id = ?",
+                (int(admin_row["id"]),))
+            connection.commit()
+        finally:
+            connection.close()
+
+        def restore_verified() -> None:
+            connection = self.connect()
+            try:
+                connection.execute(
+                    "UPDATE accounts SET email_verified_at = ? WHERE id = ?",
+                    (original_verified, int(admin_row["id"])))
+                connection.commit()
+            finally:
+                connection.close()
+
+        self.addCleanup(restore_verified)
+        unverified_row = self.account(ADMIN)
+        self.assertIsNotNone(unverified_row)
+        assert unverified_row is not None
+        self.assertIsNone(unverified_row["email_verified_at"])
+        status, headers, body = request(
+            self.port, "POST", "/signin", form(email=ADMIN, password=SIGN_IN))
+        self.assertEqual(status, 303, body[:300])
+        self.assertEqual(headers.get("Location"), "/admin",
+                         "the unverified admin's sign-in left the console")
+        unverified_cookie = headers["Set-Cookie"].split(";")[0]
+        status, _headers, body = request(
+            self.port, "GET", "/admin", cookie=unverified_cookie)
+        self.assertEqual(status, 200, body[:300])
+
+        # No configured admin means nobody is the admin: every sign-in stays
+        # on /account. Unit-level at the seam, like the file fallback above.
+        previous = os.environ.pop("ODILE_ADMIN_EMAIL", None)
+        previous_file = os.environ.get("ODILE_ADMIN_EMAIL_FILE")
+        os.environ["ODILE_ADMIN_EMAIL_FILE"] = str(self.dir / "no-admin-email")
+        try:
+            self.assertIsNone(app.admin_email())
+            self.assertFalse(
+                app.is_admin_email(ADMIN),
+                "with no configured admin the admin address still passed the "
+                "predicate")
+        finally:
+            if previous is None:
+                os.environ.pop("ODILE_ADMIN_EMAIL", None)
+            else:
+                os.environ["ODILE_ADMIN_EMAIL"] = previous
+            if previous_file is None:
+                os.environ.pop("ODILE_ADMIN_EMAIL_FILE", None)
+            else:
+                os.environ["ODILE_ADMIN_EMAIL_FILE"] = previous_file
+
+
 # ---------------------------------------------------------------------------
 # ODL-963: the accounts table's key, credit and console columns
 
