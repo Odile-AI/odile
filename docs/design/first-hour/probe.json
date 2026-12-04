@@ -11051,6 +11051,42 @@
      "CHANGE THE EMAIL",
      "2px",
      "solid"
+    ],
+    [
+     "INPUT",
+     "delete_email",
+     "2px",
+     "solid"
+    ],
+    [
+     "INPUT",
+     "delete_password",
+     "2px",
+     "solid"
+    ],
+    [
+     "BUTTON",
+     "DELETE THE ACCOUNT",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "odile.fyi",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Questions",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Privacy",
+     "2px",
+     "solid"
     ]
    ],
    "confirm-expired": [
@@ -11307,8 +11343,8 @@
     [
      "INPUT",
      "",
-     "1px",
-     "auto"
+     "2px",
+     "solid"
     ],
     [
      "A",
@@ -11597,6 +11633,12 @@
      "Privacy",
      "2px",
      "solid"
+    ],
+    [
+     "A",
+     "Terms",
+     "2px",
+     "solid"
     ]
    ],
    "register-error-code": [
@@ -11675,6 +11717,12 @@
     [
      "A",
      "Privacy",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Terms",
      "2px",
      "solid"
     ]
@@ -11757,6 +11805,12 @@
      "Privacy",
      "2px",
      "solid"
+    ],
+    [
+     "A",
+     "Terms",
+     "2px",
+     "solid"
     ]
    ],
    "register-error-email": [
@@ -11835,6 +11889,12 @@
     [
      "A",
      "Privacy",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Terms",
      "2px",
      "solid"
     ]
@@ -11917,6 +11977,12 @@
      "Privacy",
      "2px",
      "solid"
+    ],
+    [
+     "A",
+     "Terms",
+     "2px",
+     "solid"
     ]
    ],
    "register-error-password2": [
@@ -11995,6 +12061,12 @@
     [
      "A",
      "Privacy",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Terms",
      "2px",
      "solid"
     ]
@@ -12139,6 +12211,12 @@
      "Privacy",
      "2px",
      "solid"
+    ],
+    [
+     "A",
+     "Terms",
+     "2px",
+     "solid"
     ]
    ],
    "register-refused-rate": [
@@ -12219,6 +12297,12 @@
      "Privacy",
      "2px",
      "solid"
+    ],
+    [
+     "A",
+     "Terms",
+     "2px",
+     "solid"
     ]
    ],
    "register-valid": [
@@ -12297,6 +12381,12 @@
     [
      "A",
      "Privacy",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Terms",
      "2px",
      "solid"
     ]

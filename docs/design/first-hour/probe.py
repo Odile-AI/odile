@@ -258,14 +258,15 @@ async def main() -> None:
                 if width == 390:
                     ring = """() => {const e=document.activeElement;
                        const c=getComputedStyle(e);
-                       const host=(parseFloat(c.opacity)===0 && e.closest('.check'))
-                         ? getComputedStyle(e.closest('.check')) : c;
+                       const drawn=e.closest('.check')||e.closest('.consent');
+                       const host=(parseFloat(c.opacity)===0 && drawn)
+                         ? getComputedStyle(drawn) : c;
                        return [e.tagName,(e.innerText||e.name||'').trim().slice(0,24),
                                host.outlineWidth,host.outlineStyle];}"""
                     await page.keyboard.press("Tab")
                     await page.wait_for_timeout(40)
                     stops = [await page.evaluate(ring)]
-                    for _ in range(12):
+                    for _ in range(40):
                         await page.keyboard.press("Tab")
                         await page.wait_for_timeout(20)
                         stop = await page.evaluate(ring)

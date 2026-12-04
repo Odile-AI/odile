@@ -52,18 +52,18 @@ flow reaches; **H1**, **Body** and **Validation** are read from both passes.
 
 | Product | H1 (1440 / 390) | Body / label | Fields, form reached | Validation appears | Steps to value (observed / named) | Confirm behaviour | Artifact on the first screen | Proof carried by |
 |---|---|---|---|---|---|---|---|---|
-| **Linear** `/signup` | 18 / 18 px | 16 px body; 13 px legal | 0 → 1 email after *Continue with email* | **Live**: the Continue button is disabled until the address parses; no text | 2 / 3 | Emailed code or link (not exercised) | None; a centred card | Google + SAML SSO buttons |
+| **Linear** `/signup` | 18 / 18 px | 13 px legal | 0 → 1 email after *Continue with email* | **Live**: the Continue button is disabled until the address parses; no text | 2 / 3 | Emailed code or link (not exercised) | None; a centred card | Google + SAML SSO buttons |
 | **Vercel** `/signup` | 32 / 24 px | 13 px label; 14 px strip | 0 → 1 email after *Continue with Email* | **On submit**: invalid value, blur, no message, no `aria-invalid`, border unchanged | 2 / 3 | Emailed code (named by the next screen, not exercised) | None | A measured strip: “80% faster from design to live”; a customer line |
 | **Fastmail** `/signup` | 35.9 / 28.4 px | 19.9 px lede; 14 px labels | 4 (name, address, domain, password) | **On submit**; 14 px hints under each field | 1 / 1 (paid plan) | None: account + plan, no email confirm | None | “30 days free, no credit card” |
 | **Basecamp** `/signup` | 49.8 / 27.5 px | 13.4 px labels | **7** (5 plan radios, name, email) | **On submit** | 1 / 2 | None observed (password account) | None | Live “people are working in Basecamp right now” count + customer logos |
-| **Resend** `/signup` | 28 / 28 px | 14 px labels; 16 px inputs | 3 (email, password, checkbox) | **As typed** for the password checklist (“At least 12 characters — not satisfied”); email on submit | 1 / 2 | Emailed link (not exercised) | A full-bleed background image | No proof; the terms line only |
+| **Resend** `/signup` | 28 / 28 px | 12 px legal | 3 (email, password, checkbox) | **As typed** for the password checklist (“At least 12 characters — not satisfied”); email on submit | 1 / 2 | Emailed link (not exercised) | A full-bleed background image | No proof; the terms line only |
 | **PostHog** `/signup` | 20 / 20 px | 14 px | 2 (email, plus one text field) | **On submit** | 1 / 3 | Emailed link (not exercised) | None | A data-region choice before any value |
 
 Measured frames and the raw readings: `docs/brand/shots/first-hour/references/`
 (HQ-only), `references.json` and `flow.json` beside them.
 
 **What the table says.** Every best-in-class flow is smaller than ours: h1
-18–49.8 px against Odile's 40–65.6 px, labels 13–16 px against 18 px. Two of
+18–49.8 px against Odile's 40–65.6 px, labels 13–14 px against 18 px. Two of
 six paint something before submit (Linear's disabled button, Resend's live
 checklist); four paint nothing. None shows the product. The calm is carried by **what is absent** —
 no plan grid, no logo wall, no region picker — not by a smaller type scale.
@@ -151,7 +151,9 @@ paints more than one ink-filled control (`filled_control_over_one: []`).
   same words at a 32 px wordmark. The page never mixes them (`BRAND.md`
   §Typography, *Two section-title roles*).
 - **Header:** the wordmark alone, one link home, no nav, 32 px below to the
-  h1 (measured 32.0 px on every state). No second brand mark.
+  h1 (`.top` keeps a 32 px bottom margin; with the wordmark's −12 px vertical
+  margin the gap to the h1 renders 25.7 px, 24.6 px on the report shell). No
+  second brand mark.
 - **Skip link:** first in the tab order on every state; 2 px ink ring at 3 px
   offset when focused (`probe.json` `checks.tab_order`).
 - **Containers:** document pages 720 px max with a 560 px text/form column;
@@ -181,7 +183,8 @@ paints more than one ink-filled control (`filled_control_over_one: []`).
 - **No dead end.** Every state carries a control: the failed build retries, the
   404 goes to the account, the expired link goes to register, `/verify` FAIL
   writes to help, the recovery page opens the workspace.
-- **The account's settings** sit below the state, 64 px down, each in its own
+- **The account's settings** sit below the state — 64 px down above 560, 48 px
+  at ≤560 (`build.py:143`, `:214`) — each in its own
   section with a 1 px `--line` above, a 21.44 px/600 h2, one note, and a
   **secondary** button. Destructive (delete) is never the filled control and
   is last.
@@ -229,9 +232,9 @@ paints more than one ink-filled control (`filled_control_over_one: []`).
 - **Server answers keep their shape:** 422 with the field's `.err` 8 px under
   the field (`aria-invalid`, `aria-describedby`), one sentence; the rate limit
   is a form-level `.err` (`id=notice`, `role=alert`) 16 px above the button,
-  one alert on the state. The nine refusals: missing/unknown/revoked/used/
-  expired code (one sentence), invalid email, short password, mismatch, missing
-  consent, rate limit.
+  one alert on the state. The nine refusals: unknown/revoked/used/expired code
+  (one sentence, and a blank code falls to the same sentence), invalid email,
+  short password, mismatch, missing consent, rate limit.
 - **The button** is 340 px at ≥561 and full width at ≤560; at 390 it ends at
   635 px, above the 844 px fold, with the five fields above it.
 - **The invitation code is six characters, shown four and two** (`ABCD-EF` in
@@ -403,12 +406,17 @@ It must be worth landing on:
   `--soft`.
 - **Focus:** 2 px solid ink at 3 px offset on every control; inputs also show
   it on `:focus` and take an ink bottom border. `:focus-visible` only for
-  links and buttons, so a pointer click does not paint a ring. Measured tab
-  order at 390 (`register-empty`, 13 stops): skip link → wordmark → code →
-  email → password → repeat → consent → terms → privacy → Create account →
-  the three footer links; every stop paints the 2 px ink ring, the consent
-  row's on its label because the native box is the visually hidden input
-  (`probe.json` `checks.tab_order`, `checks.user_invalid.consent_ring`).
+  links and buttons, so a pointer click does not paint a ring. The walk at 390
+  runs to the wrap, not to a fixed stop count (`probe.py` follows focus until
+  it returns to the skip link, cap 40): `register-empty` is 14 stops — skip
+  link → wordmark → code → email → password → repeat → consent → terms →
+  privacy → Create account → the four footer links (`odile.fyi`, Questions,
+  Privacy, Terms) — and `account-ready` is 19: the state's three controls,
+  then the three settings sections' eleven, then the three footer links. Every
+  stop paints the 2 px ink ring; the consent row's and the first-visit
+  saved-code row's ring is on the label because the native box is the visually
+  hidden input (`probe.json` `checks.tab_order`,
+  `checks.user_invalid.consent_ring`).
 - **Hover/active:** primary fill `--ink-hover` `#2A241C`, no transform, no
   shadow; secondary `rgba(28,24,19,.05)` fill and ink border; quiet underline
   goes to ink at 1 px.
