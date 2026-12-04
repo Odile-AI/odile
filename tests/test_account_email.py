@@ -72,7 +72,7 @@ STAMP = "2026-11-20T09:00:00Z"
 TRIAL_END = "2026-12-04T09:00:00Z"
 PENDING = ("Confirm the change from both inboxes: the one you are leaving and "
            "the one you are moving to.")
-HELP = ("This changes the address on your account. Your machine, its sign-in "
+HELP = ("This changes the email on your account. Your machine, its sign-in "
         "and your backup are unchanged.")
 NEW_LINE = "Confirm that this address belongs to your Odile account."
 LINK_RE = re.compile(
@@ -402,7 +402,7 @@ class SubmitTests(ServiceCase):
         # line follows it, so the sentence is not read as the form's caption.
         self.assertIn('<p class="note" role="status">%s</p>' % PENDING, text)
         self.assertLess(text.index(PENDING), text.index(HELP))
-        self.assertIn('<section class="account" aria-labelledby="account-email">',
+        self.assertIn('<section aria-labelledby="account-email">',
                       text)
         self.assertIn('aria-labelledby="account-password"', text)
         self.assertNotIn("<script", text.lower())
@@ -444,7 +444,7 @@ class SubmitTests(ServiceCase):
         cookie = self.sign_in(address)
         status, _headers, body = self.submit(cookie, new_address=other)
         self.assertEqual(status, 422, body[:300])
-        self.assertIn(b"That address already has an account.", body)
+        self.assertIn(b"That email already has an account.", body)
         self.assertIn(b'aria-describedby="new_email-err"', body)
         self.assertIsNone(self.change_row(row["id"]))
         self.assertEqual(self.queued(), [])
@@ -465,7 +465,7 @@ class SubmitTests(ServiceCase):
         cookie = self.sign_in(address)
         status, _headers, body = self.submit(cookie, new_address=held)
         self.assertEqual(status, 422, body[:300])
-        self.assertIn(b"That address already has an account.", body)
+        self.assertIn(b"That email already has an account.", body)
         self.assertIsNone(self.change_row(row["id"]))
         self.assertEqual(self.queued(), [])
 
@@ -560,7 +560,7 @@ class ConfirmTests(ServiceCase):
         status, _headers, body = self.confirm(links["new"], cookie=cookie)
         self.assertEqual(status, 200, body[:300])
         text = body.decode("utf-8")
-        self.assertIn("Your address is changed to <strong>%s</strong>."
+        self.assertIn("Your email is changed to <strong>%s</strong>."
                       % new, text)
         self.assertNotIn(PENDING, text)
 
@@ -597,7 +597,7 @@ class ConfirmTests(ServiceCase):
 
         status, _headers, body = self.confirm(links["old"], cookie=cookie)
         self.assertEqual(status, 200)
-        self.assertIn(("Your address is changed to <strong>%s</strong>."
+        self.assertIn(("Your email is changed to <strong>%s</strong>."
                        % new).encode(), body)
         self.assertEqual(self.account(row["id"])["email"], new)
         self.assertEqual(self.tenant(row["slug"])["email"], new)
@@ -737,16 +737,22 @@ class AnswerPageTests(ServiceCase):
                 "p.way a{display:inline-flex;align-items:center;min-height:44px}",
                 text, name)
 
-    def test_the_ready_notes_inline_report_link_stays_prose(self):
-        """The scoped rule leaves the ready state's inline report link alone."""
+    def test_the_ready_report_link_is_the_records_own_row(self):
+        """ODL-1001 §12: the record's report row is the only report link.
+
+        The old ready note carried an inline prose link; the comp moves the
+        report into the one `--card` record as a 44 px quiet link, so the
+        paragraph-scoped `p.way a` rule no longer has a note to reach.
+        """
         address = self.email()
         self.seed_account(address)
         cookie = self.sign_in(address)
         status, _headers, body = self.page(cookie)
         self.assertEqual(status, 200)
         text = body.decode("utf-8")
-        self.assertIn('<p class="note">The address is ', text)
-        self.assertIn("Check its report at <a href=", text)
+        self.assertIn('<dt>Report</dt><dd><a class="report-link" href=', text)
+        self.assertIn("Check the report</a>", text)
+        self.assertNotIn("Check its report at <a href=", text)
         self.assertNotIn('class="note way"', text)
 
     def test_the_three_answers_are_the_account_pages_paper(self):
@@ -785,7 +791,7 @@ class AnswerPageTests(ServiceCase):
         self.assertIn("<h1>Two confirmations.</h1>", pending_text)
         self.assertIn(PENDING, pending_text)
         changed_text = changed.decode("utf-8")
-        self.assertIn("<h1>Your address is changed.</h1>", changed_text)
+        self.assertIn("<h1>Your email is changed.</h1>", changed_text)
         self.assertIn("The account now answers to <strong>%s</strong>." % new,
                       changed_text)
         self.assertIn("Your machine, its sign-in and your backup are unchanged.",

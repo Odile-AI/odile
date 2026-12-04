@@ -181,9 +181,10 @@ class ReadyPathTests(FlowBase):
         text = self.page(cookie)
         self.assertIn("<h1>Building.</h1>", text)
         self.assertNotIn("Your machine is ready.", text)
-        self.assertIn("Its first boot prepares the encrypted disk, which is the "
-                      "slow part. We wait for the machine's own report to answer.",
-                      text)
+        # ODL-1002: the comp's building lede is two sentences; the old third
+        # sentence is retired copy (docs/design/FIRST-HOUR-SPEC.md:294).
+        self.assertIn("Your machine is being built. Its first boot prepares "
+                      "the encrypted disk, which is the slow part.", text)
 
         # 2. The machine answers at its own name. One run of the same timer
         #    writes exactly one mail, with no press; the row moves to ready.

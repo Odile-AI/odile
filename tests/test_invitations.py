@@ -9,8 +9,8 @@ is delivered and no live store is touched.
 What is pinned here, in the card's own words:
 
 * a mint shows the plaintext once, with ``This is the only time the code is
-  shown.``, and stores only its SHA-256 and its eight-character prefix;
-* the alphabet drops `0/O/1/I`, the code sits in groups of four, and
+  shown.``, and stores only its SHA-256 and its two-character prefix;
+* the alphabet drops `0/O/1/I`, the code is shown as one block, and
   normalisation strips spaces and hyphens and uppercases before hashing;
 * ``days`` is 1-30 with 14 as the default, ``expires_at`` is
   ``generated_at + days``, and a value outside the range is a field error that
@@ -140,8 +140,8 @@ class CodeFormatTests(unittest.TestCase):
             self.assertNotIn(confused, alphabet)
         self.assertTrue(alphabet.isupper() or alphabet.replace("2", "").isupper())
 
-    def test_a_code_is_five_groups_of_four(self):
-        pattern = re.compile(r"^[A-Z2-9]{4}(-[A-Z2-9]{4}){4}$")
+    def test_a_code_is_one_block_of_six(self):
+        pattern = re.compile(r"^[A-Z2-9]{6}$")
         for _ in range(200):
             shown, digest, prefix = app.new_invitation_code()
             self.assertRegex(shown, pattern)
@@ -149,13 +149,13 @@ class CodeFormatTests(unittest.TestCase):
             self.assertEqual(len(normalised), app.INVITATION_LENGTH)
             self.assertNotRegex(normalised, r"[0O1I]")
             self.assertEqual(digest, hashlib.sha256(normalised.encode()).hexdigest())
-            self.assertEqual(prefix, normalised[:8])
+            self.assertEqual(prefix, normalised[:2])
 
-    def test_the_prefix_is_eight_characters_and_the_hash_is_the_normalised_code(self):
+    def test_the_prefix_is_two_characters_and_the_hash_is_the_normalised_code(self):
         shown, digest, prefix = app.new_invitation_code()
         normalised = app.normalise_invitation_code(shown)
-        self.assertEqual(len(prefix), 8)
-        self.assertEqual(prefix, normalised[:8])
+        self.assertEqual(len(prefix), 2)
+        self.assertEqual(prefix, normalised[:2])
         self.assertEqual(digest, app.hash_invitation_code(normalised))
 
     def test_normalisation_strips_spaces_and_hyphens_and_uppercases(self):
@@ -496,19 +496,20 @@ class MintTests(InvitationBase):
         self.assertEqual(text.count(shown), 1, "the plaintext is shown more than once")
         normalised = app.normalise_invitation_code(shown)
         self.assertNotRegex(normalised, r"[0O1I]")
-        row = self.code_by_prefix(normalised[:8])
+        row = self.code_by_prefix(normalised[:2])
         self.assertIsNotNone(row, "the mint wrote no row")
         assert row is not None
         self.assertEqual(row["code_hash"],
                          hashlib.sha256(normalised.encode()).hexdigest())
-        self.assertEqual(row["code_prefix"], normalised[:8])
+        self.assertEqual(row["code_prefix"], normalised[:2])
         self.assertEqual(row["created_by"], ADMIN)
         self.assertEqual(row["days"], 14)
         self.assertRegex(row["generated_at"], ISO)
         self.assertRegex(row["expires_at"], ISO)
         self.assertEqual(json.loads(row["detail"]), {},
                          "the mint put more than the schema's empty JSON in detail")
-        self.assertNotIn(normalised, text)
+        self.assertEqual(shown, normalised, "a six-character code is one block")
+        self.assertNotIn("-", shown)
         self.assertNotIn(row["code_hash"], text)
 
     def test_the_three_named_lengths_set_expiry_from_the_mint(self):
@@ -516,7 +517,7 @@ class MintTests(InvitationBase):
             with self.subTest(days=days):
                 status, _headers, body = self.mint(str(days))
                 self.assertEqual(status, 200, body[:300])
-                prefix = app.normalise_invitation_code(self.named_code(body))[:8]
+                prefix = app.normalise_invitation_code(self.named_code(body))[:2]
                 row = self.code_by_prefix(prefix)
                 assert row is not None
                 self.assertEqual(row["days"], days)
@@ -562,7 +563,7 @@ class MintTests(InvitationBase):
         lines = self.log_rows()
         status, _headers, body = self.mint("7")
         self.assertEqual(status, 200)
-        prefix = app.normalise_invitation_code(self.named_code(body))[:8]
+        prefix = app.normalise_invitation_code(self.named_code(body))[:2]
         after = self.log_rows()
         self.assertEqual(len(after), len(lines) + 1)
         line = after[-1]
@@ -593,7 +594,7 @@ class RevokeTests(InvitationBase):
         status, _headers, body = self.mint("14")
         self.assertEqual(status, 200)
         shown = self.named_code(body)
-        prefix = app.normalise_invitation_code(shown)[:8]
+        prefix = app.normalise_invitation_code(shown)[:2]
         return {"prefix": prefix, "shown": shown}
 
     def test_a_revoke_sets_the_two_columns_and_writes_one_line(self):
@@ -738,9 +739,10 @@ class ConsoleListTests(InvitationBase):
         status, _headers, body = self.mint("14")
         self.assertEqual(status, 200)
         shown = self.named_code(body)
-        prefix = app.normalise_invitation_code(shown)[:8]
+        prefix = app.normalise_invitation_code(shown)[:2]
         page = self.console()
-        row = next(item for item in self.rows(page) if prefix in item)
+        row = next(item for item in self.rows(page)
+                   if '<span class="code">%s</span>' % prefix in item)
         self.assertIn(prefix, row)
         self.assertIn("UTC on", row)
         self.assertIn("outstanding", row)
@@ -752,7 +754,7 @@ class ConsoleListTests(InvitationBase):
         revoked = self.named_code(self.mint("14")[2])
         redeemed = self.named_code(self.mint("14")[2])
         expired = self.named_code(self.mint("14")[2])
-        prefixes = {name: app.normalise_invitation_code(value)[:8]
+        prefixes = {name: app.normalise_invitation_code(value)[:2]
                     for name, value in (("outstanding", outstanding),
                                         ("revoked", revoked),
                                         ("redeemed", redeemed),
@@ -768,14 +770,19 @@ class ConsoleListTests(InvitationBase):
         rows = self.rows(page)
         for state, prefix in prefixes.items():
             with self.subTest(state=state):
-                row = next(item for item in rows if prefix in item)
+                row = next(item for item in rows
+                           if '<span class="code">%s</span>' % prefix in item)
                 self.assertIn(state, row)
                 has_control = 'action="/admin/codes/revoke"' in row
                 self.assertEqual(has_control, state == "outstanding",
                                  "%s row carries the wrong control" % state)
-        redeemed_row = next(item for item in rows if prefixes["redeemed"] in item)
+        redeemed_row = next(item for item in rows
+                            if '<span class="code">%s</span>'
+                            % prefixes["redeemed"] in item)
         self.assertIn("redeemer@example.com", redeemed_row)
-        outstanding_row = next(item for item in rows if prefixes["outstanding"] in item)
+        outstanding_row = next(item for item in rows
+                               if '<span class="code">%s</span>'
+                               % prefixes["outstanding"] in item)
         self.assertNotIn("@", outstanding_row)
 
     def test_the_page_has_no_script_and_no_third_party_request(self):
@@ -827,14 +834,14 @@ class RedemptionTests(InvitationBase):
 
     def test_a_revoked_code_is_refused(self):
         status, _headers, body = self.mint("14")
-        prefix = app.normalise_invitation_code(self.named_code(body))[:8]
+        prefix = app.normalise_invitation_code(self.named_code(body))[:2]
         self.revoke(prefix)
         self.refused(self.email(), self.named_code(body))
 
     def test_an_expired_code_is_refused(self):
         status, _headers, body = self.mint("14")
         plain = app.normalise_invitation_code(self.named_code(body))
-        self.update_code(plain[:8], generated_at="2026-01-01T00:00:00Z",
+        self.update_code(plain[:2], generated_at="2026-01-01T00:00:00Z",
                          expires_at="2026-01-02T00:00:00Z")
         self.refused(self.email(), plain)
 
@@ -852,7 +859,7 @@ class RedemptionTests(InvitationBase):
                 " FROM invitation_codes AS c"
                 " JOIN accounts AS a ON a.id = c.redeemed_by_account_id"
                 " WHERE c.code_prefix = ?",
-                (app.normalise_invitation_code(plain)[:8],)).fetchone()
+                (app.normalise_invitation_code(plain)[:2],)).fetchone()
         finally:
             connection.close()
         self.assertIsNotNone(row)
@@ -869,7 +876,7 @@ class RedemptionTests(InvitationBase):
         """
         status, _headers, body = self.mint("14")
         self.assertEqual(status, 200, body[:300])
-        prefix = app.normalise_invitation_code(self.named_code(body))[:8]
+        prefix = app.normalise_invitation_code(self.named_code(body))[:2]
         row = self.code_by_prefix(prefix)
         account_id = self.seed_account(self.email())
         stamp = app.iso_stamp(datetime.now(timezone.utc))
@@ -893,11 +900,11 @@ class RedemptionTests(InvitationBase):
         account_id = self.seed_account("conditional@example.com")
         cases = {}
         status, _headers, body = self.mint("14")
-        revoked = app.normalise_invitation_code(self.named_code(body))[:8]
+        revoked = app.normalise_invitation_code(self.named_code(body))[:2]
         self.revoke(revoked)
         cases["revoked"] = self.code_by_prefix(revoked)["id"]
         status, _headers, body = self.mint("14")
-        expired = app.normalise_invitation_code(self.named_code(body))[:8]
+        expired = app.normalise_invitation_code(self.named_code(body))[:2]
         self.update_code(expired, generated_at="2026-01-01T00:00:00Z",
                          expires_at="2026-01-02T00:00:00Z")
         cases["expired"] = self.code_by_prefix(expired)["id"]
@@ -925,12 +932,13 @@ class PlaintextTests(InvitationBase):
         self.assertEqual(status, 200)
         shown = self.named_code(body)
         normalised = app.normalise_invitation_code(shown)
-        prefix = normalised[:8]
+        prefix = normalised[:2]
         blob = self.page_bytes()
         self.assertIn(prefix.encode(), blob, "the prefix is not in the store")
         self.assertNotIn(shown.encode(), blob)
         self.assertNotIn(normalised.encode(), blob)
-        self.assertNotIn(normalised.encode(), body)
+        self.assertEqual(body.count(normalised.encode()), 1,
+                         "the one block is shown once")
         page = self.console().encode("utf-8")
         self.assertIn(prefix.encode(), page)
         self.assertNotIn(shown.encode(), page)
