@@ -3037,6 +3037,38 @@ and this card's `2026.12.04-1` is later than every cut before it by
 `generated_at` (17:47Z); the `2026.11.28-3` row above keeps its id and its
 bytes and is not reused.
 
+**The `2026.12.04-2` cut (ODL-1007: the three tenant skills say “email”, not
+“address”, over `2026.12.04-1`).** `installer/embed_tenant.py` re-embedded
+`skills/odile-first-run/SKILL.md` (8,186 bytes), `skills/odile-help/SKILL.md`
+(6,270 bytes) and `skills/odile-recipes/SKILL.md` (24,645 bytes): the first-run
+ritual and the recipes now ask “Which email address?”, the seed line says the
+seed carries no email, and the help skill's one line ends “the email address”.
+The two `{"to": "<address>"}` payloads stay byte-identical. The installer is
+`48c789b5…` (1,810,773 bytes) and the manifest `f23aa00e…` (49,954 bytes); its
+diff against `2026.12.04-1`'s `24e06b17…` is `installer_sha256` and three skill
+rows — `odile-first-run` `9be74ed8…` → `513f6b28…`, `odile-help` `562888b2…` →
+`0aa49d3c…`, `odile-recipes` `042ee31b…` → `738cb640…` — while the `6d3f7be0…`
+audit row, the `98e663e8…` backup row, the `b9bb5d9a…` `skills_bundle_sha256`
+and the other 45 skill rows stay. `release/skills.tar.gz` is `4b0aab3e…`
+(855,719 bytes) and carries the three new files byte-identically. `--self-test`
+prints `self-test: PASS`; `--verify-signature --pubkey installer/odile-signing-key.pub`
+prints `signature: OK (sha256 48c789b5…)`; `tools/recut_release.py --check`
+verifies all four signatures. `release/release.json` (`42ece2a1…`, 2,074 bytes)
+names `2026.12.04-2` at `2026-12-04T20:45:00Z`, cut from the fresh scratch root
+`/var/tmp/odile-ODL-1007-sim` the shipped installer made
+(`installer/sim_tenant.py --reset --apply`, 29/29; run 2 `tenant: same`, 0
+writes). It is committed, not deployed: measured 2026-12-04T20:43Z the URL
+serves `2026.11.28-3` (`c5b824e1…`, 1,723,934 bytes; manifest `59e1cba9…`). The
+id ledger: the card names `2026.12.4-1`, but ODL-1003 already took the day's
+first cut as `2026.12.04-1`, so this is the next free suffix under the
+repository's zero-padded day, later than every cut before it by `generated_at`
+(20:45Z); no other ref carries it. The vendor script at
+`https://hermes-agent.nousresearch.com/install.sh` changed after the installer's
+`c73dad4d…` pin was cut (measured 2026-12-04T20:35Z it served `8d965a52…`,
+69,661 bytes), so the simulation answered that one URL with this host's copy of
+the pinned 68,015-byte script; the shipped installer bytes and the pin are
+unchanged, and the pin bump is a separate card.
+
 **The `2026.11.27-1` cut (ODL-937: the rebuilt machine's first visit, over
 `2026.11.26-1`).** A seed that carries `backup.previous_instance` now makes
 `/first-visit` the recovery-file paste before the sign-in (ADR-004 §5.3,

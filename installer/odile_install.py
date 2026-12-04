@@ -12241,7 +12241,7 @@ TENANT_SKILLS: tuple[tuple[str, str, str, str], ...] = (
     (
         "odile-first-run",
         "skills/odile-first-run/SKILL.md",
-        "d95b50611d7617bd53349f55b33c15e756feefd318939da18ebf8c7eaf0eaf67",
+        "d561feae0602b9d654373e1a04607a318be33fb631fe740fea19995e15078e35",
         r'''---
 name: odile-first-run
 description: First run: five questions, a real brief, a schedule.
@@ -12284,7 +12284,7 @@ you already hold.
   your time zone and your three things. What time should your brief land? 07:00
   your time is the default — say a time, or 'default'."
 - Everything but email: "Welcome back, <name>. Last one: May I email the brief
-  too? Which address?"
+  too? Which email address?"
 - All five answers, no `onboarded_at`: finish whatever is missing (the job,
   then `onboarded_at`) and close; do not ask again.
 - Time zone without a name (unusual): "Welcome back. What should I call you?"
@@ -12366,10 +12366,10 @@ Parse `HH:MM` (24-hour). Default 07:00. Store `Brief: HH:MM <IANA>`.
 
 ## 5. Email
 
-> Last one: May I email the brief too? Which address?
+> Last one: May I email the brief too? Which email address?
 
-If they say yes, take the address and check it looks like one — one `@`, a dot
-after it. Ask once more only if it does not. Then write the file the sender
+If they say yes, take the email address and check it looks like one — one `@`, a
+dot after it. Ask once more only if it does not. Then write the file the sender
 reads, in this turn:
 
 ```sh
@@ -12380,7 +12380,7 @@ cat ~/.hermes/brief.json
 ```
 
 The file is `{"to": "<address>"}` and nothing else. It stays on this machine;
-the seed carries no address. If they say no, write nothing: the brief stays in
+the seed carries no email. If they say no, write nothing: the brief stays in
 `~/briefs/` and they can turn email on later by asking.
 
 Store `Email brief: yes|no`.
@@ -12415,7 +12415,7 @@ print.
 
 Verify, do not assume: read `$HOME/.hermes/cron/jobs.json` and confirm the job
 is enabled, its expression is the time asked for, its timezone is the IANA
-name, and its prompt ends with the sender command. If they gave an address,
+name, and its prompt ends with the sender command. If they gave an email address,
 confirm `~/.hermes/brief.json` holds it. If anything is wrong, update it before
 you speak again.
 
@@ -12425,8 +12425,8 @@ Then add to memory (target `memory`):
 ## Close — exactly three sentences
 
 > Saved: your name, your time zone, your three things, and <HH:MM> <zone> for
-> the brief. Tomorrow at <HH:MM> <zone> it will be in `~/briefs/` — and in your
-> inbox at <address> if you gave one — and if it was due while the machine was
+> brief. Tomorrow at <HH:MM> <zone> it will be in `~/briefs/` — and in your
+> inbox at the email address you gave — and if it was due while the machine was
 > down, it runs when the machine comes back up. Ask me for anything in between.
 
 ## Skip
@@ -12455,7 +12455,7 @@ Never ask again after a skip. Never ask "are you sure?".
     (
         "odile-help",
         "skills/odile-help/SKILL.md",
-        "62fac689f1e631e748eb7ed04586a12c4ab74e174357c4f55e924269aa21faa7",
+        "3962ec8a7aed1be4f9fb887cc00887bf0976b91ac99d47af91209bdded8c247f",
         r'''---
 name: odile-help
 description: Odile price, bill, subscription? odile.fyi/faq · odile-diag.
@@ -12497,7 +12497,7 @@ answer decides the next step: a running machine can show its own logs and files;
 a machine that is down cannot run me at all.
 
 Then use the answer below. Keep it under three short sentences before the
-command or the address.
+command or the email address.
 
 ## The five answers
 
@@ -12604,7 +12604,7 @@ user asks for detail beyond this skill.
     (
         "odile-recipes",
         "skills/odile-recipes/SKILL.md",
-        "4940e2cff26900a4ea0c95ded15351d2d1be4cc35561866dafa30a510ce46464",
+        "1f50b00b892ff9f77fd6be9d93e668f65c33e1930c22837c4a11af619ec44c72",
         r'''---
 name: odile-recipes
 description: Morning brief, watchdog, research memo, CSV chart.
@@ -12683,7 +12683,7 @@ Morning brief for <name>, <zone>. Write ~/briefs/<today YYYY-MM-DD>.md, where th
 ```
 
 **Email.** If they want the brief in an inbox too — or they said yes at first
-run and want the address changed — ask once: "Which address?" Check the shape
+run and want the email changed — ask once: "Which email address?" Check the shape
 (one `@`, a dot after it), then write the file the sender reads, in this turn:
 
 ```sh
@@ -12694,11 +12694,11 @@ cat ~/.hermes/brief.json
 ```
 
 `~/.hermes/brief.json` is `{"to": "<address>"}` and nothing else; it stays on
-this machine and the seed carries no address. The job's prompt already ends with
+this machine and the seed carries no email. The job's prompt already ends with
 `sudo -n /usr/bin/python3 ~/.hermes/scripts/send_brief.py`, so there is nothing
 else to change: that command is the delivery, and the one line it prints is what
 you report. Never write your own mail code and never claim a send the sender did
-not print. With no address file the send exits 2 and the brief stays in
+not print. With no email on file the send exits 2 and the brief stays in
 `~/briefs/`; say so in one line if they asked why no email arrived.
 
 Verify, do not assume: read `$HOME/.hermes/cron/jobs.json` and confirm the job

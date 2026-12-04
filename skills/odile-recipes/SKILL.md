@@ -76,7 +76,7 @@ Morning brief for <name>, <zone>. Write ~/briefs/<today YYYY-MM-DD>.md, where th
 ```
 
 **Email.** If they want the brief in an inbox too — or they said yes at first
-run and want the address changed — ask once: "Which address?" Check the shape
+run and want the email changed — ask once: "Which email address?" Check the shape
 (one `@`, a dot after it), then write the file the sender reads, in this turn:
 
 ```sh
@@ -87,11 +87,11 @@ cat ~/.hermes/brief.json
 ```
 
 `~/.hermes/brief.json` is `{"to": "<address>"}` and nothing else; it stays on
-this machine and the seed carries no address. The job's prompt already ends with
+this machine and the seed carries no email. The job's prompt already ends with
 `sudo -n /usr/bin/python3 ~/.hermes/scripts/send_brief.py`, so there is nothing
 else to change: that command is the delivery, and the one line it prints is what
 you report. Never write your own mail code and never claim a send the sender did
-not print. With no address file the send exits 2 and the brief stays in
+not print. With no email on file the send exits 2 and the brief stays in
 `~/briefs/`; say so in one line if they asked why no email arrived.
 
 Verify, do not assume: read `$HOME/.hermes/cron/jobs.json` and confirm the job

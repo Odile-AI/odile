@@ -39,7 +39,7 @@ answer decides the next step: a running machine can show its own logs and files;
 a machine that is down cannot run me at all.
 
 Then use the answer below. Keep it under three short sentences before the
-command or the address.
+command or the email address.
 
 ## The five answers
 

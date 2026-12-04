@@ -1,27 +1,27 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "adf7b030250231c702add33fa92c61310bfb1668d960a3d7b742eae0886ae11d",
-      "size": 1810745,
+      "sha256": "48c789b580b5d252a5414bf14e338c14f44c05eea75365980b01e0adf6a8997c",
+      "size": 1810773,
       "url": "odile_install.py"
     },
     "skills": {
-      "sha256": "db8203b9b0af0840e0c7e2f874616ec77d4cf87a39e8b7a32b20b2c366dfa474",
-      "size": 855727,
+      "sha256": "4b0aab3ec829ca7d4d3d0441c8ecc770ea8f420e3ed9d97e54f7e4955aeeae3d",
+      "size": 855719,
       "url": "skills.tar.gz"
     }
   },
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-04T17:47:00Z",
+  "generated_at": "2026-12-04T20:45:00Z",
   "manifest": {
-    "sha256": "24e06b17641db9786c870723e17a8b17f199b122b35103727389b49f5195fa11",
+    "sha256": "f23aa00e29a0bfb4ef6d6a91d69cdd3288a1d9e8f96dcaa25003e286f36924b4",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "ODL-1003's first-hour cut (t_a2ac426c): the machine's /verify template and the first-visit page are re-embedded. templates/verify.html (d45a5960..., 81,210 bytes) and web/first-visit.html (8e9a6250..., 89,204 bytes) are the reviewed pages; installer/first_visit.py (da434c74..., 124,853 bytes) carries both pins, and the installer is adf7b030... (1,810,745 bytes), byte-identical to the branch's pre-merge cut because the merge to main moved no embedded source. Against 2026.11.28-3 (c5b824e1..., 1,723,934 bytes; manifest 59e1cba9...) the manifest's diff is installer_sha256 only; the audit (6d3f7be0...), backup (98e663e8...), skill rows and skills bundle (db8203b9...) are unchanged, and 2026.11.28-3's restore-unit sandbox and first-boot restore block are kept. --self-test prints self-test: PASS; every signature verifies with installer/odile-signing-key.pub; tools/recut_release.py --check verifies all four. The id ledger: no ref carries a 2026.12.04-* id, so 2026.12.04-1 is this card's cut, later than every cut before it by generated_at (17:47Z). Committed, not deployed.",
+  "notes": "The agent now asks for your email, not your address \u2014 in the first-run questions and the recipes \u2014 and the help skill's one line says email address.\n\nBefore, the fifth first-run question and the recipes dialogue asked for the brief's \"address\", and the help skill's one reply line ended at \"the address\". After, the question and the recipes say \"Which email address?\" and the seed line says \"the seed carries no email\"; the help skill says \"the email address\". The two {\"to\": \"<address>\"} code payloads are unchanged: the key is `to`, and the placeholder is not spoken copy. Check it: on a machine with no onboarded_at, open a chat and let the ritual reach question 5 \u2014 the agent asks for the email address, and ~/.hermes/brief.json still holds the same payload.\n\nHashes below the fold. Release 2026.12.04-2 is the day's next free suffix: ODL-1003 already took 2026.12.04-1. Installer 48c789b580b5d252a5414bf14e338c14f44c05eea75365980b01e0adf6a8997c (1,810,773 bytes); manifest f23aa00e29a0bfb4ef6d6a91d69cdd3288a1d9e8f96dcaa25003e286f36924b4; the three skill tree hashes move to odile-first-run 513f6b28972abaf6bec4846236653bb6f76b04b81fc5097d133c2379d21b0676, odile-recipes 738cb640235c50d399ddfd3b67e4537b48f922c5ff550ca25dafa179008a635a, odile-help 0aa49d3cf1e49c25da1ec8561f194557962041aed9d0b2ee85e634255ad458c1. Committed, not deployed.",
   "product": "odile",
-  "release": "2026.12.04-1",
+  "release": "2026.12.04-2",
   "schema": 1
 }
