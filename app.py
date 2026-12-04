@@ -889,6 +889,24 @@ def admin_email() -> str | None:
     return valid_email(candidate) if candidate else None
 
 
+def is_admin_email(email: str | None) -> bool:
+    """The one admin predicate: the exact configured address, or nobody.
+
+    Both decisions read this function, never their own copy of the comparison.
+    `_admin_account` uses it to gate every console request and `_signin` uses it
+    to choose where a fresh session lands; if the two drifted, an account could
+    be sent to `/admin` and then answer 403 (ODL-999).
+
+    Read per call, so a host that replaces the env value or the file moves both
+    answers without a restart. `admin_email()` normalises the configured side
+    through `valid_email`, and every write to `accounts.email` goes through the
+    same function, so the equality is exact on two already-lowercased values.
+    A missing configuration answers False: no configured admin, no admin.
+    """
+    admin = admin_email()
+    return bool(admin) and email == admin
+
+
 # ------------------------------------------------------------------ the claim
 #
 # The strict claim takes an email and a consent tick, nothing else: no public
@@ -3671,8 +3689,7 @@ class Handler(BaseHTTPRequestHandler):
         row = self._session_account()
         if row is None:
             return None, "login"
-        admin = admin_email()
-        if not admin or row["email"] != admin:
+        if not is_admin_email(row["email"]):
             return row, "forbidden"
         return row, None
 
@@ -4819,7 +4836,10 @@ class Handler(BaseHTTPRequestHandler):
                 title="Sign in \u2014 Odile",
                 body=signin_body(email=email_raw, action=action,
                                  error="That email and password do not match.")))
-        return self._send(303, "", location="/account", headers=self._cookie_pair(row))
+        # The same predicate the console gate reads: the account sent to
+        # /admin is exactly the account admitted there (ODL-999).
+        landing = "/admin" if is_admin_email(row["email"]) else "/account"
+        return self._send(303, "", location=landing, headers=self._cookie_pair(row))
 
     def _forgot(self, fields):
         """The account reset: email + recovery code + a new password, no mail.
