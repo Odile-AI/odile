@@ -72,7 +72,7 @@ STAMP = "2026-11-20T09:00:00Z"
 TRIAL_END = "2026-12-04T09:00:00Z"
 PENDING = ("Confirm the change from both inboxes: the one you are leaving and "
            "the one you are moving to.")
-HELP = ("This changes the address on your account. Your machine, its sign-in "
+HELP = ("This changes the email on your account. Your machine, its sign-in "
         "and your backup are unchanged.")
 NEW_LINE = "Confirm that this address belongs to your Odile account."
 LINK_RE = re.compile(
@@ -444,7 +444,7 @@ class SubmitTests(ServiceCase):
         cookie = self.sign_in(address)
         status, _headers, body = self.submit(cookie, new_address=other)
         self.assertEqual(status, 422, body[:300])
-        self.assertIn(b"That address already has an account.", body)
+        self.assertIn(b"That email already has an account.", body)
         self.assertIn(b'aria-describedby="new_email-err"', body)
         self.assertIsNone(self.change_row(row["id"]))
         self.assertEqual(self.queued(), [])
@@ -465,7 +465,7 @@ class SubmitTests(ServiceCase):
         cookie = self.sign_in(address)
         status, _headers, body = self.submit(cookie, new_address=held)
         self.assertEqual(status, 422, body[:300])
-        self.assertIn(b"That address already has an account.", body)
+        self.assertIn(b"That email already has an account.", body)
         self.assertIsNone(self.change_row(row["id"]))
         self.assertEqual(self.queued(), [])
 
@@ -560,7 +560,7 @@ class ConfirmTests(ServiceCase):
         status, _headers, body = self.confirm(links["new"], cookie=cookie)
         self.assertEqual(status, 200, body[:300])
         text = body.decode("utf-8")
-        self.assertIn("Your address is changed to <strong>%s</strong>."
+        self.assertIn("Your email is changed to <strong>%s</strong>."
                       % new, text)
         self.assertNotIn(PENDING, text)
 
@@ -597,7 +597,7 @@ class ConfirmTests(ServiceCase):
 
         status, _headers, body = self.confirm(links["old"], cookie=cookie)
         self.assertEqual(status, 200)
-        self.assertIn(("Your address is changed to <strong>%s</strong>."
+        self.assertIn(("Your email is changed to <strong>%s</strong>."
                        % new).encode(), body)
         self.assertEqual(self.account(row["id"])["email"], new)
         self.assertEqual(self.tenant(row["slug"])["email"], new)
@@ -791,7 +791,7 @@ class AnswerPageTests(ServiceCase):
         self.assertIn("<h1>Two confirmations.</h1>", pending_text)
         self.assertIn(PENDING, pending_text)
         changed_text = changed.decode("utf-8")
-        self.assertIn("<h1>Your address is changed.</h1>", changed_text)
+        self.assertIn("<h1>Your email is changed.</h1>", changed_text)
         self.assertIn("The account now answers to <strong>%s</strong>." % new,
                       changed_text)
         self.assertIn("Your machine, its sign-in and your backup are unchanged.",

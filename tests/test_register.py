@@ -833,7 +833,7 @@ class ConfirmTests(FlowBase):
             status, _headers, body = request(self.port, "POST", "/confirm",
                                              form(token=token))
             self.assertEqual(status, 200, body[:200])
-            self.assertIn(b"This address is already confirmed.", body)
+            self.assertIn(b"This email is already confirmed.", body)
         again = self.account(email)
         self.assertEqual(again["provision_queued_at"], first["provision_queued_at"])
         self.assertEqual(again["provision_state"], "queued")
@@ -915,7 +915,7 @@ class ConfirmTests(FlowBase):
         status, _headers, body = request(self.port, "GET", "/confirm?t=" + token)
         self.assertEqual(status, 200)
         text = body.decode("utf-8")
-        self.assertIn("This address is already confirmed.", text)
+        self.assertIn("This email is already confirmed.", text)
         self.assertNotIn("<form", text)
         self.assertNotIn("Confirm my address", text)
         self.assertNotIn("One click", text)
@@ -943,7 +943,7 @@ class ConfirmTests(FlowBase):
         status, _headers, body = request(self.port, "GET", "/confirm?t=" + token)
         self.assertEqual(status, 200, body[:300])
         text = body.decode("utf-8")
-        self.assertIn("This address is already confirmed.", text)
+        self.assertIn("This email is already confirmed.", text)
         self.assertIn("Open your machine", text)
         self.assertIn('href="https://%s.test.odile.fyi/login"' % account["slug"],
                       text)

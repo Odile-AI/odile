@@ -66,9 +66,9 @@ TRIAL_START = "2026-11-20T09:00:00Z"
 TRIAL_END = "2026-12-04T09:00:00Z"
 RECOVERY_CODE = "M3XK9PVT2QWR7HCL5BSD"
 
-CONFIRM_HEAD = "Confirm your new address."
+CONFIRM_HEAD = "Confirm your new email."
 CONFIRM_LINE = "Your account stays as it is until you open it"
-CHANGED = "The address is changed."
+CHANGED = "The email is changed."
 FORBIDDEN_HEAD = "Not here."
 
 
@@ -565,7 +565,7 @@ class AdminGateTests(AdminBase):
         self.assertIn("<h1>The console.</h1>", text)
         self.assertIn(target, text)
         self.assertIn('action="/admin/repoint"', text)
-        self.assertIn("Re-point an account's address", text)
+        self.assertIn("Re-point an account's email", text)
         self.assertNotIn("<script", text.lower())
         self.assertIsNone(re.search(
             r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', text))
@@ -1217,12 +1217,12 @@ class RepointTests(AdminBase):
 
         status, _headers, body = self.repoint(target, target)
         self.assertEqual(status, 422, body[:300])
-        self.assertIn("That is already the account's address.",
+        self.assertIn("That is already the account's email.",
                       html.unescape(body.decode("utf-8")))
 
         status, _headers, body = self.repoint(target, other)
         self.assertEqual(status, 422, body[:300])
-        self.assertIn("That address already has an account.",
+        self.assertIn("That email already has an account.",
                       html.unescape(body.decode("utf-8")))
 
         after = self.account(target)
@@ -1263,7 +1263,7 @@ class DeleteTests(AdminBase):
         self.assertIn("it is not terminated", page)
         self.assertIn("The machine's record stays.", page)
         self.assertIn("its NEAR AI key", page)
-        self.assertIn("The account's address, typed exactly", page)
+        self.assertIn("The account's email, typed exactly", page)
         self.assertIn("noindex", page)
         self.assertNotIn("<script", page.lower())
 
@@ -1358,7 +1358,7 @@ class DeleteTests(AdminBase):
         status, _headers, body = self.delete(target.upper())
         self.assertEqual(status, 404, body[:400])
         page = body.decode("utf-8")
-        self.assertIn("No account has that address.", page)
+        self.assertIn("No account has that email.", page)
         self.assertIn('aria-invalid="true"', page)
         self.assertIn(target.upper(), page, "the typed value was not kept")
         status, _headers, body = self.delete("not an address")
@@ -2035,7 +2035,7 @@ class AddressSlotWrapTests(unittest.TestCase):
                              accounts=[row], log=[log_row]),
             app.render_admin(allowed=True, actor="admin@example.com",
                              accounts=[row], log=[log_row],
-                             notice="The address is changed. The confirmation"
+                             notice="The email is changed. The confirmation"
                                     " goes to %s@example.test." % ("b" * 68)),
             app.render_admin(allowed=True, actor="admin@example.com",
                              accounts=[row], log=[log_row], error="A message.",
@@ -2171,7 +2171,7 @@ class RereadFailureTests(unittest.TestCase):
         self.assertEqual(status, 500)
         self.assertTrue(content_type.startswith("text/html"),
                         "the re-read failure is not a page: %r" % content_type)
-        self.assertIn("The address is changed", body)
+        self.assertIn("The email is changed", body)
         self.assertIn("Reload the console.", body)
         self.assertIn('href="/account"', body, "the page has no way back")
         self.assertIn("The console", body)

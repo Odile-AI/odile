@@ -965,9 +965,9 @@ CONFIRM_RATE = "Too many confirmations from here. Try again in ten minutes."
 ACCOUNT_TITLES = {
     "form": "Register \u2014 Odile",
     "done": "Check your email \u2014 Odile",
-    "confirm": "Confirm your address \u2014 Odile",
-    "used": "This address is already confirmed \u2014 Odile",
-    "used-ready": "This address is already confirmed \u2014 Odile",
+    "confirm": "Confirm your email \u2014 Odile",
+    "used": "This email is already confirmed \u2014 Odile",
+    "used-ready": "This email is already confirmed \u2014 Odile",
     "expired": "That confirmation link has expired \u2014 Odile",
     "invalid": "That confirmation link is not valid \u2014 Odile",
 }
@@ -1725,7 +1725,7 @@ ACCOUNT_BODY_RE = re.compile(r"<!--body-->(.*?)<!--/body-->", re.S)
 ACCOUNT_SIGNED_IN_RE = re.compile(r"<!--(signed-in)-->(.*?)<!--/\1-->", re.S)
 ACCOUNT_PAGE_TITLES = {
     "confirm": "Check your email \u2014 Odile",
-    "repoint": "Confirm your new address \u2014 Odile",
+    "repoint": "Confirm your new email \u2014 Odile",
     "building": "Building \u2014 Odile",
     "ready": "Your machine is ready \u2014 Odile",
     "failed": "The machine could not be built \u2014 Odile",
@@ -1805,7 +1805,7 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
     if email_change == "pending":
         notice = '<p class="note" role="status">%s</p>' % CHANGE_PENDING
     elif email_change:
-        notice = ('<p class="note" role="status">Your address is changed to'
+        notice = ('<p class="note" role="status">Your email is changed to'
                   ' <strong>%s</strong>.</p>' % html.escape(email_change))
     else:
         notice = ""
@@ -1861,7 +1861,7 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
 # heading in the sentence below it.
 CHANGE_TITLES = {
     "pending": "Confirm the change \u2014 Odile",
-    "changed": "Your address is changed \u2014 Odile",
+    "changed": "Your email is changed \u2014 Odile",
     "closed": "Confirm the change \u2014 Odile",
 }
 
@@ -1992,9 +1992,9 @@ ADMIN_TITLES = {
 }
 ADMIN_FIELDS = ("current_email", "new_email", "days")
 ADMIN_ERRORS = {
-    "no-account": "No account has that address.",
-    "same": "That is already the account's address.",
-    "taken": "That address already has an account.",
+    "no-account": "No account has that email.",
+    "same": "That is already the account's email.",
+    "taken": "That email already has an account.",
     "shape": "That doesn't look like an email address.",
 }
 
@@ -2195,20 +2195,19 @@ def _row_field(row, name: str):
 # is redeemed or revoked first.
 #
 # The alphabet drops the four characters a reader confuses when copying a code
-# by hand — 0/O and 1/I — and the code is shown in groups of four, so a hyphen
-# is a group boundary and never a character. Normalisation strips spaces and
-# hyphens and uppercases before hashing, so a code typed back with a different
-# grouping, or in lower case, still finds its row.
+# by hand — 0/O and 1/I — and the code is shown as one block, so a hyphen is
+# only a typed separator and never a character. Normalisation strips spaces and
+# hyphens and uppercases before hashing, so a code typed back with a hyphen or
+# in lower case still finds its row.
 #
-# ODL-1002 (Product Lead, 2026-12-04T05:05Z): six characters, 30 bits, shown
-# `ABCD-EF`. Four characters is 20 bits and near-certain to be hit inside the
-# 14-day life at a thousand rotating IPs; six is the alpha's floor. The length
-# is set explicitly, not as `GROUP x GROUPS`, so the display can be 4+2.
-# `INVITATION_PREFIX` is two: the console's `code_prefix` identifier keeps
-# four of the six characters out of the store. The 1,024-value prefix space is
-# the named alpha.1 trigger, not this card's change.
+# ODL-1002 (Product Lead, 2026-12-04T05:05Z; display change 2026-12-04T13:22Z):
+# six characters, 30 bits, shown `ABCDEF`. Four characters is 20 bits and
+# near-certain to be hit inside the 14-day life at a thousand rotating IPs; six
+# is the alpha's floor. The length is set explicitly. `INVITATION_PREFIX` is
+# two: the console's `code_prefix` identifier keeps four of the six characters
+# out of the store. The 1,024-value prefix space is the named alpha.1 trigger,
+# not this card's change.
 INVITATION_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-INVITATION_GROUP = 4
 INVITATION_LENGTH = 6
 INVITATION_PREFIX = 2
 INVITATION_DAYS = 14
@@ -2247,16 +2246,15 @@ def hash_invitation_code(raw) -> str:
 
 
 def format_invitation_code(normalised: str) -> str:
-    """A normalised code in the groups of four a person reads and types."""
-    return "-".join(normalised[index:index + INVITATION_GROUP]
-                    for index in range(0, len(normalised), INVITATION_GROUP))
+    """A normalised code as the one block a person reads and types (`ABCDEF`)."""
+    return normalised
 
 
 def new_invitation_code() -> tuple[str, str, str]:
     """(the plaintext as shown, the stored hash, the stored prefix).
 
     `secrets` decides the code, so a mint cannot be predicted from another
-    code's date. The code is six characters shown four and two (`ABCD-EF`); the
+    code's date. The code is six characters shown as one block (`ABCDEF`); the
     prefix is its first two characters, so the console's unique `code_prefix`
     names a code without storing four of its six characters in plaintext
     (ODL-1002).
@@ -4096,7 +4094,7 @@ class Handler(BaseHTTPRequestHandler):
             # The commit landed; the re-read is the only thing that failed, so
             # the message says the change stands. A branded refusal, not a
             # text/plain branch (Brand gate round 1, should 4).
-            return refused(500, "The address is changed, but the account could"
+            return refused(500, "The email is changed, but the account could"
                                " not be re-read. Reload the console.")
 
         problems = []
@@ -4113,12 +4111,12 @@ class Handler(BaseHTTPRequestHandler):
             problems.append("the notice")
         if problems:
             return self._console(
-                row, 500, notice="The address is changed.",
+                row, 500, notice="The email is changed.",
                 error="%s could not be queued. The account page can send the"
                       " confirmation again." % " and ".join(problems).capitalize())
         return self._console(
             row, 200,
-            notice="The address is changed. The confirmation goes to %s;"
+            notice="The email is changed. The confirmation goes to %s;"
                    " the notice to %s. The machine is untouched."
                    % (html.escape(new), html.escape(current)))
 
@@ -4464,7 +4462,7 @@ class Handler(BaseHTTPRequestHandler):
         if not new:
             return refused("That doesn't look like an email address.", "new_email")
         if new == row["email"]:
-            return refused("That is already the account's address.", "new_email")
+            return refused("That is already the account's email.", "new_email")
 
         # A second submit while a change is pending replaces it: the fresh
         # tokens are the only live ones, so the two older links stop working.
@@ -4479,7 +4477,7 @@ class Handler(BaseHTTPRequestHandler):
                 " UNION ALL SELECT 1 FROM tenants WHERE email = ? AND slug != ?",
                 (new, int(row["id"]), new, row["slug"])).fetchone()
             if taken is not None:
-                return refused("That address already has an account.", "new_email")
+                return refused("That email already has an account.", "new_email")
             live = open_change(con, row["id"])
             if live is None:
                 con.execute(
@@ -4553,7 +4551,7 @@ class Handler(BaseHTTPRequestHandler):
         if not verify_password_or_dummy(password, row["password_hash"]):
             return refused("That password does not match.", "delete_password")
         if typed != row["email"]:
-            return refused("Type the account's address exactly.", "delete_email")
+            return refused("Type the account's email exactly.", "delete_email")
 
         choice = DELETE_CHOICES[0]
         outcome = run_destroy(row["slug"], choice)

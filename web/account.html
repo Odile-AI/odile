@@ -143,8 +143,8 @@ p.way a{display:inline-flex;align-items:center;min-height:44px}
 <div class="grid">
 <div class="state-block">
 <h1>Check your email.</h1>
-<p class="lede">We emailed a link to confirm the address. The machine is ordered after you confirm.</p>
-<p class="note">Your address is <strong>{{EMAIL}}</strong>.</p>
+<p class="lede">We emailed a link to confirm your email. The machine is ordered after you confirm.</p>
+<p class="note">Your email is <strong>{{EMAIL}}</strong>.</p>
 <p class="note">You can close this page.</p>
 {{STATE_ERROR}}
 <div class="actions"><form method="post" action="/account/resend"><button class="secondary" type="submit">Send the email again</button></form></div>
@@ -161,9 +161,9 @@ p.way a{display:inline-flex;align-items:center;min-height:44px}
 
 <!--repoint-->
 <div class="stack">
-<h1>Confirm your new address.</h1>
-<p class="lede">We emailed a link to the new address. Your account stays as it is until you open it.</p>
-<p class="note">The address is <strong>{{EMAIL}}</strong>.</p>
+<h1>Confirm your new email.</h1>
+<p class="lede">We emailed a link to the new email. Your account stays as it is until you open it.</p>
+<p class="note">The email is <strong>{{EMAIL}}</strong>.</p>
 {{STATE_ERROR}}
 <div class="actions"><form method="post" action="/account/resend"><button class="secondary" type="submit">Send the email again</button></form></div>
 </div>
@@ -235,7 +235,7 @@ p.way a{display:inline-flex;align-items:center;min-height:44px}
 <section aria-labelledby="account-email">
 <h2 id="account-email">Change your email</h2>
 {{EMAIL_CHANGE_NOTICE}}
-<p class="note">This changes the address on your account. Your machine, its sign-in and your backup are unchanged.</p>
+<p class="note">This changes the email on your account. Your machine, its sign-in and your backup are unchanged.</p>
 <form method="post" action="/account/email" novalidate>
 {{EMAIL_CHANGE_FORM_ERROR}}
 <label for="new_email">New email</label>
@@ -255,7 +255,7 @@ p.way a{display:inline-flex;align-items:center;min-height:44px}
 <p class="note">Lost your code? There is no other way back: delete your account from your account page (or ask us to), then register again. Your backup is the only way to bring the files.</p>
 <form method="post" action="/account/delete" novalidate>
 {{ACCOUNT_DELETE_ERROR}}
-<label for="delete_email">Type your account's address</label>
+<label for="delete_email">Type your account's email</label>
 <input id="delete_email" name="delete_email" type="email" maxlength="254" autocomplete="email" inputmode="email" spellcheck="false"{{DELETE_EMAIL_INVALID}}>
 {{DELETE_EMAIL_ERROR}}
 <label for="delete_password">Your password</label>
@@ -286,7 +286,7 @@ p.way a{display:inline-flex;align-items:center;min-height:44px}
 <!--missing-->
 <div class="stack">
 <h1>That page is not here.</h1>
-<p class="lede">This account page belongs to one machine. The address you asked for is not it.</p>
+<p class="lede">This account page belongs to one machine. The page you asked for belongs to another account.</p>
 <div class="actions"><a class="button" href="/account">Go to your account</a></div>
 </div>
 <p class="foot"><a href="/">odile.fyi</a><a href="/faq">Questions</a><a href="/privacy">Privacy</a></p>
@@ -312,7 +312,7 @@ p.way a{display:inline-flex;align-items:center;min-height:44px}
 
 <!--link-changed-->
 <div class="stack">
-<h1>Your address is changed.</h1>
+<h1>Your email is changed.</h1>
 <p class="lede">The account now answers to <strong>{{NEW_EMAIL}}</strong>.</p>
 <p class="note">Your machine, its sign-in and your backup are unchanged.</p>
 <p class="note way"><a href="/account">Go to your account</a></p>

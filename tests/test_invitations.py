@@ -10,7 +10,7 @@ What is pinned here, in the card's own words:
 
 * a mint shows the plaintext once, with ``This is the only time the code is
   shown.``, and stores only its SHA-256 and its two-character prefix;
-* the alphabet drops `0/O/1/I`, the code sits in groups of four, and
+* the alphabet drops `0/O/1/I`, the code is shown as one block, and
   normalisation strips spaces and hyphens and uppercases before hashing;
 * ``days`` is 1-30 with 14 as the default, ``expires_at`` is
   ``generated_at + days``, and a value outside the range is a field error that
@@ -140,8 +140,8 @@ class CodeFormatTests(unittest.TestCase):
             self.assertNotIn(confused, alphabet)
         self.assertTrue(alphabet.isupper() or alphabet.replace("2", "").isupper())
 
-    def test_a_code_is_four_then_two(self):
-        pattern = re.compile(r"^[A-Z2-9]{4}-[A-Z2-9]{2}$")
+    def test_a_code_is_one_block_of_six(self):
+        pattern = re.compile(r"^[A-Z2-9]{6}$")
         for _ in range(200):
             shown, digest, prefix = app.new_invitation_code()
             self.assertRegex(shown, pattern)
@@ -508,7 +508,8 @@ class MintTests(InvitationBase):
         self.assertRegex(row["expires_at"], ISO)
         self.assertEqual(json.loads(row["detail"]), {},
                          "the mint put more than the schema's empty JSON in detail")
-        self.assertNotIn(normalised, text)
+        self.assertEqual(shown, normalised, "a six-character code is one block")
+        self.assertNotIn("-", shown)
         self.assertNotIn(row["code_hash"], text)
 
     def test_the_three_named_lengths_set_expiry_from_the_mint(self):
@@ -936,7 +937,8 @@ class PlaintextTests(InvitationBase):
         self.assertIn(prefix.encode(), blob, "the prefix is not in the store")
         self.assertNotIn(shown.encode(), blob)
         self.assertNotIn(normalised.encode(), blob)
-        self.assertNotIn(normalised.encode(), body)
+        self.assertEqual(body.count(normalised.encode()), 1,
+                         "the one block is shown once")
         page = self.console().encode("utf-8")
         self.assertIn(prefix.encode(), page)
         self.assertNotIn(shown.encode(), page)

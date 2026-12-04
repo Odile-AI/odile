@@ -509,7 +509,7 @@ class FourStateTests(AccountBase):
         # The record names the machine; there is no sentence beside it.
         self.assertIn('<dd class="machine">%s.test.odile.fyi</dd>' % row["slug"],
                       text)
-        self.assertNotIn("We have your address. The machine is being set up.", text)
+        self.assertNotIn("We have your email. The machine is being set up.", text)
         self.assertEqual(text.count('action="/account/resend"'), 1)
         self.assertIn('<button class="secondary" type="submit">Send the email '
                       'again</button>', text)
@@ -1033,7 +1033,7 @@ class DeleteTests(AccountBase):
             cookie, email=address.upper())
         self.assertEqual(status, 422, body[:400])
         page = body.decode("utf-8")
-        self.assertIn("Type the account&#x27;s address exactly.", page)
+        self.assertIn("Type the account&#x27;s email exactly.", page)
         self.assertIn('aria-describedby="delete_email-err"', page)
         connection = self.connect()
         try:
