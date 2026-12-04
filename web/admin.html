@@ -150,6 +150,15 @@ table.accounts td a{display:inline-flex;align-items:center;justify-content:cente
 /* The credit's two phrases are each unbreakable: the figure with its limit,
    and the read's time (BRAND.md §Typography, the numbers bullet). */
 table.accounts td .figure,table.accounts td .when{white-space:nowrap}
+/* The Machine cell carries the state first and the slug beneath it (ODL-1005).
+   The state is the answer to the operator's question ("is there a machine?");
+   the slug is the account's machine name and the join key to the tenant
+   record, so it stays on every row — a failed order included — as the cell's
+   second line in the sheet's soft ink. Both are blocks: the state never
+   shares a line with the slug, at any width. The six column widths do not
+   move; the state is a property of the machine, not a seventh noun. */
+table.accounts td .machine-line{display:block}
+table.accounts td .machine-slug{display:block;color:var(--soft)}
 /* Below 980 the fixed percentages are narrower than the header's own
    "confirmed" and the credit's two phrases; the auto layout (and letting the
    phrases break) keeps the table inside its column instead of scrolling at
@@ -422,6 +431,7 @@ input[type=number][aria-invalid=true]{border-bottom-color:var(--error)}
   <section aria-labelledby="accounts">
     <h2 id="accounts">Accounts</h2>
     <p class="note">{{CREDIT_NOTE}}</p>
+    <p class="note">{{ACCOUNTS_STATE}} Machine state is the HQ record, not a live read from Servury. Active means the machine's first visit was recorded and the tenant record names it; not bound means the account says ready but the tenant record does not name its machine.</p>
     <div class="scroll">
       <table class="accounts">
         <thead><tr><th scope="col">Address</th><th scope="col">Machine</th><th scope="col">Address confirmed</th><th scope="col">Key</th><th scope="col">Credit</th><th scope="col">Console</th></tr></thead>

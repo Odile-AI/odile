@@ -279,21 +279,43 @@ class AdminBase(unittest.TestCase):
                      password: str = SIGN_IN, machine: bool = True,
                      provision_state: str = "ready",
                      key_label: str | None = None,
-                     key_prefix: str | None = None) -> sqlite3.Row:
-        """One account row and its tenant row, in the state the console reads."""
+                     key_prefix: str | None = None,
+                     tenant_state: str | None = "invited",
+                     tenant_machine: bool | str | None = None,
+                     tenant_expires_at: str | None = None) -> sqlite3.Row:
+        """One account row and its tenant row, in the state the console reads.
+
+        ODL-1005: `tenant_state` is the tenant record's own state — the boot
+        record's word, not the order queue's — and `None` seeds no tenant row
+        at all, the account whose machine was never registered.
+        `tenant_machine` is the id the tenant row holds: `None` follows
+        `machine` (the row names the account's own machine), a string seeds a
+        *different* id, and `False` seeds a tenant row that names no machine.
+        `tenant_expires_at` is the tenant's expiry instant; the Machine cell
+        prints its first ten characters, and a null instant prints no date.
+        """
         slug = self.slug_for(email_address)
         recovery_hash = app.hash_password(recovery) if recovery else None
         server_id = hashlib.sha256(("server:" + email_address).encode()).hexdigest()[:12]
+        if tenant_machine is None:
+            tenant_machine = machine
+        if tenant_machine is True:
+            tenant_server_id: str | None = server_id
+        elif tenant_machine is False:
+            tenant_server_id = None
+        else:
+            tenant_server_id = str(tenant_machine)
         connection = self.connect()
         try:
-            connection.execute(
-                "INSERT OR IGNORE INTO tenants (slug, email, ssh_public_key, state,"
-                " plan, ipv4, server_id, release, created_at)"
-                " VALUES (?, ?, ?, 'invited', 'alpha', ?, ?, '2026.11.1', ?)",
-                (slug, email_address, app.throwaway_boot_key(),
-                 "203.0.113.41" if machine else None,
-                 server_id if machine else None, TRIAL_START),
-            )
+            if tenant_state is not None:
+                connection.execute(
+                    "INSERT OR IGNORE INTO tenants (slug, email, ssh_public_key, state,"
+                    " plan, ipv4, server_id, release, expires_at, created_at)"
+                    " VALUES (?, ?, ?, ?, 'alpha', ?, ?, '2026.11.1', ?, ?)",
+                    (slug, email_address, app.throwaway_boot_key(), tenant_state,
+                     "203.0.113.41" if machine else None,
+                     tenant_server_id, tenant_expires_at, TRIAL_START),
+                )
             connection.execute(
                 "INSERT OR IGNORE INTO accounts (slug, email, password_hash,"
                 " recovery_hash, confirm_token_hash, confirm_expires_at,"
@@ -725,6 +747,248 @@ class ConsoleCreditTests(AdminBase):
         self.assertNotIn(app.KEYS_USAGE_SOURCE, text)
         self.assertNotIn("odile-odl-refused", text)
         self.assertNotIn("sk-f4d", text)
+
+
+# ---------------------------------------------------------------------------
+# the machine cell (ODL-1005)
+
+BOUND_ACTIVE_AT = "2027-11-27T03:54:12Z"
+MACHINE_DEFINITION = (
+    "Machine state is the HQ record, not a live read from Servury. Active "
+    "means the machine's first visit was recorded and the tenant record names "
+    "it; not bound means the account says ready but the tenant record does not "
+    "name its machine."
+)
+
+
+def visible(markup: str) -> str:
+    """The page's text without its tags: what the reader sees."""
+    return re.sub(r"<[^>]+>", "", markup)
+
+
+def machine_lines(markup: str) -> list[str]:
+    """The Machine cell's first line, in row order."""
+    return re.findall(r'<span class="machine-line">(.*?)</span>', markup)
+
+
+class MachineCellTests(unittest.TestCase):
+    """The Machine cell's first line, one fixture per branch the card names.
+
+    Each row is rendered through the real `render_admin`, so the assertion is
+    the text a browser gets: the order queue's word while a machine is being
+    ordered or built, the tenant record's word once one is bound, and "not
+    bound" when the two records disagree. The slug is the second line of every
+    row, without exception.
+    """
+
+    @staticmethod
+    def row(**fields) -> dict:
+        base = {
+            "id": 1, "email": "tester@example.com", "slug": "odl-tester",
+            "email_verified_at": TRIAL_START, "provision_state": "ready",
+            "key_label": None, "key_prefix": None, "server_id": "srv-1",
+            "tenant_state": None, "tenant_expires_at": None,
+            "tenant_server_id": None,
+        }
+        base.update(fields)
+        return base
+
+    def render(self, rows) -> tuple[str, list[tuple[str, str]]]:
+        text = app.render_admin(allowed=True, actor=ADMIN, accounts=rows)
+        cells = re.findall(
+            r'<span class="machine-line">(.*?)</span>'
+            r'<span class="machine-slug">(.*?)</span>', text)
+        return text, cells
+
+    def test_every_first_line_branch_in_the_cards_order(self):
+        bound = {"tenant_server_id": "srv-1"}
+        rows = [
+            self.row(provision_state="unverified", email_verified_at=None,
+                     server_id=None),
+            self.row(provision_state="queued", server_id=None),
+            self.row(provision_state="building"),
+            self.row(provision_state="building", server_id=None),
+            self.row(provision_state="failed"),
+            self.row(provision_state="failed", server_id=None),
+            self.row(tenant_state="active", tenant_expires_at=BOUND_ACTIVE_AT,
+                     **bound),
+            self.row(tenant_state="active", **bound),
+            self.row(tenant_state="installed",
+                     tenant_expires_at="2026-12-13T00:00:00Z", **bound),
+            self.row(tenant_state="active", tenant_expires_at=BOUND_ACTIVE_AT,
+                     tenant_server_id=None),
+            self.row(tenant_state="active", tenant_expires_at=BOUND_ACTIVE_AT,
+                     tenant_server_id="srv-other"),
+            self.row(tenant_state="active", tenant_expires_at=BOUND_ACTIVE_AT,
+                     server_id=None),
+        ]
+        _text, cells = self.render(rows)
+        self.assertEqual([line for line, _slug in cells], [
+            "\u2014 \u00b7 waiting for confirmation",
+            "\u2014 \u00b7 queued",
+            "srv-1 \u00b7 building",
+            "\u2014 \u00b7 building",
+            "srv-1 \u00b7 build failed",
+            "\u2014 \u00b7 order failed",
+            "srv-1 \u00b7 active to 2027-11-27",
+            "srv-1 \u00b7 active",
+            "srv-1 \u00b7 installed to 2026-12-13",
+            "srv-1 \u00b7 not bound",
+            "srv-1 \u00b7 not bound",
+            "\u2014 \u00b7 not bound",
+        ])
+        # The slug is the cell's second line on every row, including the
+        # failed ones: it is the identifier an operator traces them by.
+        self.assertEqual({slug for _line, slug in cells}, {"odl-tester"})
+
+    def test_the_summary_counts_and_agrees_with_its_nouns(self):
+        one_live = self.row(tenant_state="active",
+                            tenant_expires_at=BOUND_ACTIVE_AT,
+                            tenant_server_id="srv-1")
+        text, _cells = self.render([one_live])
+        self.assertIn("1 account \u00b7 1 confirmed \u00b7 1 live machine.",
+                      visible(text))
+        self.assertIn(MACHINE_DEFINITION, visible(text))
+
+        second = self.row(id=2, email="two@example.com", slug="odl-two",
+                          tenant_state="active",
+                          tenant_expires_at=BOUND_ACTIVE_AT,
+                          tenant_server_id="srv-2", server_id="srv-2")
+        text, _cells = self.render([one_live, second])
+        self.assertIn("2 accounts \u00b7 2 confirmed \u00b7 2 live machines.",
+                      visible(text))
+
+        unconfirmed = self.row(provision_state="unverified",
+                               email_verified_at=None, server_id=None)
+        text, _cells = self.render([unconfirmed])
+        self.assertIn("1 account \u00b7 0 confirmed \u00b7 0 live machines.",
+                      visible(text))
+
+    def test_the_live_count_equals_the_active_rows_on_the_page(self):
+        rows = [
+            self.row(id=1, tenant_state="active",
+                     tenant_expires_at=BOUND_ACTIVE_AT, tenant_server_id="srv-1"),
+            self.row(id=2, email="two@example.com", slug="odl-two",
+                     server_id="srv-2", tenant_state="active",
+                     tenant_server_id="srv-2"),
+            self.row(id=3, email="three@example.com", slug="odl-three",
+                     server_id="srv-3", tenant_state="installed",
+                     tenant_expires_at=BOUND_ACTIVE_AT,
+                     tenant_server_id="srv-3"),
+            self.row(id=4, email="four@example.com", slug="odl-four",
+                     server_id="srv-4", tenant_state="active",
+                     tenant_server_id="srv-9"),
+        ]
+        text, _cells = self.render(rows)
+        match = re.search(r"(\d+) live machines?", visible(text))
+        self.assertIsNotNone(match, "the page carries no live count")
+        assert match is not None
+        counted = sum(
+            1 for line in machine_lines(text)
+            if re.fullmatch(r"\S+ \u00b7 active(?: to \d{4}-\d{2}-\d{2})?", line))
+        self.assertEqual(int(match.group(1)), counted)
+        self.assertEqual(counted, 2)
+
+
+class MachineStateTests(AdminBase):
+    """The console's Machine cell and summary against the store (ODL-1005).
+
+    The page is read over HTTP, so the assertions are the bytes a browser
+    gets: the summary counts are compared to `count(*)` on the same database,
+    the live number to the rows whose first line says `active`, and the page
+    to the definition sentence. A non-admin still sees none of it.
+    """
+
+    def console(self, cookie: str | None = None):
+        status, headers, body = request(
+            self.port, "GET", "/admin",
+            cookie=self.admin_cookie if cookie is None else cookie)
+        return status, headers, body.decode("utf-8")
+
+    def store_counts(self) -> tuple[int, int, int]:
+        """(accounts, confirmed, live) from the store the page read."""
+        connection = self.connect()
+        try:
+            total = connection.execute(
+                "SELECT count(*) FROM accounts").fetchone()[0]
+            confirmed = connection.execute(
+                "SELECT count(*) FROM accounts"
+                " WHERE email_verified_at IS NOT NULL").fetchone()[0]
+            live = connection.execute(
+                "SELECT count(*) FROM accounts AS a JOIN tenants AS t"
+                " ON t.slug = a.slug"
+                " WHERE a.provision_state = 'ready'"
+                " AND t.state = 'active'"
+                " AND t.server_id IS NOT NULL"
+                " AND t.server_id = a.server_id").fetchone()[0]
+            return total, confirmed, live
+        finally:
+            connection.close()
+
+    def test_the_summary_and_the_live_rows_are_the_store(self):
+        expired = self.email()
+        expired_row = self.seed_account(
+            expired, tenant_state="active",
+            tenant_expires_at=BOUND_ACTIVE_AT)
+        undated = self.email()
+        undated_row = self.seed_account(undated, tenant_state="active")
+        self.seed_account(self.email(), tenant_state="provisioned",
+                          tenant_machine=False)
+        self.seed_account(self.email(), tenant_state=None)
+        self.seed_account(self.email(), machine=False, provision_state="failed")
+        self.seed_account(self.email(), machine=False, verified=False,
+                          provision_state="unverified")
+
+        status, _headers, text = self.console()
+        self.assertEqual(status, 200, text[:300])
+        total, confirmed, live = self.store_counts()
+        self.assertGreaterEqual(live, 2, "the fixture seeded no live machine")
+        self.assertIn(
+            "%d accounts \u00b7 %d confirmed \u00b7 %d live machines."
+            % (total, confirmed, live), visible(text))
+        self.assertIn(MACHINE_DEFINITION, visible(text))
+
+        lines = machine_lines(text)
+        self.assertIn("%s \u00b7 active to 2027-11-27"
+                      % expired_row["server_id"], lines)
+        self.assertIn("%s \u00b7 active" % undated_row["server_id"], lines)
+        counted = sum(
+            1 for line in lines
+            if re.fullmatch(r"\S+ \u00b7 active(?: to \d{4}-\d{2}-\d{2})?", line))
+        self.assertEqual(counted, live)
+
+    def test_a_tenant_that_names_no_machine_is_not_bound(self):
+        target = self.email()
+        row = self.seed_account(target, tenant_state="provisioned",
+                                tenant_machine=False)
+        status, _headers, text = self.console()
+        self.assertEqual(status, 200, text[:300])
+        self.assertIn("%s \u00b7 not bound" % row["server_id"],
+                      machine_lines(text))
+        self.assertIn(">%s<" % row["slug"], text)
+
+    def test_an_account_with_no_tenant_row_still_appears(self):
+        target = self.email()
+        row = self.seed_account(target, tenant_state=None)
+        status, _headers, text = self.console()
+        self.assertEqual(status, 200, text[:300])
+        self.assertIn("%s \u00b7 not bound" % row["server_id"],
+                      machine_lines(text))
+        self.assertIn(">%s<" % row["slug"], text)
+
+    def test_a_non_admin_sees_none_of_the_new_words(self):
+        self.seed_account(self.email(), tenant_state="active",
+                          tenant_expires_at=BOUND_ACTIVE_AT)
+        target = self.email()
+        self.seed_account(target, tenant_state="provisioned",
+                          tenant_machine=False)
+        cookie = self.sign_in(target)
+        status, _headers, text = self.console(cookie)
+        self.assertEqual(status, 403, text[:300])
+        self.assertIn("<h1>%s</h1>" % FORBIDDEN_HEAD, text)
+        for word in ("waiting for confirmation", "order failed", "not bound",
+                     "live machine", "accounts \u00b7"):
+            self.assertNotIn(word, text)
 
 
 # ---------------------------------------------------------------------------
@@ -1439,6 +1703,30 @@ class ConsoleSheetTests(unittest.TestCase):
         assert action is not None
         self.assertIn("max-width:66ch", action.group(1),
                       "the action block is not capped to the prose measure")
+
+    def test_the_accounts_table_is_still_six_columns(self):
+        """ODL-1005 puts the machine's state in the Machine cell, not a column.
+
+        The rejected option B was a seventh `Status` column between Machine
+        and Address confirmed; this is the assertion that would have caught
+        it: the accounts table's headers are the six the sheet's widths were
+        measured for, and one row still has exactly six cells.
+        """
+        page = self.states()[0]
+        table = re.search(r'<table class="accounts">(.*?)</table>', page, re.S)
+        self.assertIsNotNone(table, "the console has no accounts table")
+        assert table is not None
+        headers = re.findall(r'<th scope="col">(.*?)</th>', table.group(1))
+        self.assertEqual(
+            headers,
+            ["Address", "Machine", "Address confirmed", "Key", "Credit",
+             "Console"])
+        self.assertNotIn("Status", headers)
+        body = re.search(r"<tbody>(.*?)</tbody>", table.group(1), re.S)
+        self.assertIsNotNone(body, "the accounts table has no body")
+        assert body is not None
+        self.assertEqual(body.group(1).count("<td>"), 6,
+                         "a seventh cell reached the accounts row")
 
     def test_every_class_the_sheet_scopes_is_on_a_rendered_state(self):
         css = self.sheet()

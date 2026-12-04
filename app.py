@@ -2317,6 +2317,51 @@ def _code_redeemer(code) -> str:
     return "\u2014"
 
 
+def machine_state(row) -> tuple[str, bool]:
+    """The Machine cell's first line, and whether the row is a live machine.
+
+    The first line answers "is there a machine, and where is it": the order
+    queue's word while a machine is being ordered (`unverified`, `queued`,
+    `building`) or after a failed order (`failed`), and the tenant record's
+    word once the account says `ready` — that record is the machine, so the
+    line carries the tenant's state and expiry, or `not bound` when the tenant
+    row does not name the account's own machine (no row, no id, a different
+    id). Nothing here reads the provider: `tenants.state` is the boot
+    record's word and `tenants.server_id` is the machine the tenant row holds.
+
+    A row is live exactly when the tenant record is `active` and names the
+    account's machine, with or without an expiry instant — the instant decides
+    whether the line can print a date, not whether the machine is live. The
+    live count and the page's own lines are past the same function, so the
+    summary cannot drift from the rows.
+    """
+    state = _row_field(row, "provision_state") or ""
+    server = _row_field(row, "server_id")
+    tenant_state = _row_field(row, "tenant_state")
+    tenant_server = _row_field(row, "tenant_server_id")
+    expires = _row_field(row, "tenant_expires_at")
+    if state == "unverified":
+        return "\u2014 \u00b7 waiting for confirmation", False
+    if state == "queued":
+        return "\u2014 \u00b7 queued", False
+    if state == "building":
+        return (("%s \u00b7 building" % server), False) if server else (
+            "\u2014 \u00b7 building", False)
+    if state == "failed":
+        return (("%s \u00b7 build failed" % server), False) if server else (
+            "\u2014 \u00b7 order failed", False)
+    # `tenants.state` is NOT NULL, so a tenant row that names the machine
+    # always has the word this line prints.
+    if (state == "ready" and server and tenant_server and tenant_state
+            and str(tenant_server) == str(server)):
+        line = "%s \u00b7 %s" % (server, tenant_state)
+        if expires:
+            line += " to %s" % str(expires)[:10]
+        return line, tenant_state == "active"
+    return (("%s \u00b7 not bound" % server), False) if server else (
+        "\u2014 \u00b7 not bound", False)
+
+
 def _key_cell(row) -> str:
     """The key's label and first six characters, or an em dash when none yet."""
     label = _row_field(row, "key_label")
@@ -2457,19 +2502,36 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(), codes=(), log=(
     if not allowed:
         return body.replace("{{ACTOR}}", "")
 
+    accounts = list(accounts)
     rows = []
+    live = 0
     for row in accounts:
+        machine, is_live = machine_state(row)
+        live += 1 if is_live else 0
         state = "confirmed" if row["email_verified_at"] else "waiting to confirm"
         prefix = _row_field(row, "key_prefix")
         rows.append(
-            "<tr><td>%s</td><td><span style=\"white-space:nowrap\">%s</span></td>"
-            "<td>%s</td><td>%s</td><td>%s</td>"
+            "<tr><td>%s</td><td><span class=\"machine-line\">%s</span>"
+            "<span class=\"machine-slug\">%s</span></td><td>%s</td>"
+            "<td>%s</td><td>%s</td>"
             "<td><a href=\"%s\" target=\"_blank\" rel=\"noopener\""
             " aria-label=\"Open the console for %s\">Open</a></td></tr>"
-            % (html.escape(row["email"]), html.escape(row["slug"]),
-               html.escape(state), _key_cell(row),
+            % (html.escape(row["email"]), html.escape(machine),
+               html.escape(row["slug"]), html.escape(state), _key_cell(row),
                _credit_cell(prefix, usage), NEAR_CONSOLE_URL,
                html.escape(row["email"])))
+    # The paragraph above the table: the counts first, so "confirmed" cannot
+    # read as a machine count, then the one sentence that says whose word the
+    # Machine cell carries and what "active" and "not bound" mean (ODL-1005).
+    # `confirmed` counts the address, `live` counts the machine — the same
+    # `machine_state` call that built the rows above, so the numbers and the
+    # lines cannot disagree.
+    total = len(accounts)
+    confirmed = sum(
+        1 for row in accounts if _row_field(row, "email_verified_at"))
+    summary = "%d %s \u00b7 %d confirmed \u00b7 %d live %s." % (
+        total, "account" if total == 1 else "accounts", confirmed, live,
+        "machine" if live == 1 else "machines")
     logged = []
     for entry in log:
         logged.append(
@@ -2491,12 +2553,14 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(), codes=(), log=(
         value_slots[name] = slot
         body = body.replace("{{%s}}" % name.upper(), slot)
     rows_slot = "\x00odile-accounts\x00"
+    accounts_slot = "\x00odile-accounts-state\x00"
     notice_slot = "\x00odile-notice\x00"
     log_slot = "\x00odile-log\x00"
     credit_slot = "\x00odile-credit\x00"
     codes_slot = "\x00odile-codes\x00"
     issued_slot = "\x00odile-issued\x00"
     body = body.replace("{{ACCOUNTS}}", rows_slot)
+    body = body.replace("{{ACCOUNTS_STATE}}", accounts_slot)
     body = body.replace("{{ADMIN_NOTICE}}", notice_slot)
     body = body.replace("{{ADMIN_LOG}}", log_slot)
     body = body.replace("{{CREDIT_NOTE}}", credit_slot)
@@ -2554,6 +2618,7 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(), codes=(), log=(
     # read back as a slot of ours (the ODL-457 rule). The check above ran on
     # the template only, before any address or account row was inserted.
     body = body.replace(rows_slot, "".join(rows))
+    body = body.replace(accounts_slot, summary)
     body = body.replace(log_slot, "".join(logged))
     body = body.replace(credit_slot, _credit_note(usage))
     body = body.replace(codes_slot, "".join(_code_rows_html(codes)))
@@ -3677,12 +3742,27 @@ class Handler(BaseHTTPRequestHandler):
         return row, None
 
     def _admin_rows(self):
+        """Every account with the tenant record its slug joins to (ODL-1005).
+
+        One LEFT JOIN, one cell: the account row is the person and the order
+        queue, the tenant row is the machine (`state` is the boot record's
+        word, `server_id` the machine the record holds). LEFT, so an account
+        whose tenant row is absent — or whose tenant row names no machine —
+        still has a row on the page; `tenants.slug` is UNIQUE, so the join
+        cannot duplicate an account.
+        """
         con = db()
         try:
             return con.execute(
-                "SELECT id, email, slug, email_verified_at, provision_state,"
-                " key_label, key_prefix"
-                " FROM accounts ORDER BY id").fetchall()
+                "SELECT a.id AS id, a.email AS email, a.slug AS slug,"
+                " a.email_verified_at AS email_verified_at,"
+                " a.provision_state AS provision_state,"
+                " a.key_label AS key_label, a.key_prefix AS key_prefix,"
+                " a.server_id AS server_id,"
+                " t.state AS tenant_state, t.expires_at AS tenant_expires_at,"
+                " t.server_id AS tenant_server_id"
+                " FROM accounts AS a LEFT JOIN tenants AS t ON t.slug = a.slug"
+                " ORDER BY a.id").fetchall()
         finally:
             con.close()
 
