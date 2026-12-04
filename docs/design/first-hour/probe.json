@@ -12543,8 +12543,8 @@
     [
      "PRE",
      "verify_and_unlock \u2014 acce",
-     "1px",
-     "auto"
+     "2px",
+     "solid"
     ]
    ],
    "verify-pass": [
@@ -12575,8 +12575,8 @@
     [
      "PRE",
      "verify_and_unlock \u2014 acce",
-     "1px",
-     "auto"
+     "2px",
+     "solid"
     ]
    ]
   },

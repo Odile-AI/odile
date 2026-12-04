@@ -415,7 +415,9 @@ It must be worth landing on:
   then the three settings sections' eleven, then the three footer links. Every
   stop paints the 2 px ink ring; the consent row's and the first-visit
   saved-code row's ring is on the label because the native box is the visually
-  hidden input (`probe.json` `checks.tab_order`,
+  hidden input, and the report card's scrollable `<pre>` — a region the
+  browser makes tabbable — takes the same ring (`pre:focus-visible`,
+  `build.py:168`; `probe.json` `checks.tab_order`,
   `checks.user_invalid.consent_ring`).
 - **Hover/active:** primary fill `--ink-hover` `#2A241C`, no transform, no
   shadow; secondary `rgba(28,24,19,.05)` fill and ink border; quiet underline
