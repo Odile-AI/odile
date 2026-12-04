@@ -1,7 +1,7 @@
 {
   "audit_sha256": "6d3f7be0e7137613b5ef480cf70b44683a111423de61c39f563ea76029781c9d",
   "backup_sha256": "98e663e8b76fc1948fe92ee1a0b72cbd7ef544df4246ace9415729bb11da533d",
-  "generated_at": "2026-12-04T20:45:00Z",
+  "generated_at": "2026-12-04T23:45:00Z",
   "hermes": {
     "commit": "e89b13c77b17e260204b900a4cbba8fd446d6565",
     "commit_source": "git",
@@ -1332,7 +1332,7 @@
       "source_sha256": "03efd94d420bfdd70ea477a985c14fc56574e265e6e1a0f6cf601a33d07ec8af"
     }
   },
-  "installer_sha256": "48c789b580b5d252a5414bf14e338c14f44c05eea75365980b01e0adf6a8997c",
+  "installer_sha256": "748a582c5ab566240fec3a1c70c316760392063eb3a08dfb0ad43c8c1f5d5e65",
   "mode": "scratch",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated",
   "packages": {
@@ -1406,7 +1406,7 @@
     "email/himalaya": "9533aefb949721a61647724b01b09449034ecfc9ba0acb64333dba1c067a8305",
     "media/youtube-content": "99c1d16fe30c7124b9c7c1beb1338b915f7e04cc30f42fb593e5830dbb5065e1",
     "note-taking/obsidian": "b94764d4470516f8a3a33d48485426a8866008949cf915f8198224b3885ad103",
-    "odile-first-run": "513f6b28972abaf6bec4846236653bb6f76b04b81fc5097d133c2379d21b0676",
+    "odile-first-run": "98b05ddc78bc3c7ba1a06c69761f925e96922c9f2124d52066f72b0b17440225",
     "odile-help": "0aa49d3cf1e49c25da1ec8561f194557962041aed9d0b2ee85e634255ad458c1",
     "odile-home": "9b303aeb2f03934604f5800ac3fba089a51b5d106f91ed0eec26f9c78db12256",
     "odile-recipes": "738cb640235c50d399ddfd3b67e4537b48f922c5ff550ca25dafa179008a635a",

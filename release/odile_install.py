@@ -12241,7 +12241,7 @@ TENANT_SKILLS: tuple[tuple[str, str, str, str], ...] = (
     (
         "odile-first-run",
         "skills/odile-first-run/SKILL.md",
-        "d561feae0602b9d654373e1a04607a318be33fb631fe740fea19995e15078e35",
+        "bb41598fbe28e0e5172349ef53cfd1266aed1989666defb128e1d779b944ad87",
         r'''---
 name: odile-first-run
 description: First run: five questions, a real brief, a schedule.
@@ -12426,8 +12426,9 @@ Then add to memory (target `memory`):
 
 > Saved: your name, your time zone, your three things, and <HH:MM> <zone> for
 > brief. Tomorrow at <HH:MM> <zone> it will be in `~/briefs/` — and in your
-> inbox at the email address you gave — and if it was due while the machine was
-> down, it runs when the machine comes back up. Ask me for anything in between.
+> inbox at the email address you gave, if you gave one — and if it was due
+> while the machine was down, it runs when the machine comes back up. Ask me
+> for anything in between.
 
 ## Skip
 

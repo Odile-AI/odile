@@ -182,8 +182,9 @@ Then add to memory (target `memory`):
 
 > Saved: your name, your time zone, your three things, and <HH:MM> <zone> for
 > brief. Tomorrow at <HH:MM> <zone> it will be in `~/briefs/` — and in your
-> inbox at the email address you gave — and if it was due while the machine was
-> down, it runs when the machine comes back up. Ask me for anything in between.
+> inbox at the email address you gave, if you gave one — and if it was due
+> while the machine was down, it runs when the machine comes back up. Ask me
+> for anything in between.
 
 ## Skip
 

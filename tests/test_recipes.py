@@ -145,6 +145,7 @@ class SkillShape(unittest.TestCase):
         self.assertIn("the seed carries no email", text)
         self.assertIn("If they gave an email address, confirm `~/.hermes/brief.json` holds it.", text)
         self.assertIn("inbox at the email address you gave", text)
+        self.assertIn("inbox at the email address you gave, if you gave one", text)
         self.assertIn("~/.hermes/brief.json", text)
         self.assertIn('{"to": "<address>"}', text)
         self.assertIn("chmod 600", text)

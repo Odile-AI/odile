@@ -1,27 +1,27 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "48c789b580b5d252a5414bf14e338c14f44c05eea75365980b01e0adf6a8997c",
-      "size": 1810773,
+      "sha256": "748a582c5ab566240fec3a1c70c316760392063eb3a08dfb0ad43c8c1f5d5e65",
+      "size": 1810792,
       "url": "odile_install.py"
     },
     "skills": {
-      "sha256": "4b0aab3ec829ca7d4d3d0441c8ecc770ea8f420e3ed9d97e54f7e4955aeeae3d",
-      "size": 855719,
+      "sha256": "a65d9f0a9aa6083ed9811ccbb5f55e1246d18da6d29691f64065dc11fa689624",
+      "size": 855821,
       "url": "skills.tar.gz"
     }
   },
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-04T20:45:00Z",
+  "generated_at": "2026-12-04T23:45:00Z",
   "manifest": {
-    "sha256": "f23aa00e29a0bfb4ef6d6a91d69cdd3288a1d9e8f96dcaa25003e286f36924b4",
+    "sha256": "7050b05f6c676510f33d04e1d5b8594e6881ebe6d8a4e58764b6ff2e9ab324a6",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "The agent now asks for your email, not your address \u2014 in the first-run questions and the recipes \u2014 and the help skill's one line says email address.\n\nBefore, the fifth first-run question and the recipes dialogue asked for the brief's \"address\", and the help skill's one reply line ended at \"the address\". After, the question and the recipes say \"Which email address?\" and the seed line says \"the seed carries no email\"; the help skill says \"the email address\". The two {\"to\": \"<address>\"} code payloads are unchanged: the key is `to`, and the placeholder is not spoken copy. Check it: on a machine with no onboarded_at, open a chat and let the ritual reach question 5 \u2014 the agent asks for the email address, and ~/.hermes/brief.json still holds the same payload.\n\nHashes below the fold. Release 2026.12.04-2 is the day's next free suffix: ODL-1003 already took 2026.12.04-1. Installer 48c789b580b5d252a5414bf14e338c14f44c05eea75365980b01e0adf6a8997c (1,810,773 bytes); manifest f23aa00e29a0bfb4ef6d6a91d69cdd3288a1d9e8f96dcaa25003e286f36924b4; the three skill tree hashes move to odile-first-run 513f6b28972abaf6bec4846236653bb6f76b04b81fc5097d133c2379d21b0676, odile-recipes 738cb640235c50d399ddfd3b67e4537b48f922c5ff550ca25dafa179008a635a, odile-help 0aa49d3cf1e49c25da1ec8561f194557962041aed9d0b2ee85e634255ad458c1. Committed, not deployed.",
+  "notes": "The agent now asks for your email, not your address \u2014 in the first-run questions and the recipes \u2014 and the help skill's one line says email address.\n\nBefore, the fifth first-run question and the recipes dialogue asked for the brief's \"address\", and the help skill's one reply line ended at \"the address\". After, the question and the recipes say \"Which email address?\" and the seed line says \"the seed carries no email\"; the help skill says \"the email address\". The close keeps its guard \u2014 \"in your inbox at the email address you gave, if you gave one\" \u2014 so it stays true when the user declined email. The two {\"to\": \"<address>\"} code payloads are unchanged: the key is `to`, and the placeholder is not spoken copy. Check it: on a machine with no onboarded_at, open a chat and let the ritual reach question 5 \u2014 the agent asks for the email address, and ~/.hermes/brief.json still holds the same payload.\n\nHashes below the fold. Release 2026.12.04-3 is the next free suffix: ODL-1003 took 2026.12.04-1, and this card's pre-review cut 2026.12.04-2 was superseded before any merge by the guard's restoration. Installer 748a582c5ab566240fec3a1c70c316760392063eb3a08dfb0ad43c8c1f5d5e65 (1,810,792 bytes); manifest 7050b05f6c676510f33d04e1d5b8594e6881ebe6d8a4e58764b6ff2e9ab324a6; the three skill tree hashes move to odile-first-run 98b05ddc78bc3c7ba1a06c69761f925e96922c9f2124d52066f72b0b17440225, odile-recipes 738cb640235c50d399ddfd3b67e4537b48f922c5ff550ca25dafa179008a635a, odile-help 0aa49d3cf1e49c25da1ec8561f194557962041aed9d0b2ee85e634255ad458c1. Committed, not deployed.",
   "product": "odile",
-  "release": "2026.12.04-2",
+  "release": "2026.12.04-3",
   "schema": 1
 }
