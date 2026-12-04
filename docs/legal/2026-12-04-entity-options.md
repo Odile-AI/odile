@@ -20,7 +20,7 @@ Savio wrote on `t_36aa3431` at 2026-12-04T03:05Z:
 
 > “I’m currently traveling and has no plans of starting a legal entity at least until my return to Canada in late 2027. What are my options, what are their corresponding risks, and what is recommended per our General Counsel?”
 
-The card `t_36aa3431` asks which legal entity contracts with the tester and owns the Terms, and whether Odile chooses Hong Kong law and the courts of Hong Kong. The card’s A/B/C are: **A** incorporate a Hong Kong limited company now; **B** use an existing entity; **C** keep “Odile, operated from Hong Kong” for the private alpha only and name an entity before the public alpha or the first payment. The Chief of Staff’s 2026-12-04 comment added **D**, a sole proprietorship in Savio’s own name. This memo keeps those letters.
+The card `t_36aa3431` asks which legal entity contracts with the tester and owns the Terms, and whether Odile chooses Hong Kong law and the courts of Hong Kong. The card’s A/B/C are: **A** incorporate a Hong Kong limited company now; **B** use an existing entity; **C** keep “Odile, operated from Hong Kong” for the private alpha only and name an entity before the public alpha or the first payment. The Chief of Staff’s 2026-12-04 comment added **D**, a sole proprietorship in Savio’s own name. This memo keeps those letters, with one re-cut: its **C** is the card’s C with the private-alpha sentence naming Savio personally (not “Odile, operated from Hong Kong”) and the company deferred to late 2027.
 
 ### 2.2 The machine and the access model
 
@@ -54,7 +54,7 @@ The card `t_36aa3431` asks which legal entity contracts with the tester and owns
 
 ## 3. Jurisdiction
 
-**Home law: Hong Kong, assumed.** The repository and the test bench describe Odile as operated from Hong Kong, and the existing Terms choose Hong Kong law and the courts of Hong Kong. Hong Kong is a common-law system; the Electronic Transactions Ordinance (Cap. 553) recognises electronic contracts and records; the Control of Exemption Clauses Ordinance (Cap. 71) supplies the reasonableness test for exemption clauses; the Supply of Services (Implied Terms) Ordinance (Cap. 457) implies reasonable care and skill; and Hong Kong courts are a workable forum.
+**Home law: Hong Kong, assumed.** The repository and the test bench describe Odile as operated from Hong Kong, and the existing Terms choose Hong Kong law and the courts of Hong Kong. Hong Kong is a common-law system; the Electronic Transactions Ordinance (Cap. 553) recognises electronic records and signatures [S59]; the Control of Exemption Clauses Ordinance (Cap. 71) supplies the reasonableness test for exemption clauses; the Supply of Services (Implied Terms) Ordinance (Cap. 457) implies reasonable care and skill; and Hong Kong courts are a workable forum.
 
 **Why the assumption is fragile.** The HQ and the machine are in Montreal; the backup is in Helsinki; Savio is travelling; his return is to Canada. “Operated from Hong Kong” is a statement in the repository, not a tax or residency finding. If Odile is in fact carried on from Canada or from wherever Savio is travelling, a Hong Kong business registration may be refused, Hong Kong profits tax may not be the only tax, and the governing-law analysis moves. This is the first thing to fix.
 
@@ -101,6 +101,7 @@ Every legal proposition below carries an instrument, an article or section, the 
 | S21 | Trade Descriptions Ordinance (Cap. 362) | s.13 (false trade description); Part V (consumer protection) | Current consolidation | 2026-12-04 | https://www.elegislation.gov.hk/hk/cap362 |
 | S22 | Personal Data (Privacy) Ordinance (Cap. 486) | s.2 (data user), DPP1(3) (purpose limitation), DPP5 (openness) | Current version 1 October 2022 | 2026-12-04 | https://www.elegislation.gov.hk/hk/cap486 |
 | S56 | Companies Registry, *FAQs on e-Services — Electronic Company Incorporation and Business Registration* | Certificate of Incorporation and Business Registration Certificate normally issued within 1 hour after submission at the e-Services Portal | Page current | 2026-12-04 | https://www.cr.gov.hk/en/electronic/e-servicesportal/faq/business-registration.htm |
+| S59 | Electronic Transactions Ordinance (Cap. 553) | ss. 5 (requirement for writing), 6 (electronic signatures, digital signatures) | Current version, version date 22 May 2025 (e-Legislation) | 2026-12-04 | https://www.elegislation.gov.hk/hk/cap553 |
 
 ### 4.2 Primary law — EU and UK
 
@@ -167,6 +168,7 @@ Every legal proposition below carries an instrument, an article or section, the 
 | The bracketed drafts | `docs/legal/2026-12-02-terms-draft.md`; `docs/legal/2026-12-02-privacy-draft.md` |
 | The prior high rating and recommendation | `docs/legal/2026-12-02-terms-and-privacy.md` §5.7 Q1, §6 driver 1, §7 recommendation 2 |
 | The question and the A/B/C options | card `t_36aa3431`; Savio’s comment 2026-12-04T03:05Z |
+| The bench was live and had provisioned two confirmed accounts by 2026-11-23; the first formal A7 human walk is founder dogfood on 2026-12-04 | `docs/MVP-V0.1.md` §0 (23 November 2026 note); `docs/evidence/a7-first-human.md` §7 |
 
 ## 5. Analysis
 
@@ -254,7 +256,7 @@ C and D use the **same legal person**: Savio. The difference is registration, St
 
 **Is there a contract now?** Yes. The Terms are accepted at registration. The party is Savio. A sole proprietor may trade under a business name; the name does not create a legal entity [S4][S5]. The contract can say “Savio, an individual trading as Odile”; that is a named natural person, not a brand.
 
-**Is a Hong Kong business registration required now?** The Business Registration Ordinance requires every person carrying on a business in Hong Kong to apply within one month of commencement [S1][S2]. “Business” includes “any form of trade, commerce, craftsmanship, profession, calling or other activity carried on for the purpose of gain (whether through a brick-and-mortar presence or the internet)” [S2]. A free, invitation-only alpha may not be “for the purpose of gain”; the conservative reading is that the paid service is, and the registration should be made within one month of the first paid charge. If Savio registers earlier, the cost is HK$2,350 for a one-year certificate [S3]. The IRD will not register a business that has not commenced, and non-residents must prove actual commencement [S2].
+**Is a Hong Kong business registration required now?** The Business Registration Ordinance requires every person carrying on a business in Hong Kong to apply within one month of commencement [S1][S2]. “Business” includes “any form of trade, commerce, craftsmanship, profession, calling or other activity carried on for the purpose of gain (whether through a brick-and-mortar presence or the internet)” [S2]. A free, invitation-only alpha may not be “for the purpose of gain”. On the **permissive** reading (it is not), the business commences at the first paid charge and registration is due within one month of that charge. The **conservative** reading is that an invitation-only alpha run to build a paid service is itself carried on for the purpose of gain: registration is then due within one month of the alpha’s commencement, and failure to register is an offence (fine HK$5,000 and imprisonment for 1 year) [S2]. The earliest live-alpha evidence in the repository is the **2026-11-23** bench measurement — the bench open and two confirmed accounts provisioned (`docs/MVP-V0.1.md` §0) — so on that anchor the conservative deadline is **2026-12-23**. The first formal A7 human walk is later (founder dogfood on 2026-12-04, `docs/evidence/a7-first-human.md` §7), so if the IRD dates commencement from the first external tester the deadline moves later; 23 December is the earliest defensible date and therefore the prudent filing date. The IRD will not register a business that has not commenced, and non-residents must prove actual commencement [S2]. A one-year certificate costs HK$2,350 [S3]. A business registration is not an entity: it registers the business for tax and regulatory purposes and creates no legal person [S1][S4].
 
 **Liability.** Unlimited personal liability. The free alpha’s monetary exposure is small, but a tester could claim data loss, misrepresentation or breach; the Terms’ cap (HK$1,000 for the free alpha in the draft) limits contract claims, not tort or statutory claims, and must be reasonable under Cap. 71 [S19]. The cap does not protect Savio’s personal assets if a court finds a claim outside the contract.
 
@@ -282,7 +284,7 @@ If Savio is a Canadian tax resident while travelling, Canada may tax his worldwi
 
 **What it takes.**
 
-- Apply for business registration within **one month of commencement** [S1][S2]. The certificate is issued within about 30 minutes in person, or 2 working days online [S2].
+- Apply for business registration within **one month of commencement** [S1][S2]. On the conservative reading, the alpha commenced with the live bench (2026-11-23), so a D started now must file by **2026-12-23**; the certificate is issued within about 30 minutes in person, or 2 working days online [S2].
 - Fee: HK$2,350 for a one-year certificate (HK$2,200 fee + HK$150 levy) from 1 April 2026 [S3].
 - A business address in Hong Kong; a virtual office is commonly used if Savio has no premises. A post-office box is not a service address for consumer-law purposes (EU CRD Art 6(1)(c); Ontario CPA reg. 32; Quebec CPA s.54.4) [S25][S36][S37].
 - A bank account for Stripe payouts; Stripe KYC as an individual/sole proprietor [S43].
@@ -309,8 +311,8 @@ If Savio is a Canadian tax resident while travelling, Canada may tax his worldwi
 | | **A — Hong Kong company now** | **B — existing entity** | **C — defer to Canadian entity; alpha free** | **D — sole trader now** |
 |---|---|---|---|---|
 | **Liability** | Limited to company assets; directors’ statutory duties and fraud exceptions | Limited to the entity’s assets, subject to its history | **Unlimited personal**; free alpha exposure small | **Unlimited personal**; exposure real once paid |
-| **Setup cost** | HK$3,895 government (HK$1,545 CR + HK$2,350 BR) + secretary/address package | Depends on entity; usually no new incorporation | Nil now; Canadian entity later: CAD 200 federal or CAD 300 Ontario + bank/Stripe | HK$2,350 BR; optional virtual office; bank/Stripe |
-| **Annual cost** | ~HK$7,000–18,000 (secretary, address, audit, tax, BR) [S51]; ~HK$12,650 at one provider [S52] | Entity’s existing filings; plus the new service’s accounting | Nil while free; Canadian entity later ~CAD 3,000–8,000 (accounting, T2, annual return, GST/HST; indicative) | ~HK$5,000–10,000 (BR renewal, accounting/tax; no audit; indicative) |
+| **Setup cost** | HK$3,895 government (HK$1,545 CR + HK$2,350 BR) + secretary/address package | Depends on entity; usually no new incorporation | Nil now on the permissive reading; HK$2,350 if the conservative BR reading applies (file by 2026-12-23); Canadian entity later: CAD 200 federal or CAD 300 Ontario + bank/Stripe | HK$2,350 BR; optional virtual office; bank/Stripe |
+| **Annual cost** | ~HK$7,000–18,000 (secretary, address, audit, tax, BR) [S51]; ~HK$12,650 at one provider [S52] | Entity’s existing filings; plus the new service’s accounting | HK$2,350/year while the alpha runs if the conservative BR reading applies; nil on the permissive reading; Canadian entity later ~CAD 3,000–8,000 (accounting, T2, annual return, GST/HST; indicative) | ~HK$5,000–10,000 (BR renewal, accounting/tax; no audit; indicative) |
 | **Time to stand up** | Certificate in ~1 hour online [S56]; full setup 1–2 weeks (secretary, bank, Stripe) | As fast as the entity’s bank/Stripe verification | No setup now; Canadian entity days–weeks on return | BR in 30 minutes in person / 2 working days online; bank/Stripe 1–3 weeks |
 | **Stripe merchant country** | Hong Kong | Entity’s country | Canada (when the entity is formed); none until then | Hong Kong |
 | **Governing law / forum** | Hong Kong law / Hong Kong courts; consumer carve-out | Entity’s jurisdiction; may move the analysis | Hong Kong law now; Canadian law after the entity; consumer carve-out | Hong Kong law / Hong Kong courts; consumer carve-out |
@@ -410,18 +412,20 @@ That form has **no brackets** and names a natural person. If Savio’s passport 
 
 The dates below use **assumed anchor dates** so the card can carry a calendar. If an anchor moves, every date keyed to it moves with it. The trigger is stated so the date can be recomputed.
 
-**Anchor dates used:** D/A business commencement or incorporation **2027-01-11** (the start of the old A8 window, used only as an illustration); C Canadian incorporation **2027-10-01** (to be ready before “late 2027”). These are not decisions; they are the dates a plan would use.
+**Anchor dates used:** alpha.0 live on the bench **2026-11-23** (`docs/MVP-V0.1.md` §0: two confirmed accounts provisioned); D/A business commencement or incorporation **2027-01-11** (the start of the old A8 window, used only as an illustration); C Canadian incorporation **2027-10-01** (to be ready before “late 2027”). These are not decisions; they are the dates a plan would use.
 
 | Date | Obligation | Route | Trigger / source |
 |---|---|---|---|
-| **2026-12-31** | Savio answers the entity question on `t_36aa3431` (`A`, `B`, `C` or `C→D`). | All | Decision date; drives every date below. |
+| **2026-12-16** | Savio answers the entity question on `t_36aa3431` (`A`, `B`, `C` or `C→D`) — the date that leaves a week to file the business registration before the conservative deadline below. (The earlier draft used 2026-12-31, which falls after that deadline.) | All | Decision date; drives every date below. |
+| **2026-12-23** | Business registration application due on the **conservative** reading that the free invitation alpha is carried on for gain in Hong Kong (one month after the 2026-11-23 live-bench anchor); failure is an offence. | C / D | Cap. 310 s.5(2); IRD [S1][S2]. |
 | **2027-01-11** | If D or A starts: first paid charge / incorporation; Stripe live account country locks at activation. | D / A | Stripe country lock is permanent after activation [S43]. |
-| **2027-02-11** | Business registration application due (one month after commencement). | D | Cap. 310 s.5(2); IRD [S1][S2]. |
+| **2027-02-11** | Business registration application due on the **permissive** reading (no gain before the first paid charge; one month after an assumed 2027-01-11 first charge). | D | Cap. 310 s.5(2); IRD [S1][S2]. |
 | **2027-05-03** | BIR60 for 2026/27 issued (first working day of May). | C / D | IRD [S14]. |
 | **2027-08-03** | Sole proprietor BIR60 filing deadline (3 months from issue), if the return is issued in May 2027. | C / D | IRD [S14][S15]. |
 | **2027-09-03** | Extended deadline if the BIR60 is filed electronically (+1 month). | C / D | IRD [S14]. |
 | **2027-10-01** | Canadian entity incorporation target (if C). | C | Assumed anchor; not a statutory date. |
 | **2027-12-10** | Renew the one-year business registration certificate before it expires on 2028-01-10. | D / A | Certificate from 2027-01-11; IRD renewal [S3][S53]. |
+| **2027-12-22** | Renew the one-year business registration certificate filed on the conservative reading (2026-12-23) by its 2027-12-22 expiry. | C / D | Certificate from 2026-12-23; IRD renewal [S3][S53]. |
 | **2028-01-11** | First anniversary of D/A; no annual return for a sole proprietorship. | D | — |
 | **2028-02-22** | First annual return (NAR1) due for a Hong Kong company incorporated on 2027-01-11 (42 days after the first anniversary); HK$105. | A | Cap. 622 s.662; CR [S6][S7][S9]. |
 | **2028-06-30** | T2 corporate return due for a Canadian company with a 31 December 2027 year-end (6 months). | C→Canada | CRA [S32]. |
@@ -450,14 +454,14 @@ The dates below use **assumed anchor dates** so the card can carry a calendar. I
 |---|---|---|
 | **A — Hong Kong company now** | **Low legal / medium commercial** | The legal person is clean; the cost is annual audit/secretary/tax and a Hong Kong company managed from Canada. |
 | **B — existing entity** | **Low if clean; high if not** | Old liabilities, dormant status, tax arrears or a bad Stripe history travel with the entity. |
-| **C — defer; alpha free; name Savio personally** | **Medium** | A named natural person makes the contract enforceable and the controller identifiable; unlimited personal liability, but the free alpha’s exposure is small. If the sentence is applied, the entity item drops from **high** to **medium**. |
+| **C — defer; alpha free; name Savio personally** | **Medium-high until the business registration is filed (conservative reading); medium after** | A named natural person makes the contract enforceable and the controller identifiable; unlimited personal liability, but the free alpha’s exposure is small. If the sentence is applied, the entity item drops from **high** to **medium**. The conservative business-registration reading adds a **2026-12-23** filing deadline and an offence on failure (fine HK$5,000 and 1 year) [S2]; filing removes it. |
 | **C with the current “Odile, operated from Hong Kong” text** | **High** | No contracting party and no identifiable controller; a consumer, Stripe or regulator cannot enforce or verify. |
 | **D — sole trader now** | **Medium-high** | Unlimited personal liability once money flows; tax filings; Stripe migration later; but lawful and the fastest route to payments. |
 | **C→D** | **Medium-high during D; medium after the Canadian entity** | The D risks apply until the migration; the migration adds billing/customer-notice risk. |
 
 ### 6.2 Overall
 
-**Overall: MEDIUM if the recommended C sentence or the C→D sentence is applied; HIGH if the current “Odile, operated from Hong Kong” is left as the public-alpha or payment text.**
+**Overall: MEDIUM-HIGH on the recommended C/C→D route until the business registration is filed by 2026-12-23 (conservative reading) and the C/C→D sentence is applied; MEDIUM after the filing; HIGH if the current “Odile, operated from Hong Kong” is left as the public-alpha or payment text.**
 
 The drivers, in order:
 
@@ -465,7 +469,7 @@ The drivers, in order:
 2. **Unlimited personal liability under C/D.** Once money changes hands, Savio’s personal assets are exposed; a contract cap does not bind tort or statutory claims. **Medium-high for D; medium for the free alpha under C.**
 3. **Controller identity and the EU/UK representative.** A natural person can be a controller, but the notice must name him; an Article 27 representative is still required if EU/UK data subjects are offered the service. **High if EU/UK testers are invited.**
 4. **Stripe migration.** A later entity change needs a new account, customer/card copy and recreated subscriptions; billing errors and customer confusion are real. **Medium.**
-5. **Tax residence and place of business.** “Operated from Hong Kong” is unproved; a Canadian tax residency or a non-Hong Kong place of business changes the registration, tax and governing-law analysis. **Medium-high until Savio answers.**
+5. **Tax residence, place of business and business registration.** “Operated from Hong Kong” is unproved; a Canadian tax residency or a non-Hong Kong place of business changes the registration, tax and governing-law analysis. On the conservative reading, the free alpha is carried on for gain in Hong Kong from the live bench (2026-11-23), so the business registration is due by **2026-12-23**; failure to register is an offence (fine HK$5,000 and imprisonment for 1 year) [S2]. **Medium-high until Savio answers and the registration is filed (or counsel confirms the alpha is not a Hong Kong business).**
 6. **Hong Kong company annual cost.** Audit, secretary, registered office and BR are real; a dormant company can reduce them, but dormancy has its own rules. **Medium for A.**
 7. **The Canadian entity delay.** C pushes A8/V0.0.5 past late 2027; that is a commercial choice, not a legal defect. **Medium.**
 
@@ -475,7 +479,7 @@ The drivers, in order:
 
 ### 7.1 The recommendation
 
-**C — defer to the Canadian entity and keep alpha.0 free — is the recommendation.** It honours “no entity until late 2027” in the sense Savio used it: no company, no incorporation, no Stripe merchant record, and no business registration on the conservative reading while the alpha is free (register at the first paid charge, or earlier if the IRD treats the free alpha as carrying on business). The cost is that payments wait until the Canadian entity is ready; A8/V0.0.5 slip to late 2027/2028. The benefit is that the free alpha’s legal exposure is small, and the Canadian entity is formed where Savio will actually be.
+**C — defer to the Canadian entity and keep alpha.0 free — is the recommendation.** It honours “no entity until late 2027” in the sense Savio used it: no company, no incorporation and no Stripe merchant record. On the **permissive** reading of “carried on for the purpose of gain”, no business registration is needed while the alpha is free, and registration falls due one month after the first paid charge. On the **conservative** reading — that a free, invitation-only alpha run to build a paid service is itself carried on for gain in Hong Kong — registration was due within one month of the alpha’s commencement; on the 2026-11-23 live-bench anchor, **by 2026-12-23**, and failure to register is an offence (fine HK$5,000 and imprisonment for 1 year) [S2]. Because the one-year certificate costs HK$2,350 [S3], **file the business registration by 2026-12-23** unless the place-of-business analysis says the alpha is not carried on in Hong Kong. A business registration is not an entity and does not break “no entity until late 2027”. The cost is that payments wait until the Canadian entity is ready; A8/V0.0.5 slip to late 2027/2028. The benefit is that the free alpha’s legal exposure is small, and the Canadian entity is formed where Savio will actually be.
 
 **If A8/V0.0.5 cannot slip, the named re-cut is C→D:** register a Hong Kong sole proprietorship at the first paid charge, contract personally as Savio trading as Odile, open a Stripe Hong Kong account as an individual, and migrate to the Canadian entity on return. D is not an entity; it is Savio personally. It is the only route that both keeps “no company until late 2027” and lets payments start before then.
 
@@ -535,7 +539,7 @@ The drivers, in order:
 2. **Fill the sentence fields** — full legal name, service address, and (for D) the business registration number.
 3. **Update the Privacy notice and `docs/CLAIMS.md`** with the controller sentence; run the claims tests.
 4. **Update the Terms cl. 1.1** with the contracting-party sentence; run the claims lint.
-5. **For D:** register the business within one month of commencement; open the Stripe Hong Kong account as an individual; put the price, renewal, cancellation and refund terms on the page before the first charge [S49][S50].
+5. **For D:** register the business within one month of commencement — **by 2026-12-23** on the conservative reading — and open the Stripe Hong Kong account as an individual; put the price, renewal, cancellation and refund terms on the page before the first charge [S49][S50].
 6. **For C:** no Stripe; keep the alpha free; diary the Canadian incorporation and the migration.
 7. **For A:** incorporate, appoint the company secretary and registered office, open the bank and Stripe accounts, and diary the NAR1/audit/BR dates.
 8. **Record the choice** in the decision log and on the card so the dates are tracked.
@@ -577,7 +581,7 @@ Each question has options and a recommendation. The first two are needed before 
 6. **Will you accept unlimited personal liability for a paid alpha under D, or do you require a company before the first charge?** **Options:** (a) accept D; (b) company first — A; (c) wait — C. **Recommendation:** accept D only for a small, invitation-only paid alpha with a contractual cap; otherwise A or C.
 7. **Any EU/UK testers now?** **Options:** (a) yes — appoint an Article 27 representative and keep the CRD wording; (b) no — defer. **Recommendation:** (a) if any EU/UK tester is invited.
 8. **What price and currency at V0.0.5?** **Options:** HKD, USD, CAD. **Recommendation:** decide with the Stripe country; the price is Savio’s, not this memo’s.
-9. **Do you want a Hong Kong business registration now, even while free?** **Options:** (a) yes — HK$2,350/year; (b) only at the first paid charge. **Recommendation:** (b) unless a counterparty requires it earlier.
+9. **Do you want a Hong Kong business registration now, even while free?** **Options:** (a) yes — HK$2,350/year, filed by **2026-12-23** on the conservative reading that a free alpha run to build a paid service is carried on for gain in Hong Kong; (b) only at the first paid charge, on the permissive reading that it is not. **Recommendation:** (a) if the alpha is carried on in Hong Kong — HK$2,350 against a fine of HK$5,000 and up to 1 year’s imprisonment for failure to register [S2][S3]; (b) only if counsel confirms the alpha is not a Hong Kong business. A business registration is not an entity and does not break “no entity until late 2027”.
 10. **Do you want outside counsel to sign off the chosen sentence and the HK/Canada tax position?** **Options:** (a) yes — engage HK and/or Canadian counsel (legal spend; Savio approves); (b) no — rely on this research memo with the caveat. **Recommendation:** (a) before the first payment or incorporation; this memo is not a substitute for a licensed lawyer.
 
 ---
@@ -586,7 +590,7 @@ Each question has options and a recommendation. The first two are needed before 
 
 | If Savio wants… | Route | What he gets | What it costs |
 |---|---|---|---|
-| **No company until late 2027; alpha stays free** | **C** | A named natural person in the Terms/Privacy; no Stripe; no company; payments wait | Personal liability; no revenue until the Canadian entity |
+| **No company until late 2027; alpha stays free** | **C** | A named natural person in the Terms/Privacy; no Stripe; no company; payments wait | Personal liability; HK$2,350/year if the conservative business-registration reading applies; no revenue until the Canadian entity |
 | **No company, but payments before late 2027** | **C→D** | A Hong Kong sole proprietorship; Stripe Hong Kong; a named natural person; migration later | HK$2,350/year; profits tax; personal liability; Stripe migration |
 | **A company now** | **A** | A Hong Kong limited company; limited liability; Stripe Hong Kong; payments can start | HK$3,895 setup; ~HK$7,000–18,000/year; audit/secretary/tax |
 | **The fastest route with an existing company** | **B** | An existing entity contracts; no incorporation | Only as good as the entity |
