@@ -11,7 +11,7 @@ open in the file browser.
 
 | Recipe | They ask | It lands in | Runs |
 |---|---|---|---|
-| Morning brief | "run my brief", "set up my brief" | `~/briefs/YYYY-MM-DD.md`, and the user's inbox when an address is on file | On demand, and daily at the time they chose |
+| Morning brief | "run my brief", "set up my brief" | `~/briefs/YYYY-MM-DD.md`, and the user's inbox when an email is on file | On demand, and daily at the time they chose |
 | Silent watchdog | "watch this page", "tell me when it changes" | `~/.hermes/watch/<slug>.json`, `~/.hermes/scripts/watch-<slug>.py`, `~/workspace/watchdog/<slug>.md` | A no-agent cron job; silent until the value changes |
 | Research memo | "research X", "look into X" | `~/workspace/memos/YYYY-MM-DD-<slug>.md` | On demand |
 | CSV chart | "analyse this CSV", "chart this file" | `~/workspace/analysis/<stem>-report.md` and `<stem>-chart.svg` | On demand |
@@ -33,7 +33,7 @@ standing context in `templates/tenant-agents.md` points at it.
 - **Email:** the job's last step is the installed sender —
   `sudo -n /usr/bin/python3 ~/.hermes/scripts/send_brief.py` — which composes
   the message from `~/.hermes/brief.txt`, sends it through Odile's relay as
-  `brief-<slug>@mail.odile.fyi`, and records the outcome. The address lives in
+  `brief-<slug>@mail.odile.fyi`, and records the outcome. The email lives in
   `~/.hermes/brief.json` (`{"to": "…"}`, 0600, written at first run or when
   the user turns email on later); with no file the send exits 2 and the brief
   stays in `~/briefs/`. The prompt tells the agent to report the sender's one

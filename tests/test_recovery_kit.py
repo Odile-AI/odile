@@ -241,6 +241,17 @@ class RenderTests(unittest.TestCase):
         self.assertRegex(text, rf"(?m)^Machine ID:\s+{re.escape(INSTANCE)}$")
         self.assertRegex(text, rf"(?m)^Measurement:\s+{MEASUREMENT}$")
 
+    def test_the_ipv4_line_is_labelled_ip_address(self) -> None:
+        """ODL-1008: the kit's second fact is the machine's IPv4, not "address".
+
+        Rule A calls IPv4 "IP address" and keeps "its address" for the machine
+        URL, so the two facts cannot share one label. The retired bare
+        `Address:` line is the negative pin.
+        """
+        text = kit_text()
+        self.assertRegex(text, rf"(?m)^IP address:\s+{re.escape(IPV4)}$")
+        self.assertNotRegex(text, r"(?m)^Address:")
+
     def test_the_first_sign_in_line_is_the_tokenless_page(self) -> None:
         """The one action is the tokenless page (B-once, ODL-925)."""
         text = kit_text()
