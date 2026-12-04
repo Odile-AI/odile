@@ -124,8 +124,12 @@ ACCESS_TITLE = "verify_and_unlock \u2014 access report"
 VERIFY_BLOCK_RE = re.compile(
     r"<!--(demo|tenant|bench|machine|noaccess)-->(.*?)<!--/\1-->", re.S)
 #: The comp's two card sentences and one action per state (/verify, ODL-1003).
+#: The deck's sign-in sentence is written once, in the release page itself
+#: (templates/verify.html), so the tree's release page carries it as bytes a
+#: stranger can grep; the slot above it carries the state's own sentence.
+SIGNIN_SENTENCE = "Check the report before you sign in; it says PASS or FAIL."
 PASS_SENTENCE = ("PASS means the machine booted the image whose fingerprint is in the "
-                 "ready email. Check the report before you sign in; it says PASS or FAIL.")
+                 "ready email.")
 FAIL_SENTENCE = ("Do not sign in. Write to help@odile.fyi with the measurement; the "
                  "machine is rebuilt before the first visit.")
 PASS_ACTION = '<a class="quiet" href="/first-visit">Open the first-visit page</a>'
