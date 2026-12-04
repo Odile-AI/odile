@@ -2833,6 +2833,8 @@ def access_verdict(text: str) -> str:
 
 
 # The comp's two /verify sentences and its one action per state (ODL-1003).
+# HQ's copy has no <!--pass--> block, so this constant is the single carrier
+# of the deck's sign-in sentence; the tenant template adds it as page bytes.
 VERIFY_PASS_SENTENCE = ("PASS means the machine booted the image whose fingerprint "
                         "is in the ready email. Check the report before you sign in; "
                         "it says PASS or FAIL.")

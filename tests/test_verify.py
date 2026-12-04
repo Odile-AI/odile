@@ -2923,7 +2923,7 @@ print(json.dumps({"checks": checks}))
         self.assertEqual(len(re.findall(r"<header\b", body)), 1)
         self.assertEqual(
             re.findall(r'<section\b[^>]*aria-labelledby="([^"]+)"', body),
-            ["machine-h", "check-h"],
+            ["machine-h", "gaps-h"],
             "a landmark was added or removed")
 
     def test_the_page_carries_the_three_gaps_in_order(self) -> None:
@@ -2935,8 +2935,22 @@ print(json.dumps({"checks": checks}))
             self.assertIn(gap, body)
         positions = [body.index(gap) for gap in gaps]
         self.assertEqual(positions, sorted(positions), "the gaps are out of order")
-        self.assertIn("we can set a different boot image from the panel, which the "
-                      "measurement\nshows.", body)
+        # docs/CLAIMS.md §3 is the approved copy; §14 of the spec says the
+        # three gaps keep their shipped words, so the whole of each item is
+        # pinned, not only its first clause.
+        self.assertIn("The installer is signed, inspectable and audited at handoff "
+                      "for keys, passwords and keyslots; only a measured image can "
+                      "prove there is no hidden backdoor. The manifest records the "
+                      "machine as provisioned; anything you install afterwards is "
+                      "yours.", body)
+        self.assertIn("We can stop or delete the machine (availability, not "
+                      "confidentiality); we control DNS for your slug (pin the "
+                      "certificate fingerprint in your recovery file — the one your "
+                      "machine first served; a renewal changes it) and we can set a "
+                      "different boot image from the panel (detectable via the "
+                      "measurement — compare it to the one in your ready email before "
+                      "you sign in). A changed image or firmware breaks the seal; the "
+                      "machine is rebuilt.", body)
         self.assertNotIn("set your sign-in", body)
 
     def test_the_page_has_one_quiet_action_and_one_wrapped_command_panel(self) -> None:

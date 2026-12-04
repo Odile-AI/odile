@@ -1458,9 +1458,10 @@ def access_verdict(text: str) -> str:
 
 
 # The comp's two /verify sentences and its one action per state (ODL-1003).
+# The template's <!--pass--> block carries the deck's sign-in sentence, so the
+# constant stops at "ready email." and the machine's page prints it once.
 VERIFY_PASS_SENTENCE = ("PASS means the machine booted the image whose fingerprint "
-                        "is in the ready email. Check the report before you sign in; "
-                        "it says PASS or FAIL.")
+                        "is in the ready email.")
 VERIFY_FAIL_SENTENCE = ("Do not sign in. Write to help@odile.fyi with the "
                         "measurement; the machine is rebuilt before the first visit.")
 VERIFY_PASS_ACTION = '<a class="quiet" href="/first-visit">Open the first-visit page</a>'

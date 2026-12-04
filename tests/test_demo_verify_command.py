@@ -281,7 +281,7 @@ class InjectionTests(unittest.TestCase):
         self.assertIsNotNone(machine)
         start = injected.index(self.command)
         self.assertGreater(start, machine.end())
-        self.assertLess(start, injected.index('id="check"'))
+        self.assertLess(start, injected.index('id="gaps"'))
         self.assertLess(injected.index('id="machine"'), start)
         # The section is the only change after the lede: removing it restores
         # the lede-injected page exactly.
@@ -356,7 +356,7 @@ class RenderTests(unittest.TestCase):
         self.assertLess(rendered.index('<h2 id="machine-h">'),
                         rendered.index("./odile-verify"))
         self.assertLess(rendered.index("./odile-verify"),
-                        rendered.index('<h2 id="check-h">'))
+                        rendered.index('<h2 id="gaps-h">'))
 
     def test_without_a_report_the_page_still_renders_and_names_it(self):
         rendered = render_page(
