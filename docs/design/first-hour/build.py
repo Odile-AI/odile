@@ -389,10 +389,10 @@ def confirm(state: str) -> str:
     # the state”): a second line would repeat it, and --error is for error
     # text, not for “already confirmed”. The dead links answer in words.
     if state == "used":
-        h1 = "This address is already confirmed."
+        h1 = "This email is already confirmed."
         inner = """<p class="note next"><a href="/signin">Sign in to your account</a></p>"""
     elif state == "used-ready":
-        h1 = "This address is already confirmed."
+        h1 = "This email is already confirmed."
         inner = """<p class="note next"><a href="/machine">Open your machine</a></p>"""
     elif state == "expired":
         h1 = "That confirmation link has expired."
@@ -412,9 +412,9 @@ def account(state: str) -> str:
     settings = ""
     if state == "confirm":
         main = f"""<h1>Check your email.</h1>
-<p class="lede">We emailed a link to confirm the address. The machine is ordered after you
+<p class="lede">We emailed a link to confirm your email. The machine is ordered after you
 confirm.</p>
-<p class="note">Your address is <strong>{EMAIL}</strong>.</p>
+<p class="note">Your email is <strong>{EMAIL}</strong>.</p>
 <p class="note">You can close this page.</p>
 <div class="actions"><form method="post" action="/account/resend">
 <button class="secondary" type="submit">Send the email again</button></form></div>"""
@@ -466,7 +466,7 @@ it on the machine.</p>
 </section>
 <section aria-labelledby="account-email">
 <h2 id="account-email">Change your email</h2>
-<p class="note">This changes the address on your account. Your machine, its sign-in and your
+<p class="note">This changes the email on your account. Your machine, its sign-in and your
 backup are unchanged.</p>
 <form method="post" action="/account/email" novalidate>
 <label for="new_email">New email</label>
@@ -485,7 +485,7 @@ deleted. Odile can delete it, not read it.</p>
 <p class="note">The machine goes back to the recycle pool instead of being destroyed, and its
 address and your NEAR AI key go with the account. This cannot be undone.</p>
 <form method="post" action="/account/delete" novalidate>
-<label for="delete_email">Type your account's address</label>
+<label for="delete_email">Type your account's email</label>
 <input id="delete_email" name="delete_email" type="email" maxlength="254" autocomplete="email"
  inputmode="email" spellcheck="false">
 <label for="delete_password">Your password</label>
@@ -510,8 +510,8 @@ address and your NEAR AI key go with the account. This cannot be undone.</p>
 def account_404() -> str:
     body = f"""<div class="stack">
 <h1>That page is not here.</h1>
-<p class="lede">This account page belongs to one machine. The address you asked for is not
-it.</p>
+<p class="lede">This account page belongs to one machine. The page you asked for belongs to another
+account.</p>
 <div class="actions"><a class="button" href="/account">Go to your account</a></div>
 </div>
 {foot(("/", "odile.fyi"), ("/faq", "Questions"), ("/privacy", "Privacy"))}"""

@@ -867,7 +867,7 @@ class ConfirmTests(FlowBase):
         text = body.decode("utf-8")
         self.assertIn("That confirmation link is not valid.", text)
         self.assertNotIn("<form", text)
-        self.assertNotIn("Confirm my address", text)
+        self.assertNotIn("Confirm my email", text)
         # The sentence about the button goes with the button.
         self.assertNotIn("One click", text)
         self.assertIn('class="note next"', text)
@@ -892,7 +892,7 @@ class ConfirmTests(FlowBase):
         text = body.decode("utf-8")
         self.assertIn("That confirmation link has expired.", text)
         self.assertNotIn("<form", text)
-        self.assertNotIn("Confirm my address", text)
+        self.assertNotIn("Confirm my email", text)
         self.assertNotIn("One click", text)
         self.assertIn('class="note next"', text)
         self.assertIn('href="/register"', text)
@@ -917,7 +917,7 @@ class ConfirmTests(FlowBase):
         text = body.decode("utf-8")
         self.assertIn("This email is already confirmed.", text)
         self.assertNotIn("<form", text)
-        self.assertNotIn("Confirm my address", text)
+        self.assertNotIn("Confirm my email", text)
         self.assertNotIn("One click", text)
         # The question would repeat the sentence above it; the link is the
         # whole sentence (Brand gate round 2, nit 1).

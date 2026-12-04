@@ -1288,6 +1288,10 @@ Reserved words, one meaning each:
 | recovery file | the file that holds the backup password and the certificate fingerprint; a copy is downloaded on your first visit | the recovery code, a key |
 | brief | the job the agent delivers | a chat message |
 
+**Email:** the account's identifier is its *email*. *Address* is the machine's
+IP address or its URL; *email address* is the legal term. Never use a bare
+*address* for the account's email.
+
 The forbidden list in `docs/CLAIMS.md` §2 governs every public sentence; this
 lexicon sits on top of it and never overrides it.
 
@@ -1301,8 +1305,8 @@ tenant when the machine's own report answers) and
 `templates/emails/upgrade-booked.txt` (filled by `odilectl/health.py` and queued
 once per `upgrade_windows` booking, ODL-950). `app.py` composes four more account
 bodies with no template file — `REPOINT_CONFIRM_BODY` and
-`REPOINT_NOTICE_BODY`, for an address an operator re-pointed, and
-`CHANGE_OLD_BODY` and `CHANGE_NEW_BODY`, for an address its owner moves, one
+`REPOINT_NOTICE_BODY`, for the email an operator re-pointed, and
+`CHANGE_OLD_BODY` and `CHANGE_NEW_BODY`, for the email its owner moves, one
 message to each inbox and both confirming — on the same rules: one action,
 the sign-off, the alpha footer. The brief is built on the same bar:
 `templates/brief.txt` is its message frame, filled and sent on the tenant by
@@ -1336,9 +1340,9 @@ on it.
   value is filled — the value is at most 29 characters (`03:10 UTC on 15
   December 2026`), so a line carrying one has to leave room for it. A line whose
   long token is a URL stays one line: a link must stay whole, and a `Label value`
-  line is a value, not prose. The address a body names is the same kind of
-  token: it sits whole on its own line, so the prose around it keeps the band
-  whatever its length.
+  line is a value, not prose. The email address a body names is the same kind
+  of token: it sits whole on its own line, so the prose around it keeps the
+  band whatever its length.
 - **One action.** A link is a link: ink, underlined, 1 px; never a filled
   button drawn as an image. Each template has one action: the invitation's
   register link, the confirmation's confirm link, the ready email's tokenless
@@ -1349,18 +1353,18 @@ on it.
   report URL and the measurement once each, on its own line, as `Label value`.
   The reset page and the first-visit guide are named addresses in sentences,
   not second actions. An email address never appears in the body, with one
-  exception: the message to the address an account is leaving names the address
-  it moves to, in its one sentence — that inbox has to read where the account
-  goes, or its confirmation confirms nothing; the message to the new address
-  names no address. A token travels only inside its action URL, never as a bare
-  value.
+  exception: the message to the email an account is leaving names the email
+  address it moves to, in its one sentence — that inbox has to read where the
+  account goes, or its confirmation confirms nothing; the message to the new
+  email names no email address. A token travels only inside its action URL,
+  never as a bare value.
 - **Subject line:** sentence case; the subject is a plain name for the
   message — a phrase or one sentence — never a headline, a colon-and-preamble,
   an emoji, an exclamation or "Newsletter #3"; it need not be the body's first
   sentence.
 - **Preheader:** the first sentence of the body; no "View in browser", no
-  "Having trouble reading this?"; personalisation is the address and the machine
-  slug only.
+  "Having trouble reading this?"; personalisation is the email address and the
+  machine slug only.
 - **Sign-off and footer.** Every account email closes `— Odile` and then the
   line `Private alpha · Odile pays for the machine and the inference · no
   price` — every one, the booking receipt included, because its one action is a
@@ -1662,17 +1666,18 @@ marketing veil, the painting or the confirmation copy. The comp is
   `:user-valid` the ink one, with `novalidate` so the platform bubble never
   replaces the brand's line. No JavaScript checklist. The confirmation promise
   is the next screen's, not this one's.
-- **Check your email reads in the reader's order:** the address first
-  (`Confirmation email sent to <address>.`), then
+- **Check your email reads in the reader's order:** the email first
+  (`Confirmation email sent to <email>.`), then
   `Click the link within to confirm your email address.`, then
   `After confirming, sign in here.` One quiet action; no resend on this screen.
 - **Confirm has no button.** The GET spends the token; a first open lands on
   the account's building state, or on the machine's `/login` when the machine
   is already ready. A second open is the already-confirmed page; an expired
-  link is 410 and an unknown one 404. Every answer is the h1 — `This address is
+  link is 410 and an unknown one 404. Every answer is the h1 — `This email is
   already confirmed.`, `That confirmation link has expired.`, `That
   confirmation link is not valid.` — with one quiet action (sign in, open the
-  machine when ready, or **Register again**), no second line and no `--error`. The mail scanner's prefetch confirms the address; that is the
+  machine when ready, or **Register again**), no second line and no `--error`.
+  The mail scanner's prefetch confirms the email; that is the
   accepted cost of the one-click link.
 - **Building is the post-confirm destination.** H1 `Building.`; the lede names
   the slow part (the first boot prepares the encrypted disk); the note
@@ -1926,6 +1931,7 @@ names the `docs/CLAIMS.md` row that moved with it.
 | 2026-12-02 | **The landing's sheet rows are made to compute what the comp computes.** Review round 2 found the h1 and section-air rows, the frame prohibition and one evidence sentence stating values the artifact does not produce, plus three imprecise measured sentences. Corrected; no page pixel moved — `probe.json` re-runs identical across 10 widths × 2 door states and the 12 frames are byte-identical to `docs/brand/shots/homepage-v3/`. **The h1 row now carries its second stop:** `clamp(2.9rem,4.6vw,4.2rem)` above 560 px (46.4 from 561 to 1008, 66.24 at 1440, 67.2 at ≥1461) **and** `clamp(2.4rem,10.6vw,3.1rem)` at ≤560 — 49.6 at 560, 41.34 at 390, 38.4 at 320 — in §Typography, §The landing page, the three type roles and the spec's superseded table, type table and §6 note; a Builder carrying only the first formula set 46.4 px at 390 and got the round-1 three-line headline back. **The section and band air is one rule:** `clamp(64px,6vw,88px)` above 560 px (86.4 at 1440, 64 from 561 to 1066, 88 only above 1467), a flat 56 at ≤560 — in §Spacing and layout, §The landing page (twice, including the sand band) and the spec's three sites, replacing "88 at ≥981 and 64 at ≤980" and "88 at 1440, 64 at 390". **The split's reason is measured:** at the 981 switch the copy cell is 417 px and the h1 box 332 (two lines, 89 px tall; `probe.json` `widths.open.981`), not the 480 px floor that did not reproduce. **The ratio belongs to the painting:** 1.6:1 in all three boxes, with the box's outer edge 1.55 / 1.50 / 1.47 because the 4 px frame and 16 px mat are fixed. **The evidence sentence now matches its JSON:** the held page won both image orders in rounds 1–3 (7–5, then 7–6 twice) and only the final run moved with the order (recut first, held second, 6–7 both ways) — `README.md` and spec §11.3 say so. **And the frame prohibition is narrowed:** §Art direction says "no frame on the waitlist page" and §Do/Don't says "a second frame", because the home page's plate is the system's one frame. | Designer | verifier, t_09971430 |
 | 2026-12-04 | **Email, the six-character invitation code is shown as one block.** Savio changed the display only (2026-12-04T13:22Z, relayed on `t_95d40a00`): `ABCDEF`, not `ABCD-EF`. The length stays six (30 bits) and `INVITATION_PREFIX` stays two; `format_invitation_code` returns the normalised code and `INVITATION_GROUP` is retired, while `normalise_invitation_code` still strips a typed hyphen or space, so `ABCD-EF` and every 20-character code already minted still redeem by `code_hash`. This row corrects the three places the first-hour row above left at "shown four and two" (§The four templates' `invite.txt` row, §Invitation's paragraph, and §Account and machine pages), and the prefix sentence now reads "the first two characters of the six". No palette, face, artwork or surface rule moved, and no `docs/CLAIMS.md` sentence changed. | Designer | verifier, ODL-1002 |
 | 2026-12-04 | **The mailbox is “email”.** The vocabulary the Product Lead set on `t_586bb3f5` is applied to §Email's two blocks that name the mailbox: the confirmation opens “to confirm your **email**” (the subject stays *Confirm your email address*, the full term), and the invitation opens “Use the **email address** this invitation reached” — not “the email”, which there would name the message. Unchanged: the machine's URL is still “its address”, the invitation's later “we email you its address”, and §Upgrade booking's “The same address keeps working”. No footer, price, cohort or `docs/CLAIMS.md` row moves; the confirmation's footerless exception is untouched. The two blocks are byte-equal to `templates/emails/{confirm,invite}.txt` at the ODL-1003 cut. | Designer | builder, ODL-1003 |
+| 2026-12-04 | **Email is the account's identifier.** Savio asked (2026-12-04T13:22Z) whether product copy could say “email” rather than “address”, which reads as a physical or wallet address; the Product Lead's call on `t_586bb3f5` is option A — product copy says *email* for the mailbox, *IP address* for the machine's IPv4, *its address* for its URL, *email address* in the legal pages and the full-term compounds — and ODL-1006 applies it to the console, `app.py`'s subjects, titles, bodies, notices and refusals, the home page, the privacy notice and the terms. The Lexicon gains the rule; §Email's live prose and §Account and machine pages' quoted strings move with it, while “named addresses” (URLs) and every “machine's address” stay. No palette, type, art or surface rule moved, and no `docs/CLAIMS.md` sentence changed. | Designer | verifier, ODL-1006 |
 
 ## Do / Don't
 

@@ -256,7 +256,7 @@ paints more than one ink-filled control (`filled_control_over_one: []`).
 
 ## 9. Check your email — Savio's order
 
-1. `Confirmation email sent to <address>.` — the address is the first thing,
+1. `Confirmation email sent to <email>.` — the email is the first thing,
    in bold, so a typo is visible before the reader hunts for it.
 2. `Click the link within to confirm your email address.`
 3. `After confirming, sign in here.` — “sign in here” is the only control.
@@ -269,7 +269,7 @@ The page is 475 px tall at 390, no action button, one quiet link.
 The Product Lead's call: the confirmation GET spends the token. The comp has no
 button and no waiting state; the spec says why in one line: a second screen
 whose only job is to ask for a click the link already made is a step that can
-fail, and the cost — a scanner's prefetch confirms the address — is named and
+fail, and the cost — a scanner's prefetch confirms the email — is named and
 accepted.
 
 | Answer | Status | Screen | One action |
@@ -524,7 +524,7 @@ words).
   code path. Its `code_prefix` must be 2 characters, or the console stores the
   whole code in plaintext.
 - **The confirm GET spends the token**; a mail scanner's prefetch confirms the
-  address. Named and accepted by the Product Lead; the spec does not hide it.
+  email. Named and accepted by the Product Lead; the spec does not hide it.
 - **The scanner sentence in `BRAND.md` §Confirmation** is inverted by this
   change; the sheet's edit is in this card (§Email).
 - **Qwen's defect list** is a describer's; every geometric claim in it was

@@ -143,15 +143,15 @@ KEYS_USAGE_SOURCE = ("Credit is the provider's own read of each key, "
 # to it; the link carries no token and no key.
 NEAR_CONSOLE_URL = "https://cloud.near.ai"
 REPOINT_ACTION = "repoint"
-REPOINT_CONFIRM_SUBJECT = "Confirm your new address"
-REPOINT_NOTICE_SUBJECT = "Your Odile account's address changed"
+REPOINT_CONFIRM_SUBJECT = "Confirm your new email"
+REPOINT_NOTICE_SUBJECT = "Your Odile account's email changed"
 # One confirmation template, two bodies: the registration one (ODL-581's
 # templates/emails/confirm.txt) and the re-point one, whose machine already
 # exists. Both obey BRAND.md §Email: one action, no address in the body, the
 # alpha footer.
 REPOINT_CONFIRM_BODY = """Hello,
 
-Open this link to confirm your new address for your Odile account:
+Open this link to confirm your new email for your Odile account:
 
 {{CONFIRM}}
 
@@ -163,7 +163,7 @@ Private alpha · Odile pays for the machine and the inference · no price
 """
 REPOINT_NOTICE_BODY = """Hello,
 
-The address on your Odile account was changed on {{DATE}}.
+The email on your Odile account was changed on {{DATE}}.
 
 The machine, its sign-in and its recovery code are unchanged.
 
@@ -183,7 +183,7 @@ CHANGE_PENDING = ("Confirm the change from both inboxes: the one you are leaving
                   " and the one you are moving to.")
 CHANGE_CLOSED = "That confirmation link is no longer valid."
 CHANGE_OLD_SUBJECT = "Confirm the move of your Odile account"
-CHANGE_NEW_SUBJECT = "Confirm your new address"
+CHANGE_NEW_SUBJECT = "Confirm your new email"
 CHANGE_OLD_BODY = """Hello,
 
 Confirm the move of your Odile account to
@@ -199,7 +199,7 @@ Private alpha · Odile pays for the machine and the inference · no price
 """
 CHANGE_NEW_BODY = """Hello,
 
-Confirm that this address belongs to your Odile account.
+Confirm that this email address belongs to your Odile account.
 
 {{CONFIRM}}
 
@@ -4536,14 +4536,14 @@ class Handler(BaseHTTPRequestHandler):
                                  body=CHANGE_OLD_BODY, new_email=new)
         except (OSError, RuntimeError):
             traceback.print_exc(file=sys.stderr)
-            problems.append("the message to the address you are leaving")
+            problems.append("the message to the email you are leaving")
         try:
             queue_change_message(dict(row), side="new", to=new,
                                  token=new_token, subject=CHANGE_NEW_SUBJECT,
                                  body=CHANGE_NEW_BODY, new_email=new)
         except (OSError, RuntimeError):
             traceback.print_exc(file=sys.stderr)
-            problems.append("the message to the new address")
+            problems.append("the message to the new email")
         if problems:
             return self._account_answer(
                 row, 500, "The change is recorded, but %s could not be queued."

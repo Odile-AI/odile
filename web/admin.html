@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <title>{{TITLE}}</title>
-<meta name="description" content="The Odile console: mint an invitation code, re-point an address, delete an account and read the log.">
+<meta name="description" content="The Odile console: mint an invitation code, re-point an email, delete an account and read the log.">
 <meta name="color-scheme" content="light">
 <meta name="robots" content="noindex">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'">
@@ -80,7 +80,7 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
    values — transparent, a 1 px --edge boundary, an --ink label at the
    primary's geometry (BRAND.md §Interaction "Destructive actions are never
    the filled button"; §Component states, Secondary button). "Re-point the
-   address" stays the page's only filled button. The hover fill is the
+   email" stays the page's only filled button. The hover fill is the
    sheet's own 5 % ink, and the paper-on-ink selection pair is inverted back
    because this control paints paper, not ink. */
 button.secondary{background:transparent;border-color:var(--edge);color:var(--ink)}
@@ -136,7 +136,7 @@ table.accounts th:nth-child(5){width:26%}
 table.accounts th:nth-child(6){width:8%}
 /* A header label never overprints the next column. At the sheet's 200 % text
    test (a 32 px root) these .76rem caps render at 24.32 px inside fixed
-   percentages that were sized for 12.16 px, so MACHINE, ADDRESS CONFIRMED and
+   percentages that were sized for 12.16 px, so MACHINE, EMAIL CONFIRMED and
    CONSOLE ran past the neighbouring cell and the table edge (t_b3a11451).
    `break-word` lets a label break inside its own cell once it cannot fit,
    and — unlike `anywhere` — it leaves the table's min-content width alone,
@@ -207,7 +207,7 @@ table.accounts td .machine-id,table.accounts td .machine-when{white-space:nowrap
   table.accounts td{display:block;padding:0 0 2px;border:0;width:auto}
   table.accounts td:first-child{font-weight:600}
   table.accounts td:nth-child(2)::before{content:"Machine · ";color:var(--soft)}
-  table.accounts td:nth-child(3)::before{content:"Address confirmed · ";color:var(--soft)}
+  table.accounts td:nth-child(3)::before{content:"Email confirmed · ";color:var(--soft)}
   table.accounts td:nth-child(4)::before{content:"Key · ";color:var(--soft)}
   table.accounts td:nth-child(5)::before{content:"Credit · ";color:var(--soft)}
   table.accounts td:nth-child(6)::before{content:"Console · ";color:var(--soft)}
@@ -241,7 +241,7 @@ table.accounts td .machine-id,table.accounts td .machine-when{white-space:nowrap
   table.accounts td{display:block;padding:0 0 2px;border:0;width:auto}
   table.accounts td:first-child{font-weight:600}
   table.accounts td:nth-child(2)::before{content:"Machine · ";color:var(--soft)}
-  table.accounts td:nth-child(3)::before{content:"Address confirmed · ";color:var(--soft)}
+  table.accounts td:nth-child(3)::before{content:"Email confirmed · ";color:var(--soft)}
   table.accounts td:nth-child(4)::before{content:"Key · ";color:var(--soft)}
   table.accounts td:nth-child(5)::before{content:"Credit · ";color:var(--soft)}
   table.accounts td:nth-child(6)::before{content:"Console · ";color:var(--soft)}
@@ -402,13 +402,13 @@ input[type=number][aria-invalid=true]{border-bottom-color:var(--error)}
     <p class="note">After the hand identity check: the tester names a line from a file they asked their agent for. The machine, its sign-in and its recovery code are not touched.</p>
     <form method="post" action="/admin/repoint" novalidate>
       {{ADMIN_ERROR}}
-      <label for="current_email">The account's current address</label>
+      <label for="current_email">The account's current email</label>
       <input id="current_email" name="current_email" type="email" value="{{CURRENT_EMAIL}}" maxlength="254" autocomplete="off" spellcheck="false"{{CURRENT_EMAIL_INVALID}}>
       {{CURRENT_EMAIL_ERROR}}
-      <label for="new_email">The new address</label>
+      <label for="new_email">The new email</label>
       <input id="new_email" name="new_email" type="email" value="{{NEW_EMAIL}}" maxlength="254" autocomplete="off" spellcheck="false"{{NEW_EMAIL_INVALID}}>
       {{NEW_EMAIL_ERROR}}
-      <button type="submit">Re-point the address</button>
+      <button type="submit">Re-point the email</button>
     </form>
     <p class="note">The confirmation goes to the new email and a notice to the old one. The old email still works as the account's name until the new one is confirmed.</p>
   </section>
@@ -452,7 +452,7 @@ input[type=number][aria-invalid=true]{border-bottom-color:var(--error)}
     <p class="note">{{ACCOUNTS_STATE}} Machine state is the HQ record, not a live read from Servury. Active means the machine's first visit was recorded and the tenant record names it; not bound means the account says ready but the tenant record does not name its machine.</p>
     <div class="scroll">
       <table class="accounts">
-        <thead><tr><th scope="col">Address</th><th scope="col">Machine</th><th scope="col">Address confirmed</th><th scope="col">Key</th><th scope="col">Credit</th><th scope="col">Console</th></tr></thead>
+        <thead><tr><th scope="col">Email</th><th scope="col">Machine</th><th scope="col">Email confirmed</th><th scope="col">Key</th><th scope="col">Credit</th><th scope="col">Console</th></tr></thead>
         <tbody>{{ACCOUNTS}}</tbody>
       </table>
     </div>
