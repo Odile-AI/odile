@@ -781,28 +781,29 @@ class ForgotFlowTests(ResetBase):
         self.assertTrue(app.verify_password(SIGN_IN,
                                             self.account(self.email_address)["password_hash"]))
 
-    def test_the_wrong_code_sits_under_the_code_field_and_both_inputs_point_at_it(self):
+    def test_the_wrong_code_is_a_form_level_alert_and_both_inputs_point_at_it(self):
         status, _headers, body = self.forgot(
             email=self.email_address, code="WRONGWRONGWRONGWRONG",
             ip="203.0.113.48")
         self.assertEqual(status, 401)
         text = body.decode("utf-8")
-        # In place, under the field the reader has to correct — not a summary
-        # over four fields (Brand gate round 2, should 3).
-        message_at = text.index('<p class="err" id="forgot-err"')
+        # A wrong email-or-code is one message for two fields, so it is the
+        # page's form-level slot (`id=notice`, ODL-1001 §17) above the action,
+        # not a summary that repeats over four fields.
+        message_at = text.index('<p class="err form-err" id="notice"')
         self.assertGreater(message_at, text.index('id="code"'))
-        self.assertLess(message_at, text.index('id="password"'))
+        self.assertLess(message_at, text.index('type="submit"'))
         for name in ("email", "code"):
             tag = self.input_tag(text, name)
             self.assertIn('aria-invalid="true"', tag, name)
-            self.assertIn('aria-describedby="forgot-err"', tag, name)
+            self.assertIn('aria-describedby="notice"', tag, name)
         # The shape errors keep their own slot and their own field's ARIA pair.
         short = self.forgot(email=self.email_address, password="short",
                             ip="203.0.113.49")[2].decode("utf-8")
         self.assertIn('id="password-err"', short)
         self.assertIn('aria-describedby="password-err"',
                       self.input_tag(short, "password"))
-        self.assertNotIn('aria-describedby="forgot-err"', short)
+        self.assertNotIn('aria-describedby="notice"', short)
 
     def test_a_cross_site_post_is_refused(self):
         status, _headers, _body = self.forgot(
@@ -1097,34 +1098,44 @@ class AccountPageTests(ResetBase):
         self.assertEqual(status, 200, body[:300])
         return row, body.decode("utf-8")
 
-    def test_every_signed_in_state_carries_the_change_form_and_the_lost_code_block(self):
-        headings = {
-            "confirm": "Check your email.",
-            "building": "Building.",
-            "ready": "Your machine is ready.",
-        }
-        for state in ("confirm", "building", "ready"):
-            with self.subTest(state=state):
-                row, text = self.page(state)
-                page = flat(text)
-                # The machine's state is the page's own state block.
-                self.assertIn("<h1>%s</h1>" % headings[state], text)
-                self.assertIn("Change your password", text)
-                self.assertIn(D12, page)
-                self.assertIn(D16, page)
-                self.assertIn('action="/account/password"', text)
-                self.assertIn('href="/forgot"', text)
-                self.assertIn("https://%s.test.odile.fyi/first-visit/reset"
-                              % row["slug"], text)
-                self.assertNotIn("<script", text.lower())
-                self.assertIsNone(
-                    re.search(r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', text))
+    def test_the_ready_state_carries_the_change_form_and_the_lost_code_block(self):
+        """ODL-1001 §12: the three settings sections belong to the ready state.
 
-    def test_the_failed_state_names_no_machine_and_keeps_the_account_actions(self):
-        _row, text = self.page("failed")
-        self.assertIn(D12, flat(text))
-        self.assertIn(D16, flat(text))
+        The comp renders the state and its record as one screen and puts the
+        settings below them (grid bottom 462 -> `.settings` 526 at 1440); the
+        shorter confirm and building frames carry no settings.
+        """
+        row, text = self.page("ready")
+        page = flat(text)
+        self.assertIn("<h1>Your machine is ready.</h1>", text)
+        self.assertIn("Change your password", text)
+        self.assertIn(D12, page)
+        self.assertIn(D16, page)
+        self.assertIn('action="/account/password"', text)
         self.assertIn('href="/forgot"', text)
+        self.assertIn("https://%s.test.odile.fyi/first-visit/reset"
+                      % row["slug"], text)
+        self.assertNotIn("<script", text.lower())
+        self.assertIsNone(
+            re.search(r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', text))
+
+        for state in ("confirm", "building"):
+            with self.subTest(state=state):
+                _row, text = self.page(state)
+                self.assertIn("<h1>%s</h1>"
+                              % ("Check your email." if state == "confirm"
+                                 else "Building."), text)
+                self.assertNotIn("Change your password", text)
+                self.assertNotIn('action="/account/password"', text)
+
+    def test_the_failed_state_names_no_machine_and_carries_the_retry(self):
+        _row, text = self.page("failed")
+        self.assertIn("The machine could not be built.", text)
+        self.assertIn('action="/account/retry"', text)
+        self.assertIn("Your trial ends on", text)
+        self.assertNotIn('action="/account/password"', text)
+        self.assertNotIn(D12, flat(text))
+        self.assertNotIn(D16, flat(text))
         self.assertNotIn("first-visit/reset", text)
 
     def test_the_missing_page_carries_no_account_actions(self):
@@ -1151,16 +1162,17 @@ class AccountPageTests(ResetBase):
             text,
             r'<p class="note"><a href="https://[^"]+/first-visit/reset">'
             r'Reset the sign-in on your machine</a></p>')
-        link_rule = css_declarations(text, ".account p.note a")
+        link_rule = css_declarations(text, ".settings .next a")
         self.assertIn("display:inline-flex", link_rule)
         self.assertIn("align-items:center", link_rule)
         self.assertIn("min-height:44px", link_rule)
-        # The label-to-field step is the sheet's 8 px here, as on /forgot:
-        # gap 16 px minus the label's -8 px margin (Brand gate round 2,
-        # should 4).
-        self.assertIn("margin-bottom:-8px", css_declarations(text, ".account label"))
-        # No field tracking: the sheet tracks capitals, and a field is a value.
-        rule = css_declarations(text, ".account input[type=password]")
+        self.assertIn("display:inline-flex",
+                      css_declarations(text, ".note a"))
+        # The label-to-field step is the sheet's 8 px, and a field is a value:
+        # no `letter-spacing` anywhere on an input.
+        self.assertIn("margin:0 0 8px", css_declarations(text, "label"))
+        rule = css_declarations(text, "input[type=email],input[type=password],"
+                                     "input[type=text]")
         self.assertFalse([d for d in rule if d.startswith("letter-spacing")],
                          "the account field carries letter-spacing")
 
@@ -1228,7 +1240,7 @@ class AccountRefusalPageTests(ResetBase):
         self.assertTrue(headers.get("Content-Type", "").startswith("text/html"))
         text = body.decode("utf-8")
         self.assertIn("<h1>Building.</h1>", text)
-        self.assertIn('id="account-password-err"', text)
+        self.assertIn('id="notice"', text)
         self.assertIn("Too many resends. Try again in ten minutes.", text)
         self.assertNotIn("{{", text)
 

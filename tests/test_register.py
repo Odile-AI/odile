@@ -206,20 +206,30 @@ def mint_code(db_path: Path, *, days: int = 14,
     `POST /admin/codes` writes it — hash, prefix, the two instants, who minted
     it — and the plaintext is only ever returned to the caller.
     """
-    plain, code_hash, prefix = app.new_invitation_code()
     start = generated or datetime.now(timezone.utc)
     connection = sqlite3.connect(db_path, timeout=10)
     try:
-        connection.execute(
-            "INSERT INTO invitation_codes (code_hash, code_prefix, generated_at,"
-            " expires_at, days, created_by) VALUES (?, ?, ?, ?, ?, ?)",
-            (code_hash, prefix, app.iso_stamp(start),
-             app.iso_stamp(start + timedelta(days=days)), days,
-             "tests@example.com"))
-        connection.commit()
+        # A six-character code stores a two-character prefix, so the unique
+        # `code_prefix` space is 1,024 rows for the table's life; mint again on
+        # a collision, exactly as `POST /admin/codes` does (ODL-1002's named
+        # residual, not a test failure).
+        for _attempt in range(20):
+            plain, code_hash, prefix = app.new_invitation_code()
+            try:
+                connection.execute(
+                    "INSERT INTO invitation_codes (code_hash, code_prefix, generated_at,"
+                    " expires_at, days, created_by) VALUES (?, ?, ?, ?, ?, ?)",
+                    (code_hash, prefix, app.iso_stamp(start),
+                     app.iso_stamp(start + timedelta(days=days)), days,
+                     "tests@example.com"))
+                connection.commit()
+                return plain
+            except sqlite3.IntegrityError:
+                connection.rollback()
+                continue
+        raise AssertionError("20 mint attempts all collided on code_prefix")
     finally:
         connection.close()
-    return plain
 
 
 class FlowBase(unittest.TestCase):
@@ -431,9 +441,10 @@ class RegistrationTests(FlowBase):
             # The code control answers to its help in every state, so the
             # instruction is its description and the error is appended
             # (Brand gate round 2, must 1).
-            self.assertEqual(
-                described_by(text, field),
-                ["code-help", "code-err"] if field == "code" else ["%s-err" % field])
+            expected = {"code": ["code-help", "code-err"],
+                        "password": ["password-hint", "password-err"]}
+            self.assertEqual(described_by(text, field),
+                             expected.get(field, ["%s-err" % field]))
             self.assertIn('id="%s-err"' % field, text)
             # Only the field named by the message carries the ARIA pair.
             others = [name for name in ("code", "email", "password", "password2",
@@ -454,11 +465,15 @@ class RegistrationTests(FlowBase):
         self.assertRegex(text, r'name="consent"[^>]* checked')
         self.assertIn('value="%s"' % email, text)
 
-    def test_the_page_carries_one_approved_sentence_five_fields_and_no_script(self):
+    def test_the_page_carries_one_heading_five_fields_and_no_script(self):
+        """ODL-1001 §8: one thing, one action — no lede, no money notice."""
         status, headers, body = request(self.port, "GET", "/register")
         self.assertEqual(status, 200)
         text = body.decode("utf-8")
-        self.assertIn(SENTENCE, text)
+        self.assertIn("<h1>Register an account</h1>", text)
+        self.assertNotIn(SENTENCE, text)
+        self.assertNotIn("Nothing to pay", text)
+        self.assertNotIn("The confirmation link works once", text)
         for name in ('name="code"', 'name="email"', 'name="password"',
                      'name="password2"', 'name="consent"'):
             self.assertIn(name, text)
@@ -495,7 +510,7 @@ class RegistrationTests(FlowBase):
             os.replace(moved, self.db)
         self.assertEqual(status, 500, body[:300])
         text = body.decode("utf-8")
-        self.assertIn('id="register-err"', text)
+        self.assertIn('id="notice"', text)
         self.assertIn('role="alert"', text)
         self.assertIn("Something broke. Try again?", text)
         self.assertEqual(text.count('role="alert"'), 1)
@@ -629,7 +644,7 @@ class InvitationGateTests(FlowBase):
         prefix = self.code_row(plain)["code_prefix"]
         self.assertEqual(detail["code_prefix"], prefix)
         self.assertEqual(self.code_row(plain)["code_prefix"],
-                         app.normalise_invitation_code(plain)[:8])
+                         app.normalise_invitation_code(plain)[:2])
 
     def test_the_account_page_states_the_trial_end_from_the_row(self):
         email = self.email()
@@ -642,9 +657,10 @@ class InvitationGateTests(FlowBase):
         status, _headers, body = request(self.port, "GET", "/account", cookie=cookie)
         self.assertEqual(status, 200, body[:300])
         text = body.decode("utf-8")
-        line = "Your trial ends on %s." % app.brand_date(account["trial_ends_at"])
+        line = ("<dt>Trial ends</dt><dd>%s</dd>"
+                % app.brand_date(account["trial_ends_at"]))
         self.assertIn(line, text)
-        self.assertNotIn("Your trial ends on {{", text)
+        self.assertNotIn("Trial ends</dt><dd>{{", text)
 
     def test_the_code_field_leads_the_form_with_its_label_and_help(self):
         status, _headers, body = request(self.port, "GET", "/register")
@@ -765,16 +781,12 @@ class ConfirmTests(FlowBase):
         self.register(email)
         account = self.account(email)
         token = self.confirmation_token(account["id"])
-        status, _headers, body = request(self.port, "GET", "/confirm?t=" + token)
-        self.assertEqual(status, 200)
-        self.assertIn(b"Confirm my address", body)
-        # The sentence that tells the reader to click renders only with the
-        # button (Brand gate round 2, should 2).
-        self.assertIn(b"One click. After you confirm", body)
-        status, headers, body = request(self.port, "POST", "/confirm",
-                                        form(token=token))
+        # The GET spends the token (Product Lead, 2026-12-04): one open
+        # confirms the address and lands on the account's building state.
+        status, headers, body = request(self.port, "GET", "/confirm?t=" + token)
         self.assertEqual(status, 303, body[:300])
         self.assertEqual(headers.get("Location"), "/account")
+        self.assertTrue(headers.get("Set-Cookie", "").startswith("odile_account="))
         confirmed = self.account(email)
         self.assertIsNotNone(confirmed["email_verified_at"])
         self.assertEqual(confirmed["provision_state"], "queued")
@@ -793,7 +805,7 @@ class ConfirmTests(FlowBase):
             status, _headers, body = request(self.port, "POST", "/confirm",
                                              form(token=token))
             self.assertEqual(status, 200, body[:200])
-            self.assertIn(b"Check your email", body)
+            self.assertIn(b"This address is already confirmed.", body)
         again = self.account(email)
         self.assertEqual(again["provision_queued_at"], first["provision_queued_at"])
         self.assertEqual(again["provision_state"], "queued")
@@ -886,6 +898,29 @@ class ConfirmTests(FlowBase):
         self.assertIn('href="/signin"', text)
         self.assertIn("Sign in to your account", text)
 
+    def test_an_already_confirmed_ready_machine_opens_the_machine(self):
+        """The second open is a success, and a ready row offers the machine."""
+        email = self.email()
+        self.register(email)
+        account = self.account(email)
+        token = self.confirmation_token(account["id"])
+        connection = self.connect()
+        try:
+            connection.execute(
+                "UPDATE accounts SET email_verified_at = ?, provision_state = 'ready'"
+                " WHERE id = ?", (account["trial_started_at"], account["id"]))
+            connection.commit()
+        finally:
+            connection.close()
+        status, _headers, body = request(self.port, "GET", "/confirm?t=" + token)
+        self.assertEqual(status, 200, body[:300])
+        text = body.decode("utf-8")
+        self.assertIn("This address is already confirmed.", text)
+        self.assertIn("Open your machine", text)
+        self.assertIn('href="https://%s.test.odile.fyi/login"' % account["slug"],
+                      text)
+        self.assertNotIn("<form", text)
+
     def test_the_way_back_is_a_full_size_target(self):
         """The way back is the whole content of its paragraph, so 44 px applies.
 
@@ -900,8 +935,7 @@ class ConfirmTests(FlowBase):
         self.assertIn('<p class="note next"><a href="/register">Register again</a></p>',
                       text)
         self.assertIn(
-            "p.note a{display:inline-flex;align-items:center;min-height:44px}", text)
-        self.assertIn("p.next{margin:8px 0 12px}", text)
+            ".note a{display:inline-flex;align-items:center;min-height:44px}", text)
 
     def test_a_machine_that_already_exists_is_not_queued_again(self):
         """A replayed confirmation on an existing machine lands `building`.
@@ -993,15 +1027,26 @@ class SessionTests(FlowBase):
         status, _headers, body = request(self.port, "GET", "/signin")
         self.assertEqual(status, 200)
         text = body.decode("utf-8")
-        self.assertIn('<p class="note"><a href="/register">Register</a></p>', text)
+        self.assertIn('<p class="note next"><a href="/register">Register</a></p>', text)
         self.assertIn(
-            "p.note a{display:inline-flex;align-items:center;min-height:44px}", text)
+            ".note a{display:inline-flex;align-items:center;min-height:44px}", text)
 
-    def test_a_wrong_password_is_401(self):
+    def test_a_wrong_password_is_an_inline_error_with_a_way_forward(self):
+        """ODL-1001 §13: the error is a form line, and the page still moves."""
         email, _account = self.confirmed()
         status, _headers, body = self.sign_in(email, "not the password at all")
         self.assertEqual(status, 401)
-        self.assertIn(b"do not match", body)
+        text = body.decode("utf-8")
+        self.assertIn("That email and password do not match.", text)
+        self.assertIn('<p class="err form-err" id="notice" role="alert">', text)
+        self.assertEqual(text.count('role="alert"'), 1)
+        # The address is kept, and the line sits under the password and above
+        # the button; the two quiet links are the next action.
+        self.assertIn('value="%s"' % email, text)
+        self.assertLess(text.index("do not match"), text.index(">Sign in<"))
+        self.assertIn('aria-describedby="notice"', input_tag(text, "password"))
+        self.assertIn('href="/forgot"', text)
+        self.assertIn('href="/register"', text)
 
     def test_the_retry_action_accepts_an_empty_body(self):
         """The failed state's one action is a button, so the POST has no fields."""
@@ -1179,7 +1224,7 @@ class RateLimitTests(unittest.TestCase):
         # own page-level slot — never a screen that answers 429 silently
         # (Brand gate round 1, must 1).
         for index, text in enumerate(bodies[2:], start=2):
-            self.assertIn('id="register-err"', text)
+            self.assertIn('id="notice"', text)
             self.assertIn('role="alert"', text)
             self.assertIn("Too many registrations from here.", text)
             self.assertEqual(text.count('role="alert"'), 1, index)

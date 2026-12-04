@@ -304,8 +304,8 @@ table.codes th:nth-child(6){width:11%}
 table.codes th{text-align:left;font-weight:600;font-size:.76rem;letter-spacing:.05em;text-transform:uppercase;color:var(--soft);padding:0 9px 7px 0;border-bottom:1px solid var(--line);vertical-align:bottom;overflow-wrap:break-word}
 table.codes td{vertical-align:top;padding:6px 9px 6px 0;border-bottom:1px solid var(--line-soft);overflow-wrap:anywhere}
 table.codes tr:last-child td{border-bottom:0}
-/* The eight characters are one token a reader compares by eye against the
-   code in their hand, so they never break across a line. */
+/* The six characters (four and two) are one token a reader compares by eye
+   against the code in their hand, so they never break across a line. */
 table.codes td .code{letter-spacing:.06em;white-space:nowrap;font-variant-numeric:tabular-nums}
 /* The state is one word out of a closed set, so it never breaks inside
    itself: in the auto-layout band the cell is sized by the word (Brand gate
@@ -369,11 +369,11 @@ table.codes button::selection{background:var(--ink);color:var(--paper)}
    plaintext is ever painted. */
 .issued{margin:0 0 16px;padding:16px 18px;border:1px solid var(--edge);max-width:66ch}
 .issued .code{display:block;margin:6px 0 10px;font-size:clamp(1.05rem,4.4vw,1.5rem);line-height:1.2;letter-spacing:.10em;font-style:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-/* At 390 the five groups overran their 301 px box and the block broke after
-   the fourth — the last four characters alone on the sentence's second line
-   (Brand gate round 2, should). Below 560 the one value keeps its five groups
-   on one line; at 320 the panel is narrower than some legal values and the
-   sheet lets a long value wrap inside its own field. */
+/* At 390 the pre-ODL-1002 five-group value overran its 301 px box and the
+   block broke after the fourth (Brand gate round 2, should). Below 560 the
+   six-character value keeps its two groups on one line; at 320 the panel is
+   narrower than some legal values and the sheet lets a long value wrap inside
+   its own field. */
 @media (max-width:560px){.issued .code{font-size:clamp(.9rem,4vw,1.5rem);letter-spacing:.06em}}
 .issued .note{margin:0}
 /* The mint's only field: a whole number of days, underlined like the console's

@@ -402,7 +402,7 @@ class SubmitTests(ServiceCase):
         # line follows it, so the sentence is not read as the form's caption.
         self.assertIn('<p class="note" role="status">%s</p>' % PENDING, text)
         self.assertLess(text.index(PENDING), text.index(HELP))
-        self.assertIn('<section class="account" aria-labelledby="account-email">',
+        self.assertIn('<section aria-labelledby="account-email">',
                       text)
         self.assertIn('aria-labelledby="account-password"', text)
         self.assertNotIn("<script", text.lower())
@@ -737,16 +737,22 @@ class AnswerPageTests(ServiceCase):
                 "p.way a{display:inline-flex;align-items:center;min-height:44px}",
                 text, name)
 
-    def test_the_ready_notes_inline_report_link_stays_prose(self):
-        """The scoped rule leaves the ready state's inline report link alone."""
+    def test_the_ready_report_link_is_the_records_own_row(self):
+        """ODL-1001 §12: the record's report row is the only report link.
+
+        The old ready note carried an inline prose link; the comp moves the
+        report into the one `--card` record as a 44 px quiet link, so the
+        paragraph-scoped `p.way a` rule no longer has a note to reach.
+        """
         address = self.email()
         self.seed_account(address)
         cookie = self.sign_in(address)
         status, _headers, body = self.page(cookie)
         self.assertEqual(status, 200)
         text = body.decode("utf-8")
-        self.assertIn('<p class="note">The address is ', text)
-        self.assertIn("Check its report at <a href=", text)
+        self.assertIn('<dt>Report</dt><dd><a class="report-link" href=', text)
+        self.assertIn("Check the report</a>", text)
+        self.assertNotIn("Check its report at <a href=", text)
         self.assertNotIn('class="note way"', text)
 
     def test_the_three_answers_are_the_account_pages_paper(self):

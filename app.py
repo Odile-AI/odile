@@ -538,8 +538,9 @@ ON email_changes(new_token_hash);
 -- One invitation code, minted by hand in the console (ODL-966). The plaintext
 -- is shown once, at mint, and never stored again: `code_hash` is its SHA-256
 -- over the normalised alphabet (spaces and hyphens stripped, uppercased) and
--- `code_prefix` its first eight characters, so a human can tell two
--- outstanding codes apart in the list. `expires_at` is `generated_at + days`,
+-- `code_prefix` the first two characters of the six the code carries, so a
+-- human can tell two outstanding codes apart in the list without the whole
+-- code sitting in plaintext (ODL-1002). `expires_at` is `generated_at + days`,
 -- written once; expiry is computed from the clock, never swept, so
 -- `code_state()` and the registration gate read the same row.
 --
@@ -798,6 +799,16 @@ def err_slot(message: str, slot_id: str = "email-err") -> str:
     return '<p class="err" id="%s" role="alert">%s</p>' % (slot_id, html.escape(message))
 
 
+def form_err_slot(message: str) -> str:
+    """The form-level error: one alert, 16 px above the action (`id=notice`).
+
+    BRAND.md §Component states and ODL-1001 §17: a form-level error is the
+    page's own slot, never a field's, and one submit never paints two alerts.
+    """
+    return ('<p class="err form-err" id="notice" role="alert">%s</p>'
+            % html.escape(message))
+
+
 BLOCK_RE = re.compile(r"<!--(form|done)-->(.*?)<!--/\1-->", re.S)
 # The claim page has three states, not two: a block that is not the current
 # state is removed from the page, so no unsubstituted slot reaches a browser.
@@ -938,24 +949,27 @@ def throwaway_boot_key() -> str:
 # ------------------------------------------------------------------- accounts
 
 ACCOUNT_BLOCK_RE = re.compile(
-    r"<!--(form|done|confirm)-->(.*?)<!--/\1-->", re.S)
-# The confirm button is its own block inside the confirm state: it is rendered
-# only for a live token. An expired, spent or unknown link has no action that
-# could work, so it offers the way back instead (Brand gate round 1, must 2).
-CONFIRM_FORM_RE = re.compile(r"<!--confirmform-->(.*?)<!--/confirmform-->", re.S)
+    r"<!--(form|done|confirm|used|used-ready|expired|invalid)-->(.*?)<!--/\1-->", re.S)
+# Every confirm answer is the h1 (BRAND.md §Account and machine pages, "the h1
+# is the state"). The old GET's button block is gone with the button: a GET
+# spends the token (Product Lead, 2026-12-04), so a live link is never a page.
 CONFIRM_NEXT = {
-    # The way back is the whole content of its paragraph, so it is a target,
-    # not an inline prose link: the class carries BRAND.md's 44 px rule
-    # (`p.note a`) and the 8 px gap above it (`p.next`). Round 2 measured the
-    # bare link at 118x19 and 57x19 on the two dead-link screens.
     "register": '<p class="note next"><a href="/register">Register again</a></p>',
     "signin": '<p class="note next"><a href="/signin">Sign in to your account</a></p>',
 }
+#: The confirm route's burst sentence. One string, both methods: a 429 is a
+#: form-level alert (`id=notice`) and the one control is sign-in, because the
+#: reader may already have confirmed on another tab.
+CONFIRM_RATE = "Too many confirmations from here. Try again in ten minutes."
 
 ACCOUNT_TITLES = {
-    "form": "Register — Odile",
-    "done": "Check your email — Odile",
-    "confirm": "Confirm your address — Odile",
+    "form": "Register \u2014 Odile",
+    "done": "Check your email \u2014 Odile",
+    "confirm": "Confirm your address \u2014 Odile",
+    "used": "This address is already confirmed \u2014 Odile",
+    "used-ready": "This address is already confirmed \u2014 Odile",
+    "expired": "That confirmation link has expired \u2014 Odile",
+    "invalid": "That confirmation link is not valid \u2014 Odile",
 }
 ACCOUNT_FIELDS = ("code", "email", "password", "password2", "consent")
 #: The code field's help id in web/register.html. It is the control's
@@ -963,6 +977,10 @@ ACCOUNT_FIELDS = ("code", "email", "password", "password2", "consent")
 #: comes from; a refusal appends the error to the same attribute (ODL-967,
 #: Brand gate round 2, must 1).
 CODE_HELP_ID = "code-help"
+#: The password's persistent hint in web/register.html — the no-JS equivalent
+#: of Resend's live checklist (ODL-1001 §8). It is the control's description in
+#: every state; a refusal appends the error slot to the same attribute.
+PASSWORD_HINT_ID = "password-hint"
 #: The user-filled code slot's stand-in, substituted after the unfilled check.
 CODE_SENTINEL = "\x00code\x00"
 
@@ -1535,50 +1553,54 @@ def account_for_name(con, email: str) -> sqlite3.Row | None:
     ).fetchone()
 
 
-def render_register(*, state: str = "form", email: str = "", token: str = "",
+def render_register(*, state: str = "form", email: str = "",
                     error: str = "", field: str = "", consent: bool = False,
-                    next_action: str = "", code: str = "") -> str:
-    """One page, three states: the form, the check-your-email page, the confirm button.
+                    next_action: str = "", code: str = "",
+                    open_url: str = "") -> str:
+    """One page, the form and the answers a mailed link can give.
 
-    Each of the five fields owns one error slot; only the invalid field
-    carries `aria-invalid` and the ARIA pair. The code field's help is its
-    description in every state — normal and refused — so the one sentence that
-    says where a code comes from is announced, not just placed under the
-    input; on a refusal the error is appended to that same attribute. A
-    message that names no field (a rate limit, a database failure) lands in
-    the form's own page-level slot, so no error is ever silent (Brand gate
-    round 1, must 1). The confirm state carries the
-    token in a hidden input, so the link in the mail opens a page and the
-    confirmation itself is the POST ADR-006 §7 gates; it renders its button
-    only for a live token, and `next_action` is the way back for the rest.
-    The typed invitation code and the address are re-filled on a refusal, so
-    one wrong character costs one correction (ODL-967).
+    The register form is one thing and one action (ODL-1001 §8): h1, five
+    fields and the honeypot, no lede, no money notice. Each of the five fields
+    owns one error slot; only the invalid field carries `aria-invalid` and the
+    ARIA pair. The code field's help and the password's persistent hint are
+    their controls' descriptions in every state — normal and refused — and a
+    refusal appends the error to the same attribute. A message that names no
+    field (a rate limit, a database failure) lands in the page's own
+    `id=notice` slot, so no error is ever silent.
+
+    A confirm answer is the h1: `used`, `used-ready`, `expired` and `invalid`
+    each render one quiet way back (ODL-1001 §10). `confirm` remains only for
+    the one state where a live link could not be spent — the 429 burst — and
+    names the way to sign in. The typed invitation code and the address are
+    re-filled on a refusal, so one wrong character costs one correction
+    (ODL-967).
     """
     body = page("register.html", TITLE=html.escape(ACCOUNT_TITLES[state]),
                 ROBOTS="noindex" if state != "form" else "index")
     body = ACCOUNT_BLOCK_RE.sub(
         lambda match: match.group(2) if match.group(1) == state else "", body)
-    body = CONFIRM_FORM_RE.sub(
-        lambda match: match.group(1) if token else "", body)
-    body = body.replace("{{TOKEN}}", html.escape(token, quote=True))
     body = body.replace("{{CONFIRM_NEXT}}", CONFIRM_NEXT.get(next_action, ""))
     body = body.replace(
         "{{CONFIRM_ERROR}}",
-        err_slot(error, "confirm-err") if error and state == "confirm" else "",
+        form_err_slot(error) if error and state == "confirm" else "",
     )
     owner = field if field in ACCOUNT_FIELDS else ""
     body = body.replace(
         "{{FORM_ERROR}}",
-        err_slot(error, "register-err")
+        form_err_slot(error)
         if error and state == "form" and not owner else "",
     )
     body = body.replace("{{CONSENT_CHECKED}}", " checked" if consent else "")
     for name in ACCOUNT_FIELDS:
         hit = bool(error) and state == "form" and owner == name
         slot_id = "%s-err" % name
-        # The code field always describes its help; the refusal appends the
-        # error to that one attribute (never a second `aria-describedby`).
-        described = [CODE_HELP_ID] if name == "code" else []
+        # The code field always describes its help and the password its hint;
+        # a refusal appends that field's error to the same one attribute.
+        described = []
+        if name == "code":
+            described.append(CODE_HELP_ID)
+        if name == "password":
+            described.append(PASSWORD_HINT_ID)
         if hit:
             described.append(slot_id)
         attrs = ' aria-describedby="%s"' % " ".join(described) if described else ""
@@ -1590,6 +1612,7 @@ def render_register(*, state: str = "form", email: str = "", token: str = "",
             err_slot(error, slot_id) if hit else "",
         )
     body = body.replace("{{EMAIL}}", html.escape(email))
+    body = body.replace("{{OPEN}}", html.escape(open_url, quote=True))
     # The typed code is a user-filled slot: it goes in last, through a
     # sentinel, so the unfilled-slot check below runs on everything else and a
     # literal {{...}} typed into the field is never read back as one of ours.
@@ -1599,60 +1622,23 @@ def render_register(*, state: str = "form", email: str = "", token: str = "",
     return body.replace(CODE_SENTINEL, html.escape(code))
 
 
-ACCOUNT_FORM = """<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{TITLE}}</title>
-<meta name="robots" content="noindex">
-<meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'">
-<style>
-*{box-sizing:border-box}
-:root{--serif:"Cormorant Garamond","Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;--text:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"DejaVu Serif",serif;--paper:#eadfc4;--ink:#1c1813;--soft:#4a4136;--line:rgba(28,24,19,.18);--edge:rgba(28,24,19,.55);--error:#6e2a2a;--ink-hover:#2a241c}
-body{margin:0;background:var(--paper);color:var(--ink);font:400 18px/1.6 var(--text);-webkit-font-smoothing:antialiased}
-main{max-width:680px;margin:0 auto;padding:32px 24px 64px}
-.brand{display:inline-block;padding:12px 0;margin:-12px 0 24px;color:var(--ink);text-decoration:none;font-size:1.5rem;font-weight:500;letter-spacing:-.03em;line-height:.88;font-family:var(--serif)}
-h1{margin:0 0 16px;font-size:clamp(2.5rem,5vw,4.1rem);line-height:1.02;letter-spacing:-.025em;font-weight:500;font-family:var(--serif)}
-h2{margin:0 0 12px;font-size:1.34rem;line-height:1.2;font-weight:600}
-p{margin:0 0 16px;max-width:66ch}
-a{color:var(--ink);text-decoration-color:var(--soft);text-underline-offset:2px}
-.lede{color:var(--soft)}
-.note{margin:0 0 12px;font-size:16px;line-height:1.6;color:var(--soft)}
-/* Same rule as web/register.html: a standalone way-back link in a note is a
-   44 px target, not an inline prose link (Brand gate round 2, nit 2). */
-p.note a{display:inline-flex;align-items:center;min-height:44px}
-form{display:flex;flex-direction:column;gap:16px;margin:24px 0 0}
-label{font-weight:600;line-height:1.3}
-input[type=email],input[type=password]{width:100%;min-width:0;border-radius:0;min-height:44px;background:transparent;border:0;border-bottom:1px solid var(--edge);font:400 16.8px/1.4 var(--text);color:var(--ink);padding:9px 2px 11px}
-input[type=email]:focus,input[type=password]:focus{outline:0;border-bottom-color:var(--ink)}
-input[type=email][aria-invalid=true],input[type=password][aria-invalid=true]{border-bottom-color:var(--error)}
-button{background:var(--ink);color:var(--paper);border:1px solid var(--ink);min-height:44px;font:600 10px/1 var(--text);text-transform:uppercase;letter-spacing:.28em;padding:15px 24px 14px 26px;width:340px;cursor:pointer}
-button:hover{background:var(--ink-hover)}
-button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
-.err{margin:-8px 0 0;font-size:16px;line-height:1.5;font-style:italic;color:var(--error)}
-.foot{margin:32px 0 0;padding-top:16px;border-top:1px solid var(--line);font-size:16px;color:var(--soft)}
-@media (max-width:560px){main{padding:24px 18px 48px}button{width:100%}}
-</style>
-</head>
-<body>
-<main id="main">
-  <a class="brand" href="/">Odile</a>
-  {{BODY}}
-</main>
-</body>
-</html>
-"""
-
-
 def render_account(*, title: str, body: str) -> str:
-    """The sign-in seam's shell (the finished account page is account.html).
+    """The sign-in seam: the account page's own paper and shell, one body.
 
-    Deliberately small and server-rendered: /login and /signin are one form,
-    and the same shell carries a page-level error. No JavaScript.
+    `/login` and `/signin` are one form, and the same seam carries a page-level
+    error and the two 413 answers. The shell and the stylesheet are read from
+    `web/account.html`, so the sign-in screen cannot drift from the document
+    shell the rest of the first hour uses (ODL-1001 §5, §13); the state blocks,
+    the record, the settings and the inserted-body marker are stripped, and the
+    caller's body takes the marker's place. Deliberately small and
+    server-rendered: no JavaScript, no second stylesheet.
     """
-    return ACCOUNT_FORM.replace("{{TITLE}}", html.escape(title)).replace("{{BODY}}", body)
+    shell = page("account.html", TITLE=html.escape(title))
+    shell = ACCOUNT_STATE_RE.sub("", shell)
+    shell = ACCOUNT_SIGNED_IN_RE.sub("", shell)
+    shell = ACCOUNT_ACTIONS_RE.sub("", shell)
+    shell = ACCOUNT_RECORD_RE.sub("", shell)
+    return ACCOUNT_BODY_RE.sub(lambda match: body, shell)
 
 
 def render_deleted() -> str:
@@ -1674,6 +1660,8 @@ def render_deleted() -> str:
         lambda match: match.group(2) if match.group(1) == "deleted" else "", body)
     body = ACCOUNT_SIGNED_IN_RE.sub("", body)
     body = ACCOUNT_ACTIONS_RE.sub("", body)
+    body = ACCOUNT_RECORD_RE.sub("", body)
+    body = ACCOUNT_BODY_RE.sub("", body)
     body = body.replace("{{BACKUP_RETENTION}}", html.escape(BACKUP_RETENTION_SENTENCE))
     if "{{" in body:
         raise RuntimeError("the deleted answer has an unfilled slot")
@@ -1682,15 +1670,23 @@ def render_deleted() -> str:
 
 def signin_body(*, email: str = "", error: str = "",
                 action: str = "/signin") -> str:
-    slot = err_slot(error, "signin-err") if error else ""
-    invalid = ' aria-invalid="true" aria-describedby="signin-err"' if error else ""
+    """The comp's sign-in screen: h1, one lede, two fields, one filled action.
+
+    ODL-1001 §13. A wrong password is a form-level line under the password and
+    above the button — `id=notice`, one alert, the address kept — so the retry
+    is visible and nothing dead-ends; the two quiet links reach the reset and
+    the register page.
+    """
+    slot = form_err_slot(error) if error else ""
+    invalid = ' aria-invalid="true" aria-describedby="notice"' if error else ""
     return (
+        '<div class="stack">'
         "<h1>Open your account.</h1>"
         '<p class="lede">Your account page holds your machine\'s address and its state.</p>'
         '<form method="post" action="%s" novalidate>'
         '<label for="email">Email</label>'
         '<input id="email" name="email" type="email" value="%s" maxlength="254" '
-        'autocomplete="email" inputmode="email" spellcheck="false"%s>'
+        'autocomplete="email" inputmode="email" spellcheck="false">'
         '<label for="password">Password</label>'
         '<input id="password" name="password" type="password" minlength="%d" '
         'autocomplete="current-password"%s>'
@@ -1698,11 +1694,14 @@ def signin_body(*, email: str = "", error: str = "",
         '<button type="submit">Sign in</button>'
         "</form>"
         # The one link the reset is reachable from (decision §3.1 step 1): one
-        # target, 44 px, in the sink's own note row.
-        '<p class="note"><a href="/forgot">Forgot your password?</a></p>'
-        '<p class="note"><a href="/register">Register</a></p>'
-        % (html.escape(action, quote=True), html.escape(email), invalid,
-           PASSWORD_MIN, ' aria-describedby="signin-err"' if error else "", slot)
+        # target, 44 px, in the page's own note row.
+        '<p class="note next"><a href="/forgot">Forgot your password?</a></p>'
+        '<p class="note next"><a href="/register">Register</a></p>'
+        "</div>"
+        '<p class="foot"><a href="/">odile.fyi</a><a href="/faq">Questions</a>'
+        '<a href="/privacy">Privacy</a></p>'
+        % (html.escape(action, quote=True), html.escape(email), PASSWORD_MIN,
+           invalid, slot)
     )
 
 
@@ -1713,6 +1712,14 @@ def signin_body(*, email: str = "", error: str = "",
 ACCOUNT_STATE_RE = re.compile(
     r"<!--(confirm|repoint|building|ready|failed|missing|refused|link-pending|link-changed|link-closed|deleted)-->(.*?)<!--/\1-->", re.S)
 ACCOUNT_ACTIONS_RE = re.compile(r"<!--(actions)-->(.*?)<!--/actions-->", re.S)
+# The one record panel (ODL-1001 §7): present only where the page holds a
+# machine state — confirm, building, ready. A dead link and the signed-in 404
+# have no machine to name.
+ACCOUNT_RECORD_RE = re.compile(r"<!--record-->(.*?)<!--/record-->", re.S)
+ACCOUNT_RECORD_STATES = ("confirm", "building", "ready")
+# The sign-in/simple-answer seam inserts its body where the account page's
+# state blocks sit, and every full render strips the marker.
+ACCOUNT_BODY_RE = re.compile(r"<!--body-->(.*?)<!--/body-->", re.S)
 # The trial line and the password note are the signed-in page's; a mailed-link
 # answer renders the same paper without them (ODL-962 round 2).
 ACCOUNT_SIGNED_IN_RE = re.compile(r"<!--(signed-in)-->(.*?)<!--/\1-->", re.S)
@@ -1791,6 +1798,10 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
     body = ACCOUNT_SIGNED_IN_RE.sub(lambda match: match.group(2), body)
     body = ACCOUNT_ACTIONS_RE.sub(
         lambda match: match.group(2) if state != "missing" else "", body)
+    body = ACCOUNT_RECORD_RE.sub(
+        lambda match: match.group(1) if state in ACCOUNT_RECORD_STATES else "",
+        body)
+    body = ACCOUNT_BODY_RE.sub("", body)
     if email_change == "pending":
         notice = '<p class="note" role="status">%s</p>' % CHANGE_PENDING
     elif email_change:
@@ -1823,6 +1834,10 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
     values["ACCOUNT_DELETE_ERROR"] = (
         err_slot(error, "account-delete-err")
         if page_level and form == "delete" else "")
+    # A page-level refusal for a state action (the resend's 429) has no form
+    # section to sit beside, so it lands above that state's action — the comp's
+    # one form-level slot, `id=notice` (ODL-1001 §17).
+    values["STATE_ERROR"] = form_err_slot(error) if page_level and form == "state" else ""
     values["BACKUP_RETENTION"] = html.escape(BACKUP_RETENTION_SENTENCE)
     values["EMAIL_CHANGE_NOTICE"] = notice
     for name in ACCOUNT_PASSWORD_FIELDS + ACCOUNT_EMAIL_FIELDS + ACCOUNT_DELETE_FIELDS:
@@ -1866,6 +1881,8 @@ def render_change(*, state: str, new_email: str = "") -> str:
         lambda match: match.group(2) if match.group(1) == key else "", body)
     body = ACCOUNT_SIGNED_IN_RE.sub("", body)
     body = ACCOUNT_ACTIONS_RE.sub("", body)
+    body = ACCOUNT_RECORD_RE.sub("", body)
+    body = ACCOUNT_BODY_RE.sub("", body)
     body = body.replace("{{NEW_EMAIL}}", html.escape(new_email))
     body = body.replace("{{CHANGE_PENDING}}", CHANGE_PENDING)
     body = body.replace("{{CHANGE_CLOSED}}", CHANGE_CLOSED)
@@ -1905,6 +1922,8 @@ def render_refusal(*, back: str, label: str) -> str:
         lambda match: match.group(2) if match.group(1) == "refused" else "", body)
     body = ACCOUNT_SIGNED_IN_RE.sub("", body)
     body = ACCOUNT_ACTIONS_RE.sub("", body)
+    body = ACCOUNT_RECORD_RE.sub("", body)
+    body = ACCOUNT_BODY_RE.sub("", body)
     body = body.replace("{{REFUSAL_BACK}}", html.escape(back, quote=True))
     body = body.replace("{{REFUSAL_LABEL}}", html.escape(label))
     if "{{" in body:
@@ -1942,12 +1961,12 @@ def render_forgot(*, state: str = "form", email: str = "", error: str = "",
         lambda match: match.group(2) if match.group(1) == state else "", body)
     pair_error = bool(error) and state == "form" and field not in FORGOT_FIELDS
     body = body.replace(
-        "{{FORM_ERROR}}", err_slot(error, "forgot-err") if pair_error else "")
+        "{{FORM_ERROR}}", form_err_slot(error) if pair_error else "")
     for name in FORGOT_FIELDS:
         hit = bool(error) and state == "form" and field == name
         slot_id = "%s-err" % name
         described = slot_id if hit else (
-            "forgot-err" if pair_error and name in ("email", "code") else "")
+            "notice" if pair_error and name in ("email", "code") else "")
         body = body.replace(
             "{{%s_INVALID}}" % name.upper(),
             ' aria-invalid="true" aria-describedby="%s"' % described
@@ -2180,11 +2199,18 @@ def _row_field(row, name: str):
 # is a group boundary and never a character. Normalisation strips spaces and
 # hyphens and uppercases before hashing, so a code typed back with a different
 # grouping, or in lower case, still finds its row.
+#
+# ODL-1002 (Product Lead, 2026-12-04T05:05Z): six characters, 30 bits, shown
+# `ABCD-EF`. Four characters is 20 bits and near-certain to be hit inside the
+# 14-day life at a thousand rotating IPs; six is the alpha's floor. The length
+# is set explicitly, not as `GROUP x GROUPS`, so the display can be 4+2.
+# `INVITATION_PREFIX` is two: the console's `code_prefix` identifier keeps
+# four of the six characters out of the store. The 1,024-value prefix space is
+# the named alpha.1 trigger, not this card's change.
 INVITATION_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 INVITATION_GROUP = 4
-INVITATION_GROUPS = 5
-INVITATION_LENGTH = INVITATION_GROUP * INVITATION_GROUPS
-INVITATION_PREFIX = 8
+INVITATION_LENGTH = 6
+INVITATION_PREFIX = 2
 INVITATION_DAYS = 14
 INVITATION_DAYS_MIN = 1
 INVITATION_DAYS_MAX = 30
@@ -2230,9 +2256,10 @@ def new_invitation_code() -> tuple[str, str, str]:
     """(the plaintext as shown, the stored hash, the stored prefix).
 
     `secrets` decides the code, so a mint cannot be predicted from another
-    code's date. The prefix is the first eight characters of the normalised
-    code — the first two groups, without the hyphen — and the schema's unique
-    index is what makes two outstanding codes tell apart.
+    code's date. The code is six characters shown four and two (`ABCD-EF`); the
+    prefix is its first two characters, so the console's unique `code_prefix`
+    names a code without storing four of its six characters in plaintext
+    (ODL-1002).
     """
     normalised = "".join(secrets.choice(INVITATION_ALPHABET)
                          for _ in range(INVITATION_LENGTH))
@@ -3321,7 +3348,8 @@ class Handler(BaseHTTPRequestHandler):
                     error="That request was too large."), headers=close)
             if path == "/confirm":
                 return self._send(413, render_register(
-                    state="confirm", error="That request was too large."), headers=close)
+                    state="confirm", error="That request was too large.",
+                    next_action="signin"), headers=close)
             if path == "/forgot":
                 return self._send(413, render_forgot(
                     error="That request was too large."), headers=close)
@@ -4302,7 +4330,8 @@ class Handler(BaseHTTPRequestHandler):
                               headers={"Set-Cookie": _clear_cookie()})
         if not allow(self._client_ip(), "resend"):
             return self._account_answer(
-                row, 429, "Too many resends. Try again in ten minutes.")
+                row, 429, "Too many resends. Try again in ten minutes.",
+                form="state")
         state = account_state(row, repointed=self._repointed(row))
         if state in ("confirm", "repoint"):
             return self._confirm_resend(row)
@@ -4801,64 +4830,31 @@ class Handler(BaseHTTPRequestHandler):
         queue_confirm(dict(row), token)
         return self._send(200, render_register(state="done", email=row["email"]))
 
-    def _confirm_page(self, token, head):
-        """GET the mailed link: the confirm button, or what already happened.
+    def _machine_login(self, row) -> str:
+        """The machine's own sign-in URL — where a ready confirm lands."""
+        return "https://%s.%s/login" % (row["slug"], TENANT_DOMAIN)
 
-        A GET never spends the token; the confirmation is the POST below.
+    def _confirm_already(self, row, head=False):
+        """The 200 answer for an address already confirmed.
+
+        The h1 is the answer (ODL-1001 §10); a machine that is already ready
+        offers the machine, every other one offers sign-in.
         """
-        row = self._account_for_token(token)
-        if row is None:
-            return self._send(404, render_register(
-                state="confirm", error="That confirmation link is not valid.",
-                next_action="register"), head=head)
-        if row["email_verified_at"]:
+        if row["provision_state"] == "ready":
             return self._send(200, render_register(
-                state="confirm", error="This address is already confirmed.",
-                next_action="signin"), head=head)
-        if row["confirm_expires_at"] <= now_iso():
-            return self._send(410, render_register(
-                state="confirm", error="That confirmation link has expired.",
-                next_action="register"), head=head)
-        return self._send(200, render_register(state="confirm", token=token), head=head)
+                state="used-ready", open_url=self._machine_login(row)), head=head)
+        return self._send(200, render_register(state="used"), head=head)
 
-    def _account_for_token(self, token):
-        if not re.fullmatch(r"[0-9a-f]{64}", token or ""):
-            return None
-        con = db()
-        try:
-            return con.execute("SELECT * FROM accounts WHERE confirm_token_hash = ?",
-                               (hash_token(token),)).fetchone()
-        finally:
-            con.close()
+    def _spend_confirm(self, row) -> str:
+        """Spend the token through the one conditional UPDATE.
 
-    def _confirm(self, fields):
-        """The confirmation POST: spend the token once, then queue one provision.
-
-        The conditional UPDATE is what makes a double click harmless: only the
-        run that flips `email_verified_at` from NULL queues. A machine that is
-        already recorded (an adopted or replayed row) lands `ready` instead of
-        queueing a second order.
+        Returns `"spent"` when this call flipped `email_verified_at` (and so
+        queued exactly one provision), `"repointed"` for the address-only
+        branch, or `"lost"` when another request won between the read and the
+        write. ODL-341's gate is unchanged: the `rowcount` of the UPDATE is the
+        only thing that queues.
         """
-        token = (fields.get("token") or [""])[0].strip()
-        if not allow(self._client_ip(), "confirm"):
-            return self._send(429, render_register(
-                state="confirm", token=token,
-                error="Too many confirmations from here. Try again in ten minutes."),
-                headers={"Retry-After": str(RATE_WINDOW)})
-        row = self._account_for_token(token)
-        if row is None:
-            return self._send(404, render_register(
-                state="confirm", error="That confirmation link is not valid.",
-                next_action="register"))
-        if row["email_verified_at"]:
-            # Harmless: the third and every later click answers the same page.
-            return self._send(200, render_register(state="done", email=row["email"]))
-        if row["confirm_expires_at"] <= now_iso():
-            return self._send(410, render_register(
-                state="confirm", error="That confirmation link has expired.",
-                next_action="register"))
         stamp = now_iso()
-        repointed = False
         con = db()
         try:
             repointed = is_repoint(con, row) \
@@ -4873,45 +4869,119 @@ class Handler(BaseHTTPRequestHandler):
                     (stamp, int(row["id"])),
                 )
                 con.commit()
-                if cur.rowcount != 1:
-                    return self._send(200, render_register(
-                        state="done", email=row["email"]))
-            else:
-                tenant = con.execute(
-                    "SELECT server_id, ipv4 FROM tenants WHERE slug = ?", (row["slug"],)
-                ).fetchone()
-                existing = tenant["server_id"] if tenant is not None else None
-                # ODL-947: a machine that already exists is not ready until its
-                # own report answers. The row stays `building`; the account
-                # queue's second phase writes `ready` and the one ready mail.
-                state = "building" if existing else "queued"
-                cur = con.execute(
-                    "UPDATE accounts SET email_verified_at = ?, provision_state = ?,"
-                    " provision_queued_at = ?, server_id = COALESCE(server_id, ?),"
-                    " ipv4 = COALESCE(ipv4, ?) WHERE id = ? AND email_verified_at IS NULL",
-                    (stamp, state, None if existing else stamp,
-                     tenant["server_id"] if tenant is not None else None,
-                     tenant["ipv4"] if tenant is not None else None,
-                     int(row["id"])),
-                )
-                con.execute(
-                    "UPDATE tenants SET claimed_at = COALESCE(claimed_at, ?) WHERE slug = ?",
-                    (stamp, row["slug"]),
-                )
-                con.commit()
-                if cur.rowcount != 1:
-                    # A concurrent click won; its queue entry is this account's.
-                    return self._send(200, render_register(
-                        state="done", email=row["email"]))
+                return "repointed" if cur.rowcount == 1 else "lost"
+            tenant = con.execute(
+                "SELECT server_id, ipv4 FROM tenants WHERE slug = ?", (row["slug"],)
+            ).fetchone()
+            existing = tenant["server_id"] if tenant is not None else None
+            # ODL-947: a machine that already exists is not ready until its own
+            # report answers. The row stays `building`; the account queue's
+            # second phase writes `ready` and the one ready mail.
+            state = "building" if existing else "queued"
+            cur = con.execute(
+                "UPDATE accounts SET email_verified_at = ?, provision_state = ?,"
+                " provision_queued_at = ?, server_id = COALESCE(server_id, ?),"
+                " ipv4 = COALESCE(ipv4, ?) WHERE id = ? AND email_verified_at IS NULL",
+                (stamp, state, None if existing else stamp,
+                 tenant["server_id"] if tenant is not None else None,
+                 tenant["ipv4"] if tenant is not None else None,
+                 int(row["id"])),
+            )
+            con.execute(
+                "UPDATE tenants SET claimed_at = COALESCE(claimed_at, ?) WHERE slug = ?",
+                (stamp, row["slug"]),
+            )
+            con.commit()
+            return "spent" if cur.rowcount == 1 else "lost"
         finally:
             con.close()
-        if repointed:
-            # The address is confirmed; the person signs in with the account
-            # password. An emailed link confirms a name, it is not a session.
-            return self._send(303, "", location="/login")
+
+    def _confirm_landing(self, kind, token, head=False):
+        """Where a spent (or lost-race) confirmation lands.
+
+        `ready` is checked on the fresh row: a machine that has already
+        answered goes to its own `/login`, everything else to `/account`'s
+        building state. The account cookies ride only the `/account` branch.
+        """
+        if kind == "repointed":
+            fresh = self._account_for_token(token)
+            if fresh is not None and fresh["provision_state"] == "ready":
+                return self._send(303, "", location=self._machine_login(fresh),
+                                  head=head)
+            return self._send(303, "", location="/login", head=head)
         fresh = self._account_for_token(token)
+        if fresh is not None and fresh["provision_state"] == "ready":
+            return self._send(303, "", location=self._machine_login(fresh), head=head)
         headers = self._cookie_pair(fresh) if fresh is not None else {}
-        return self._send(303, "", location="/account", headers=headers)
+        return self._send(303, "", location="/account", headers=headers, head=head)
+
+    def _confirm_page(self, token, head):
+        """GET the mailed link: spend the token once, then land on the next state.
+
+        The Product Lead's 2026-12-04 call: the GET spends through the same
+        conditional UPDATE the POST uses, so exactly one provision is queued
+        and the token stays single-use for 24 hours. A second open answers
+        "already confirmed" as a success; an expired link is 410, an unknown
+        one 404, and a burst keeps the route's 429 (ODL-1001 §10).
+        """
+        if not allow(self._client_ip(), "confirm"):
+            return self._send(429, render_register(
+                state="confirm", error=CONFIRM_RATE, next_action="signin"),
+                headers={"Retry-After": str(RATE_WINDOW)}, head=head)
+        row = self._account_for_token(token)
+        if row is None:
+            return self._send(404, render_register(state="invalid"), head=head)
+        if row["email_verified_at"]:
+            return self._confirm_already(row, head=head)
+        if row["confirm_expires_at"] <= now_iso():
+            return self._send(410, render_register(state="expired"), head=head)
+        kind = self._spend_confirm(row)
+        if kind == "lost":
+            fresh = self._account_for_token(token)
+            if fresh is None:
+                return self._send(404, render_register(state="invalid"), head=head)
+            return self._confirm_already(fresh, head=head)
+        return self._confirm_landing(kind, token, head=head)
+
+    def _account_for_token(self, token):
+        if not re.fullmatch(r"[0-9a-f]{64}", token or ""):
+            return None
+        con = db()
+        try:
+            return con.execute("SELECT * FROM accounts WHERE confirm_token_hash = ?",
+                               (hash_token(token),)).fetchone()
+        finally:
+            con.close()
+
+    def _confirm(self, fields):
+        """The confirmation POST: a compatible path for mail already sent.
+
+        It spends the token exactly as the GET does — one conditional UPDATE,
+        one queued provision, the single-use 24-hour token — and lands the same
+        way. The newer confirmation mail links to the GET; this path stays so a
+        page or mail already in a reader's hands still completes.
+        """
+        token = (fields.get("token") or [""])[0].strip()
+        if not allow(self._client_ip(), "confirm"):
+            return self._send(429, render_register(
+                state="confirm", error=CONFIRM_RATE, next_action="signin"),
+                headers={"Retry-After": str(RATE_WINDOW)})
+        row = self._account_for_token(token)
+        if row is None:
+            return self._send(404, render_register(state="invalid"))
+        if row["email_verified_at"]:
+            # Harmless: the third and every later confirmation answers the same
+            # success page.
+            return self._confirm_already(row)
+        if row["confirm_expires_at"] <= now_iso():
+            return self._send(410, render_register(state="expired"))
+        kind = self._spend_confirm(row)
+        if kind == "lost":
+            fresh = self._account_for_token(token)
+            if fresh is None:
+                return self._send(404, render_register(state="invalid"))
+            return self._confirm_already(fresh)
+        return self._confirm_landing(kind, token)
 
     def _signin(self, fields):
         """Email and password in, one session cookie out (no user enumeration)."""

@@ -466,35 +466,53 @@ class FourStateTests(AccountBase):
         return email, row, self.sign_in(email)
 
     def test_each_of_the_four_states_renders_its_copy_and_the_two_lines(self):
+        """ODL-1001 §4-§7: the h1 is the state, and the trial is on the record.
+
+        confirm, building and ready carry the one `--card` record, so the
+        trial is the record's `Trial ends` row. failed has no machine record
+        and keeps the sentence in a note. `Your Odile password opens your
+        machine too.` is the ready state's line (the comp puts it there).
+        """
         for state in ("confirm", "building", "ready", "failed"):
             with self.subTest(state=state):
                 _email, row, cookie = self.state_account(state)
                 _headers, text = self.page(cookie)
                 self.assertIn("<h1>%s</h1>" % self.STATE_HEADINGS[state], text)
-                self.assertIn("Your trial ends on %s." % BRAND_TRIAL, text)
-                self.assertIn(D17, text)
+                if state == "failed":
+                    self.assertIn("Your trial ends on %s." % BRAND_TRIAL, text)
+                else:
+                    self.assertIn("<dt>Trial ends</dt><dd>%s</dd>" % BRAND_TRIAL,
+                                  text)
+                    self.assertIn('class="record"', text)
+                if state == "ready":
+                    self.assertIn(D17, text)
+                else:
+                    self.assertNotIn("Your Odile password opens your machine too.",
+                                     text)
                 self.assertNotIn("<script", text.lower())
                 self.assertIsNone(
                     re.search(r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', text),
                     "a third-party asset request")
                 self.assertEqual(text.count("<main"), 1)
                 self.assertIn("main{max-width:720px", text)
-                self.assertNotIn("grid-template-columns", text)
+                self.assertIn("main.account{max-width:760px}", text)
+                self.assertIn(
+                    "grid-template-columns:minmax(0,1fr) 260px", text)
                 self.assertNotIn("countdown", text.lower())
 
-    def test_the_building_state_carries_the_wait_copy_and_no_action(self):
+    def test_the_building_state_carries_the_wait_copy_and_one_secondary_action(self):
         _email, row, cookie = self.state_account("building")
         _headers, text = self.page(cookie)
-        self.assertIn("We have your address. The machine is being set up.", text)
-        # ODL-947: the wait is named once — the machine's own report answers.
-        self.assertIn("Its first boot prepares the encrypted disk, which is the "
-                      "slow part. We wait for the machine's own report to answer.",
-                      text)
+        self.assertIn("Your machine is being built. Its first boot prepares "
+                      "the encrypted disk, which is the slow part.", text)
         self.assertIn(WAIT, text)
-        self.assertIn("Your machine is <strong>%s.test.odile.fyi</strong>. "
-                      "It answers when it is ready." % row["slug"], text)
-        self.assertNotIn("appears when ready", text)
-        self.assertNotIn('action="/account/resend"', text)
+        # The record names the machine; there is no sentence beside it.
+        self.assertIn('<dd class="machine">%s.test.odile.fyi</dd>' % row["slug"],
+                      text)
+        self.assertNotIn("We have your address. The machine is being set up.", text)
+        self.assertEqual(text.count('action="/account/resend"'), 1)
+        self.assertIn('<button class="secondary" type="submit">Send the email '
+                      'again</button>', text)
         self.assertNotIn("Open your machine", text)
 
     def test_the_ready_state_carries_the_address_report_and_open_action(self):
@@ -504,14 +522,19 @@ class FourStateTests(AccountBase):
         self.assertIn(host, text)
         self.assertIn("https://%s/verify" % host, text)
         self.assertIn("https://%s/login" % host, text)
-        self.assertIn("Open your machine", text)
-        # The tenant row's IPv4 is the machine's address when the two disagree.
-        self.assertIn("203.0.113.42", text)
-        self.assertNotIn("203.0.113.41", text)
+        self.assertIn('<a class="button" href="https://%s/login">Open your '
+                      'machine</a>' % host, text)
+        self.assertIn("Check the report before you sign in; it says PASS or FAIL.",
+                      text)
+        # The record's report row is the only report link on the page.
+        self.assertIn("Check the report</a>", text)
         self.assertEqual(text.count('action="/account/resend"'), 1)
-        # One label line at 320/390/1440 (the sheet's button text row): the
-        # 22 November product re-cut of PR/FAQ §4 (t_188e2dd9) shortened this
-        # label, closing the 320 px Should the Designer recorded in round 3.
+        self.assertIn('<dt>Trial ends</dt><dd>%s</dd>' % BRAND_TRIAL, text)
+        self.assertIn("Your machine keeps running until you delete your account.",
+                      text)
+        # The comp's record names the machine, not its IPv4.
+        self.assertNotIn("203.0.113.42", text)
+        self.assertNotIn("203.0.113.41", text)
         self.assertIn("Send the email again", text)
         self.assertNotIn("Send the ready email again", text)
 
@@ -526,21 +549,18 @@ class FourStateTests(AccountBase):
         # Exactly one form reaches the endpoint, same-origin and fieldless.
         self.assertEqual(text.count('action="/account/retry"'), 1)
         self.assertIn('<form method="post" action="/account/retry">', text)
-        # ODL-978 round 2 (designer): the state's one action is the page's
-        # filled primary, as `ready`'s "Open your machine" and `missing`'s
-        # "Go to your account" are, not the quiet secondary of the account
-        # forms below it.
-        self.assertIn('<button class="primary" type="submit">Try again</button>',
-                      text)
-        self.assertNotIn('<button class="secondary" type="submit">Try again</button>',
-                         text)
+        # The state's one action is the screen's one filled control; the comp
+        # draws it as a plain form button (ODL-1001 §6).
+        self.assertIn('<button type="submit">Try again</button>', text)
+        self.assertNotIn('class="primary"', text)
+        self.assertNotIn('class="secondary" type="submit">Try again', text)
         self.assertIn("help@odile.fyi", text)
         self.assertNotIn("Your machine is", text)
         self.assertNotIn(row["slug"], text)
         self.assertNotIn(self.tenant(row["slug"])["server_id"], text)
         self.assertNotIn("203.0.113.", text)
-        self.assertNotIn("Open your machine", text)
-        self.assertNotIn("Send the ready email again", text)
+        self.assertNotIn('class="record"', text)
+        self.assertIn("Your trial ends on %s." % BRAND_TRIAL, text)
         self.assertNotIn("<script", text.lower())
         self.assertIsNone(
             re.search(r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', text),
@@ -550,12 +570,12 @@ class FourStateTests(AccountBase):
         _email, _row, cookie = self.state_account("confirm")
         _headers, text = self.page(cookie)
         self.assertIn('action="/account/resend"', text)
-        # One label line: the sheet's button text row says "one line", and the
-        # round-2 label needed 334 px in a 290-304 px control (ODL-583 round 3).
+        # One label line: the sheet's button text row says "one line".
         self.assertIn("Send the email again", text)
         self.assertNotIn("Send the confirmation email again", text)
         self.assertNotIn("Send the ready email again", text)
         self.assertNotIn("Open your machine", text)
+        self.assertIn("You can close this page.", text)
 
     def test_the_trial_line_matches_each_accounts_own_row(self):
         first = self.email()
@@ -563,10 +583,10 @@ class FourStateTests(AccountBase):
         self.seed_account(first, "building", trial_end="2026-12-04T09:00:00Z")
         self.seed_account(second, "building", trial_end="2026-12-19T09:00:00Z")
         _headers, text = self.page(self.sign_in(first))
-        self.assertIn("Your trial ends on 4 December 2026.", text)
+        self.assertIn("<dt>Trial ends</dt><dd>4 December 2026</dd>", text)
         self.assertNotIn("19 December 2026", text)
         _headers, text = self.page(self.sign_in(second))
-        self.assertIn("Your trial ends on 19 December 2026.", text)
+        self.assertIn("<dt>Trial ends</dt><dd>19 December 2026</dd>", text)
 
 
 class RetryTests(AccountBase):
@@ -888,20 +908,19 @@ class ResendTests(AccountBase):
         self.assertIsNone(fresh["email_verified_at"], "the press verified the address")
         self.assertEqual(fresh["confirm_token_hash"], app.hash_token(first))
         self.assertGreater(fresh["confirm_expires_at"], "2026-11-21T09:00:00Z")
-        # The mailed link is a live confirmation page, not a dead one.
-        status, _headers, body = request(self.port, "GET", "/confirm?t=" + first)
-        self.assertEqual(status, 200, body[:200])
-        self.assertIn('name="token"', body.decode("utf-8"))
-        # A second press mints a new token; the first link stops working.
+        # A second press mints a new token; the first link stops working. (The
+        # GET spends — ODL-1002 — so liveness is proved by the 303 below, not
+        # by a button page.)
         status, _headers, _body = self.resend(
             cookie, origin="http://127.0.0.1:%d" % self.port)
         self.assertEqual(status, 303)
         second = self.confirm_token(path.read_bytes())
         self.assertNotEqual(first, second)
         status, _headers, _body = request(self.port, "GET", "/confirm?t=" + first)
-        self.assertEqual(status, 404, "the spent confirmation link still works")
+        self.assertEqual(status, 404, "the replaced confirmation link still works")
         status, _headers, _body = request(self.port, "GET", "/confirm?t=" + second)
-        self.assertEqual(status, 200)
+        self.assertEqual(status, 303, "the fresh confirmation link did not confirm")
+        self.assertIsNotNone(self.account(row["id"])["email_verified_at"])
 
     def test_a_cross_site_resend_is_refused(self):
         email = self.email()
@@ -1107,15 +1126,15 @@ class BrandSheetTests(AccountBase):
                         text.index("::selection{background:#1c1813;color:#eadfc4}"))
         # The ink-filled primary needs the inverted pair: the page pair paints
         # nothing on it (the label's own background is --ink).
-        self.assertIn(".primary::selection{background:var(--paper);color:var(--ink)}",
-                      text)
-        self.assertIn(".primary:hover{background:var(--ink-hover);"
-                      "border-color:var(--ink-hover)}", text)
+        self.assertIn("button::selection,.button::selection{background:var(--paper);"
+                      "color:var(--ink)}", text)
+        self.assertIn("button:hover,.button:hover{background:var(--ink-hover);"
+                      "border-color:var(--ink-hover);color:var(--paper)}", text)
         self.assertIn("button.secondary:hover{background:rgba(28,24,19,.05);"
-                      "border-color:var(--ink)}", text)
-        # The trial line is its own aside, not bound to the password line, and
-        # it takes the sheet's 17 px line-height (1.6, not 1.5).
-        self.assertIn(".trial{margin:24px 0 16px;font-size:17px;line-height:1.6;",
+                      "border-color:var(--ink);color:var(--ink)}", text)
+        # The password note is the ready state's own line, at the sheet's
+        # 16 px note size (ODL-1001 §12).
+        self.assertIn(".trial{font-size:16px;line-height:1.6;color:var(--soft);",
                       text)
 
 
