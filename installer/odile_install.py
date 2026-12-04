@@ -4328,7 +4328,7 @@ printf 'members %s\n' "${members# }"
 # The first-visit service and its page are the reviewed files, byte for
 # byte, so the signed installer carries exactly the program and page it
 # writes to /usr/local/lib/odile/. --self-test fails on a one-byte edit.
-FIRST_VISIT_SHA256 = "102de510191766486471f916a39c328008dc459a5f468c45abed915c7ce6a102"
+FIRST_VISIT_SHA256 = "0685d673a2aac6b25b12c934a78c9a686b28a33e3b5ca6196af4fb2e455d53cf"
 FIRST_VISIT_SOURCE = r'''#!/usr/bin/python3
 """odile first-visit service — sign in to the guest and show the recovery code.
 
@@ -5646,12 +5646,24 @@ def render(template: str, keep: str, *, title: str, error: FieldError | None = N
             body = body.replace("<!--%s-error-->" % field, error_slot(error.message))
         else:
             body = body.replace("<!--%s-error-->" % field, "")
+    # The comp's wrong-password line is form-level, above the button, and the
+    # input points at it: one `#notice`, one `role=alert`, no field error.
+    signin_error = ""
+    if keep == "signin" and error is not None and error.field == "password":
+        signin_error = ('<p class="err form-err" id="notice" role="alert">%s</p>'
+                        % html.escape(error.message))
+    body = body.replace("<!--signin-error-->", signin_error)
     body = body.replace("<!--notice-->", notice_slot(notice))
     body = body.replace("{{CODE_ATTRS}}", field_attrs("code", error))
     body = body.replace("{{RECOVERY_ATTRS}}", field_attrs("recovery", error))
     body = body.replace("{{PASSWORD_ATTRS}}", field_attrs("password", error, "password-hint"))
-    # The sign-in block renders no hint, so its field points at the error only.
-    body = body.replace("{{SIGNIN_PASSWORD_ATTRS}}", field_attrs("password", error))
+    # The sign-in block renders no hint, so its field points at the error only;
+    # that error is the form-level #notice the comp puts above the button.
+    if keep == "signin" and error is not None and error.field == "password":
+        body = body.replace("{{SIGNIN_PASSWORD_ATTRS}}",
+                            ' aria-invalid="true" aria-describedby="notice"')
+    else:
+        body = body.replace("{{SIGNIN_PASSWORD_ATTRS}}", field_attrs("password", error))
     body = body.replace("{{PASSWORD2_ATTRS}}", field_attrs("password2", error))
     body = body.replace("{{ID}}", html.escape(snapshot_id))
     body = body.replace("{{TIME}}", html.escape(snapshot_time))
@@ -6922,7 +6934,7 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     sys.exit(main())
 '''
-FIRST_VISIT_PAGE_SHA256 = "6ec993c65a35561711c055b414365b759b22f70a61ea8ac9c7f1de1278542556"
+FIRST_VISIT_PAGE_SHA256 = "8e9a625001d6257a21742dd1633399e96e11be4ccc7a4586a5f21151e8bf1112"
 FIRST_VISIT_PAGE = r'''<!doctype html>
 <html lang="en">
 <head>
@@ -7214,8 +7226,8 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
       <label for="password">Password</label>
       <input type="password" id="password" name="password" autocomplete="current-password"
              required{{SIGNIN_PASSWORD_ATTRS}}>
-      <!--password-error-->
     </div>
+    <!--signin-error-->
     <!--notice-->
     <button class="primary" type="submit">Sign in</button>
   </form>

@@ -800,8 +800,12 @@ class SignInLoginTests(unittest.TestCase):
         status, _, page = self.harness.signin(PASSWORD + "x")
         self.assertEqual(status, 200)
         self.assertIn("That password does not match this machine&#x27;s sign-in.", page)
+        # The comp's line is form-level, above the button, with the input
+        # pointing at it (FIRST-HOUR-SPEC §15): one #notice, one role=alert.
+        self.assertIn('<p class="err form-err" id="notice" role="alert">', page)
         self.assertEqual(page.count('aria-invalid="true"'), 1)
-        self.assertEqual(page.count('id="error"'), 1)
+        self.assertEqual(page.count('id="notice"'), 1)
+        self.assertLess(page.index('id="notice"'), page.index('<button'))
         self.assertEqual(self.harness.env_text(), before)
         self.assertIsNone(self.harness.load_state()["first_login_at"])
         self.assertIsNone(self.harness.load_state()["recovery_hash"])
@@ -823,14 +827,14 @@ class SignInLoginTests(unittest.TestCase):
 
     def test_the_signin_field_points_at_no_missing_hint(self):
         # The sign-in block renders no #password-hint, so its one control must
-        # not name one; with an error it points at #error only (brand round).
+        # not name one; with an error it points at #notice only (brand round).
         status, _, page = self.harness.call("GET", "/first-visit")
         self.assertEqual(status, 200)
         self.assertNotIn("password-hint", page)
         self.assertNotIn("aria-describedby", page)
         status, _, page = self.harness.signin(PASSWORD + "x")
         self.assertEqual(status, 200)
-        self.assertIn('aria-invalid="true" aria-describedby="error"', page)
+        self.assertIn('aria-invalid="true" aria-describedby="notice"', page)
         self.assertNotIn("password-hint", page)
 
     def test_the_right_password_shows_the_code_and_writes_one_state(self):

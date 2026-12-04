@@ -1315,12 +1315,24 @@ def render(template: str, keep: str, *, title: str, error: FieldError | None = N
             body = body.replace("<!--%s-error-->" % field, error_slot(error.message))
         else:
             body = body.replace("<!--%s-error-->" % field, "")
+    # The comp's wrong-password line is form-level, above the button, and the
+    # input points at it: one `#notice`, one `role=alert`, no field error.
+    signin_error = ""
+    if keep == "signin" and error is not None and error.field == "password":
+        signin_error = ('<p class="err form-err" id="notice" role="alert">%s</p>'
+                        % html.escape(error.message))
+    body = body.replace("<!--signin-error-->", signin_error)
     body = body.replace("<!--notice-->", notice_slot(notice))
     body = body.replace("{{CODE_ATTRS}}", field_attrs("code", error))
     body = body.replace("{{RECOVERY_ATTRS}}", field_attrs("recovery", error))
     body = body.replace("{{PASSWORD_ATTRS}}", field_attrs("password", error, "password-hint"))
-    # The sign-in block renders no hint, so its field points at the error only.
-    body = body.replace("{{SIGNIN_PASSWORD_ATTRS}}", field_attrs("password", error))
+    # The sign-in block renders no hint, so its field points at the error only;
+    # that error is the form-level #notice the comp puts above the button.
+    if keep == "signin" and error is not None and error.field == "password":
+        body = body.replace("{{SIGNIN_PASSWORD_ATTRS}}",
+                            ' aria-invalid="true" aria-describedby="notice"')
+    else:
+        body = body.replace("{{SIGNIN_PASSWORD_ATTRS}}", field_attrs("password", error))
     body = body.replace("{{PASSWORD2_ATTRS}}", field_attrs("password2", error))
     body = body.replace("{{ID}}", html.escape(snapshot_id))
     body = body.replace("{{TIME}}", html.escape(snapshot_time))
