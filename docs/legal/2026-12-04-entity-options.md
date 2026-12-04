@@ -78,7 +78,7 @@ Every legal proposition below carries an instrument, an article or section, the 
 
 | # | Instrument | Article / section | Version in force | Checked | Link |
 |---|---|---|---|---|---|
-| S1 | Business Registration Ordinance (Cap. 310) | ss. 2 (definition of “business”), 5(1)–(2) (application within one month), 7 (renewal), Schedule 1 (fees) | Current version 26 April 2018 (e-Legislation) | 2026-12-04 | https://www.elegislation.gov.hk/hk/cap310 |
+| S1 | Business Registration Ordinance (Cap. 310) | ss. 2 (definition of “business”), 5(1)–(2) (application within one month), 7 (renewal), Schedule 1 (fees) | Current version, version date 23 May 2025 (e-Legislation) | 2026-12-04 | https://www.elegislation.gov.hk/hk/cap310 |
 | S2 | IRD, *“Business” Required to be Registered and Application for Business Registration* | “Within one month from its date of commencement”; non-resident proof; failure offence | Page current; IRD last review 7 September 2026 | 2026-12-04 | https://www.ird.gov.hk/eng/tax/bre_abr.htm |
 | S3 | IRD, *Business Registration Fee and Levy Table* | 1-year certificate: HK$2,200 fee + HK$150 levy = HK$2,350; 3-year: HK$6,170 (from 1 April 2026) | Rates for certificates commencing 1 April 2026–31 March 2027 | 2026-12-04 | https://www.ird.gov.hk/eng/pdf/brfee_table.pdf |
 | S4 | InvestHK, *Setting Up in Hong Kong* | Sole proprietorship “is not a separate legal entity”; limited company is a separate legal entity | Page current | 2026-12-04 | https://www.investhk.gov.hk/en/setting-up-in-hong-kong/ |
@@ -101,7 +101,7 @@ Every legal proposition below carries an instrument, an article or section, the 
 | S21 | Trade Descriptions Ordinance (Cap. 362) | s.13 (false trade description); Part V (consumer protection) | Current consolidation | 2026-12-04 | https://www.elegislation.gov.hk/hk/cap362 |
 | S22 | Personal Data (Privacy) Ordinance (Cap. 486) | s.2 (data user), DPP1(3) (purpose limitation), DPP5 (openness) | Current version 1 October 2022 | 2026-12-04 | https://www.elegislation.gov.hk/hk/cap486 |
 | S56 | Companies Registry, *FAQs on e-Services — Electronic Company Incorporation and Business Registration* | Certificate of Incorporation and Business Registration Certificate normally issued within 1 hour after submission at the e-Services Portal | Page current | 2026-12-04 | https://www.cr.gov.hk/en/electronic/e-servicesportal/faq/business-registration.htm |
-| S59 | Electronic Transactions Ordinance (Cap. 553) | ss. 5 (requirement for writing), 6 (electronic signatures, digital signatures) | Current version, version date 22 May 2025 (e-Legislation) | 2026-12-04 | https://www.elegislation.gov.hk/hk/cap553 |
+| S59 | Electronic Transactions Ordinance (Cap. 553) | ss. 5 (requirement for writing), 6 (electronic signatures, digital signatures) | Current version, version date 16 November 2026 (e-Legislation); s.5 as amended by 2 of 2024 | 2026-12-04 | https://www.elegislation.gov.hk/hk/cap553 |
 
 ### 4.2 Primary law — EU and UK
 
@@ -326,17 +326,17 @@ The exact sentence depends on the legal person, not on the brand. The table give
 
 | Route | Terms cl. 1.1 — contracting party | Privacy §1 — controller | Governing law / forum |
 |---|---|---|---|
-| **A — Hong Kong company** | “Odile is the trading name of [company name] Limited, a company incorporated in Hong Kong with its registered office at [registered address], Hong Kong (“Odile”, “we”, “us”, “our”). Odile operates the service at odile.fyi.” | “The controller is [company name] Limited, [registered address], Hong Kong.” | Hong Kong law and courts; consumer home-court carve-out |
+| **A — Hong Kong company** | “Odile is the trading name of [company name], a company incorporated in Hong Kong with its registered office at [registered address], Hong Kong (“Odile”, “we”, “us”, “our”). Odile operates the service at odile.fyi.” | “The controller is [company name], [registered address], Hong Kong.” | Hong Kong law and courts; consumer home-court carve-out |
 | **B — existing entity** | “Odile is the trading name of [existing entity’s legal name], a company incorporated in [jurisdiction] with its registered office at [registered address] (“Odile”, “we”, “us”, “our”). Odile operates the service at odile.fyi.” | “The controller is [existing entity’s legal name], [registered address], [jurisdiction].” | The entity’s law and courts; consumer home-court carve-out |
-| **C — defer; alpha free** | “Odile is the trading name of Savio [Savio’s full legal name], an individual of [Hong Kong business address], Hong Kong (“Odile”, “we”, “us”, “our”). Odile operates the service at odile.fyi.” | “The controller is Savio [Savio’s full legal name], of [Hong Kong business address], Hong Kong, trading as Odile.” | Hong Kong law and courts; consumer home-court carve-out |
-| **D — sole trader now** | “Odile is the trading name of Savio [Savio’s full legal name], an individual trading as Odile under Hong Kong Business Registration No. [business registration number], with a business address at [Hong Kong business address], Hong Kong (“Odile”, “we”, “us”, “our”). Odile operates the service at odile.fyi.” | “The controller is Savio [Savio’s full legal name], trading as Odile, Business Registration No. [business registration number], [Hong Kong business address], Hong Kong.” | Hong Kong law and courts; consumer home-court carve-out |
-| **C→Canada** | “Odile is the trading name of [company name] Inc., a company incorporated in [Ontario, Canada] with its registered office at [registered address] (“Odile”, “we”, “us”, “our”). Odile operates the service at odile.fyi.” | “The controller is [company name] Inc., [registered address], Canada.” | The law of the province of incorporation and its courts; consumer home-court carve-out |
+| **C — defer; alpha free** | “Odile is the trading name of [Savio’s full legal name], an individual of [Hong Kong business address], Hong Kong (“Odile”, “we”, “us”, “our”). Odile operates the service at odile.fyi.” | “The controller is [Savio’s full legal name], of [Hong Kong business address], Hong Kong, trading as Odile.” | Hong Kong law and courts; consumer home-court carve-out |
+| **D — sole trader now** | “Odile is the trading name of [Savio’s full legal name], an individual trading as Odile under Hong Kong Business Registration No. [business registration number], with a business address at [Hong Kong business address], Hong Kong (“Odile”, “we”, “us”, “our”). Odile operates the service at odile.fyi.” | “The controller is [Savio’s full legal name], trading as Odile, Business Registration No. [business registration number], [Hong Kong business address], Hong Kong.” | Hong Kong law and courts; consumer home-court carve-out |
+| **C→Canada** | “Odile is the trading name of [company name], a company incorporated in [Ontario, Canada] with its registered office at [registered address] (“Odile”, “we”, “us”, “our”). Odile operates the service at odile.fyi.” | “The controller is [company name], [registered address], Canada.” | The law of the province of incorporation and its courts; consumer home-court carve-out |
 
 **The fields, named.**
 
 | Field | Exactly what goes in it | Source |
 |---|---|---|
-| `[company name]` | The exact name on the certificate of incorporation, including “Limited” | Certificate of Incorporation |
+| `[company name]` | The exact name on the certificate of incorporation, **including its legal ending** (“Limited” or “Ltd.” in Hong Kong; “Inc.” or “Corp.” in Canada); never add a suffix after the bracket | Certificate of Incorporation |
 | `[registered address]` | The registered office address shown on the certificate / NAR1 | Certificate of Incorporation; Companies Registry |
 | `[existing entity’s legal name]` | The exact name on the entity’s certificate of incorporation / status | Certificate of incorporation / good-standing certificate |
 | `[Savio’s full legal name]` | The name on Savio’s passport or Hong Kong identity card; not a nickname or a handle | Passport / HKID |
@@ -424,8 +424,8 @@ The dates below use **assumed anchor dates** so the card can carry a calendar. I
 | **2027-08-03** | Sole proprietor BIR60 filing deadline (3 months from issue), if the return is issued in May 2027. | C / D | IRD [S14][S15]. |
 | **2027-09-03** | Extended deadline if the BIR60 is filed electronically (+1 month). | C / D | IRD [S14]. |
 | **2027-10-01** | Canadian entity incorporation target (if C). | C | Assumed anchor; not a statutory date. |
-| **2027-12-10** | Renew the one-year business registration certificate before it expires on 2028-01-10. | D / A | Certificate from 2027-01-11; IRD renewal [S3][S53]. |
-| **2027-12-22** | Renew the one-year business registration certificate filed on the conservative reading (2026-12-23) by its 2027-12-22 expiry. | C / D | Certificate from 2026-12-23; IRD renewal [S3][S53]. |
+| **2027-12-22** | Renew the one-year business registration certificate filed on the conservative reading (2026-12-23) **by its expiry date**; diary the reminder for 2027-11-22 (30 days before). | C / D | Certificate from 2026-12-23; IRD renewal [S3][S53]. |
+| **2028-01-10** | Renew the one-year business registration certificate issued from 2027-01-11 **by its expiry date**; diary the reminder for 2027-12-11 (30 days before). | D / A | Certificate from 2027-01-11; IRD renewal [S3][S53]. |
 | **2028-01-11** | First anniversary of D/A; no annual return for a sole proprietorship. | D | — |
 | **2028-02-22** | First annual return (NAR1) due for a Hong Kong company incorporated on 2027-01-11 (42 days after the first anniversary); HK$105. | A | Cap. 622 s.662; CR [S6][S7][S9]. |
 | **2028-06-30** | T2 corporate return due for a Canadian company with a 31 December 2027 year-end (6 months). | C→Canada | CRA [S32]. |
@@ -499,9 +499,9 @@ The drivers, in order:
 
 **If the passport name or service address is different**, use the bracketed form:
 
-> “Odile is the trading name of Savio [Savio’s full legal name], an individual of [Hong Kong business address], Hong Kong (“Odile”, “we”, “us”, “our”). Odile operates the service at odile.fyi.”
+> “Odile is the trading name of [Savio’s full legal name], an individual of [Hong Kong business address], Hong Kong (“Odile”, “we”, “us”, “our”). Odile operates the service at odile.fyi.”
 
-> “The controller is Savio [Savio’s full legal name], of [Hong Kong business address], Hong Kong, trading as Odile.”
+> “The controller is [Savio’s full legal name], of [Hong Kong business address], Hong Kong, trading as Odile.”
 
 **If the controller sentence is repeated in Privacy §8**, use the same sentence, not a paraphrase.
 
@@ -525,9 +525,9 @@ The drivers, in order:
 
 **If the certificate number or business address is to be stated**, use the bracketed form:
 
-> “Odile is the trading name of Savio [Savio’s full legal name], an individual trading as Odile under Hong Kong Business Registration No. [business registration number], with a business address at [Hong Kong business address], Hong Kong (“Odile”, “we”, “us”, “our”). Odile operates the service at odile.fyi.”
+> “Odile is the trading name of [Savio’s full legal name], an individual trading as Odile under Hong Kong Business Registration No. [business registration number], with a business address at [Hong Kong business address], Hong Kong (“Odile”, “we”, “us”, “our”). Odile operates the service at odile.fyi.”
 
-> “The controller is Savio [Savio’s full legal name], trading as Odile, Business Registration No. [business registration number], [Hong Kong business address], Hong Kong.”
+> “The controller is [Savio’s full legal name], trading as Odile, Business Registration No. [business registration number], [Hong Kong business address], Hong Kong.”
 
 **Fields.** The no-bracket form is publishable if “Savio” is the name he uses and Hong Kong is the service address. If the certificate number or business address is to be stated, use the bracketed form: `[business registration number]` is the number on the Business Registration Certificate; the other fields are as in §7.2.
 
