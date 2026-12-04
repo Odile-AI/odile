@@ -53,6 +53,7 @@ GEOMETRY = """() => {
               box:box('h1')} : null,
     lede: lede ? {size:cs(lede).fontSize, lh:cs(lede).lineHeight, box:box('.lede')} : null,
     record: box('.record'), reportCard: box('.report-card'), code: box('.code'),
+    grid: box('.grid'), settings: box('.settings'),
     buttons, filledCount: filled.length, controls,
     small: controls.filter(c=>c.h<43.5||c.w<43.5),
     fields,
@@ -72,7 +73,7 @@ GEOMETRY = """() => {
 
 CONTRAST_ROLES = [
     ("h1", "h1"), (".lede", "lede"), (".note", "note"), (".trial", "trial"),
-    (".err", "err"), (".status-line", "status-line"), (".record dt", "record-label"),
+    (".err", "err"), (".record dt", "record-label"),
     (".record dd", "record-value"), (".record .machine", "machine"),
     (".report-state", "report-state"), (".caption", "caption"),
     (".mail-body", "mail-body"), (".mail-meta", "mail-meta"),
@@ -255,19 +256,22 @@ async def main() -> None:
                 g["overflow"] = g["scrollW"] - g["viewport"][0]
                 out["states"][name][str(width)] = g
                 if width == 390:
+                    ring = """() => {const e=document.activeElement;
+                       const c=getComputedStyle(e);
+                       const host=(parseFloat(c.opacity)===0 && e.closest('.check'))
+                         ? getComputedStyle(e.closest('.check')) : c;
+                       return [e.tagName,(e.innerText||e.name||'').trim().slice(0,24),
+                               host.outlineWidth,host.outlineStyle];}"""
                     await page.keyboard.press("Tab")
                     await page.wait_for_timeout(40)
-                    first = await page.evaluate(
-                        """() => {const e=document.activeElement;const c=getComputedStyle(e);
-                           return [e.tagName,(e.innerText||e.name||'').trim().slice(0,24),
-                                   c.outlineWidth,c.outlineStyle];}""")
-                    stops = [first]
-                    for _ in range(8):
+                    stops = [await page.evaluate(ring)]
+                    for _ in range(12):
                         await page.keyboard.press("Tab")
-                        stops.append(await page.evaluate(
-                            """() => {const e=document.activeElement;
-                               return [e.tagName,(e.innerText||e.name||'').trim().slice(0,24),
-                                       getComputedStyle(e).outlineWidth];}"""))
+                        await page.wait_for_timeout(20)
+                        stop = await page.evaluate(ring)
+                        if stop[0] == "BODY" or stop == stops[0]:
+                            break
+                        stops.append(stop)
                     out["checks"].setdefault("tab_order", {})[name] = stops
                 await page.close()
 

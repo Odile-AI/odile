@@ -44,15 +44,20 @@ sizes, fields visible, what artifact is on the first screen, how proof is
 carried), then a second pass typed `not-an-email`, left the field, and read
 whether anything was painted before submit. No account was created and no form
 was submitted; "named" means the page's own copy or button names the next step.
+Two artefacts sit behind the columns: `references.json` records the screen as it
+loads, and `flow.json` records the form the flow reaches (Basecamp's chooser
+loads with 0 fields and reveals 7 after the first step; PostHog loads with 1
+field — the region is a button — and shows 2). **Fields** counts the form the
+flow reaches; **H1**, **Body** and **Validation** are read from both passes.
 
-| Product | H1 (1440 / 390) | Body / label | Fields, first screen | Validation appears | Steps to value (observed / named) | Confirm behaviour | Artifact on the first screen | Proof carried by |
+| Product | H1 (1440 / 390) | Body / label | Fields, form reached | Validation appears | Steps to value (observed / named) | Confirm behaviour | Artifact on the first screen | Proof carried by |
 |---|---|---|---|---|---|---|---|---|
 | **Linear** `/signup` | 18 / 18 px | 16 px body; 13 px legal | 0 → 1 email after *Continue with email* | **Live**: the Continue button is disabled until the address parses; no text | 2 / 3 | Emailed code or link (not exercised) | None; a centred card | Google + SAML SSO buttons |
 | **Vercel** `/signup` | 32 / 24 px | 13 px label; 14 px strip | 0 → 1 email after *Continue with Email* | **On submit**: invalid value, blur, no message, no `aria-invalid`, border unchanged | 2 / 3 | Emailed code (named by the next screen, not exercised) | None | A measured strip: “80% faster from design to live”; a customer line |
 | **Fastmail** `/signup` | 35.9 / 28.4 px | 19.9 px lede; 14 px labels | 4 (name, address, domain, password) | **On submit**; 14 px hints under each field | 1 / 1 (paid plan) | None: account + plan, no email confirm | None | “30 days free, no credit card” |
-| **Basecamp** `/signup` | 49.8 / 27.5 px | 13.4 px labels | **7** (5 plan radios + name, email, password) | **On submit** | 1 / 2 | None observed (password account) | None | Live “people are working in Basecamp right now” count + customer logos |
+| **Basecamp** `/signup` | 49.8 / 27.5 px | 13.4 px labels | **7** (5 plan radios, name, email) | **On submit** | 1 / 2 | None observed (password account) | None | Live “people are working in Basecamp right now” count + customer logos |
 | **Resend** `/signup` | 28 / 28 px | 14 px labels; 16 px inputs | 3 (email, password, checkbox) | **As typed** for the password checklist (“At least 12 characters — not satisfied”); email on submit | 1 / 2 | Emailed link (not exercised) | A full-bleed background image | No proof; the terms line only |
-| **PostHog** `/signup` | 20 / 20 px | 14 px | 2 (email + data region) | **On submit** | 1 / 3 | Emailed link (not exercised) | None | A data-region choice before any value |
+| **PostHog** `/signup` | 20 / 20 px | 14 px | 2 (email, plus one text field) | **On submit** | 1 / 3 | Emailed link (not exercised) | None | A data-region choice before any value |
 
 Measured frames and the raw readings: `docs/brand/shots/first-hour/references/`
 (HQ-only), `references.json` and `flow.json` beside them.
@@ -110,10 +115,10 @@ geometry; the filled control is the only ink-filled object on the screen.
 | Register, rate-limited | `register-refused-rate` | Register an account | Create account | 696 / 853 | 687 / 860 |
 | Check your email | `register-done` | Check your email. | sign in here (quiet) | — / 475 | — / 467 |
 | Confirm, first open lands | `confirm-landing` | Building. | Send the email again (secondary) | 363 / 712 | 397 / 570 |
-| Confirm, already confirmed | `confirm-used` | Confirm your address. | Sign in to your account (quiet) | — / 381 | — / 431 |
-| Confirm, already confirmed, ready | `confirm-used-ready` | Confirm your address. | Open your machine (quiet) | — / 381 | — / 431 |
-| Confirm, expired (410) | `confirm-expired` | Confirm your address. | Register again (quiet) | — / 381 | — / 431 |
-| Confirm, invalid (404) | `confirm-invalid` | Confirm your address. | Register again (quiet) | — / 381 | — / 431 |
+| Confirm, already confirmed | `confirm-used` | This address is already confirmed. | Sign in to your account (quiet) | — / 383 | — / 460 |
+| Confirm, already confirmed, ready | `confirm-used-ready` | This address is already confirmed. | Open your machine (quiet) | — / 383 | — / 460 |
+| Confirm, expired (410) | `confirm-expired` | That confirmation link has expired. | Register again (quiet) | — / 383 | — / 460 |
+| Confirm, invalid (404) | `confirm-invalid` | That confirmation link is not valid. | Register again (quiet) | — / 383 | — / 460 |
 | Account, confirm | `account-confirm` | Check your email. | Send the email again (secondary) | 375 / 724 | 447 / 620 |
 | Account, building | `account-building` | Building. | Send the email again (secondary) | 363 / 712 | 397 / 570 |
 | Account, failed | `account-failed` | The machine could not be built. | Try again (filled) | 390 / 573 | 492 / 706 |
@@ -153,10 +158,13 @@ paints more than one ink-filled control (`filled_control_over_one: []`).
   the account and `/verify` 760 px; inset 24 px above 560 and 18 px at ≤560.
   No new container and no sixth breakpoint; the account grid switches at 980,
   the sheet's two-column product breakpoint.
-- **Footer:** four links (`odile.fyi`, Questions, Privacy, Terms), 16 px soft,
-  each a 44 px target, separated from the page by 48 px and a 1 px `--line`.
-  The register page keeps it; Savio's "one thing" refers to the form, and the
-  footer is below the action.
+- **Footer:** the register form carries four links (`odile.fyi`, Questions,
+  Privacy, Terms); the other document states carry three (`odile.fyi`,
+  Questions, Privacy); the forgot form's fourth is the quiet `Sign in`; the
+  report shell (`/verify`, both first-visit pages) and the three emails carry
+  none. 16 px soft, each a 44 px target, separated from the page by 48 px and a
+  1 px `--line`. The register page keeps it; Savio's "one thing" refers to the
+  form, and the footer is below the action.
 
 ## 6. The state block
 
@@ -189,15 +197,19 @@ paints more than one ink-filled control (`filled_control_over_one: []`).
   value. No status colour, no pill, no icon.
 - **Placement:** at ≥980 the record is the right 260 px of a 760 px
   `1fr 48px 260px` grid, top-aligned with the h1; at <980 it follows the
-  action with 32 px above. On confirm/building the record is present (the
-  address exists from registration); on failed and the signed-in 404 it is
-  absent and the trial date is a 16 px note.
+  action with 32 px above.
+- **Presence:** the record appears only where the page holds a machine state —
+  `account-confirm`, `account-building`, `account-ready` and `confirm-landing`
+  (the building state again). It is absent from `account-failed` (the trial
+  date is a 16 px note there), the signed-in 404 and all four confirm answers
+  (`confirm-used`, `confirm-used-ready`, `confirm-expired`, `confirm-invalid`):
+  a dead link has no machine to name.
 - **What it never carries:** the password, the measurement, a fabricated UI, a
   second action. The report is a link, not a copy of `/verify`.
 
 ## 8. Register — one thing, one action
 
-- **H1** `Register an account` (sentence case, `BRAND.md:1264`). No lede, no
+- **H1** `Register an account` (sentence case, `BRAND.md:1266`). No lede, no
   pre-submit promise, no money notice; Savio's 03:52 walk cut all three. The
   confirmation promise lives on the next screen.
 - **Fields:** invitation code, email, password, repeat, consent, plus the
@@ -259,14 +271,16 @@ accepted.
 |---|---|---|---|
 | First open, machine not ready | 303 → `/account` | the account's **building** state (`confirm-landing`, identical to `account-building`) | Send the email again |
 | First open, machine already ready | 303 → the machine's `/login` | the machine's sign-in (`first-visit-signin`) | Sign in |
-| Second open, confirmed | 200 | “This address is already confirmed.” (`confirm-used`) | Sign in to your account |
-| Second open, confirmed and ready | 200 | the same line (`confirm-used-ready`) | Open your machine |
-| Expired | 410 | “That confirmation link has expired.” (`confirm-expired`) | Register again |
-| Invalid / unknown token | 404 | “That confirmation link is not valid.” (`confirm-invalid`) | Register again |
+| Second open, confirmed | 200 | `This address is already confirmed.` (`confirm-used`) | Sign in to your account |
+| Second open, confirmed and ready | 200 | the same h1 (`confirm-used-ready`) | Open your machine |
+| Expired | 410 | `That confirmation link has expired.` (`confirm-expired`) | Register again |
+| Invalid / unknown token | 404 | `That confirmation link is not valid.` (`confirm-invalid`) | Register again |
 
-The dead links keep one quiet action; no filled control, no form. The h1 stays
-`Confirm your address.`; the answer is a `.status-line` in `--error`
-(7.82:1) above the way back.
+Every answer is the h1 (`BRAND.md` §Account and machine pages, “the h1 is the
+state”), so there is no second line to colour: the old `.status-line` put an
+instruction over a finished page and painted “already confirmed” in `--error`.
+One quiet action on each answer, no filled control, no form; the dead links
+keep the same shape.
 
 ## 11. Building — the post-confirm destination
 
@@ -296,11 +310,12 @@ It must be worth landing on:
   forgot link), **Change your email** (two fields), **Delete your account**
   (D-16's lost-code block and the two-field confirm). Each button is a
   secondary; each form is 560 px wide; the sections begin 64 px below the
-  grid and are separated by 48 px and a hairline.
+  grid at 1440 (grid bottom 462 → `.settings` 526) and 48 px at 390
+  (667 → 715), and are separated by 48 px and a hairline.
 - At 1440 the state and record are one screen (record [816, 93, 260, 272]);
   the first settings control is at 887 px, below the fold by design. At 390
-  the state, the action (223–267), the D-17 line, the record (402–658) and
-  then the sections (1117+).
+  the state, the action (223–267), the D-17 line, the record (410–666), the
+  settings block at 715 and the first settings control at 1125.
 
 ## 13. Sign in and forgot
 
@@ -309,7 +324,7 @@ It must be worth landing on:
   form-level line — “That email and password do not match.” — 16 px under the
   password field and above the button, `role=alert`, `id=notice`, one alert;
   the email keeps its value; the button does not move more than its line
-  (29 px at 390: 419 → 458 px).
+  (39 px at 390: 375 → 414 px).
 - Forgot: the D-13 lede, four fields, one filled **Set the password**, then
   the code note and D-16's notice. Done: h1 “Your account password is
   changed.”, the D-13 tail, one quiet link to the machine reset and one to the
@@ -380,7 +395,8 @@ It must be worth landing on:
 
 ## 17. Forms, focus and states
 
-- **Rhythm:** label 18/600 with 8 px to its field; fields 44 px high, 16.8 px
+- **Rhythm:** label 18/600 with 8 px to its field; fields 44 px of content
+  plus the 1 px underline (45 px measured), 16.8 px
   text, bottom border 1 px `--edge`, padding 9 px 2 px 11 px; 16 px between
   fields; 24 px from the last field to the button; the error 8 px under its
   field (16 px gap − 8). The persistent hint sits 8 px under its label, 16 px
@@ -388,8 +404,11 @@ It must be worth landing on:
 - **Focus:** 2 px solid ink at 3 px offset on every control; inputs also show
   it on `:focus` and take an ink bottom border. `:focus-visible` only for
   links and buttons, so a pointer click does not paint a ring. Measured tab
-  order at 390: skip link → wordmark → code → email → password → repeat →
-  checkbox → terms → privacy → button; every stop paints a 2 px ring.
+  order at 390 (`register-empty`, 13 stops): skip link → wordmark → code →
+  email → password → repeat → consent → terms → privacy → Create account →
+  the three footer links; every stop paints the 2 px ink ring, the consent
+  row's on its label because the native box is the visually hidden input
+  (`probe.json` `checks.tab_order`, `checks.user_invalid.consent_ring`).
 - **Hover/active:** primary fill `--ink-hover` `#2A241C`, no transform, no
   shadow; secondary `rgba(28,24,19,.05)` fill and ink border; quiet underline
   goes to ink at 1 px.
@@ -429,7 +448,7 @@ spinner, no progress rule on the account page: the state is the feedback.
 | record value, machine value | ink | card | 14.61 |
 | PASS state line | ink | panel `#DDD0AE` | 11.52 |
 | FAIL state line | error `#6E2A2A` | panel | 6.76 |
-| error line, status line | error | paper | 7.82 |
+| error line (field or form) | error | paper | 7.82 |
 | recovery code | ink | panel | 11.52 |
 
 `probe.json` `summary.contrast_below_4_5: []` — every role on every state is
@@ -470,7 +489,8 @@ words).
 ```
 
 - `probe.json` — geometry, contrast, tab order, reduced motion, copy census.
-- `vision/raw.json` — the Qwen pass on eight frames.
+- `vision/raw.json` — the Qwen pass on ten frames (eight at the first cut; the
+  two confirm answers were added after review round 1).
 - `docs/brand/shots/first-hour/states/` — 66 viewport frames plus full-page
   frames at 1440 and 390 (HQ-only; PNGs are not committed because the leak
   scanner reads binary as text).

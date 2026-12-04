@@ -33,6 +33,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "GO TO YOUR ACCOUNT",
@@ -109,6 +111,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "GO TO YOUR ACCOUNT",
@@ -185,6 +189,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "GO TO YOUR ACCOUNT",
@@ -268,6 +274,13 @@
     ],
     "reportCard": null,
     "code": null,
+    "grid": [
+     364,
+     93,
+     712,
+     304
+    ],
+    "settings": null,
     "buttons": [
      {
       "name": "SEND THE EMAIL AGAIN",
@@ -349,6 +362,13 @@
     ],
     "reportCard": null,
     "code": null,
+    "grid": [
+     18,
+     85,
+     354,
+     470
+    ],
+    "settings": null,
     "buttons": [
      {
       "name": "SEND THE EMAIL AGAIN",
@@ -430,6 +450,13 @@
     ],
     "reportCard": null,
     "code": null,
+    "grid": [
+     18,
+     85,
+     284,
+     499
+    ],
+    "settings": null,
     "buttons": [
      {
       "name": "SEND THE EMAIL AGAIN",
@@ -513,6 +540,13 @@
     ],
     "reportCard": null,
     "code": null,
+    "grid": [
+     364,
+     93,
+     712,
+     355
+    ],
+    "settings": null,
     "buttons": [
      {
       "name": "SEND THE EMAIL AGAIN",
@@ -594,6 +628,13 @@
     ],
     "reportCard": null,
     "code": null,
+    "grid": [
+     18,
+     85,
+     354,
+     482
+    ],
+    "settings": null,
     "buttons": [
      {
       "name": "SEND THE EMAIL AGAIN",
@@ -675,6 +716,13 @@
     ],
     "reportCard": null,
     "code": null,
+    "grid": [
+     18,
+     85,
+     284,
+     507
+    ],
+    "settings": null,
     "buttons": [
      {
       "name": "SEND THE EMAIL AGAIN",
@@ -753,6 +801,13 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": [
+     364,
+     93,
+     712,
+     441
+    ],
+    "settings": null,
     "buttons": [
      {
       "name": "TRY AGAIN",
@@ -834,6 +889,13 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": [
+     18,
+     85,
+     354,
+     331
+    ],
+    "settings": null,
     "buttons": [
      {
       "name": "TRY AGAIN",
@@ -915,6 +977,13 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": [
+     18,
+     85,
+     284,
+     357
+    ],
+    "settings": null,
     "buttons": [
      {
       "name": "TRY AGAIN",
@@ -1003,6 +1072,18 @@
     ],
     "reportCard": null,
     "code": null,
+    "grid": [
+     364,
+     93,
+     712,
+     369
+    ],
+    "settings": [
+     364,
+     526,
+     712,
+     1258
+    ],
     "buttons": [
      {
       "name": "OPEN YOUR MACHINE",
@@ -1192,6 +1273,18 @@
     ],
     "reportCard": null,
     "code": null,
+    "grid": [
+     18,
+     85,
+     354,
+     582
+    ],
+    "settings": [
+     18,
+     715,
+     354,
+     1384
+    ],
     "buttons": [
      {
       "name": "OPEN YOUR MACHINE",
@@ -1381,6 +1474,18 @@
     ],
     "reportCard": null,
     "code": null,
+    "grid": [
+     18,
+     85,
+     284,
+     623
+    ],
+    "settings": [
+     18,
+     756,
+     284,
+     1468
+    ],
     "buttons": [
      {
       "name": "OPEN YOUR MACHINE",
@@ -1541,9 +1646,9 @@
      900
     ],
     "scrollW": 1440,
-    "scrollH": 431,
+    "scrollH": 460,
     "h1": {
-     "text": "Confirm your address.",
+     "text": "That confirmation link has expired.",
      "size": "65.6px",
      "lh": "66.912px",
      "family": "\"Cormorant Garamond\"",
@@ -1551,13 +1656,15 @@
       384,
       93,
       560,
-      67
+      134
      ]
     },
     "lede": null,
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -1591,7 +1698,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 268,
+    "textWidth": 118,
     "overflow": 0
    },
    "390": {
@@ -1600,9 +1707,9 @@
      844
     ],
     "scrollW": 390,
-    "scrollH": 381,
+    "scrollH": 383,
     "h1": {
-     "text": "Confirm your address.",
+     "text": "That confirmation link has expired.",
      "size": "40px",
      "lh": "40.8px",
      "family": "\"Cormorant Garamond\"",
@@ -1610,13 +1717,15 @@
       18,
       85,
       343,
-      41
+      82
      ]
     },
     "lede": null,
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -1650,7 +1759,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 268,
+    "textWidth": 118,
     "overflow": 0
    },
    "320": {
@@ -1659,9 +1768,9 @@
      640
     ],
     "scrollW": 320,
-    "scrollH": 422,
+    "scrollH": 383,
     "h1": {
-     "text": "Confirm your address.",
+     "text": "That confirmation link has expired.",
      "size": "40px",
      "lh": "40.8px",
      "family": "\"Cormorant Garamond\"",
@@ -1676,6 +1785,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -1709,7 +1820,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 268,
+    "textWidth": 118,
     "overflow": 0
    }
   },
@@ -1720,9 +1831,9 @@
      900
     ],
     "scrollW": 1440,
-    "scrollH": 431,
+    "scrollH": 460,
     "h1": {
-     "text": "Confirm your address.",
+     "text": "That confirmation link is not valid.",
      "size": "65.6px",
      "lh": "66.912px",
      "family": "\"Cormorant Garamond\"",
@@ -1730,13 +1841,15 @@
       384,
       93,
       560,
-      67
+      134
      ]
     },
     "lede": null,
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -1770,7 +1883,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 263,
+    "textWidth": 118,
     "overflow": 0
    },
    "390": {
@@ -1779,9 +1892,9 @@
      844
     ],
     "scrollW": 390,
-    "scrollH": 381,
+    "scrollH": 383,
     "h1": {
-     "text": "Confirm your address.",
+     "text": "That confirmation link is not valid.",
      "size": "40px",
      "lh": "40.8px",
      "family": "\"Cormorant Garamond\"",
@@ -1789,13 +1902,15 @@
       18,
       85,
       343,
-      41
+      82
      ]
     },
     "lede": null,
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -1829,7 +1944,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 263,
+    "textWidth": 118,
     "overflow": 0
    },
    "320": {
@@ -1838,9 +1953,9 @@
      640
     ],
     "scrollW": 320,
-    "scrollH": 422,
+    "scrollH": 383,
     "h1": {
-     "text": "Confirm your address.",
+     "text": "That confirmation link is not valid.",
      "size": "40px",
      "lh": "40.8px",
      "family": "\"Cormorant Garamond\"",
@@ -1855,6 +1970,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -1888,7 +2005,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 263,
+    "textWidth": 118,
     "overflow": 0
    }
   },
@@ -1930,6 +2047,13 @@
     ],
     "reportCard": null,
     "code": null,
+    "grid": [
+     364,
+     93,
+     712,
+     304
+    ],
+    "settings": null,
     "buttons": [
      {
       "name": "SEND THE EMAIL AGAIN",
@@ -2011,6 +2135,13 @@
     ],
     "reportCard": null,
     "code": null,
+    "grid": [
+     18,
+     85,
+     354,
+     470
+    ],
+    "settings": null,
     "buttons": [
      {
       "name": "SEND THE EMAIL AGAIN",
@@ -2092,6 +2223,13 @@
     ],
     "reportCard": null,
     "code": null,
+    "grid": [
+     18,
+     85,
+     284,
+     499
+    ],
+    "settings": null,
     "buttons": [
      {
       "name": "SEND THE EMAIL AGAIN",
@@ -2144,9 +2282,9 @@
      900
     ],
     "scrollW": 1440,
-    "scrollH": 431,
+    "scrollH": 460,
     "h1": {
-     "text": "Confirm your address.",
+     "text": "This address is already confirmed.",
      "size": "65.6px",
      "lh": "66.912px",
      "family": "\"Cormorant Garamond\"",
@@ -2154,13 +2292,15 @@
       384,
       93,
       560,
-      67
+      134
      ]
     },
     "lede": null,
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -2194,7 +2334,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 262,
+    "textWidth": 189,
     "overflow": 0
    },
    "390": {
@@ -2203,9 +2343,9 @@
      844
     ],
     "scrollW": 390,
-    "scrollH": 381,
+    "scrollH": 383,
     "h1": {
-     "text": "Confirm your address.",
+     "text": "This address is already confirmed.",
      "size": "40px",
      "lh": "40.8px",
      "family": "\"Cormorant Garamond\"",
@@ -2213,13 +2353,15 @@
       18,
       85,
       343,
-      41
+      82
      ]
     },
     "lede": null,
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -2253,7 +2395,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 262,
+    "textWidth": 189,
     "overflow": 0
    },
    "320": {
@@ -2262,9 +2404,9 @@
      640
     ],
     "scrollW": 320,
-    "scrollH": 422,
+    "scrollH": 383,
     "h1": {
-     "text": "Confirm your address.",
+     "text": "This address is already confirmed.",
      "size": "40px",
      "lh": "40.8px",
      "family": "\"Cormorant Garamond\"",
@@ -2279,6 +2421,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -2312,7 +2456,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 262,
+    "textWidth": 189,
     "overflow": 0
    }
   },
@@ -2323,9 +2467,9 @@
      900
     ],
     "scrollW": 1440,
-    "scrollH": 431,
+    "scrollH": 460,
     "h1": {
-     "text": "Confirm your address.",
+     "text": "This address is already confirmed.",
      "size": "65.6px",
      "lh": "66.912px",
      "family": "\"Cormorant Garamond\"",
@@ -2333,13 +2477,15 @@
       384,
       93,
       560,
-      67
+      134
      ]
     },
     "lede": null,
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -2373,7 +2519,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 262,
+    "textWidth": 159,
     "overflow": 0
    },
    "390": {
@@ -2382,9 +2528,9 @@
      844
     ],
     "scrollW": 390,
-    "scrollH": 381,
+    "scrollH": 383,
     "h1": {
-     "text": "Confirm your address.",
+     "text": "This address is already confirmed.",
      "size": "40px",
      "lh": "40.8px",
      "family": "\"Cormorant Garamond\"",
@@ -2392,13 +2538,15 @@
       18,
       85,
       343,
-      41
+      82
      ]
     },
     "lede": null,
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -2432,7 +2580,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 262,
+    "textWidth": 159,
     "overflow": 0
    },
    "320": {
@@ -2441,9 +2589,9 @@
      640
     ],
     "scrollW": 320,
-    "scrollH": 422,
+    "scrollH": 383,
     "h1": {
-     "text": "Confirm your address.",
+     "text": "This address is already confirmed.",
      "size": "40px",
      "lh": "40.8px",
      "family": "\"Cormorant Garamond\"",
@@ -2458,6 +2606,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -2491,7 +2641,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 262,
+    "textWidth": 159,
     "overflow": 0
    }
   },
@@ -2519,6 +2669,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [],
@@ -2557,6 +2709,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [],
@@ -2595,6 +2749,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [],
@@ -2635,6 +2791,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [],
@@ -2673,6 +2831,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [],
@@ -2711,6 +2871,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [],
@@ -2751,6 +2913,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [],
@@ -2789,6 +2953,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [],
@@ -2827,6 +2993,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [],
@@ -2881,6 +3049,8 @@
      560,
      66
     ],
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "DOWNLOAD YOUR RECOVERY FILE",
@@ -2960,6 +3130,8 @@
      354,
      59
     ],
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "DOWNLOAD YOUR RECOVERY FILE",
@@ -3039,6 +3211,8 @@
      284,
      59
     ],
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "DOWNLOAD YOUR RECOVERY FILE",
@@ -3115,6 +3289,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "SIGN IN",
@@ -3184,6 +3360,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "SIGN IN",
@@ -3253,6 +3431,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "SIGN IN",
@@ -3324,6 +3504,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "SIGN IN",
@@ -3393,6 +3575,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "SIGN IN",
@@ -3462,6 +3646,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "SIGN IN",
@@ -3533,6 +3719,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -3606,6 +3794,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -3679,6 +3869,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -3754,6 +3946,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "SET THE PASSWORD",
@@ -3864,6 +4058,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "SET THE PASSWORD",
@@ -3974,6 +4170,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "SET THE PASSWORD",
@@ -4086,6 +4284,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -4149,6 +4349,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -4212,6 +4414,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -4268,6 +4472,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -4376,6 +4582,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -4484,6 +4692,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -4594,6 +4804,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -4702,6 +4914,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -4810,6 +5024,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -4920,6 +5136,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -5028,6 +5246,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -5136,6 +5356,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -5246,6 +5468,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -5354,6 +5578,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -5462,6 +5688,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -5572,6 +5800,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -5680,6 +5910,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -5788,6 +6020,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -5898,6 +6132,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -6006,6 +6242,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -6114,6 +6352,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -6224,6 +6464,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -6332,6 +6574,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -6440,6 +6684,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -6550,6 +6796,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -6658,6 +6906,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -6766,6 +7016,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -6876,6 +7128,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -6984,6 +7238,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -7092,6 +7348,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -7202,6 +7460,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -7310,6 +7570,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -7418,6 +7680,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -7537,6 +7801,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "SIGN IN",
@@ -7638,6 +7904,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "SIGN IN",
@@ -7739,6 +8007,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "SIGN IN",
@@ -7842,6 +8112,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "SIGN IN",
@@ -7943,6 +8215,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "SIGN IN",
@@ -8044,6 +8318,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "SIGN IN",
@@ -8152,6 +8428,8 @@
      372
     ],
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -8210,6 +8488,8 @@
      466
     ],
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -8268,6 +8548,8 @@
      534
     ],
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -8328,6 +8610,8 @@
      401
     ],
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -8386,6 +8670,8 @@
      495
     ],
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -8444,6 +8730,8 @@
      563
     ],
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [],
     "filledCount": 0,
     "controls": [
@@ -8501,6 +8789,13 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": [
+     364,
+     468,
+     560,
+     406
+    ],
     "buttons": [
      {
       "name": "OPEN YOUR MACHINE",
@@ -8628,6 +8923,13 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": [
+     18,
+     455,
+     354,
+     455
+    ],
     "buttons": [
      {
       "name": "OPEN YOUR MACHINE",
@@ -8748,6 +9050,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -8856,6 +9160,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -8980,6 +9286,18 @@
     ],
     "reportCard": null,
     "code": null,
+    "grid": [
+     364,
+     93,
+     712,
+     369
+    ],
+    "settings": [
+     364,
+     526,
+     712,
+     1258
+    ],
     "buttons": [
      {
       "name": "OPEN YOUR MACHINE",
@@ -9169,6 +9487,18 @@
     ],
     "reportCard": null,
     "code": null,
+    "grid": [
+     18,
+     85,
+     354,
+     582
+    ],
+    "settings": [
+     18,
+     715,
+     354,
+     1384
+    ],
     "buttons": [
      {
       "name": "OPEN YOUR MACHINE",
@@ -9346,6 +9676,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -9454,6 +9786,8 @@
     "record": null,
     "reportCard": null,
     "code": null,
+    "grid": null,
+    "settings": null,
     "buttons": [
      {
       "name": "CREATE ACCOUNT",
@@ -9743,11 +10077,6 @@
     "bg": "#EADFC4",
     "ratio": 7.55
    },
-   "status-line": {
-    "fg": "rgb(110, 42, 42)",
-    "bg": "#EADFC4",
-    "ratio": 7.82
-   },
    "foot-link": {
     "fg": "rgb(74, 65, 54)",
     "bg": "#EADFC4",
@@ -9764,11 +10093,6 @@
     "fg": "rgb(74, 65, 54)",
     "bg": "#EADFC4",
     "ratio": 7.55
-   },
-   "status-line": {
-    "fg": "rgb(110, 42, 42)",
-    "bg": "#EADFC4",
-    "ratio": 7.82
    },
    "foot-link": {
     "fg": "rgb(74, 65, 54)",
@@ -9829,11 +10153,6 @@
     "bg": "#EADFC4",
     "ratio": 7.55
    },
-   "status-line": {
-    "fg": "rgb(110, 42, 42)",
-    "bg": "#EADFC4",
-    "ratio": 7.82
-   },
    "foot-link": {
     "fg": "rgb(74, 65, 54)",
     "bg": "#EADFC4",
@@ -9850,11 +10169,6 @@
     "fg": "rgb(74, 65, 54)",
     "bg": "#EADFC4",
     "ratio": 7.55
-   },
-   "status-line": {
-    "fg": "rgb(110, 42, 42)",
-    "bg": "#EADFC4",
-    "ratio": 7.82
    },
    "foot-link": {
     "fg": "rgb(74, 65, 54)",
@@ -10511,42 +10825,32 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "GO TO YOUR ACCOUNT",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "odile.fyi",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Questions",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Privacy",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nTh",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
+     "2px",
+     "solid"
     ]
    ],
    "account-building": [
@@ -10559,42 +10863,32 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "BUTTON",
      "SEND THE EMAIL AGAIN",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "odile.fyi",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Questions",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Privacy",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nBu",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
+     "2px",
+     "solid"
     ]
    ],
    "account-confirm": [
@@ -10607,42 +10901,32 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "BUTTON",
      "SEND THE EMAIL AGAIN",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "odile.fyi",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Questions",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Privacy",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nCh",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
+     "2px",
+     "solid"
     ]
    ],
    "account-failed": [
@@ -10655,42 +10939,38 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "help@odile.fyi",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "BUTTON",
      "TRY AGAIN",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "odile.fyi",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Questions",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Privacy",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nTh",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
+     "2px",
+     "solid"
     ]
    ],
    "account-ready": [
@@ -10703,42 +10983,74 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "OPEN YOUR MACHINE",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "BUTTON",
      "SEND THE EMAIL AGAIN",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "CHECK THE REPORT",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "current",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password2",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "BUTTON",
      "CHANGE THE PASSWORD",
-     "2px"
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Forgot it? Reset it with",
+     "2px",
+     "solid"
+    ],
+    [
+     "INPUT",
+     "new_email",
+     "2px",
+     "solid"
+    ],
+    [
+     "INPUT",
+     "current_password",
+     "2px",
+     "solid"
+    ],
+    [
+     "BUTTON",
+     "CHANGE THE EMAIL",
+     "2px",
+     "solid"
     ]
    ],
    "confirm-expired": [
@@ -10751,42 +11063,32 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Register again",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "odile.fyi",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Questions",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Privacy",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nCo",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
+     "2px",
+     "solid"
     ]
    ],
    "confirm-invalid": [
@@ -10799,42 +11101,32 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Register again",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "odile.fyi",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Questions",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Privacy",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nCo",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
+     "2px",
+     "solid"
     ]
    ],
    "confirm-landing": [
@@ -10847,42 +11139,32 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "BUTTON",
      "SEND THE EMAIL AGAIN",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "odile.fyi",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Questions",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Privacy",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nBu",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
+     "2px",
+     "solid"
     ]
    ],
    "confirm-used": [
@@ -10895,42 +11177,32 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Sign in to your account",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "odile.fyi",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Questions",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Privacy",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nCo",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
+     "2px",
+     "solid"
     ]
    ],
    "confirm-used-ready": [
@@ -10943,42 +11215,32 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Open your machine",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "odile.fyi",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Questions",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Privacy",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nCo",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
+     "2px",
+     "solid"
     ]
    ],
    "email-confirm": [
@@ -10991,42 +11253,8 @@
     [
      "A",
      "Odile",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nFr",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nFr",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nFr",
-     "0px"
+     "2px",
+     "solid"
     ]
    ],
    "email-invite": [
@@ -11039,42 +11267,8 @@
     [
      "A",
      "Odile",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nFr",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nFr",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nFr",
-     "0px"
+     "2px",
+     "solid"
     ]
    ],
    "email-ready": [
@@ -11087,42 +11281,8 @@
     [
      "A",
      "Odile",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nFr",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nFr",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nFr",
-     "0px"
+     "2px",
+     "solid"
     ]
    ],
    "first-visit-recovery": [
@@ -11135,42 +11295,26 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "DOWNLOAD YOUR RECOVERY F",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "",
-     "1px"
+     "1px",
+     "auto"
     ],
     [
      "A",
      "OPEN YOUR WORKSPACE",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nYo",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
-    ],
-    [
-     "A",
-     "DOWNLOAD YOUR RECOVERY F",
-     "2px"
+     "2px",
+     "solid"
     ]
    ],
    "first-visit-signin": [
@@ -11183,42 +11327,20 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "BUTTON",
      "SIGN IN",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nSi",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
-    ],
-    [
-     "INPUT",
-     "password",
-     "2px"
-    ],
-    [
-     "BUTTON",
-     "SIGN IN",
-     "2px"
+     "2px",
+     "solid"
     ]
    ],
    "first-visit-wrong": [
@@ -11231,42 +11353,20 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "BUTTON",
      "SIGN IN",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nSi",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
-    ],
-    [
-     "INPUT",
-     "password",
-     "2px"
-    ],
-    [
-     "BUTTON",
-     "SIGN IN",
-     "2px"
+     "2px",
+     "solid"
     ]
    ],
    "forgot-done": [
@@ -11279,42 +11379,38 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Reset the sign-in on you",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Go to your account",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "odile.fyi",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Questions",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Privacy",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nYo",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
+     "2px",
+     "solid"
     ]
    ],
    "forgot-form": [
@@ -11327,42 +11423,62 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "email",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "code",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password2",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "BUTTON",
      "SET THE PASSWORD",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "odile.fyi",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Questions",
-     "2px"
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Privacy",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Sign in",
+     "2px",
+     "solid"
     ]
    ],
    "register-done": [
@@ -11375,42 +11491,32 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "sign in here",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "odile.fyi",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Questions",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Privacy",
-     "2px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nCh",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
+     "2px",
+     "solid"
     ]
    ],
    "register-empty": [
@@ -11423,42 +11529,74 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "code",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "email",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password2",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "consent",
-     "1px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "terms",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "privacy policy",
-     "2px"
+     "2px",
+     "solid"
+    ],
+    [
+     "BUTTON",
+     "CREATE ACCOUNT",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "odile.fyi",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Questions",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Privacy",
+     "2px",
+     "solid"
     ]
    ],
    "register-error-code": [
@@ -11471,42 +11609,74 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "code",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "email",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password2",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "consent",
-     "1px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "terms",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "privacy policy",
-     "2px"
+     "2px",
+     "solid"
+    ],
+    [
+     "BUTTON",
+     "CREATE ACCOUNT",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "odile.fyi",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Questions",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Privacy",
+     "2px",
+     "solid"
     ]
    ],
    "register-error-consent": [
@@ -11519,42 +11689,74 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "code",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "email",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password2",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "consent",
-     "1px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "terms",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "privacy policy",
-     "2px"
+     "2px",
+     "solid"
+    ],
+    [
+     "BUTTON",
+     "CREATE ACCOUNT",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "odile.fyi",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Questions",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Privacy",
+     "2px",
+     "solid"
     ]
    ],
    "register-error-email": [
@@ -11567,42 +11769,74 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "code",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "email",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password2",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "consent",
-     "1px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "terms",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "privacy policy",
-     "2px"
+     "2px",
+     "solid"
+    ],
+    [
+     "BUTTON",
+     "CREATE ACCOUNT",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "odile.fyi",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Questions",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Privacy",
+     "2px",
+     "solid"
     ]
    ],
    "register-error-password": [
@@ -11615,42 +11849,74 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "code",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "email",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password2",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "consent",
-     "1px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "terms",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "privacy policy",
-     "2px"
+     "2px",
+     "solid"
+    ],
+    [
+     "BUTTON",
+     "CREATE ACCOUNT",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "odile.fyi",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Questions",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Privacy",
+     "2px",
+     "solid"
     ]
    ],
    "register-error-password2": [
@@ -11663,42 +11929,74 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "code",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "email",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password2",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "consent",
-     "1px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "terms",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "privacy policy",
-     "2px"
+     "2px",
+     "solid"
+    ],
+    [
+     "BUTTON",
+     "CREATE ACCOUNT",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "odile.fyi",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Questions",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Privacy",
+     "2px",
+     "solid"
     ]
    ],
    "register-focus": [
@@ -11711,42 +12009,56 @@
     [
      "INPUT",
      "password2",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "consent",
-     "1px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "terms",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "privacy policy",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "BUTTON",
      "CREATE ACCOUNT",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "odile.fyi",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Questions",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Privacy",
-     "2px"
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Terms",
+     "2px",
+     "solid"
     ]
    ],
    "register-invalid": [
@@ -11759,42 +12071,74 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "code",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "email",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password2",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "consent",
-     "1px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "terms",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "privacy policy",
-     "2px"
+     "2px",
+     "solid"
+    ],
+    [
+     "BUTTON",
+     "CREATE ACCOUNT",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "odile.fyi",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Questions",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Privacy",
+     "2px",
+     "solid"
     ]
    ],
    "register-refused-rate": [
@@ -11807,42 +12151,74 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "code",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "email",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password2",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "consent",
-     "1px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "terms",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "privacy policy",
-     "2px"
+     "2px",
+     "solid"
+    ],
+    [
+     "BUTTON",
+     "CREATE ACCOUNT",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "odile.fyi",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Questions",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Privacy",
+     "2px",
+     "solid"
     ]
    ],
    "register-valid": [
@@ -11855,42 +12231,74 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "code",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "email",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password2",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "consent",
-     "1px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "terms",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "privacy policy",
-     "2px"
+     "2px",
+     "solid"
+    ],
+    [
+     "BUTTON",
+     "CREATE ACCOUNT",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "odile.fyi",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Questions",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Privacy",
+     "2px",
+     "solid"
     ]
    ],
    "signin-empty": [
@@ -11903,42 +12311,56 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "email",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "BUTTON",
      "SIGN IN",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Forgot your password?",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Register",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "odile.fyi",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Questions",
-     "2px"
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Privacy",
+     "2px",
+     "solid"
     ]
    ],
    "signin-wrong": [
@@ -11951,42 +12373,56 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "email",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "INPUT",
      "password",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "BUTTON",
      "SIGN IN",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Forgot your password?",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Register",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "odile.fyi",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "Questions",
-     "2px"
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Privacy",
+     "2px",
+     "solid"
     ]
    ],
    "verify-fail": [
@@ -11999,42 +12435,26 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "/attestation",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "WRITE TO HELP@ODILE.FYI",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "PRE",
      "verify_and_unlock \u2014 acce",
-     "1px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nVe",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
-    ],
-    [
-     "A",
-     "/attestation",
-     "2px"
+     "1px",
+     "auto"
     ]
    ],
    "verify-pass": [
@@ -12047,42 +12467,26 @@
     [
      "A",
      "Odile",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "/attestation",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "A",
      "OPEN THE FIRST-VISIT PAG",
-     "2px"
+     "2px",
+     "solid"
     ],
     [
      "PRE",
      "verify_and_unlock \u2014 acce",
-     "1px"
-    ],
-    [
-     "BODY",
-     "Skip to content\nOdile\nVe",
-     "0px"
-    ],
-    [
-     "A",
-     "SKIP TO CONTENT",
-     "2px"
-    ],
-    [
-     "A",
-     "Odile",
-     "2px"
-    ],
-    [
-     "A",
-     "/attestation",
-     "2px"
+     "1px",
+     "auto"
     ]
    ]
   },

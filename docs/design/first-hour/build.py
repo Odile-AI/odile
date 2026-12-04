@@ -147,8 +147,6 @@ input[data-demo=valid]{border-bottom-color:var(--ink)}
 .settings form{margin:16px 0 0}
 .settings .note{margin-bottom:8px}
 .settings .next a{display:inline-flex;align-items:center;min-height:44px}
-.status-line{margin:0 0 16px;font:italic 400 .94rem/1.5 var(--text);color:var(--error)}
-.status-ok{color:var(--soft);font-style:normal;font-size:18px;max-width:60ch}
 
 /* the report card: /verify and the recovery code */
 .report-card{background:var(--panel);padding:24px;margin:24px 0 0;min-width:0}
@@ -381,24 +379,27 @@ def confirm(state: str) -> str:
         # The GET spends the token; the first open lands on the account's
         # building state (or the machine's /login when it is already ready).
         return account("building")
+    # The h1 is the answer (BRAND.md §Account and machine pages, “the h1 is
+    # the state”): a second line would repeat it, and --error is for error
+    # text, not for “already confirmed”. The dead links answer in words.
     if state == "used":
-        inner = """<p class="status-line">This address is already confirmed.</p>
-<p class="note next"><a href="/signin">Sign in to your account</a></p>"""
+        h1 = "This address is already confirmed."
+        inner = """<p class="note next"><a href="/signin">Sign in to your account</a></p>"""
     elif state == "used-ready":
-        inner = """<p class="status-line">This address is already confirmed.</p>
-<p class="note next"><a href="/machine">Open your machine</a></p>"""
+        h1 = "This address is already confirmed."
+        inner = """<p class="note next"><a href="/machine">Open your machine</a></p>"""
     elif state == "expired":
-        inner = """<p class="status-line">That confirmation link has expired.</p>
-<p class="note next"><a href="/register">Register again</a></p>"""
+        h1 = "That confirmation link has expired."
+        inner = """<p class="note next"><a href="/register">Register again</a></p>"""
     else:  # invalid, 404
-        inner = """<p class="status-line">That confirmation link is not valid.</p>
-<p class="note next"><a href="/register">Register again</a></p>"""
+        h1 = "That confirmation link is not valid."
+        inner = """<p class="note next"><a href="/register">Register again</a></p>"""
     body = f"""<div class="stack">
-<h1>Confirm your address.</h1>
+<h1>{h1}</h1>
 {inner}
 </div>
 {foot(("/", "odile.fyi"), ("/faq", "Questions"), ("/privacy", "Privacy"))}"""
-    return shell("Confirm your address — Odile", body)
+    return shell(f"{h1.rstrip('.')} — Odile", body)
 
 
 def account(state: str) -> str:

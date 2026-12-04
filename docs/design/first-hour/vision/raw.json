@@ -134,5 +134,39 @@
     }
    }
   }
+ },
+ {
+  "model": "Qwen/Qwen3-VL-30B-A3B-Instruct",
+  "image": "confirm-used-390.png",
+  "text": "1) The one filled (dark) control is the \"Sign in to your account\" link; there is only one.  \n2) The hierarchy is clear: first, the main message \"This address is already confirmed.\"; second, the \"Sign in to your account\" link; third, the footer links (odile.fyi, Questions, Privacy).  \n3) Defects:  \n- Misalignment: The \"Sign in to your account\" link is left-aligned with the main message, but the footer links are horizontally aligned and not vertically aligned with the top section, creating visual disjunction.  \n- Cramped spacing: The space between the main message and the link is tight, and the space between the link and the divider line is minimal.  \n- Unclear label: \"odile.fyi\" is a URL but appears as a primary link; its purpose is ambiguous without context.  \n- Control that looks disabled: The \"Sign in to your account\" link appears active, but its styling (underline, no hover state) makes it blend with the body text, reducing its perceived interactivity.  \n- Text too small: The footer links are small and may be hard to read on smaller screens.  \n- Noise: The divider line is faint and may be overlooked, creating a visual gap that doesn\u2019t serve a clear function.  \n4) No meaning is carried by colour alone; all text is black on a light background with no colour-coded states or indicators.  \n5) The screen confirms that an email address has been verified and prompts the user to sign in.",
+  "usage": {
+   "prompt_tokens": 450,
+   "total_tokens": 771,
+   "completion_tokens": 321,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "created_cache_tokens": 448,
+    "multimodal_tokens": {
+     "image": 312
+    }
+   }
+  }
+ },
+ {
+  "model": "Qwen/Qwen3-VL-30B-A3B-Instruct",
+  "image": "confirm-expired-1440.png",
+  "text": "1) The one filled (dark) control is the \"Register again\" link; there is only one such control.  \n2) The hierarchy is clear: the eye reads first the main heading (\"That confirmation link has expired.\"), second the \"Register again\" link, and third the footer links (\"odile.fyi\", \"Questions\", \"Privacy\").  \n3) Defects:  \n- The \"Register again\" link is underlined, which is inconsistent with the other links in the footer that are not underlined, creating visual noise and inconsistency.  \n- The \"Register again\" link is not aligned with the footer links below, creating a misalignment.  \n- The \"Register again\" link is visually prominent due to its underlining and placement, but it is not a primary action in the footer hierarchy, creating a visual hierarchy conflict.  \n- The text \"odile.fyi\" is not clearly a hyperlink (no underline), making its function ambiguous.  \n- The spacing between the main content and the footer is excessive, creating a large, empty visual gap.  \n- The \"odile.fyi\" label is not clearly a link; it lacks visual cues (like underlining) to indicate interactivity.  \n- The \"Questions\" and \"Privacy\" links are not underlined, creating inconsistent visual treatment with the \"Register again\" link.  \n4) Yes, colour is used to carry meaning: the dark text (black) on a light background creates a high contrast, indicating active, readable content, while the lack of colour differentiation among links (all black) means no meaning is carried by colour alone.  \n5) This screen informs the user that a registration confirmation link has expired and provides a link to register again, along with navigation to help, privacy, and the main site.",
+  "usage": {
+   "prompt_tokens": 1398,
+   "total_tokens": 1764,
+   "completion_tokens": 366,
+   "prompt_tokens_details": {
+    "cached_tokens": 128,
+    "created_cache_tokens": 1264,
+    "multimodal_tokens": {
+     "image": 1260
+    }
+   }
+  }
  }
 ]
