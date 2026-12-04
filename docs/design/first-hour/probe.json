@@ -12086,6 +12086,21 @@
     ]
    ]
   },
+  "user_invalid": {
+   "invalid": {
+    "user_invalid": true,
+    "border": "rgb(110, 42, 42)"
+   },
+   "valid": {
+    "user_valid": true,
+    "border": "rgb(28, 24, 19)"
+   },
+   "consent_ring": [
+    "2px",
+    "solid",
+    "rgb(28, 24, 19)"
+   ]
+  },
   "reduced_transition": "0s",
   "reduced_scroll": "auto"
  },

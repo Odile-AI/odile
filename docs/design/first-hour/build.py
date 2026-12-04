@@ -292,7 +292,7 @@ def register(state: str = "empty") -> str:
     code_err = email_err = pw_err = pw2_err = consent_err = ""
     code_attr = email_attr = pw_attr = pw2_attr = consent_attr = ""
     hint = '<p class="hint" id="password-hint">At least 16 characters.</p>'
-    code_val = "A7KA-3M9Q-XR2V" if state not in ("empty", "focus", "invalid", "valid") else ""
+    code_val = "ABCD-EF" if state not in ("empty", "focus", "invalid", "valid") else ""
     email_val = EMAIL if state not in ("empty", "focus") else ""
     if state == "invalid":
         email_val = "not-an-email"

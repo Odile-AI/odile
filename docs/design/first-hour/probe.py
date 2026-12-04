@@ -314,6 +314,32 @@ async def main() -> None:
                 await page.close()
 
         page = await browser.new_page(viewport={"width": 390, "height": 844},
+                                      device_scale_factor=1)
+        await page.goto((HERE / "states" / "register-empty.html").as_uri())
+        await page.wait_for_timeout(120)
+        await page.fill("#email", "not-an-email")
+        await page.keyboard.press("Tab")
+        await page.wait_for_timeout(80)
+        invalid = await page.evaluate(
+            """() => {const e=document.querySelector('#email');
+               return {user_invalid:e.matches(':user-invalid'),
+                       border:getComputedStyle(e).borderBottomColor};}""")
+        await page.fill("#email", "you@example.com")
+        await page.keyboard.press("Tab")
+        await page.wait_for_timeout(80)
+        valid = await page.evaluate(
+            """() => {const e=document.querySelector('#email');
+               return {user_valid:e.matches(':user-valid'),
+                       border:getComputedStyle(e).borderBottomColor};}""")
+        await page.focus("#consent")
+        ring = await page.evaluate(
+            """() => {const l=document.querySelector('.check');
+               return [getComputedStyle(l).outlineWidth, getComputedStyle(l).outlineStyle,
+                       getComputedStyle(l).outlineColor];}""")
+        out["checks"]["user_invalid"] = {"invalid": invalid, "valid": valid, "consent_ring": ring}
+        await page.close()
+
+        page = await browser.new_page(viewport={"width": 390, "height": 844},
                                       device_scale_factor=1, reduced_motion="reduce")
         await page.goto((HERE / "states" / "account-ready.html").as_uri())
         await page.wait_for_timeout(120)

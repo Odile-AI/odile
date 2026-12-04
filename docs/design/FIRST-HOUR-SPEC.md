@@ -12,8 +12,8 @@ in `probe.json`; the two are the contract.
 
 This wave answers Savio's 03:52 walk of the live registration flow on
 `test.odile.fyi` (11 findings, relayed by the chief-of-staff), and the Product
-Lead's three mechanism calls recorded on `t_95d40a00`: a twelve-character
-invitation code, a confirm GET that spends the token, and a landing that is the
+Lead's three mechanism calls recorded on `t_95d40a00`/`t_20f63b09`: a
+six-character invitation code, a confirm GET that spends the token, and a landing that is the
 machine when it is ready and the account's building state otherwise.
 
 ## 1. What was measured, and how
@@ -206,7 +206,12 @@ paints more than one ink-filled control (`filled_control_over_one: []`).
   live checklist), tied by `aria-describedby`; the invitation-code hint stays.
 - **Fields paint as typed, without a POST.** `:user-invalid` paints the
   `--error` underline and `:user-valid` the ink underline; the form keeps
-  `novalidate` so the browser never blocks submit with a native bubble. No
+  `novalidate` so the browser never blocks submit with a native bubble.
+  Measured in Chromium on the comp: after an invalid value and a blur
+  `matches(':user-invalid')` is true and the border computes `rgb(110, 42, 42)`
+  (`#6E2A2A`); after a valid value it computes `rgb(28, 24, 19)`; the consent
+  label's ring computes 2 px solid ink at 3 px when its input has focus
+  (`probe.json` `checks.user_invalid`). No
   JavaScript: the sheet's CSP is `default-src 'none'` and no public page
   carries a script. A live checklist is a separate call, not this comp's.
 - **Server answers keep their shape:** 422 with the field's `.err` 8 px under
@@ -217,9 +222,16 @@ paints more than one ink-filled control (`filled_control_over_one: []`).
   consent, rate limit.
 - **The button** is 340 px at ≥561 and full width at ≤560; at 390 it ends at
   635 px, above the 844 px fold, with the five fields above it.
-- **The invitation code is twelve characters in three groups of four**
-  (Product Lead, `t_95d40a00`): `A7KA-3M9Q-XR2V` in the comp. The eight-
-  character prefix index, single use and the 14-day expiry are unchanged.
+- **The invitation code is six characters, shown four and two** (`ABCD-EF` in
+  the comp; Product Lead, 2026-12-04T05:05Z, `t_20f63b09` comment 5852). The
+  call measured 4 characters at 20 bits (68.4 % at 100 rotating IPs inside 14
+  days, ~100 % at 1,000), 6 at 30 bits (0.11 % at 100, 1.1 % at 1,000) and 8 at
+  40 bits (≈0.01 % at 1,000 with ten codes). The console's stored prefix must
+  shrink with the code: at 6 characters `INVITATION_PREFIX` is **2** (four
+  characters, 20 bits, stay hidden); at 8 it is 4. The 1,024-value prefix
+  ceiling is the named alpha.1 trigger. Single use, the 14-day expiry and the
+  `/register` rate limit are unchanged. If the Product Lead's re-record lands
+  at 8 instead, the comp shows `ABCD-EFGH` and the rest of this bullet stands.
 - **What the page loses:** D-15's two-sentence lede, the machine-ordering note,
   the “works once, for 24 hours” line, and the “Nothing to pay” notice. The
   trust moment moves to the first visit and `/verify`; the register page is a
@@ -423,8 +435,11 @@ spinner, no progress rule on the account page: the state is the feedback.
 `probe.json` `summary.contrast_below_4_5: []` — every role on every state is
 at or above 4.5:1, measured off the composited pixel, not the token.
 `targets_under_44: []`; one h1 per state; every form field has a label; every
-state is keyboard reachable; the skip link is first; no meaning is carried by
-colour alone (PASS/FAIL, error words, “Building.” are all words).
+state is keyboard reachable; the skip link is first; the CSS states are
+measured (`checks.user_invalid`: `:user-invalid` true with an `#6E2A2A`
+underline, `:user-valid` true with ink, the consent label's 2 px ink ring); no
+meaning is carried by colour alone (PASS/FAIL, error words, “Building.” are all
+words).
 
 ## 21. What the builder must not do
 
@@ -471,9 +486,10 @@ colour alone (PASS/FAIL, error words, “Building.” are all words).
 - **Two new labels:** “Open the first-visit page” and “Write to help@odile.fyi”
   on `/verify`; both are labels, not claims. The `confirm-used-ready` action
   “Open your machine” reuses the shipped account label.
-- **The invitation code** in the comp is illustrative (`A7KA-3M9Q-XR2V`); the
-  mechanism call is 12 characters in three groups and belongs to ODL-1002's
-  code path.
+- **The invitation code** in the comp is illustrative (`ABCD-EF`); the
+  mechanism call is six characters shown four and two and belongs to ODL-1002's
+  code path. Its `code_prefix` must be 2 characters, or the console stores the
+  whole code in plaintext.
 - **The confirm GET spends the token**; a mail scanner's prefetch confirms the
   address. Named and accepted by the Product Lead; the spec does not hide it.
 - **The scanner sentence in `BRAND.md` §Confirmation** is inverted by this
