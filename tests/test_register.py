@@ -626,6 +626,34 @@ class InvitationGateTests(FlowBase):
         self.assertEqual(end - start, timedelta(days=14))
         self.assertIn(email, code["detail"])
 
+    def test_a_code_minted_before_the_six_character_change_still_redeems(self):
+        """ODL-1002 keeps the eight-character prefix of a pre-change row.
+
+        The lookup is the SHA-256 of the normalised code, so a 20-character
+        code minted before `INVITATION_LENGTH` became six still redeems; its
+        prefix is not rewritten and no migration runs.
+        """
+        plain = "ABCD-EFGH-JKLM-NPQR-STUV"
+        normalised = app.normalise_invitation_code(plain)
+        now = datetime.now(timezone.utc)
+        connection = self.connect()
+        try:
+            connection.execute(
+                "INSERT INTO invitation_codes (code_hash, code_prefix, generated_at,"
+                " expires_at, days, created_by) VALUES (?, ?, ?, ?, ?, ?)",
+                (app.hash_invitation_code(plain), normalised[:8],
+                 app.iso_stamp(now), app.iso_stamp(now + timedelta(days=14)),
+                 14, "pre-odl-1002@example.com"))
+            connection.commit()
+        finally:
+            connection.close()
+        email = self.email()
+        status, _headers, body = self.register(email, code=plain)
+        self.assertEqual(status, 200, body[:400])
+        row = self.code_row(plain)
+        self.assertEqual(row["code_prefix"], "ABCDEFGH")
+        self.assertEqual(row["redeemed_by_account_id"], self.account(email)["id"])
+
     def test_the_events_row_for_the_invite_names_the_code_prefix(self):
         plain = self.mint()
         email = self.email()
