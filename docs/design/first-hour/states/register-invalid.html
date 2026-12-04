@@ -133,6 +133,10 @@ input[data-demo=valid]{border-bottom-color:var(--ink)}
 .report-state{margin:0 0 8px;font:400 clamp(2rem,4.5vw,3.1rem)/1 var(--mono);
   letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .report-state.fail{color:var(--error)}
+.gaps{list-style:none;margin:0;padding:0}
+.gaps li{display:grid;grid-template-columns:2.2rem minmax(0,1fr);gap:0 12px;margin:0 0 24px;
+  max-width:66ch}
+.gaps .num{font-size:1.3rem;line-height:1.15;color:var(--error);font-weight:500;padding-top:2px}
 .report-card .lede{max-width:56ch}
 .report-table{width:100%;border-collapse:collapse;margin:16px 0 0}
 .report-table th{text-align:left;vertical-align:top;padding:12px 16px 12px 0;width:34%;
@@ -171,6 +175,7 @@ section > h2{max-width:48ch}
 .consent input:checked + .box::after{content:"";display:block;width:10px;height:10px;margin:3px;
   background:var(--ink)}
 .consent:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:3px}
+.consent:not(:has(input:checked)) + .actions .quiet{visibility:hidden}
 
 /* email, as the reader meets it */
 main.mail{max-width:640px}

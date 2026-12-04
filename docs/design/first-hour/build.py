@@ -154,6 +154,10 @@ input[data-demo=valid]{border-bottom-color:var(--ink)}
 .report-state{margin:0 0 8px;font:400 clamp(2rem,4.5vw,3.1rem)/1 var(--mono);
   letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .report-state.fail{color:var(--error)}
+.gaps{list-style:none;margin:0;padding:0}
+.gaps li{display:grid;grid-template-columns:2.2rem minmax(0,1fr);gap:0 12px;margin:0 0 24px;
+  max-width:66ch}
+.gaps .num{font-size:1.3rem;line-height:1.15;color:var(--error);font-weight:500;padding-top:2px}
 .report-card .lede{max-width:56ch}
 .report-table{width:100%;border-collapse:collapse;margin:16px 0 0}
 .report-table th{text-align:left;vertical-align:top;padding:12px 16px 12px 0;width:34%;
@@ -192,6 +196,7 @@ section > h2{max-width:48ch}
 .consent input:checked + .box::after{content:"";display:block;width:10px;height:10px;margin:3px;
   background:var(--ink)}
 .consent:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:3px}
+.consent:not(:has(input:checked)) + .actions .quiet{visibility:hidden}
 
 /* email, as the reader meets it */
 main.mail{max-width:640px}
@@ -681,14 +686,9 @@ support access PASS no grant</code></pre>
 <section aria-labelledby="gaps">
 <h2 id="gaps">The three gaps we state before anyone asks</h2>
 <ol class="gaps">
-<li><strong>The app layer is not hardware-measured yet.</strong> Measured boot covers firmware,
-kernel, initramfs and command line. Hermes, the installer and the skills are pinned by a signed
-manifest and a published hash, but the CPU does not measure them.</li>
-<li><strong>The console passes through the host.</strong> Serial and VNC can be watched. Never
-type a secret there; the sign-in goes over TLS to the guest, after the report checks out.</li>
-<li><strong>Odile keeps three powers.</strong> We can stop or delete the machine; we control DNS
-for your slug; and we can set a different boot image from the panel, which the measurement
-shows.</li>
+<li><span class="num" aria-hidden="true">1</span><div><strong>The app layer is not hardware-measured yet.</strong> Measured boot covers firmware, kernel, initramfs and command line. Hermes, the installer and the skills are pinned by a signed manifest and a published hash, but the CPU does not measure them. The installer is signed, inspectable and audited at handoff for keys, passwords and keyslots; only a measured image can prove there is no hidden backdoor. The manifest records the machine as provisioned; anything you install afterwards is yours.</div></li>
+<li><span class="num" aria-hidden="true">2</span><div><strong>The console passes through the host.</strong> Serial and VNC can be watched. Never type a secret there; the sign-in goes over TLS to the guest, after the report checks out.</div></li>
+<li><span class="num" aria-hidden="true">3</span><div><strong>Odile keeps three powers.</strong> We can stop or delete the machine (availability, not confidentiality); we control DNS for your slug (pin the certificate fingerprint in your recovery file — the one your machine first served; a renewal changes it) and we can set a different boot image from the panel (detectable via the measurement — compare it to the one in your ready email before you sign in). A changed image or firmware breaks the seal; the machine is rebuilt.</div></li>
 </ol>
 </section>
 </div>"""
@@ -709,8 +709,8 @@ is reserved for you in the private alpha.
 
 Register here: https://test.odile.fyi/register
 
-Use the address this email reached. Your Odile password opens your machine and
-your account page. No one at Odile holds a key to your machine.
+Use the email address this invitation reached. Your Odile password opens your
+machine and your account page. No one at Odile holds a key to your machine.
 
 Bring one real thing you would do by hand this week — a page of notes to turn
 into a brief, a page to watch, a meeting to write up. After five short
@@ -727,7 +727,7 @@ reply to this email — there is no support desk in the alpha.
 Private alpha · Odile pays for the machine and the inference · no price""",
         "confirm": """Hello,
 
-Open this link to confirm your address:
+Open this link to confirm your email:
 
 https://test.odile.fyi/confirm?t=9f2bc74b1a5d3c7e0f2b4d6a8c1e3f5b
 

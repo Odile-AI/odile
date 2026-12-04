@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "c5b824e1023e200873b16b5f96c6beeb0142b0004f0dce9595a865e086d04b6a",
-      "size": 1723934,
+      "sha256": "adf7b030250231c702add33fa92c61310bfb1668d960a3d7b742eae0886ae11d",
+      "size": 1810745,
       "url": "odile_install.py"
     },
     "skills": {
@@ -14,14 +14,14 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-11-28T16:05:00Z",
+  "generated_at": "2026-12-04T17:47:00Z",
   "manifest": {
-    "sha256": "59e1cba910d8e332ccf5b9d064466482d111d4db93ab82c60090285575ab3b4c",
+    "sha256": "24e06b17641db9786c870723e17a8b17f199b122b35103727389b49f5195fa11",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "ODL-938's follow-up (t_b4bcfe7c): a rebuilt machine can finish its paste. Two image-path defects are fixed on top of 2026.11.28-1. The first boot's writer now gives /etc/odile/first-visit.json the seed's restore block (previous_instance, this instance, the repository, the seed's backup_snapshot, the host-key line, the read-only key and the seed's sign_in_hash, status waiting) in the same atomic write as the token hash, before the installer runs, so is_rebuild() is true and the page asks for the recovery file instead of minting a fresh password; install-stack.sh step 8 merges a missing block into an existing state and an existing block wins. odile-restore.service's sandbox now carries ProtectHome=false and ReadWritePaths={home} /home {etc} {var} /var/cache/odile: ProtectHome=read-only does not yield to ReadWritePaths=/home, so restic's restore --target / --include /home/tenant ended 'lchown /home: read-only file system' after copying every file and the unit exited 1 with the data complete on disk; the same directives are in the release installer's template, and both installers create /var/cache/odile. Against 2026.11.28-1 the manifest's diff is installer_sha256 only: no embedded skill, page, template or program changed. Re-cut over 2026.11.28-1 (t_d8979175's Hermes pin move) with the same tree that carries ODL-938's deploy files.",
+  "notes": "ODL-1003's first-hour cut (t_a2ac426c): the machine's /verify template and the first-visit page are re-embedded. templates/verify.html (d45a5960..., 81,210 bytes) and web/first-visit.html (8e9a6250..., 89,204 bytes) are the reviewed pages; installer/first_visit.py (da434c74..., 124,853 bytes) carries both pins, and the installer is adf7b030... (1,810,745 bytes), byte-identical to the branch's pre-merge cut because the merge to main moved no embedded source. Against 2026.11.28-3 (c5b824e1..., 1,723,934 bytes; manifest 59e1cba9...) the manifest's diff is installer_sha256 only; the audit (6d3f7be0...), backup (98e663e8...), skill rows and skills bundle (db8203b9...) are unchanged, and 2026.11.28-3's restore-unit sandbox and first-boot restore block are kept. --self-test prints self-test: PASS; every signature verifies with installer/odile-signing-key.pub; tools/recut_release.py --check verifies all four. The id ledger: no ref carries a 2026.12.04-* id, so 2026.12.04-1 is this card's cut, later than every cut before it by generated_at (17:47Z). Committed, not deployed.",
   "product": "odile",
-  "release": "2026.11.28-3",
+  "release": "2026.12.04-1",
   "schema": 1
 }

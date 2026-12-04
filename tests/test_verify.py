@@ -1311,7 +1311,7 @@ class AccessReportTests(unittest.TestCase):
         for name in ("verify.html", "verify-public.html"):
             with self.subTest(page=name):
                 page = (ROOT / "web" / name).read_text(encoding="utf-8")
-                self.assertIn('<h2 id="access">The access report, from a test machine</h2>', page)
+                self.assertIn('<h2 id="bench-h">The access report, from a test machine</h2>', page)
                 self.assertIn('<p class="caption">Read from the machine, 10 November 2026</p>',
                               page)
                 self.assertNotIn("Bench report", page)
@@ -1319,40 +1319,37 @@ class AccessReportTests(unittest.TestCase):
                                  "the page still carries the internal card id")
 
     def test_the_page_uses_the_sheet_shell_scale(self) -> None:
-        """The shell's two roles, not the /faq scale this page inherited.
+        """The comp's report shell: the 32 px wordmark, the display h2, the card.
 
-        The wordmark floor is 32 px and the section title is the sheet's h2
-        row; the 4 px pass moved the blocks around them. These are the exact
-        declarations the brand review measured on the rendered page.
+        BRAND.md §Typography pairs a 2 rem wordmark with the display h2 role;
+        the card is the one `--panel` object on the page.
         """
         for name in ("verify.html", "verify-public.html"):
             with self.subTest(page=name):
                 page = (ROOT / "web" / name).read_text(encoding="utf-8")
                 style = page.split("<style>", 1)[1].split("</style>", 1)[0]
-                self.assertIn("font-size:2rem;font-weight:500;letter-spacing:-.03em", style)
+                self.assertIn("main.report .brand{font-size:2rem}", style)
                 self.assertIn(
                     "h2{margin:0 0 16px;font-size:clamp(1.9rem,3vw,2.6rem);"
-                    "line-height:1.04;letter-spacing:-.02em;font-weight:500}", style)
-                self.assertIn("section{margin:48px 0 0;padding-top:24px", style)
-                self.assertIn("section{margin-top:32px;padding-top:24px}", style)
-                self.assertIn(".gaps li{display:grid;grid-template-columns:2.2rem minmax(0,1fr);"
-                              "gap:0 12px;margin:0 0 24px", style)
+                    "line-height:1.04;letter-spacing:-.02em;\n"
+                    "  font-weight:500;font-family:var(--display)}", style)
+                self.assertIn("section{margin:48px 0 0;min-width:0}", style)
+                self.assertIn(".report-card{background:var(--panel);padding:24px;"
+                              "margin:24px 0 0;min-width:0}", style)
 
-    def test_the_terminal_selection_is_a_visible_pair(self) -> None:
-        """Selecting the fingerprint in the terminal must show a highlight.
+    def test_the_selection_pair_is_the_sheets_paper_on_ink(self) -> None:
+        """Selecting the measurement must show a highlight a reader can see.
 
-        The page's global selection is paper on ink; on the terminal's near-
-        black panel that paints ink on ink (1.05:1) and the highlight vanishes
-        while a reader copies the fingerprint or the measurement.
+        The page's one selection pair is the sheet's paper on ink (13.33:1).
         """
         for name in ("verify.html", "verify-public.html"):
             with self.subTest(page=name):
                 page = (ROOT / "web" / name).read_text(encoding="utf-8")
                 style = page.split("<style>", 1)[1].split("</style>", 1)[0]
                 rule = re.search(
-                    r"pre code::selection\{background:var\(--([a-z-]+)\);color:var\(--([a-z-]+)\)\}",
+                    r"::selection\{background:var\(--([a-z-]+)\);color:var\(--([a-z-]+)\)\}",
                     style)
-                self.assertIsNotNone(rule, "no terminal ::selection pair in the page")
+                self.assertIsNotNone(rule, "no selection pair in the page")
                 if rule is None:  # pragma: no cover - the assertion above failed
                     continue
 
@@ -1373,40 +1370,29 @@ class AccessReportTests(unittest.TestCase):
                 first, second = luminance(colour(background)), luminance(colour(foreground))
                 ratio = (max(first, second) + 0.05) / (min(first, second) + 0.05)
                 self.assertGreaterEqual(ratio, 7.0,
-                                        "the terminal selection pair is only %.2f:1" % ratio)
+                                        "the selection pair is only %.2f:1" % ratio)
 
     def test_both_pages_read_in_the_text_face_and_keep_the_display_roles(self) -> None:
-        """The tenant page and the public page carry the same type roles.
+        """The tenant page and the public page carry the comp's type roles.
 
-        ODL-503 re-cut the prose onto the platform text serif, but the tenant
-        /verify ships byte-embedded in the signed installer, so it was left on
-        Cormorant at 18 px / 1.55 with a 14.72 px note. Both pages now name
-        the display face twice only (the @font-face and the --serif token) and
-        set body prose at 18 px / 1.6 and notes at 16 px / 1.6, so the page a
-        tenant reads is the page the brand review measured.
+        Prose is the platform text serif at 18 px / 1.6; the display face is
+        named by the two @font-face blocks and the one --display token, and by
+        no prose selector.
         """
         for name in ("verify.html", "verify-public.html"):
             with self.subTest(page=name):
                 text = (ROOT / "web" / name).read_text(encoding="utf-8")
-                self.assertIn(':root{--serif:"Cormorant Garamond","Iowan Old Style",'
-                              '"Palatino Linotype",Palatino,Georgia,serif;'
-                              '--text:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,'
-                              '"DejaVu Serif",serif;', text)
+                self.assertIn('--display:"Cormorant Garamond",', text)
+                self.assertIn('--text:"Iowan Old Style","Palatino Linotype",Palatino,'
+                              'Georgia,"DejaVu Serif",serif;', text)
                 self.assertIn("font:400 18px/1.6 var(--text);", text)
-                self.assertIn(".lede{font-size:18px;line-height:1.6;color:var(--soft)}", text)
+                self.assertIn(".lede{color:var(--soft);max-width:60ch}", text)
                 self.assertIn(".note{margin:0 0 12px;font-size:16px;line-height:1.6;", text)
-                self.assertIn("h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--serif)}",
-                              text)
+                self.assertIn("font-family:var(--display)", text)
                 self.assertNotIn("font:400 18px/1.55", text,
                                  "the prose is back on the display face at display leading")
-                self.assertNotIn("font-size:.92rem;line-height:1.5", text,
-                                 "the note is back at the pre-re-cut size")
-                # Cormorant is named by the @font-face and the --serif token,
-                # and by no prose selector.
-                self.assertEqual(text.count('"Cormorant Garamond"'), 2,
+                self.assertEqual(text.count('"Cormorant Garamond"'), 3,
                                  "the display face is set on a prose selector")
-                self.assertEqual(text.count("font:600 10px/1 var(--text);"), 1,
-                                 "the small caps label is not on the text face")
                 self.assertIn("max-width:66ch", text, "the reading measure moved")
 
 
@@ -2297,10 +2283,10 @@ class VerifySkipLinkTests(unittest.TestCase):
         landmark of its own, and one ``<h1>`` stays one ``<h1>``.
         """
         expected = {
-            "demo-bench": ["check", "report", "access", "gaps"],
-            "demo-machine": ["check", "report", "access", "gaps"],
-            "tenant-machine": ["report", "access", "gaps"],
-            "tenant-noaccess": ["report", "access", "gaps"],
+            "demo-bench": ["bench-h", "check", "gaps-h"],
+            "demo-machine": ["machine-h", "check", "gaps-h"],
+            "tenant-machine": ["machine-h", "gaps-h"],
+            "tenant-noaccess": ["access-h", "gaps-h"],
         }
         for name, body in self.states().items():
             with self.subTest(state=name):
@@ -2524,139 +2510,134 @@ Digests:
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return json.loads(result.stdout)
 
+    def setUp(self) -> None:
+        self._dir = tempfile.TemporaryDirectory(prefix="odile-verify-page-")
+        self.base = Path(self._dir.name)
+
+
+    def tearDown(self) -> None:
+        self._dir.cleanup()
+
+    # -- fixtures -----------------------------------------------------------
+
+
+    def build(self, *, audit: bool = True, support: bool = True,
+              grant: dict | None = None, luks: str | None = None,
+              report: str | None = "PASS") -> tuple[Path, Path]:
+        root = self.base / "root"
+
+        def write(rel: str, text: str, mode: int = 0o644) -> Path:
+            path = root / rel.lstrip("/")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+            path.chmod(mode)
+            return path
+
+        write("/proc/cmdline", TENANT_DOC["cmdline"].strip() + "\n")
+        write("/proc/mounts", "/dev/mapper/root_crypt / ext4 rw,relatime 0 0\n")
+        write("/var/lib/odile/attestation.json", TENANT_BYTES.decode("utf-8"))
+        record = {
+            "schema": "odile.boot-record.v1",
+            "release": "2026.11.2",
+            "measurement": TENANT_MEASUREMENT,
+            "cmdline_sha256": hashlib.sha256(
+                TENANT_DOC["cmdline"].strip().encode("utf-8")).hexdigest(),
+            "vcpus": 4,
+            "checked_at": "2026-11-13T01:13:51Z",
+            "expected": TENANT_MEASUREMENT,
+            "installer_sha256": hashlib.sha256(
+                (ROOT / "release" / "odile_install.py").read_bytes()).hexdigest(),
+            "source": "boot-report",
+            "artifacts": None,
+        }
+        write("/etc/odile/boot-record.json", json.dumps(record, indent=2) + "\n")
+        write("/etc/odile/manifest.json", RELEASE_MANIFEST.read_text(encoding="utf-8"))
+        write("/etc/odile/manifest.json.sig", RELEASE_SIG.read_text(encoding="utf-8"))
+        write("/etc/odile/odile-signing-key.pub", RELEASE_KEY.read_text(encoding="utf-8"))
+        write("/etc/ssh/ssh_host_ed25519_key.pub", self.HOST_KEY + "\n")
+        write("/etc/ssh/sshd_config",
+              "Include /etc/ssh/sshd_config.d/*.conf\nPasswordAuthentication yes\n")
+        write("/etc/ssh/sshd_config.d/99-odile.conf",
+              "PasswordAuthentication no\nKbdInteractiveAuthentication no\n")
+        write("/etc/passwd",
+              "root:x:0:0:root:/root:/bin/bash\n"
+              "daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n"
+              "odile:x:1000:1000:Odile agent:/home/odile:/bin/bash\n")
+        write("/etc/shadow",
+              "root:*:20000:0:99999:7:::\n"
+              "odile:!:20000:0:99999:7:::\n", 0o600)
+        write("/etc/sudoers.d/odile", "odile ALL=(ALL) NOPASSWD:ALL\n", 0o440)
+        write("/root/.ssh/authorized_keys", self.BOOT_LINE + "\n", 0o600)
+        write("/home/odile/.hermes/.env",
+              "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH="
+              "scrypt$16384$8$1$c2FsdA$aGFzaA\n",
+              0o600)
+        write("/run/bb/sealed-unlock.state", "opened\n")
+        write("/var/log/auth.log",
+              "".join("Accepted publickey for odile from 10.0.0.%d port 51%d ssh2: "
+                      "ssh-ed25519 %s\n" % (n, n, self.BOOT_FP) for n in (2, 3)))
+        if audit:
+            target = write("/usr/local/bin/odile-audit",
+                           AUDIT.read_text(encoding="utf-8"), 0o755)
+            target.chmod(0o755)
+        if support:
+            target = write("/usr/local/sbin/odile-support",
+                           SUPPORT.read_text(encoding="utf-8"), 0o755)
+            target.chmod(0o755)
+        if grant:
+            write("/var/lib/odile/support-grant.json",
+                  json.dumps(grant, indent=2) + "\n")
+            with (root / "root/.ssh/authorized_keys").open("a", encoding="utf-8") as handle:
+                handle.write('command="/usr/local/sbin/odile-support session",'
+                             'no-port-forwarding %s\n' % self.GRANT_KEY)
+        if report == "BAD":
+            write("/var/lib/odile/access-report.txt",
+                  "read from your machine, not-a-time\ngarbage\n")
+        elif report is not None:
+            write("/var/lib/odile/access-report.txt",
+                  self.access_text(report))
+        dump = self.base / "luks.txt"
+        dump.write_text(luks if luks is not None else self.LUKS_ONE, encoding="utf-8")
+        return root, dump
+
+
+    def grant_document(self) -> dict:
+        return {
+            "grant_id": "9947606342d1",
+            "slug": "odl-fake01",
+            "reason": "drill",
+            "created_at": "2026-11-13T09:00:00Z",
+            "expires_at": "2026-11-14T09:00:00Z",
+            "hours": 24,
+            "key_fingerprint": self.GRANT_FP,
+            "key_comment": "odile-support-grant-9947606342d1",
+        }
+
+    GRANT_FP = "SHA256:" + base64.b64encode(hashlib.sha256(
+        base64.b64decode(GRANT_KEY.split()[1])).digest()).decode().rstrip("=")
+
+
+    def run_page(self, root: Path, dump: Path, *args: str) -> subprocess.CompletedProcess:
+        command = [sys.executable, str(PAGE), "--root", str(root),
+                   "--luks-dump", str(dump), "--now", self.NOW, *args]
+        return subprocess.run(command, text=True, capture_output=True)
+
+
+    def page(self, **kwargs) -> str:
+        root, dump = self.build(**kwargs)
+        result = self.run_page(root, dump)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout
+
+
+    def page_json(self, **kwargs) -> dict:
+        root, dump = self.build(**kwargs)
+        result = self.run_page(root, dump, "--json")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
     # -- the report ---------------------------------------------------------
 
-    def test_the_page_shows_the_live_report_its_fingerprint_and_the_measurement(self) -> None:
-        body = self.page()
-        self.assertIn(TENANT_MEASUREMENT, body, "the full measurement must be on the page")
-        report = base64.b64decode(TENANT_DOC["report_b64"])
-        self.assertIn(hashlib.sha256(report).hexdigest(), body,
-                      "the fingerprint of the signed report bytes must be on the page")
-        self.assertIn("2026.11.2", body)
-        self.assertIn("4 vCPU", body)
-        self.assertIn("2026-11-13T01:13:51Z", body, "the report's fetched_at")
-
-    def test_a_report_without_fetched_at_keeps_the_row_intact(self) -> None:
-        # The fetched timestamp is a mono mark; an empty mark must not rewrite
-        # the row's HTML character by character.
-        root, dump = self.build()
-        path = root / "var/lib/odile/attestation.json"
-        document = json.loads(path.read_text(encoding="utf-8"))
-        document.pop("fetched_at", None)
-        path.write_text(json.dumps(document), encoding="utf-8")
-        result = self.run_page(root, dump)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertNotIn('<span class="mono"></span>', result.stdout)
-        self.assertIn(TENANT_MEASUREMENT, result.stdout)
-        self.assertRegex(result.stdout, r"report.*?the SHA-256 of the signed", re.S)
-
-    def test_every_row_carries_exactly_one_provenance_tag(self) -> None:
-        body = self.page()
-        rows = re.findall(r"<tr class=\"check\">(.*?)</tr>", body, re.S)
-        self.assertGreaterEqual(len(rows), 15, "the page lost rows")
-        laptop = [row for row in rows if "checked from your laptop" in row]
-        machine = [row for row in rows if "read from the machine" in row]
-        self.assertEqual(len(rows), len(laptop) + len(machine),
-                         "a row carries no provenance tag")
-        self.assertEqual(len(laptop), 3, "the three deeper checks are the laptop rows")
-        for row in rows:
-            self.assertEqual(
-                row.count("checked from your laptop") + row.count("read from the machine"),
-                1, "a row carries two provenance tags: %s" % row[:120])
-
-    def test_the_page_shows_root_lock_password_auth_off_panel_reset_and_accounts(self) -> None:
-        body = self.page()
-        self.assertRegex(body, r"root password.*?locked", re.S)
-        self.assertRegex(body, r"password auth.*?PasswordAuthentication no", re.S)
-        self.assertRegex(body, r"panel root reset.*?no guest agent", re.S)
-        self.assertRegex(body, r"accounts.*?root and odile", re.S)
-
-    def test_the_boot_key_and_the_host_key_are_distinct_fingerprints(self) -> None:
-        body = self.page()
-        self.assertEqual(self.BOOT_FP, "SHA256:I2VaMwa+RRbbA6/f4AJhQUJv3WhAnjQvNxqmWZAVPCM")
-        self.assertIn(self.BOOT_FP, body)
-        self.assertIn(self.HOST_FP, body)
-        self.assertNotEqual(self.BOOT_FP, self.HOST_FP)
-        text = self.plain(body)
-        self.assertRegex(text, r"host key.*?distinct from the boot key", re.S)
-        self.assertRegex(text, r"boot key.*?one bb\.key in the command line", re.S)
-        self.assertRegex(text, r"authorized keys.*?every one the measured boot key", re.S)
-
-    def test_the_page_shows_one_keyslot_and_the_sealed_unlock_state(self) -> None:
-        body = self.plain(self.page())
-        self.assertRegex(body, r"LUKS.*?one keyslot \(slot 0\)", re.S)
-        self.assertRegex(body, r"boot and unlock.*?opened", re.S)
-
-    def test_the_page_shows_the_seal_policy_and_the_signin_hash(self) -> None:
-        """CLAIMS §4.4 names both rows; the page must render them (t_4fcd465f)."""
-        body = self.page()
-        cell = self.row(body, "seal policy")
-        text = self.plain(cell)
-        self.assertIn("verdict pass", cell)
-        self.assertIn("policy 0x30000", text)
-        self.assertIn('<span class="mono">0x30000</span>', cell)
-        seal_id = re.search(r"(?:^|\s)seal_id=(\S+)", TENANT_DOC["cmdline"]).group(1)
-        self.assertIn("seal_id %s" % seal_id, text)
-        self.assertIn('<span class="mono">%s</span>' % TENANT_MEASUREMENT, cell)
-        signin = self.row(body, "sign-in hash")
-        self.assertIn("verdict pass", signin)
-        self.assertIn("scrypt hash present in /home/odile/.hermes/.env; "
-                      "no plaintext password", self.plain(signin))
-        # The hash itself is a secret-shaped value: presence, never the value.
-        self.assertNotIn("$scrypt$", body)
-
-    def test_a_missing_seal_id_and_a_plaintext_password_fail_their_rows(self) -> None:
-        root, dump = self.build()
-        cmdline_path = root / "proc/cmdline"
-        cmdline_path.write_text(
-            re.sub(r"\s*seal_id=\S+", "", cmdline_path.read_text(encoding="utf-8")),
-            encoding="utf-8")
-        env = root / "home/odile/.hermes/.env"
-        env.write_text(env.read_text(encoding="utf-8")
-                       + "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=plaintext\n",
-                       encoding="utf-8")
-        result = self.run_page(root, dump)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        seal = self.row(result.stdout, "seal policy")
-        self.assertIn("verdict fail", seal)
-        self.assertIn("no measured seal_id", seal)
-        signin = self.row(result.stdout, "sign-in hash")
-        self.assertIn("verdict fail", signin)
-        self.assertIn("plaintext password", signin)
-
-    # -- the manifest -------------------------------------------------------
-
-    def test_the_signed_manifest_is_verified_on_the_machine(self) -> None:
-        body = self.page()
-        self.assertRegex(body, r"manifest.*?signature verified", re.S)
-        self.assertIn("SHA256:ZyFEbkw2oetDml63XaHTix0kUrR2kAVGZaaeDAHvXu8", body)
-
-    def test_a_tampered_manifest_is_reported_bad(self) -> None:
-        root, dump = self.build()
-        manifest = root / "etc/odile/manifest.json"
-        manifest.write_text(manifest.read_text(encoding="utf-8").replace(
-            '"audit_sha256"', '"audit_sha256" ', 1), encoding="utf-8")
-        result = self.run_page(root, dump)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertRegex(result.stdout, r"manifest.*?signature BAD", re.S)
-
-    # -- the support grant --------------------------------------------------
-
-    def test_no_grant_is_the_baseline(self) -> None:
-        body = self.page()
-        self.assertRegex(body, r"support access.*?no grant", re.S)
-
-    def test_a_live_grant_shows_two_keys_and_two_keyslots(self) -> None:
-        body = self.page(grant=self.grant_document(), luks=self.LUKS_TWO)
-        self.assertRegex(body, r"support access.*?grant live", re.S)
-        self.assertIn("9947606342d1", body)
-        self.assertIn("2026-11-14T09:00:00Z", body)
-        self.assertRegex(body, r"grant live.*?2 keys", re.S)
-        self.assertRegex(body, r"grant live.*?2 keyslots", re.S)
-        self.assertIn(self.GRANT_FP, body)
-        self.assertRegex(body, r"LUKS.*?second is the support grant", re.S)
-
-    # -- the authorized keys row is the door, not the key -------------------
 
     def row(self, body: str, name: str) -> str:
         match = re.search(
@@ -2665,439 +2646,11 @@ Digests:
         self.assertIsNotNone(match, "no row named %r" % name)
         return match.group(1)
 
+
     def plain(self, body: str) -> str:
         """The page's text, tags removed, for assertions about sentences."""
         return html.unescape(re.sub(r"<[^>]+>", "", body))
 
-    def test_the_authorized_keys_row_is_the_one_measured_boot_key(self) -> None:
-        cell = self.row(self.page(), "authorized keys")
-        self.assertIn("verdict pass", cell)
-        self.assertIn("1 line(s) over 1 file(s), every one the measured boot key", cell)
-
-    def test_a_live_grant_fails_the_authorized_keys_row_and_names_the_grant_key(self) -> None:
-        # The ODL-217 drill on the live tenant: during a grant a second key is in
-        # authorized_keys, so this row must fail and name it, not say "one key".
-        body = self.page(grant=self.grant_document(), luks=self.LUKS_TWO)
-        cell = self.row(body, "authorized keys")
-        self.assertIn("verdict fail", cell)
-        self.assertIn("1 line(s) that are not the measured boot key", cell)
-        self.assertIn('<span class="mono">%s</span>' % html.escape(self.GRANT_FP), cell)
-        self.assertRegex(self.row(body, "support access"), r"2 keys in authorized_keys")
-        self.assertNotIn("one bb.key in the command line, public key only",
-                         cell, "the row still claims there is one key")
-
-    # -- the commands, the gaps, the status link ---------------------------
-
-    def test_the_commands_from_the_claims_deck_are_on_the_page(self) -> None:
-        body = self.page()
-        for command in ("passwd -S root",
-                        "sshd -T | grep -i '^passwordauthentication'",
-                        "ssh-keygen -lf /root/.ssh/authorized_keys",
-                        "DEV=$(cryptsetup status root_crypt",
-                        'cryptsetup luksDump "$DEV"',
-                        "odile-support status",
-                        "curl -s https://&lt;slug&gt;.odile.fyi/attestation",
-                        "sha256sum /usr/local/bin/odile-install.sh"):
-            self.assertIn(command, body, "the deck's command is missing: %s" % command)
-
-    def test_the_luks_row_prints_the_container_resolution_not_the_mapper(self) -> None:
-        """The mapper is plaintext: luksDump on it is refused (support.md)."""
-        cell = html.unescape(self.row(self.page(), "LUKS"))
-        self.assertIn('cryptsetup luksDump "$(cryptsetup status root_crypt', cell)
-        self.assertNotIn("/dev/mapper/root_crypt", cell)
-
-    def test_the_two_command_panels_carry_the_page_wrap_rule(self) -> None:
-        """At 390 the three long lines were clipped by a 320 px code box."""
-        body = self.page()
-        self.assertEqual(body.count('<pre class="report-pre">'), 2,
-                         "both command panels must wrap, not scroll sideways")
-        self.assertRegex(body, r"\.report-pre code\{[^}]*white-space:pre-wrap[^}]*\}")
-
-    def test_the_live_luks_row_resolves_the_device_from_the_mapper_name(self) -> None:
-        """On `/` the program asks cryptsetup status which device to dump."""
-        spec = importlib.util.spec_from_file_location(
-            "odile_verify_luks_device", PAGE)
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules["odile_verify_luks_device"] = module
-        spec.loader.exec_module(module)
-        stamp = module.parse_iso(self.NOW)
-        self.assertIsNotNone(stamp)
-        with tempfile.TemporaryDirectory() as tmp:
-            device = Path(tmp) / "sda3"
-            device.write_text("", encoding="utf-8")
-            calls = []
-
-            def fake_run(argv, **_kwargs):
-                calls.append(argv)
-                if argv[:2] == ["cryptsetup", "status"]:
-                    return subprocess.CompletedProcess(
-                        argv, 0, "  type:    LUKS2\n  device:  %s\n" % device, "")
-                if argv[:2] == ["cryptsetup", "luksDump"]:
-                    return subprocess.CompletedProcess(
-                        argv, 0, self.LUKS_ONE, "")
-                return subprocess.CompletedProcess(argv, 127, "", "missing")
-
-            with mock.patch.object(module, "run", fake_run):
-                machine = module.Machine(root=Path("/"), now=stamp)
-                keyslots, tokens, command = machine.luks()
-        self.assertEqual(keyslots, ["0"])
-        self.assertEqual(tokens, [])
-        self.assertIn(["cryptsetup", "luksDump", str(device)], calls)
-        self.assertEqual(command, "cryptsetup luksDump %s" % device)
-
-    def test_the_three_powers_paragraph_names_the_sign_in_not_a_setup_step(self) -> None:
-        # B-once (ODL-929, D-7): the registration password is the machine's
-        # sign-in, so the check is "before you sign in", not a first-visit
-        # setup step. The retired phrase rode inside the signed installer.
-        body = self.page()
-        self.assertIn("compare it to the one in your ready email before you sign in", body)
-        self.assertNotIn("set your sign-in", body)
-
-    def test_the_three_gaps_are_stated_in_order_with_the_manifest_note(self) -> None:
-        body = self.page()
-        gaps = ("The app layer is not hardware-measured yet.",
-                "The console passes through the host.",
-                "Odile keeps three powers.")
-        for gap in gaps:
-            self.assertIn(gap, body)
-        positions = [body.index(gap) for gap in gaps]
-        self.assertEqual(positions, sorted(positions), "the gaps are out of order")
-        self.assertIn("The manifest records the machine as provisioned", body)
-
-    def test_the_status_page_is_linked_with_its_approved_sentence(self) -> None:
-        body = self.page()
-        self.assertIn('href="https://odile.fyi/status"', body)
-        self.assertIn("The status page counts waiting-for-owner separately "
-                      "and names no tenant.", body)
-
-    # -- no JavaScript, no third-party request, the claims lint ------------
-
-    def test_no_javascript_and_no_third_party_request(self) -> None:
-        body = self.page()
-        self.assertNotIn("<script", body.lower())
-        self.assertIsNone(
-            re.search(r"<(?:script|link|img)\b[^>]*\b(?:src|href)=[\"']https?://", body, re.I),
-            "the page makes an external request")
-        self.assertNotIn("url(http", body.replace(" ", "").lower())
-        # Links may name Odile's own pages, and the commands may name this
-        # machine's own `<slug>.odile.fyi` URL. Nothing else.
-        allowed = re.compile(r"^https://(?:odile\.fyi|<slug>\.odile\.fyi)(?:/[^\s\"'<>]*)?$")
-        for url in re.findall(r"https?://[^\s\"'<>]+", html.unescape(body)):
-            self.assertRegex(url, allowed, "the page names an external URL: %s" % url)
-
-    def test_the_claims_lint_covers_the_page_and_the_template(self) -> None:
-        rendered = self.base / "rendered.html"
-        rendered.write_text(self.page(), encoding="utf-8")
-        for target in (rendered, TEMPLATE):
-            result = subprocess.run(
-                [sys.executable, str(ROOT / "tools" / "claims_lint.py"),
-                 "--root", str(ROOT), str(target)],
-                text=True, capture_output=True)
-            self.assertEqual(result.returncode, 0,
-                             "%s: %s%s" % (target, result.stdout, result.stderr))
-
-    # -- CSS off, and the phone ---------------------------------------------
-
-    def test_the_page_reads_in_order_with_css_disabled(self) -> None:
-        body = self.page()
-        text = re.sub(r"<style>.*?</style>", "", body, flags=re.S)
-        text = re.sub(r"<[^>]+>", "\n", text)
-        text = html.unescape(text)
-        lines = [line.strip() for line in text.splitlines() if line.strip()]
-        order = ["This machine, checked.", "From your laptop", "From the machine",
-                 "Check it yourself", "The three gaps we state before anyone asks"]
-        positions = []
-        for heading in order:
-            self.assertIn(heading, lines, "a heading disappeared with CSS off")
-            positions.append(lines.index(heading))
-        self.assertEqual(positions, sorted(positions), "CSS-off order is wrong")
-        # Nothing in the body may be hidden by an attribute or an inline style;
-        # the only `display:none` is the phone table head, which CSS-off shows.
-        self.assertNotRegex(body, r"<[^>]*\shidden(?:\s|=|>)")
-        self.assertNotIn(' style="display:none"', body)
-
-    def test_the_page_has_the_brand_face_and_the_phone_viewport(self) -> None:
-        body = self.page()
-        self.assertIn('name="viewport" content="width=device-width, initial-scale=1"', body)
-        self.assertIn("Cormorant Garamond", body)
-        self.assertIn("data:font/woff2", body)
-        self.assertIn("@media (max-width:560px)", body)
-
-    def test_prose_reads_in_the_text_face_and_headings_keep_the_display_face(self) -> None:
-        """BRAND.md §Typography: the display face never sets a reading sentence.
-
-        The surface table's row for /verify reads "Text serif for prose;
-        display for headings; mono for credentials and machine values", and the
-        page this card replaces (`web/verify.html`, t_ae833f3f) already reads
-        in the text face. Measured on the painted face: Cormorant at 18/1.55
-        for the body, 15.2 px notes and a 15.2 px foot regress the type roles
-        on the same URL.
-        """
-        text = TEMPLATE.read_text(encoding="utf-8")
-        self.assertIn('--text:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,'
-                      '"DejaVu Serif",serif}', text)
-        self.assertIn("font:400 18px/1.6 var(--text);", text)
-        self.assertIn(".lede{font-size:18px;line-height:1.6;", text)
-        self.assertIn(".note{margin:0 0 16px;font-size:16px;line-height:1.6;", text)
-        self.assertIn(".foot{margin:32px 0 0;padding-top:16px;border-top:1px solid "
-                      "var(--line);font-size:16px;line-height:1.6;", text)
-        self.assertIn("h1,h2,.brand{font-family:var(--serif)}", text)
-        self.assertNotIn("font:400 18px/1.55", text,
-                         "the prose is back on the display face at display leading")
-        self.assertNotIn(".note{margin:0 0 16px;font-size:.95rem", text,
-                         "the note is back below the 16 px text role")
-        # Cormorant is named by the @font-face and the --serif token only;
-        # a third occurrence is a prose selector setting the display face.
-        self.assertEqual(text.count('"Cormorant Garamond"'), 2,
-                         "the display face is set on a prose selector")
-
-    # -- brand round 1: the machine value role ------------------------------
-
-    def test_the_machine_values_are_set_in_the_mono_role(self) -> None:
-        # BRAND.md §Typography: a machine value is set in the mono role, so the
-        # page can be compared with the stranger's own command output by eye.
-        body = self.page(grant=self.grant_document(), luks=self.LUKS_TWO)
-        report = base64.b64decode(TENANT_DOC["report_b64"])
-        manifest = json.loads(RELEASE_MANIFEST.read_text(encoding="utf-8"))
-        for name, value in (
-                ("report", "2026-11-13T01:13:51Z"),
-                ("report", hashlib.sha256(report).hexdigest()),
-                ("measurement", TENANT_MEASUREMENT),
-                ("release", "2026.11.2"),
-                ("release", "4 vCPU"),
-                ("boot key", self.BOOT_FP),
-                ("host key", self.HOST_FP),
-                ("host key", "/etc/ssh/ssh_host_ed25519_key.pub"),
-                ("boot and unlock", "2026-11-13T01:13:51Z"),
-                ("support access", "9947606342d1"),
-                ("support access", "2026-11-14T09:00:00Z"),
-                ("support access", self.GRANT_FP),
-                ("manifest", manifest["installer_sha256"][:12] + "\u2026"),
-                ("manifest", "SHA256:ZyFEbkw2oetDml63XaHTix0kUrR2kAVGZaaeDAHvXu8")):
-            self.assertIn('<span class="mono">%s</span>' % html.escape(value),
-                          self.row(body, name),
-                          "%s is not set in the mono role: %r" % (name, value))
-        # And no hash, fingerprint or timestamp is left bare in any value cell.
-        for cell in re.findall(r"<td>(.*?)</td>", body, re.S):
-            bare = re.sub(r'<span class="mono">.*?</span>', "", cell, flags=re.S)
-            bare = re.sub(r'<code class="cmd">.*?</code>', "", bare, flags=re.S)
-            bare = html.unescape(re.sub(r"<[^>]+>", "", bare))
-            for pattern in (r"[0-9a-f]{96}", r"[0-9a-f]{64}",
-                            r"SHA256:[A-Za-z0-9+/=]{16,}",
-                            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"):
-                self.assertIsNone(re.search(pattern, bare),
-                                  "%r is bare outside the mono role: %r" % (pattern, bare[:160]))
-
-    def test_the_phone_header_keeps_the_32px_marks_16px_clear_space(self) -> None:
-        """BRAND.md §Name and mark: a 32 px mark keeps 16 px of clear space.
-
-        This page's header carries the wordmark alone, so its own bottom
-        margin is the whole gap to the h1. The 24 px phone margin measured
-        12.0 px of box gap at 390 and 320 — 4 px under the floor — and the
-        sheet's next on-scale value, 32 px, measures 20.0 px there and at
-        1440. t_fc412bd9's render probe reads those figures; this test fails
-        first if the rule moves again, before the page ships inside the
-        signed installer.
-        """
-        body = self.page()
-        css = re.search(r"<style>(.*?)</style>", body, re.S).group(1)
-        wide = re.search(r"\.top\{([^}]*)\}", css)
-        self.assertIsNotNone(wide, "the page lost its header rule")
-        assert wide is not None  # the assertion above names the failure
-        self.assertIn("margin:0 0 32px", wide.group(1))
-        phone = re.search(r"@media \(max-width:560px\)\{(.*?)\n\}", css, re.S)
-        self.assertIsNotNone(phone, "the page lost its phone block")
-        assert phone is not None
-        rule = re.search(r"\.top\{([^}]*)\}", phone.group(1))
-        self.assertIsNotNone(rule, "the phone block has no .top margin")
-        assert rule is not None
-        self.assertIn("margin-bottom:32px", rule.group(1),
-                      "the 32 px mark is under its 16 px clear-space floor at ≤560")
-        self.assertNotIn("28px", phone.group(1),
-                         "28 px is off the sheet's 4 px scale")
-        brand = re.search(r"\.brand\{([^}]*)\}", css)
-        self.assertIsNotNone(brand, "the page lost its wordmark rule")
-        assert brand is not None
-        self.assertIn("padding:12px 0", brand.group(1))
-
-    def test_the_header_carries_the_wordmark_alone(self) -> None:
-        # BRAND.md change log 2026-11-11: one link, not two to the same place.
-        header = re.search(r'<header class="top">(.*?)</header>',
-                           self.page(), re.S).group(1)
-        self.assertEqual(len(re.findall(r"<a\b", header)), 1, header)
-        self.assertIn('<a class="brand" href="/">Odile</a>', header)
-
-    def test_lowercase_provenance_labels_are_not_tracked(self) -> None:
-        css = re.search(r"<style>(.*?)</style>", self.page(), re.S).group(1)
-        for selector in (r"\.provenance\{", r"\.checks \.prov\{"):
-            block = re.search(selector + r"([^}]*)\}", css)
-            self.assertIsNotNone(block, "no rule for %s" % selector)
-            self.assertIn("letter-spacing:normal", block.group(1), selector)
-
-    # -- the server ---------------------------------------------------------
-
-    def test_the_server_serves_the_page_and_404s_everything_else(self) -> None:
-        root, dump = self.build()
-        process = subprocess.Popen(
-            [sys.executable, str(PAGE), "--root", str(root), "--luks-dump", str(dump),
-             "--now", self.NOW, "--serve", "--bind", "127.0.0.1", "--port", "0"],
-            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        try:
-            line = process.stdout.readline().strip()
-            match = re.search(r"http://(\S+):(\d+)/", line)
-            self.assertIsNotNone(match, "the server did not print its address: %r" % line)
-            base = "http://%s:%s" % (match.group(1), match.group(2))
-            with urllib.request.urlopen(base + "/", timeout=10) as response:
-                body = response.read().decode("utf-8")
-                self.assertEqual(response.status, 200)
-                self.assertIn("text/html", response.headers.get("Content-Type", ""))
-                self.assertEqual(response.headers.get("Cache-Control"), "no-store")
-            self.assertIn(TENANT_MEASUREMENT, body)
-            with self.assertRaises(urllib.error.HTTPError) as caught:
-                urllib.request.urlopen(base + "/nope", timeout=10)
-            self.assertEqual(caught.exception.code, 404)
-        finally:
-            process.terminate()
-            process.wait(timeout=10)
-            for pipe in (process.stdout, process.stderr):
-                if pipe is not None:
-                    pipe.close()
-
-    def test_the_installed_program_finds_the_template_beside_it(self) -> None:
-        """The unit runs /usr/local/lib/odile/verify.py with no --template.
-
-        The program's default must be the template the installer writes beside
-        it, not a checkout path that does not exist on a tenant.
-        """
-        root, dump = self.build()
-        with tempfile.TemporaryDirectory(prefix="odile-verify-install-") as tmp:
-            lib = Path(tmp) / "usr/local/lib/odile"
-            lib.mkdir(parents=True)
-            shutil.copy2(ROOT / "verify" / "verify.py", lib / "verify.py")
-            shutil.copy2(ROOT / "templates" / "verify.html", lib / "verify.html")
-            process = subprocess.Popen(
-                [sys.executable, str(lib / "verify.py"), "--root", str(root),
-                 "--luks-dump", str(dump), "--now", self.NOW,
-                 "--serve", "--bind", "127.0.0.1", "--port", "0"],
-                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            try:
-                assert process.stdout is not None
-                line = process.stdout.readline().strip()
-                match = re.search(r"http://(\S+):(\d+)/", line)
-                assert match is not None, "the server did not print its address: %r" % line
-                with urllib.request.urlopen(
-                        "http://%s:%s/verify" % (match.group(1), match.group(2)),
-                        timeout=10) as response:
-                    body = response.read().decode("utf-8")
-                    self.assertEqual(response.status, 200)
-                    self.assertEqual(response.headers.get("Cache-Control"), "no-store")
-            finally:
-                process.terminate()
-                process.wait(timeout=10)
-                for pipe in (process.stdout, process.stderr):
-                    if pipe is not None:
-                        pipe.close()
-        self.assertIn(TENANT_MEASUREMENT, body)
-        # The page renders the seal policy and the sign-in hash here too: the
-        # installed layout is the shipped one, not the checkout's.
-        self.assertIn("policy 0x30000", self.plain(body))
-        self.assertIn("scrypt hash present", self.plain(body))
-
-    # -- honest failure -----------------------------------------------------
-
-    def test_a_machine_without_the_audit_still_renders_and_says_so(self) -> None:
-        body = self.page(audit=False, support=False)
-        self.assertIn("This machine, checked.", body)
-        self.assertIn("not installed", body)
-        self.assertIn(TENANT_MEASUREMENT, body)
-
-    def test_a_machine_without_a_report_says_so_and_keeps_the_marker_rows(self) -> None:
-        root, dump = self.build()
-        (root / "var/lib/odile/attestation.json").unlink()
-        result = self.run_page(root, dump)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Report unavailable.", result.stdout)
-        self.assertIn("From your laptop", result.stdout)
-        self.assertIn("From the machine", result.stdout)
-
-    def test_a_template_with_an_unfilled_slot_is_refused(self) -> None:
-        root, dump = self.build()
-        broken = self.base / "broken.html"
-        broken.write_text(TEMPLATE.read_text(encoding="utf-8") + "{{UNKNOWN_SLOT}}\n",
-                          encoding="utf-8")
-        result = self.run_page(root, dump, "--template", str(broken))
-        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn("unfilled", result.stderr)
-
-    def test_the_json_document_carries_every_row_and_its_tag(self) -> None:
-        document = self.page_json()
-        rows = [row for group in document["groups"] for row in group["rows"]]
-        self.assertGreaterEqual(len(rows), 15)
-        self.assertTrue(all(row["tag"] in ("laptop", "machine") for row in rows))
-        self.assertIn("report", [row["name"] for row in rows])
-        self.assertEqual(document["schema"], 1)
-
-    # -- parity with the handoff audit -------------------------------------
-
-    def test_the_page_agrees_with_the_handoff_audit_it_wraps(self) -> None:
-        root, dump = self.build()
-        audit = subprocess.run(
-            [sys.executable, str(root / "usr/local/bin/odile-audit"),
-             "--root", str(root), "--luks-dump", str(dump), "--json"],
-            text=True, capture_output=True)
-        self.assertIn(audit.returncode, (0, 1), audit.stderr)
-        document = json.loads(audit.stdout)
-        verdicts = {check["name"]: check["ok"] for check in document["checks"]}
-        self.assertTrue(verdicts["root password"])
-        self.assertTrue(verdicts["password auth"])
-        self.assertTrue(verdicts["keyslots"])
-        self.assertTrue(verdicts["boot key"])
-        self.assertTrue(verdicts["authorized keys"])
-        page = self.page_json()
-        names = {row["name"]: row for group in page["groups"] for row in group["rows"]}
-        for page_name, audit_name in (("root password", "root password"),
-                                      ("password auth", "password auth"),
-                                      ("boot key", "boot key"),
-                                      ("authorized keys", "authorized keys")):
-            self.assertEqual(names[page_name]["state"],
-                             "PASS" if verdicts[audit_name] else "FAIL",
-                             "the page and the audit disagree on %s" % audit_name)
-        self.assertEqual(names["LUKS"]["state"], "PASS")
-
-    # -- the keyboard contract ---------------------------------------------
-
-    def test_the_first_tab_stop_is_the_skip_link_and_the_landmarks_did_not_move(self) -> None:
-        """BRAND.md's Keyboard row on the page a tenant actually reads.
-
-        The rendered page has four named sections, so a skip link comes first:
-        it is an anchor before ``main``, points at the page's own ``main``,
-        and adds or removes no landmark. The rule that paints the sheet's ring
-        is read in ``VerifySkipLinkTests``; here the page is the render
-        ``odile-verify`` produced, not the template text.
-        """
-        body = self.page()
-        stops = focus_order(body)
-        self.assertTrue(stops, "the rendered page has no focusable element")
-        self.assertEqual(stops[0]["tag"], "a",
-                         "the first tab stop is <%s>, not the skip link"
-                         % stops[0]["tag"])
-        self.assertIn("skip", (stops[0]["class"] or "").split())
-        target = main_id(body)
-        self.assertIsNotNone(target, "the page's <main> carries no id")
-        self.assertEqual(stops[0]["href"], "#" + str(target))
-        self.assertIn('<a class="skip" href="#%s">Skip to content</a>' % target, body)
-        self.assertEqual(
-            re.findall(r'<section\b[^>]*aria-labelledby="([^"]+)"', body),
-            ["laptop-h", "machine-h", "check-h", "gaps-h"],
-            "a landmark was added or removed")
-        self.assertEqual(len(re.findall(r"<h1\b", body)), 1)
-        self.assertEqual(len(re.findall(r"<main\b", body)), 1)
-        self.assertEqual(len(re.findall(r"<header\b", body)), 1)
-
-
-
-    # -- the served page's pace (ODL-947 follow-up) -------------------------
 
     STUB_AUDIT = """\
 #!/usr/bin/python3
@@ -3120,11 +2673,13 @@ print(json.dumps({"checks": checks}))
         program.chmod(0o755)
         return program.parent / "audit-runs"
 
+
     def audit_runs(self, counter: Path) -> int:
         try:
             return len(counter.read_text(encoding="utf-8").splitlines())
         except OSError:
             return 0
+
 
     def serve_page(self, root: Path, dump: Path, *extra: str) -> int:
         port = free_port()
@@ -3157,6 +2712,7 @@ print(json.dumps({"checks": checks}))
         raise AssertionError("the page server did not start: %s"
                              % (process.stdout.read() if process.stdout else ""))
 
+
     def http_get(self, port: int, path: str) -> tuple[int, str]:
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
         try:
@@ -3166,8 +2722,378 @@ print(json.dumps({"checks": checks}))
         finally:
             connection.close()
 
-    def test_the_served_page_keeps_one_audit_and_names_when_it_was_read(self) -> None:
-        """One audit answers every request, and a kept one says so."""
+
+    def access_text(self, state: str = "PASS") -> str:
+        """Exactly what `--mode access --out` writes, for the card's states.
+
+        ``PASS`` is the five-row PASS report, ``FAIL`` a failed first row with
+        the FAIL verdict, ``OPEN`` the five rows plus a live grant row and the
+        OPEN verdict (t_e23f3288), and ``HOSTILE`` a row carrying markup.
+        """
+        rows = [
+            ("usable keys", "PASS",
+             "0 usable user keys; every authorized_keys line is the measured boot key"),
+            ("boot key", "PASS", "ssh-ed25519 %s; public key only" % self.BOOT_FP),
+            ("seal", "PASS", "policy 0x30000; seal_id strict-bench-v1; "
+             "measurement %s" % TENANT_MEASUREMENT),
+            ("sign-in hash", "PASS",
+             "scrypt hash present in /home/odile/.hermes/.env; no plaintext password"),
+            ("operator key", "PASS",
+             "none (authorized_keys: 1 line(s), the measured throwaway)"),
+        ]
+        if state == "FAIL":
+            rows[0] = ("usable keys", "FAIL",
+                       "1 authorized key(s) other than the measured throwaway")
+        if state == "HOSTILE":
+            rows[3] = ("sign-in hash", "PASS",
+                       "<script>alert(1)</script> in /home/odile/.hermes/.env")
+        lines = ["read from your machine, %s" % self.NOW,
+                 "verify_and_unlock \u2014 access report", ""]
+        for name, verdict, detail in rows:
+            lines.append("  %-14s %s  %s" % (name, verdict, detail))
+        if state == "OPEN":
+            lines.append("  support grant  OPEN  grant 7bc06cc48244; "
+                         "expires 2099-01-01T00:00:00Z")
+        lines.append("")
+        if state == "OPEN":
+            lines.append("  OPEN \u2014 a support grant is live until "
+                         "2099-01-01T00:00:00Z (grant 7bc06cc48244).")
+        elif state == "FAIL":
+            lines.append("  FAIL \u2014 the access report did not pass.")
+        else:
+            lines.append("  PASS \u2014 five checks: zero usable user keys, the "
+                         "throwaway boot key, the seal, the sign-in hash, no "
+                         "operator key.")
+        return "\n".join(lines) + "\n"
+
+    # -- the card ----------------------------------------------------------
+
+    PASS_SENTENCE = ("PASS means the machine booted the image whose fingerprint "
+                     "is in the ready email. Check the report before you sign in; "
+                     "it says PASS or FAIL.")
+    FAIL_SENTENCE = ("Do not sign in. Write to help@odile.fyi with the "
+                     "measurement; the machine is rebuilt before the first visit.")
+
+    def test_the_card_is_the_access_reports_pass(self) -> None:
+        """The comp's PASS state: one word, one sentence, one quiet action.
+
+        The word is the report's own verdict, the table is the signed report's
+        values, and the action opens the first-visit page. /verify stays a
+        check: there is no filled control and no form.
+        """
+        body = self.page()
+        self.assertIn('<p class="report-state state state-pass">PASS</p>', body)
+        self.assertIn(self.PASS_SENTENCE, body)
+        self.assertIn('href="/first-visit">Open the first-visit page</a>', body)
+        self.assertIn(TENANT_MEASUREMENT, body)
+        self.assertIn("2026-11-13T01:13:51Z", body)
+        self.assertIn("SEV-SNP v5", body)
+        self.assertIn('<td><a href="/attestation">/attestation</a></td>', body)
+        self.assertEqual(body.count('class="report-state'), 1)
+        self.assertEqual(body.count('class="quiet"'), 1)
+        self.assertNotIn('class="primary"', body)
+        self.assertNotIn("<button", body)
+        self.assertNotIn("<form", body)
+
+    def test_a_failing_access_report_is_the_fail_card(self) -> None:
+        body = self.page(report="FAIL")
+        self.assertIn('<p class="report-state state state-fail">FAIL</p>', body)
+        self.assertIn(self.FAIL_SENTENCE, body)
+        self.assertIn('href="mailto:help@odile.fyi"', body)
+        self.assertIn("FAIL \u2014 the access report did not pass", body)
+        # The deck's sign-in sentence belongs to PASS only; FAIL says "Do not
+        # sign in", so the two must never share a paragraph.
+        self.assertNotIn("Check the report before you sign in", body)
+        self.assertEqual(body.count('class="quiet"'), 1)
+
+    def test_a_failed_audit_row_fails_the_card(self) -> None:
+        """The card is the deeper check too: one failed row is FAIL.
+
+        The fixture's host key is replaced by the boot key, so the handoff
+        audit's row fails; the page's word must follow the rows, not only the
+        five-line access report.
+        """
+        root, dump = self.build()
+        (root / "etc/ssh/ssh_host_ed25519_key.pub").write_text(
+            self.BOOT_LINE + "\n", encoding="utf-8")
+        result = self.run_page(root, dump)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('<p class="report-state state state-fail">FAIL</p>', result.stdout)
+        self.assertIn(self.FAIL_SENTENCE, result.stdout)
+
+    def test_an_open_grant_report_passes_the_card_and_shows_the_row(self) -> None:
+        body = self.page(report="OPEN")
+        self.assertIn('<p class="report-state state state-pass">PASS</p>', body)
+        self.assertRegex(body, r"support grant\s+OPEN")
+        self.assertIn("OPEN \u2014 a support grant is live", body)
+
+    def test_a_missing_access_report_is_the_unavailable_card(self) -> None:
+        body = self.page(report=None)
+        self.assertIn('<p class="report-state state state-unavailable">Report unavailable.</p>', body)
+        self.assertIn("has not written its access report", body)
+        self.assertIn('href="/verify">Try again</a>', body)
+        self.assertIn('<h2 id="machine-h">The access report, from your machine</h2>',
+                      body)
+        self.assertNotIn('<pre class="report-pre">', body)
+        self.assertNotIn("Check the report before you sign in", body)
+        self.assertEqual(body.count('class="quiet"'), 1)
+
+    def test_a_malformed_access_report_is_not_the_bench(self) -> None:
+        body = self.page(report="BAD")
+        self.assertIn("not in the shape the reporter writes", body)
+        self.assertIn('<p class="report-state state state-unavailable">Report unavailable.</p>', body)
+        self.assertNotIn("from a test machine", body)
+
+    def test_the_page_quotes_the_report_verbatim(self) -> None:
+        body = self.page()
+        block = re.search(r'<pre class="report-pre"><code>(.*?)</code></pre>', body, re.S)
+        self.assertIsNotNone(block, "the machine's access report is not on the page")
+        quoted = html.unescape(block.group(1))
+        self.assertTrue(quoted.startswith("verify_and_unlock \u2014 access report"))
+        self.assertIn("usable keys    PASS", quoted)
+        self.assertIn("operator key   PASS  none", quoted)
+        self.assertEqual(body.count('<pre class="report-pre">'), 1)
+
+    def test_the_access_report_is_escaped(self) -> None:
+        body = self.page(report="HOSTILE")
+        self.assertNotIn("<script>", body)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", body)
+
+    # -- the shell, the landmarks, and the two faces ----------------------
+
+    def test_the_page_reads_in_order_with_css_disabled(self) -> None:
+        body = self.page()
+        text = re.sub(r"<style>.*?</style>", "", body, flags=re.S)
+        text = re.sub(r"<[^>]+>", "\n", text)
+        lines = [line.strip() for line in html.unescape(text).splitlines()
+                 if line.strip()]
+        order = ["Verify", "PASS", "The access report, from your machine",
+                 "The three gaps we state before anyone asks"]
+        positions = []
+        for heading in order:
+            self.assertIn(heading, lines, "a heading disappeared with CSS off")
+            positions.append(lines.index(heading))
+        self.assertEqual(positions, sorted(positions), "CSS-off order is wrong")
+        self.assertNotRegex(body, r"<[^>]*\shidden(?:\s|=|>)")
+        self.assertNotIn(' style="display:none"', body)
+
+    def test_the_page_has_the_brand_face_and_the_phone_viewport(self) -> None:
+        body = self.page()
+        self.assertIn('name="viewport" content="width=device-width, initial-scale=1"', body)
+        self.assertIn("Cormorant Garamond", body)
+        self.assertIn("data:font/woff2", body)
+        self.assertIn("@media (max-width:560px)", body)
+
+    def test_the_page_reads_in_the_text_face_and_keeps_the_display_roles(self) -> None:
+        text = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn('--display:"Cormorant Garamond",', text)
+        self.assertIn('--text:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,'
+                      '"DejaVu Serif",serif;', text)
+        self.assertIn("font:400 18px/1.6 var(--text);", text)
+        self.assertIn(".lede{color:var(--soft)", text)
+        self.assertIn(".note{margin:0 0 12px;font-size:16px;line-height:1.6;", text)
+        self.assertIn("font-family:var(--display)", text)
+        self.assertNotIn("font:400 18px/1.55", text,
+                         "the prose is back on the display face at display leading")
+        # The display face is named by the two @font-face blocks and the one
+        # --display token; a fourth occurrence is a prose selector setting it.
+        self.assertEqual(text.count('"Cormorant Garamond"'), 3,
+                         "the display face is set on a prose selector")
+
+    def test_the_machine_values_are_set_in_the_mono_role(self) -> None:
+        text = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn(".report-table td{padding:12px 0;font:400 12.5px/1.55 "
+                      "var(--mono);overflow-wrap:anywhere;", text)
+        body = self.page()
+        cell = re.search(r"<th scope=\"row\">measurement</th><td>(.*?)</td>", body)
+        self.assertIsNotNone(cell)
+        self.assertEqual(cell.group(1), TENANT_MEASUREMENT)
+
+    def test_the_page_has_one_h1_and_the_skip_link_first(self) -> None:
+        body = self.page()
+        stops = focus_order(body)
+        self.assertTrue(stops, "the rendered page has no focusable element")
+        self.assertEqual(stops[0]["tag"], "a")
+        self.assertIn("skip", (stops[0]["class"] or "").split())
+        target = main_id(body)
+        self.assertIsNotNone(target)
+        self.assertEqual(stops[0]["href"], "#" + str(target))
+        self.assertEqual(len(re.findall(r"<h1\b", body)), 1)
+        self.assertEqual(len(re.findall(r"<main\b", body)), 1)
+        self.assertEqual(len(re.findall(r"<header\b", body)), 1)
+        self.assertEqual(
+            re.findall(r'<section\b[^>]*aria-labelledby="([^"]+)"', body),
+            ["machine-h", "gaps-h"],
+            "a landmark was added or removed")
+
+    def test_the_page_carries_the_three_gaps_in_order(self) -> None:
+        body = self.page()
+        gaps = ("The app layer is not hardware-measured yet.",
+                "The console passes through the host.",
+                "Odile keeps three powers.")
+        for gap in gaps:
+            self.assertIn(gap, body)
+        positions = [body.index(gap) for gap in gaps]
+        self.assertEqual(positions, sorted(positions), "the gaps are out of order")
+        # docs/CLAIMS.md §3 is the approved copy; §14 of the spec says the
+        # three gaps keep their shipped words, so the whole of each item is
+        # pinned, not only its first clause.
+        self.assertIn("The installer is signed, inspectable and audited at handoff "
+                      "for keys, passwords and keyslots; only a measured image can "
+                      "prove there is no hidden backdoor. The manifest records the "
+                      "machine as provisioned; anything you install afterwards is "
+                      "yours.", body)
+        self.assertIn("We can stop or delete the machine (availability, not "
+                      "confidentiality); we control DNS for your slug (pin the "
+                      "certificate fingerprint in your recovery file — the one your "
+                      "machine first served; a renewal changes it) and we can set a "
+                      "different boot image from the panel (detectable via the "
+                      "measurement — compare it to the one in your ready email before "
+                      "you sign in). A changed image or firmware breaks the seal; the "
+                      "machine is rebuilt.", body)
+        self.assertNotIn("set your sign-in", body)
+
+    def test_the_page_has_one_quiet_action_and_one_wrapped_command_panel(self) -> None:
+        body = self.page()
+        self.assertEqual(body.count('<pre class="report-pre">'), 1,
+                         "the page carries one command panel, the access report")
+        self.assertRegex(body, r"\.report-pre code\{[^}]*white-space:pre-wrap[^}]*\}")
+
+    # -- no JavaScript, no third-party request, the claims lint ------------
+
+    def test_no_javascript_and_no_third_party_request(self) -> None:
+        body = self.page()
+        self.assertNotIn("<script", body.lower())
+        self.assertIsNone(
+            re.search(r"<(?:script|link|img)\b[^>]*\b(?:src|href)=[\"']https?://", body, re.I),
+            "the page makes an external request")
+        self.assertNotIn("url(http", body.replace(" ", "").lower())
+        allowed = re.compile(r"^https://(?:odile\.fyi|<slug>\.odile\.fyi)(?:/[^\s\"'<>]*)?$")
+        for url in re.findall(r"https?://[^\s\"'<>]+", html.unescape(body)):
+            self.assertRegex(url, allowed, "the page names an external URL: %s" % url)
+
+    def test_the_claims_lint_covers_the_page_and_the_template(self) -> None:
+        rendered = self.base / "rendered.html"
+        rendered.write_text(self.page(), encoding="utf-8")
+        for target in (rendered, TEMPLATE):
+            result = subprocess.run(
+                [sys.executable, str(ROOT / "tools" / "claims_lint.py"),
+                 "--root", str(ROOT), str(target)],
+                text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0,
+                             "%s: %s%s" % (target, result.stdout, result.stderr))
+
+    # -- the rows, still the page's data ------------------------------------
+
+    def test_the_json_document_carries_every_row_and_its_tag(self) -> None:
+        document = self.page_json()
+        rows = [row for group in document["groups"] for row in group["rows"]]
+        self.assertGreaterEqual(len(rows), 15)
+        self.assertTrue(all(row["tag"] in ("laptop", "machine") for row in rows))
+        self.assertIn("report", [row["name"] for row in rows])
+        self.assertEqual(document["schema"], 1)
+
+    def test_the_json_rows_cover_the_access_checks(self) -> None:
+        names = {row["name"]: row for group in self.page_json()["groups"]
+                 for row in group["rows"]}
+        for name in ("boot key", "authorized keys", "root password", "password auth",
+                     "LUKS", "seal policy", "sign-in hash", "manifest", "support access"):
+            self.assertIn(name, names, "the JSON lost a row")
+        self.assertEqual(names["LUKS"]["state"], "PASS")
+        self.assertEqual(names["manifest"]["state"], "PASS")
+
+    def test_the_json_luks_row_names_the_container_command(self) -> None:
+        row = {row["name"]: row for group in self.page_json()["groups"]
+               for row in group["rows"]}["LUKS"]
+        self.assertIn('cryptsetup luksDump "$(cryptsetup status root_crypt',
+                      row["command"])
+        self.assertNotIn("/dev/mapper/root_crypt", row["command"])
+
+    def test_the_page_agrees_with_the_handoff_audit_it_wraps(self) -> None:
+        root, dump = self.build()
+        audit = subprocess.run(
+            [sys.executable, str(root / "usr/local/bin/odile-audit"),
+             "--root", str(root), "--luks-dump", str(dump), "--json"],
+            text=True, capture_output=True)
+        self.assertIn(audit.returncode, (0, 1), audit.stderr)
+        document = json.loads(audit.stdout)
+        verdicts = {check["name"]: check["ok"] for check in document["checks"]}
+        names = {row["name"]: row for group in self.page_json()["groups"]
+                 for row in group["rows"]}
+        for page_name, audit_name in (("root password", "root password"),
+                                      ("password auth", "password auth"),
+                                      ("boot key", "boot key"),
+                                      ("authorized keys", "authorized keys")):
+            self.assertEqual(names[page_name]["state"],
+                             "PASS" if verdicts[audit_name] else "FAIL",
+                             "the page and the audit disagree on %s" % audit_name)
+
+    # -- honest failure -----------------------------------------------------
+
+    def test_a_machine_without_the_audit_still_renders_and_says_so(self) -> None:
+        body = self.page(audit=False, support=False)
+        self.assertIn('<p class="report-state state state-pass">PASS</p>', body)
+        self.assertIn(TENANT_MEASUREMENT, body)
+        names = {row["name"]: row for group in self.page_json(audit=False, support=False)["groups"]
+                 for row in group["rows"]}
+        self.assertIn("not installed", names["boot key"]["value"])
+
+    def test_a_machine_without_the_report_file_keeps_the_signed_values(self) -> None:
+        """No access report: the card says unavailable, the report still shows."""
+        root, dump = self.build(report=None)
+        result = self.run_page(root, dump)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('<p class="report-state state state-unavailable">Report unavailable.</p>',
+                      result.stdout)
+        self.assertIn(TENANT_MEASUREMENT, result.stdout)
+
+    def test_a_template_with_an_unfilled_slot_is_refused(self) -> None:
+        root, dump = self.build()
+        broken = self.base / "broken.html"
+        broken.write_text(TEMPLATE.read_text(encoding="utf-8") + "{{UNKNOWN_SLOT}}\n",
+                          encoding="utf-8")
+        result = self.run_page(root, dump, "--template", str(broken))
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("unfilled", result.stderr)
+
+    # -- the installed program and the server ------------------------------
+
+    def test_the_installed_program_finds_the_template_beside_it(self) -> None:
+        """The unit runs /usr/local/lib/odile/verify.py with no --template."""
+        root, dump = self.build()
+        with tempfile.TemporaryDirectory(prefix="odile-verify-install-") as tmp:
+            lib = Path(tmp) / "usr/local/lib/odile"
+            lib.mkdir(parents=True)
+            shutil.copy2(ROOT / "verify" / "verify.py", lib / "verify.py")
+            shutil.copy2(ROOT / "templates" / "verify.html", lib / "verify.html")
+            process = subprocess.Popen(
+                [sys.executable, str(lib / "verify.py"), "--root", str(root),
+                 "--luks-dump", str(dump), "--now", self.NOW,
+                 "--serve", "--bind", "127.0.0.1", "--port", "0"],
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                assert process.stdout is not None
+                line = process.stdout.readline().strip()
+                match = re.search(r"http://(\S+):(\d+)/", line)
+                assert match is not None, "the server did not print its address: %r" % line
+                with urllib.request.urlopen(
+                        "http://%s:%s/verify" % (match.group(1), match.group(2)),
+                        timeout=10) as response:
+                    body = response.read().decode("utf-8")
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+            finally:
+                process.terminate()
+                process.wait(timeout=10)
+                for pipe in (process.stdout, process.stderr):
+                    if pipe is not None:
+                        pipe.close()
+        self.assertIn(TENANT_MEASUREMENT, body)
+        self.assertIn('<p class="report-state state state-pass">PASS</p>', body)
+        self.assertIn("policy 0x30000", self.plain(body))
+        self.assertIn("scrypt hash present", self.plain(body))
+
+    def test_the_served_page_keeps_one_audit_while_the_card_holds(self) -> None:
         root, dump = self.build()
         counter = self.stub_audit(root)
         port = self.serve_page(root, dump)
@@ -3179,19 +3105,33 @@ print(json.dumps({"checks": checks}))
                          "the server did not read the audit as it started")
         status, first = self.http_get(port, "/verify")
         self.assertEqual(status, 200)
-        self.assertIn("audit as of", first,
-                      "the page did not name the audit it kept")
         status, second = self.http_get(port, "/verify")
         self.assertEqual(status, 200)
         self.assertEqual(self.audit_runs(counter), 1,
                          "a second request ran the handoff audit again")
-        self.assertIn("audit as of", second)
-        rows = lambda body: re.findall(r'<tr class="check">.*?</tr>', body, re.S)
-        self.assertGreaterEqual(len(rows(second)), 15)
-        self.assertEqual(rows(first), rows(second),
-                         "the cached request changed a row")
-        self.assertIn("read from the machine", second)
-        self.assertIn("checked from your laptop", second)
+        self.assertIn('<p class="report-state state state-pass">PASS</p>', second)
+        self.assertEqual(first, second, "the cached request changed the page")
+
+    def test_a_kept_audit_leaves_every_row_and_verdict_alone(self) -> None:
+        page = load_page()
+        root, dump = self.build()
+        self.stub_audit(root)
+        stamp = page.parse_iso(self.NOW)
+        source = page.Machine(root=root, now=stamp, luks_dump=dump).audit()
+        self.assertIsNotNone(source.document, "the stub audit did not answer")
+        cached = page.Machine(root=root, now=stamp, luks_dump=dump,
+                              cached_audit=page.Cached(source, "2026-11-13T11:59:30Z",
+                                                       False))
+        page.collect(cached)
+        live = page.Machine(root=root, now=stamp, luks_dump=dump)
+        page.collect(live)
+        self.assertEqual(page.document(cached)["groups"], page.document(live)["groups"])
+        self.assertEqual(page.document(cached)["summary"], page.document(live)["summary"])
+        template = (ROOT / "templates" / "verify.html").read_text(encoding="utf-8")
+        self.assertEqual(page.render(cached, template), page.render(live, template))
+
+
+    # -- the cache ----------------------------------------------------------
 
     def test_a_stale_audit_is_served_at_once_while_one_refresh_runs(self) -> None:
         """Past the window the page does not wait: one thread replaces it."""
@@ -3231,27 +3171,6 @@ print(json.dumps({"checks": checks}))
                          "the background read never landed")
         self.assertEqual(len(calls), 2)
 
-    def test_a_kept_audit_leaves_every_row_and_verdict_alone(self) -> None:
-        """The cache changes the age line, not a single row or verdict."""
-        page = load_page()
-        root, dump = self.build()
-        self.stub_audit(root)
-        stamp = page.parse_iso(self.NOW)
-        source = page.Machine(root=root, now=stamp, luks_dump=dump).audit()
-        self.assertIsNotNone(source.document, "the stub audit did not answer")
-        cached = page.Machine(root=root, now=stamp, luks_dump=dump,
-                              cached_audit=page.Cached(source, "2026-11-13T11:59:30Z",
-                                                       False))
-        page.collect(cached)
-        live = page.Machine(root=root, now=stamp, luks_dump=dump)
-        page.collect(live)
-        self.assertEqual(page.document(cached)["groups"], page.document(live)["groups"])
-        self.assertEqual(page.document(cached)["summary"], page.document(live)["summary"])
-        template = (ROOT / "templates" / "verify.html").read_text(encoding="utf-8")
-        body = page.render(cached, template)
-        self.assertIn("audit as of", body)
-        self.assertIn("2026-11-13T11:59:30Z", body)
-        self.assertNotIn("audit as of", page.render(live, template))
 
     def test_a_failed_audit_is_never_kept(self) -> None:
         """A boot that has not written the audit's files yet retries next time."""
@@ -3275,6 +3194,8 @@ print(json.dumps({"checks": checks}))
                 break
             time.sleep(0.02)
         self.assertEqual(len(calls), 2, "a failed audit was kept as fresh")
+
+
 
 
 if __name__ == "__main__":

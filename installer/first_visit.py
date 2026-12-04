@@ -1315,12 +1315,24 @@ def render(template: str, keep: str, *, title: str, error: FieldError | None = N
             body = body.replace("<!--%s-error-->" % field, error_slot(error.message))
         else:
             body = body.replace("<!--%s-error-->" % field, "")
+    # The comp's wrong-password line is form-level, above the button, and the
+    # input points at it: one `#notice`, one `role=alert`, no field error.
+    signin_error = ""
+    if keep == "signin" and error is not None and error.field == "password":
+        signin_error = ('<p class="err form-err" id="notice" role="alert">%s</p>'
+                        % html.escape(error.message))
+    body = body.replace("<!--signin-error-->", signin_error)
     body = body.replace("<!--notice-->", notice_slot(notice))
     body = body.replace("{{CODE_ATTRS}}", field_attrs("code", error))
     body = body.replace("{{RECOVERY_ATTRS}}", field_attrs("recovery", error))
     body = body.replace("{{PASSWORD_ATTRS}}", field_attrs("password", error, "password-hint"))
-    # The sign-in block renders no hint, so its field points at the error only.
-    body = body.replace("{{SIGNIN_PASSWORD_ATTRS}}", field_attrs("password", error))
+    # The sign-in block renders no hint, so its field points at the error only;
+    # that error is the form-level #notice the comp puts above the button.
+    if keep == "signin" and error is not None and error.field == "password":
+        body = body.replace("{{SIGNIN_PASSWORD_ATTRS}}",
+                            ' aria-invalid="true" aria-describedby="notice"')
+    else:
+        body = body.replace("{{SIGNIN_PASSWORD_ATTRS}}", field_attrs("password", error))
     body = body.replace("{{PASSWORD2_ATTRS}}", field_attrs("password2", error))
     body = body.replace("{{ID}}", html.escape(snapshot_id))
     body = body.replace("{{TIME}}", html.escape(snapshot_time))
@@ -1355,7 +1367,7 @@ ACCESS_TITLE = "verify_and_unlock \u2014 access report"
 ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 HEX96_RE = re.compile(r"^[0-9a-f]{96}$")
 VERIFY_BLOCK_RE = re.compile(
-    r"<!--(demo|tenant|bench|machine|noaccess)-->(.*?)<!--/\1-->", re.S)
+    r"<!--(demo|tenant|bench|machine|noaccess|pass)-->(.*?)<!--/\1-->", re.S)
 
 
 def access_report(path: Path) -> dict:
@@ -1436,36 +1448,50 @@ def attestation_report(path: Path) -> dict | None:
             "meta": "version %d, %d bytes" % (version, size)}
 
 
+def access_verdict(text: str) -> str:
+    """The verdict word on an access report's last line: PASS, FAIL or OPEN."""
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    match = re.match(r"\s*(PASS|FAIL|OPEN)\b", lines[-1])
+    return match.group(1) if match else ""
+
+
+# The comp's two /verify sentences and its one action per state (ODL-1003).
+# The template's <!--pass--> block carries the deck's sign-in sentence, so the
+# constant stops at "ready email." and the machine's page prints it once.
+VERIFY_PASS_SENTENCE = ("PASS means the machine booted the image whose fingerprint "
+                        "is in the ready email.")
+VERIFY_FAIL_SENTENCE = ("Do not sign in. Write to help@odile.fyi with the "
+                        "measurement; the machine is rebuilt before the first visit.")
+VERIFY_PASS_ACTION = '<a class="quiet" href="/first-visit">Open the first-visit page</a>'
+VERIFY_FAIL_ACTION = ('<a class="quiet" href="mailto:help@odile.fyi">'
+                      'Write to help@odile.fyi</a>')
+VERIFY_RETRY_ACTION = '<a class="quiet" href="/verify">Try again</a>'
+
+
 def render_verify_page(template: str, report: dict, attestation: dict | None) -> str:
     """The tenant's /verify: the same template HQ serves, in its tenant state.
 
     One chrome block (tenant) and one access block (machine, or noaccess when
-    the report is missing or malformed) survive; the demo's "Check it yourself"
-    section and the 10 November bench block are removed. Values go in after the
-    blocks are chosen, so a slot in a dropped block never reaches a browser.
+    the report is missing or malformed) survive. The card's state word is the
+    access report's own verdict (PASS, or OPEN while a grant is live, both pass
+    the five rows; FAIL fails one). Values go in after the blocks are chosen,
+    so a slot in a dropped block never reaches a browser.
     """
     if attestation is None:
-        report_values = {
-            "REPORT_STATE": "unavailable",
-            "REPORT_LINE": "Report unavailable.",
-            "REPORT_CAUSE": '<p class="note">The CPU has not produced a report yet. <a href="/verify">Try again</a> in a minute.</p>',
-            "DEMO_NOTE": "",
-            "FETCHED_AT": "unavailable",
-            "MEASUREMENT": "unavailable",
-            "REPORT_META": "unavailable",
-        }
+        report_values = {"FETCHED_AT": "unavailable", "MEASUREMENT": "unavailable",
+                         "REPORT_META": "unavailable"}
     else:
         report_values = {
-            "REPORT_STATE": "available",
-            "REPORT_LINE": "Report available.",
-            "REPORT_CAUSE": "",
-            "DEMO_NOTE": "",
             "FETCHED_AT": html.escape(attestation["fetched_at"]),
             "MEASUREMENT": html.escape(attestation["measurement"]),
             "REPORT_META": html.escape(attestation["meta"]),
         }
+    verdict = ""
     if report["state"] == "ok":
         keep = {"tenant", "machine"}
+        verdict = access_verdict(report["text"])
         report_values["REPORT_AT"] = html.escape(report["at"])
         report_values["REPORT_TEXT"] = html.escape(report["text"])
         report_values["ACCESS_CAUSE"] = ""
@@ -1481,12 +1507,31 @@ def render_verify_page(template: str, report: dict, attestation: dict | None) ->
         report_values["REPORT_TEXT"] = ""
         report_values["ACCESS_CAUSE"] = ("The machine has not written its access "
                                         "report yet. <a href=\"/verify\">Try again</a> in a minute.")
+    if verdict == "FAIL":
+        state, line = "fail", "FAIL"
+        sentence, action = VERIFY_FAIL_SENTENCE, VERIFY_FAIL_ACTION
+    elif verdict:
+        state, line = "pass", "PASS"
+        sentence, action = VERIFY_PASS_SENTENCE, VERIFY_PASS_ACTION
+        # The deck's sign-in sentence is the release page's own bytes, kept
+        # only in this state: FAIL says "Do not sign in".
+        keep.add("pass")
+    else:
+        state, line = "unavailable", "Report unavailable."
+        sentence = "The CPU has not produced a report yet. Try again in a minute."
+        action = VERIFY_RETRY_ACTION
+    report_values.update({"REPORT_STATE": state, "REPORT_LINE": line,
+                          "REPORT_SENTENCE": html.escape(sentence),
+                          "REPORT_ACTION": action, "REPORT_CAUSE": "",
+                          "TITLE": html.escape("Verify \u2014 Odile"),
+                          "ROBOTS": "noindex"})
     body = VERIFY_BLOCK_RE.sub(
         lambda match: match.group(2) if match.group(1) in keep else "", template)
-    body = body.replace("{{TITLE}}", html.escape("Verify \u2014 Odile"))
-    body = body.replace("{{ROBOTS}}", "noindex")
     for name, value in report_values.items():
         body = body.replace("{{%s}}" % name, value)
+    leftover = re.search(r"\{\{[A-Z_]+\}\}", body)
+    if leftover:
+        raise SystemExit("error: the verify page left %s unfilled" % leftover.group(0))
     return body
 
 

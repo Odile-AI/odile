@@ -800,8 +800,12 @@ class SignInLoginTests(unittest.TestCase):
         status, _, page = self.harness.signin(PASSWORD + "x")
         self.assertEqual(status, 200)
         self.assertIn("That password does not match this machine&#x27;s sign-in.", page)
+        # The comp's line is form-level, above the button, with the input
+        # pointing at it (FIRST-HOUR-SPEC §15): one #notice, one role=alert.
+        self.assertIn('<p class="err form-err" id="notice" role="alert">', page)
         self.assertEqual(page.count('aria-invalid="true"'), 1)
-        self.assertEqual(page.count('id="error"'), 1)
+        self.assertEqual(page.count('id="notice"'), 1)
+        self.assertLess(page.index('id="notice"'), page.index('<button'))
         self.assertEqual(self.harness.env_text(), before)
         self.assertIsNone(self.harness.load_state()["first_login_at"])
         self.assertIsNone(self.harness.load_state()["recovery_hash"])
@@ -823,14 +827,14 @@ class SignInLoginTests(unittest.TestCase):
 
     def test_the_signin_field_points_at_no_missing_hint(self):
         # The sign-in block renders no #password-hint, so its one control must
-        # not name one; with an error it points at #error only (brand round).
+        # not name one; with an error it points at #notice only (brand round).
         status, _, page = self.harness.call("GET", "/first-visit")
         self.assertEqual(status, 200)
         self.assertNotIn("password-hint", page)
         self.assertNotIn("aria-describedby", page)
         status, _, page = self.harness.signin(PASSWORD + "x")
         self.assertEqual(status, 200)
-        self.assertIn('aria-invalid="true" aria-describedby="error"', page)
+        self.assertIn('aria-invalid="true" aria-describedby="notice"', page)
         self.assertNotIn("password-hint", page)
 
     def test_the_right_password_shows_the_code_and_writes_one_state(self):
@@ -1762,7 +1766,7 @@ class PageTests(unittest.TestCase):
     def test_the_failed_csp_and_the_narrow_rules_are_in_the_page(self):
         page = PAGE.read_text(encoding="utf-8")
         self.assertIn("default-src 'none'", page)
-        self.assertIn("@media (max-width:400px)", page)
+        self.assertIn("@media (max-width:560px)", page)
         self.assertIn("--paper:#eadfc4", page)
         self.assertIn('autocomplete="new-password"', page)
         self.assertIn("minlength=\"16\"", page)
@@ -1979,16 +1983,14 @@ class PageTests(unittest.TestCase):
         self.assertIn(".consent{display:flex;align-items:flex-start;gap:12px;", text)
         self.assertIn("min-height:44px;padding:8px 0", text,
                       "the consent row is under the target size")
-        self.assertIn("input[type=checkbox]{appearance:none;-webkit-appearance:none;"
-                      "width:18px;height:18px;", text)
-        self.assertIn("border:1px solid var(--edge);background:var(--paper);"
-                      "border-radius:0;position:relative;", text)
-        self.assertIn('input[type=checkbox]:checked::after{content:"";'
-                      "position:absolute;left:3px;top:3px;width:10px;height:10px;"
-                      "background:var(--ink)}", text)
-        self.assertIn("input[type=checkbox]:focus-visible{outline:2px solid var(--ink);"
+        self.assertIn(".consent .box{flex:0 0 18px;width:18px;height:18px;"
+                      "margin-top:2px;border:1px solid var(--edge);", text)
+        self.assertIn('class="box" aria-hidden="true"', text,
+                      "the tick is drawn by the sheet's box, not the platform widget")
+        self.assertIn('input:checked + .box::after{content:"";', text)
+        self.assertIn("width:10px;height:10px;", text)
+        self.assertIn(".consent:has(input:focus-visible){outline:2px solid var(--ink);"
                       "outline-offset:3px}", text)
-        self.assertIn("@media (forced-colors:active){input[type=checkbox]", text)
         self.assertNotIn("accent-color", text, "the platform widget is back")
         self.assertNotIn(".consent input{width:20px;height:20px;", text)
 
@@ -2046,38 +2048,37 @@ class PageTests(unittest.TestCase):
     def test_the_page_uses_the_sheet_type_and_field_rows(self):
         text = PAGE.read_text(encoding="utf-8")
         self.assertIn("font-size:clamp(2.5rem,5vw,4.1rem)", text)
-        self.assertIn("font-size:2rem;font-weight:500", text, "the 32 px wordmark")
+        self.assertIn("main.report .brand{font-size:2rem}", text, "the 32 px wordmark")
+        self.assertIn("font-size:1.5rem;font-weight:500", text)
         self.assertIn("main{max-width:720px", text)
         self.assertIn("min-height:44px;padding:9px 2px 11px", text)
         self.assertIn("border-bottom:1px solid var(--edge)", text)
         self.assertIn(".error{margin:8px 0 0;font-size:.94rem;font-style:italic", text)
 
     def test_the_page_reads_in_the_text_face_and_keeps_the_display_roles(self):
-        """The first-visit form is the same type roles as the public pages.
+        """The first-visit form carries the comp's shared sheet (ODL-1001).
 
-        ODL-503 re-cut prose onto the platform text serif; this page ships
-        byte-embedded in the signed installer, so it was left on Cormorant at
-        1.55 leading. The prose is 18 px / 1.6, notes 16 px / 1.6, the small
-        caps labels stay 10 px but on the text face, and Cormorant is named
-        only by the @font-face and the --serif token (the h1 and wordmark).
+        The sheet names the display face ``--display`` and the prose face
+        ``--text``: the prose is 18 px / 1.6, the notes 16 px / 1.6 on a
+        60-character measure, the small-caps labels are 10 px on the text
+        face, and Cormorant is named only by the two @font-face rules and the
+        ``--display`` token (the h1 and the wordmark).
         """
         text = PAGE.read_text(encoding="utf-8")
-        self.assertIn(':root{--serif:"Cormorant Garamond","Iowan Old Style",'
-                      '"Palatino Linotype",Palatino,Georgia,serif;'
-                      '--text:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,'
-                      '"DejaVu Serif",serif;', text)
+        self.assertIn('--display:"Cormorant Garamond"', text)
+        self.assertIn('--text:"Iowan Old Style","Palatino Linotype",Palatino,'
+                      'Georgia,"DejaVu Serif",serif;', text)
         self.assertIn("font:400 18px/1.6 var(--text);", text)
-        self.assertIn(".lede{margin:0 0 24px;font-size:18px;line-height:1.6;", text)
-        self.assertIn(".note{margin:0;font-size:16px;line-height:1.6;", text)
-        self.assertIn("h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--serif)}", text)
+        self.assertIn(".lede{color:var(--soft);max-width:60ch}", text)
+        self.assertIn(".note{margin:0 0 12px;font-size:16px;line-height:1.6;", text)
+        self.assertIn("font-family:var(--display)", text)
+        self.assertIn("font:600 10px/1 var(--text);", text)
         self.assertNotIn("font:400 18px/1.55", text,
                          "the prose is back on the display face at display leading")
         self.assertNotIn("font-size:.92rem;line-height:1.5", text,
                          "the note is back at the pre-re-cut size")
-        self.assertEqual(text.count('"Cormorant Garamond"'), 2,
-                         "the display face is set on a prose or label selector")
-        self.assertEqual(text.count("font:600 10px/1 var(--text);"), 4,
-                         "a small caps label is not on the text face")
+        self.assertEqual(text.count('"Cormorant Garamond"'), 3,
+                         "the display face is set on a prose selector")
         self.assertIn("max-width:60ch", text, "the reading measure moved")
         self.assertIn("max-width:54ch", text, "the note measure moved")
 

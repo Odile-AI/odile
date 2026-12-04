@@ -3014,6 +3014,29 @@ over it, `2026.11.28-2` was this branch's pre-rebase cut (05:40Z, superseded
 before any merge), and this card's `2026.11.28-3` is later than every cut
 before it by `generated_at` (16:05Z); no other ref carries it.
 
+**The `2026.12.04-1` cut (ODL-1003: the first visit's sign-in and recovery
+code, the machine's `/verify`, and the three first-hour emails, over
+`2026.11.28-3`).** The reviewed pages are re-embedded, not edited here:
+`templates/verify.html` (`d45a5960…`, 81,210 bytes) and `web/first-visit.html`
+(`8e9a6250…`, 89,204 bytes) are the Designer-approved bytes after the brand
+rounds, and `installer/first_visit.py` (`da434c74…`, 124,853 bytes) carries
+both pins after `installer/embed_first_visit.py` and
+`installer/embed_verify.py`. The installer is `adf7b030…` (1,810,745 bytes),
+byte-identical to the branch's pre-merge cut, because merging `main` into this
+branch moved no embedded source. The manifest is `24e06b17…` (49,954 bytes) and
+its diff against `2026.11.28-3`'s `59e1cba9…` is `installer_sha256` only: the
+`6d3f7be0…` audit row, the `98e663e8…` backup row, the skill rows and the
+`db8203b9…` skills bundle are `-3`'s, and `-3`'s restore-unit sandbox and
+first-boot restore block are kept. `--self-test` prints `self-test: PASS`;
+`--verify-signature --pubkey installer/odile-signing-key.pub` prints
+`signature: OK (sha256 adf7b030…)`; `tools/recut_release.py --check` verifies
+all four signatures. `release/release.json` (`54095f3e…`, 1,779 bytes) names
+`2026.12.04-1` at `2026-12-04T17:47:00Z`. It is committed, not deployed. The id
+ledger: `2026.11.28-3` was the newest cut, no ref carries a `2026.12.04-*` id,
+and this card's `2026.12.04-1` is later than every cut before it by
+`generated_at` (17:47Z); the `2026.11.28-3` row above keeps its id and its
+bytes and is not reused.
+
 **The `2026.11.27-1` cut (ODL-937: the rebuilt machine's first visit, over
 `2026.11.26-1`).** A seed that carries `backup.previous_instance` now makes
 `/first-visit` the recovery-file paste before the sign-in (ADR-004 §5.3,
