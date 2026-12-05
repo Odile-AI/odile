@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -61,17 +62,17 @@ PLANNED_ITEMS = (
     "The Hetzner env",
     # ODL-995's follow-up (t_ad61c9ea): the stores the v3.12b row left outside
     # the table -- six the code writes (the confirmation, re-point and
-    # change-of-address queues, the alert outbox, the console's admin address
-    # and the mailer's sent archive), the pre-mailer archive ODL-983's install
-    # moved aside, which no code writes and no runbook prunes, the pair's
-    # working keys under /root/.odile/keys/ and the backup box's usage
+    # change-of-email-address queues, the alert outbox, the console's admin
+    # email and the mailer's sent archive), the pre-mailer archive ODL-983's
+    # install moved aside, which no code writes and no runbook prunes, the
+    # pair's working keys under /root/.odile/keys/ and the backup box's usage
     # readback. The schema cannot remind us about any of them; the inventory
     # row is the only place they are named.
     "The confirmation queue",
     "The re-point queue",
-    "The change-of-address queue",
+    "The change-of-email-address queue",
     "The alert outbox",
-    "The console's admin address",
+    "The console's admin email",
     "The mailer's sent archive",
     "The pre-mailer archive",
     "The pair's working keys",
@@ -178,9 +179,9 @@ class InventoryTests(unittest.TestCase):
 
     def test_the_completeness_sentence_names_every_field_we_hold_at_hq(self):
         # ODL-995's follow-up (t_ad61c9ea): the stores v3.12b left outside the
-        # table have rows now -- the five the card names, the change-of-address
-        # queue ODL-962 writes, the pre-mailer archive ODL-983's install moved
-        # aside, the pair's working keys under /root/.odile/keys/ and the
+        # table have rows now -- the five the card names, the
+        # change-of-email-address queue ODL-962 writes, the pre-mailer archive
+        # ODL-983's install moved aside, the pair's working keys under /root/.odile/keys/ and the
         # backup box's usage readback; the absolute sentence is true again,
         # and the scoped sentence v3.12b pinned must be gone from both homes.
         sentence = ("This table names every field we hold at HQ, "
@@ -230,6 +231,48 @@ class InventoryTests(unittest.TestCase):
         self.assertIn(prose, deck)
         self.assertNotIn("short sha256 of the address", page)
         self.assertNotIn("short hash of the address", page)
+
+
+class VocabularyTests(unittest.TestCase):
+    """The email/address boundary, as a scan rather than a promise.
+
+    ODL-1006: *email* is the account's mailbox; *IP address* is the machine's
+    IPv4; *its address* is its URL; *email address* is the legal term. The two
+    scans below are the cheap ones the card names: no doubled noun anywhere in
+    the product copy, and no blind replacement of the machine's IP noun in the
+    tracked tree.
+    """
+
+    def test_the_product_copy_never_doubles_the_noun(self):
+        pages = sorted((ROOT / "web").glob("*.html"))
+        templates = sorted((ROOT / "templates" / "emails").glob("*.txt"))
+        self.assertTrue(pages and templates, "no product copy to scan")
+        for path in pages + templates:
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("email email", text,
+                             "%s doubles the noun" % path.name)
+
+    def test_the_tracked_tree_has_no_blind_replacement(self):
+        # Assembled, not written: this module is tracked too, and the scan is
+        # over every tracked file.
+        needle = "IP" + " email"
+        listed = subprocess.run(
+            ["git", "-C", str(ROOT), "ls-files", "-z"],
+            capture_output=True, check=True)
+        hits = []
+        for raw in listed.stdout.split(b"\0"):
+            if not raw:
+                continue
+            path = ROOT / raw.decode()
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            if needle in text:
+                hits.append(raw.decode())
+        self.assertEqual(
+            hits, [],
+            "a blind replacement joined the machine's IP to the mailbox word")
 
 
 class AccessModelTests(unittest.TestCase):

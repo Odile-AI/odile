@@ -9,7 +9,7 @@ What is pinned here, in the card's own words:
 
 * a signed-in submit needs the current password, writes one pending row, leaves
   `accounts.email` alone and queues exactly two `.eml` files — one per inbox;
-* a wrong current password, the current address, and an address another
+* a wrong current password, the current email, and an email another
   account or machine record holds each change nothing and answer one
   field-level error;
 * a second submit replaces the row (still one) with fresh tokens, and the two
@@ -74,7 +74,7 @@ PENDING = ("Confirm the change from both inboxes: the one you are leaving and "
            "the one you are moving to.")
 HELP = ("This changes the email on your account. Your machine, its sign-in "
         "and your backup are unchanged.")
-NEW_LINE = "Confirm that this address belongs to your Odile account."
+NEW_LINE = "Confirm that this email address belongs to your Odile account."
 LINK_RE = re.compile(
     r"/account/email/confirm\?side=(old|new)&t=([0-9a-f]{64})")
 
@@ -410,6 +410,37 @@ class SubmitTests(ServiceCase):
         for url in re.findall(r"https?://[^\"<]+", text):
             self.assertIn(".test.odile.fyi", url)
 
+    def test_a_queue_that_cannot_be_written_names_both_emails(self):
+        """The 500 answer's two reasons are the mailbox word, not "address".
+
+        The change is recorded before either message is composed, so a queue
+        that cannot be written leaves the pending row and answers 500 with the
+        one sentence that names both inboxes. Make the queue directory a
+        regular file: both `queue_change_message` calls raise OSError, and the
+        page is the only place the reader meets the reasons.
+        """
+        address = self.email()
+        row = self.seed_account(address)
+        cookie = self.sign_in(address)
+        queue = self.outbox / "change"
+        self.outbox.mkdir(parents=True, exist_ok=True)
+        queue.write_text("not a directory\n")
+        try:
+            status, _headers, body = self.submit(cookie)
+            text = body.decode("utf-8")
+            self.assertEqual(status, 500, body[:300])
+            self.assertIn(
+                "The change is recorded, but the message to the email you are "
+                "leaving and the message to the new email could not be queued. "
+                "Submit it again.", text)
+            self.assertNotIn("the message to the address you are leaving", text)
+            self.assertNotIn("the message to the new address", text)
+            self.assertIsNotNone(self.change_row(row["id"]),
+                                 "the 500 answer lost the recorded change")
+        finally:
+            queue.unlink()
+            shutil.rmtree(queue, ignore_errors=True)
+
     def test_a_wrong_current_password_changes_nothing(self):
         address = self.email()
         row = self.seed_account(address)
@@ -668,13 +699,13 @@ class ConfirmTests(ServiceCase):
             self.port, "POST", "/forgot",
             form(email=address, code=TYPED_CODE, password=RESET_SIGN_IN,
                  password2=RESET_SIGN_IN))
-        self.assertEqual(status, 401, "the old address still names the account")
+        self.assertEqual(status, 401, "the old email still names the account")
         status, _headers, _body = request(
             self.port, "POST", "/forgot",
             form(email=new, code=TYPED_CODE,
                  password=RESET_SIGN_IN,
                  password2=RESET_SIGN_IN))
-        self.assertEqual(status, 303, "the new address does not name the account")
+        self.assertEqual(status, 303, "the new email does not name the account")
 
     def test_the_account_page_shows_no_pending_change_after_the_move(self):
         address = self.email()

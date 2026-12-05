@@ -10,16 +10,16 @@ What is pinned here, in the card's own words:
 
 * only the admin account reaches the page and the action; a signed-in
   non-admin gets 403 and the database does not move;
-* the action rewrites the account's address, leaves `email_verified_at` null
-  until the new address confirms, writes the actor, the previous address and
+* the action rewrites the account's email, leaves `email_verified_at` null
+  until the new email confirms, writes the actor, the previous email and
   the time to the admin log, and leaves `accounts.password_hash` and
   `accounts.recovery_hash` untouched;
-* the account page says "confirm your new address" until the confirmation is
+* the account page says "confirm your new email" until the confirmation is
   spent, and the confirmation does not queue a second provision;
-* `/forgot` still works for the account under the old address, because it
+* `/forgot` still works for the account under the old email, because it
   needs the email as the name and the code as the credential;
-* a notice is queued to the old address and the confirmation to the new one;
-  losing the old-address message (a bounce) does not block the change;
+* a notice is queued to the old email and the confirmation to the new one;
+  losing the old-email message (a bounce) does not block the change;
 * no `accounts` column becomes a value the guest's own gate accepts;
 * ODL-965: every action the console can take leaves exactly one line in the
   append-only log, with a non-empty actor and an ISO-8601 time, and the table
@@ -1279,7 +1279,7 @@ class DeleteTests(AdminBase):
             '<button type="submit" class="secondary">Delete the account</button>', page)
         self.assertIn(
             '<button type="submit" class="secondary">Mint a code</button>', page)
-        self.assertIn('<button type="submit">Re-point the address</button>', page)
+        self.assertIn('<button type="submit">Re-point the email</button>', page)
         self.assertEqual(page.count('class="secondary"'), 2,
                          "a console action has the wrong weight")
         sheet = re.search(r"<style>(.*?)</style>", page, re.S)
@@ -1543,17 +1543,18 @@ class ConfirmationTests(AdminBase):
         self.assertTrue(confirmation.is_file(), "no confirmation to the new address")
         message = self.message(confirmation)
         self.assertIn(new, message["To"])
-        self.assertIn("Confirm your new address", message["Subject"])
+        self.assertIn("Confirm your new email", message["Subject"])
         token = self.confirm_token(confirmation)
 
         notices = self.queued_notices(int(before["id"]))
-        self.assertEqual(len(notices), 1, "no notice to the old address")
+        self.assertEqual(len(notices), 1, "no notice to the old email")
         notice = self.message(notices[0])
         self.assertIn(target, notice["To"])
+        self.assertEqual(notice["Subject"], "Your Odile account's email changed")
         body_text = notice.get_body(("plain",)).get_content()
-        self.assertIn("The address on your Odile account was changed", body_text)
-        self.assertNotIn(new, body_text, "an email body carries an address")
-        self.assertNotIn(target, body_text, "an email body carries an address")
+        self.assertIn("The email on your Odile account was changed", body_text)
+        self.assertNotIn(new, body_text, "an email body carries an email address")
+        self.assertNotIn(target, body_text, "an email body carries an email address")
 
         # ODL-1002: the GET spends the token and lands on the reported state;
         # only a second open renders the already-confirmed answer.
@@ -1576,7 +1577,7 @@ class ConfirmationTests(AdminBase):
             self.port, "POST", "/confirm", form(token=token))
         self.assertEqual(status, 200)
 
-        # The page is back to the machine's state, under the new address.
+        # The page is back to the machine's state, under the new email.
         cookie = self.sign_in(new)
         status, _headers, body = request(
             self.port, "GET", "/account", cookie=cookie)
@@ -1849,7 +1850,7 @@ class ConsoleSheetTests(unittest.TestCase):
         """ODL-1005 puts the machine's state in the Machine cell, not a column.
 
         The rejected option B was a seventh `Status` column between Machine
-        and Address confirmed; this is the assertion that would have caught
+        and Email confirmed; this is the assertion that would have caught
         it: the accounts table's headers are the six the sheet's widths were
         measured for, and one row still has exactly six cells.
         """
@@ -1860,7 +1861,7 @@ class ConsoleSheetTests(unittest.TestCase):
         headers = re.findall(r'<th scope="col">(.*?)</th>', table.group(1))
         self.assertEqual(
             headers,
-            ["Address", "Machine", "Address confirmed", "Key", "Credit",
+            ["Email", "Machine", "Email confirmed", "Key", "Credit",
              "Console"])
         self.assertNotIn("Status", headers)
         body = re.search(r"<tbody>(.*?)</tbody>", table.group(1), re.S)
@@ -1868,6 +1869,42 @@ class ConsoleSheetTests(unittest.TestCase):
         assert body is not None
         self.assertEqual(body.group(1).count("<td>"), 6,
                          "a seventh cell reached the accounts row")
+
+    def test_the_console_names_the_mailbox_an_email(self):
+        """The console's column, forms and labels say "email", not "address".
+
+        ODL-1006: the account's identifier is its email on every product
+        surface. The console's table is a product surface; the machine's key
+        and credit are not. The retired words are absent from the sheet's
+        user-facing cells, both stacked `::before` labels moved with the
+        header, and the re-point and delete forms moved with the column.
+        The code identifiers and the six measured column widths do not move.
+        """
+        text = (ROOT / "web" / "admin.html").read_text(encoding="utf-8")
+        self.assertNotIn("Address confirmed", text)
+        self.assertNotIn(">Address<", text)
+        self.assertIn(">Email<", text)
+        self.assertIn(">Email confirmed<", text)
+        self.assertEqual(text.count('content:"Email confirmed · "'), 2,
+                         "both stacked labels must say email")
+        for needle in (
+            "re-point an email",
+            "Re-point an account's email",
+            "The account's current email",
+            "The new email",
+            "Re-point the email",
+            "The confirmation goes to the new email and a notice to the "
+            "old one. The old email still works as the account's name until "
+            "the new one is confirmed.",
+            "The account's email, typed exactly",
+        ):
+            self.assertIn(needle, text)
+        # The data and the layout are not copy: the column ids stay, and so
+        # does every one of the six widths the sheet measured.
+        for name in ("current_email", "new_email", "delete_email"):
+            self.assertIn(name, text)
+        for column in range(1, 7):
+            self.assertIn("th:nth-child(%d){width:" % column, text)
 
     def test_every_class_the_sheet_scopes_is_on_a_rendered_state(self):
         css = self.sheet()
@@ -1892,7 +1929,7 @@ class CodesSheetTests(unittest.TestCase):
     The gate measured a filled Revoke (81.59 × 44, six of them), that label
     split "REVO / KE" inside a 51.59 px content box, a refused revoke
     rendering inside the re-point form 383 px above the code it named, and a
-    second filled button beside "Re-point the address". These read the sheet
+    second filled button beside "Re-point the email". These read the sheet
     the page renders, like `ConsoleSheetTests` above, and the new answer slot
     is read from a state that carries both a codes error and a codes notice.
     """

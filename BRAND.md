@@ -424,7 +424,7 @@ so it cannot swap and does not move the first paint.
 | Primary button | Text | 10 px caps | 600 | 1 | .28em | `--paper` on `--ink` | one line |
 | Confirmation line | Text italic | 19.52 px | 400 | 1.4 | 0 | `--ink` | 30ch |
 | Confirmation sub-line | Text italic | 16 px | 400 | 1.6 | 0 | `--soft` | 36ch |
-| Confirmation address | Text | 16 px | 400 | 1.5 | 0 | `--ink` | 36ch, wrap anywhere |
+| Confirmation email address | Text | 16 px | 400 | 1.5 | 0 | `--ink` | 36ch, wrap anywhere |
 | Marketing error | Text italic | 16 px | 400 | 1.5 | 0 | `--error` | field width |
 | Page title (h1) | Display | `clamp(2.5rem, 5vw, 4.1rem)` — 40 / 65.6 px | 500 | 1.02 | −.025em | `--ink` | 18ch |
 | Landing h1 | Display | `clamp(2.9rem, 4.6vw, 4.2rem)` — 46.4 / 66.24 px (67.2 at ≥1461); at ≤560 `clamp(2.4rem, 10.6vw, 3.1rem)` — 49.6 at 560, 41.34 at 390, 38.4 at 320 | 500 | .96 | −.028em | `--ink` | 15ch (14ch at ≤980) |
@@ -611,9 +611,9 @@ not chosen.
   waitlist page's button ends at 399.58 px, and the home page's ends at 517 px with
   its trust strip at 334–436 px and its plate's foot at 831 px); a form page's
   action follows its own
-  fields — the console's `Re-point the address` ends at 704 px with a
-  77-character admin address (64-character local part) and at 876.78 px with
-  the longest address the form accepts (254 characters, `app.valid_email`'s
+  fields — the console's `Re-point the email` ends at 704 px with a
+  77-character admin email (64-character local part) and at 876.78 px with
+  the longest email the form accepts (254 characters, `app.valid_email`'s
   limit), and the claim form's `Claim my machine` begins at 889.03 px and ends
   at 933.03 px, one short scroll under its four-note *Who holds what* block.
   Marketing carries at most three blocks before its one action; the claim
@@ -622,8 +622,8 @@ not chosen.
   320 the sheet holds *Overflow* below and the ≤560 small-screen scale, not
   this rule, and the console is the measured case: with the 77-character
   `Signed in as` line its action ends at 781.78 px, at 983.36 px when the
-  address is the form's 254-character maximum, and with an ordinary
-  16-character address at 695.39 px, because the button sits 16 px under its
+  email is the form's 254-character maximum, and with an ordinary
+  16-character email at 695.39 px, because the button sits 16 px under its
   second field and the reader meets it in the same scroll as that field. A
   later card does not move the number or re-open the width. The *primary below
   the fold* prohibition in §Do / Don't is the decoration case — a primary
@@ -637,9 +637,9 @@ not chosen.
   says `no grant`.
 - **Overflow:** no horizontal overflow at 320, 390, 720 or 1440 px in any
   state. A 249-character email scrolls inside its field and a 248-character
-  confirmation address wraps in its line; the page never widens. Fields and
-  panels get `min-width: 0` and `overflow-wrap: anywhere` before they get a
-  scrollbar.
+  confirmation email address wraps in its line; the page never widens. Fields
+  and panels get `min-width: 0` and `overflow-wrap: anywhere` before they get
+  a scrollbar.
 - **Direction and language:** alpha.0 ships English only. There is no RTL layout
   and no second language. The embedded Cormorant subset carries the display
   characters; the text face is the platform's own, so a new script is a new
@@ -1184,10 +1184,10 @@ here.
 
 The form is removed, not hidden: no field, no button. Three quiet lines take
 its place — "You're on the list." (19.52 px italic), "Stay tuned for your
-invite." (14.4 px italic `--soft`), then the address in roman 14.08 px. There is
-no remove link: an address stays on the list until an unsubscribe flow exists.
-A signed-up visitor is never asked to sign up again and is never handed a
-destructive action from the confirmation.
+invite." (14.4 px italic `--soft`), then the email in roman 14.08 px. There
+is no remove link: an email address stays on the list until an unsubscribe
+flow exists. A signed-up visitor is never asked to sign up again and is never
+handed a destructive action from the confirmation.
 
 ### Document
 
@@ -1199,7 +1199,7 @@ sentence as the visible lede. No script, no cookie, no third-party request.
 ## Voice
 
 Declarative, unhurried, no exclamation marks, no numbers that were not
-measured. Three short sentences, then an address. The agent says *I*; the
+measured. Three short sentences, then your email. The agent says *I*; the
 company says *Odile* or *we* only where the company is the actor. The abbess
 test: would an abbess say this to the household? If it is chummy, salesy,
 apologetic or excited, no.
@@ -1244,7 +1244,7 @@ typed (ODL-325, §Video).
 ### Formats
 
 - **Sentences:** one idea per sentence; three short sentences before an
-  address; no semicolon chains longer than one clause; no exclamation mark; no
+  email; no semicolon chains longer than one clause; no exclamation mark; no
   emoji; no "successfully", "revolutionary", "seamless", "effortless",
   "delight", "empower" or "supercharge".
 - **The roadmap's status sentence is a composed status line.** It joins
@@ -1288,6 +1288,10 @@ Reserved words, one meaning each:
 | recovery file | the file that holds the backup password and the certificate fingerprint; a copy is downloaded on your first visit | the recovery code, a key |
 | brief | the job the agent delivers | a chat message |
 
+**Email:** the account's identifier is its *email*. *Address* is the machine's
+IP address or its URL; *email address* is the legal term. Never use a bare
+*address* for the account's email.
+
 The forbidden list in `docs/CLAIMS.md` §2 governs every public sentence; this
 lexicon sits on top of it and never overrides it.
 
@@ -1301,8 +1305,8 @@ tenant when the machine's own report answers) and
 `templates/emails/upgrade-booked.txt` (filled by `odilectl/health.py` and queued
 once per `upgrade_windows` booking, ODL-950). `app.py` composes four more account
 bodies with no template file — `REPOINT_CONFIRM_BODY` and
-`REPOINT_NOTICE_BODY`, for an address an operator re-pointed, and
-`CHANGE_OLD_BODY` and `CHANGE_NEW_BODY`, for an address its owner moves, one
+`REPOINT_NOTICE_BODY`, for the email an operator re-pointed, and
+`CHANGE_OLD_BODY` and `CHANGE_NEW_BODY`, for the email its owner moves, one
 message to each inbox and both confirming — on the same rules: one action,
 the sign-off, the alpha footer. The brief is built on the same bar:
 `templates/brief.txt` is its message frame, filled and sent on the tenant by
@@ -1336,9 +1340,9 @@ on it.
   value is filled — the value is at most 29 characters (`03:10 UTC on 15
   December 2026`), so a line carrying one has to leave room for it. A line whose
   long token is a URL stays one line: a link must stay whole, and a `Label value`
-  line is a value, not prose. The address a body names is the same kind of
-  token: it sits whole on its own line, so the prose around it keeps the band
-  whatever its length.
+  line is a value, not prose. The email address a body names is the same kind
+  of token: it sits whole on its own line, so the prose around it keeps the
+  band whatever its length.
 - **One action.** A link is a link: ink, underlined, 1 px; never a filled
   button drawn as an image. Each template has one action: the invitation's
   register link, the confirmation's confirm link, the ready email's tokenless
@@ -1349,18 +1353,18 @@ on it.
   report URL and the measurement once each, on its own line, as `Label value`.
   The reset page and the first-visit guide are named addresses in sentences,
   not second actions. An email address never appears in the body, with one
-  exception: the message to the address an account is leaving names the address
-  it moves to, in its one sentence — that inbox has to read where the account
-  goes, or its confirmation confirms nothing; the message to the new address
-  names no address. A token travels only inside its action URL, never as a bare
-  value.
+  exception: the message to the email an account is leaving names the email
+  address it moves to, in its one sentence — that inbox has to read where the
+  account goes, or its confirmation confirms nothing; the message to the new
+  email names no email address. A token travels only inside its action URL,
+  never as a bare value.
 - **Subject line:** sentence case; the subject is a plain name for the
   message — a phrase or one sentence — never a headline, a colon-and-preamble,
   an emoji, an exclamation or "Newsletter #3"; it need not be the body's first
   sentence.
 - **Preheader:** the first sentence of the body; no "View in browser", no
-  "Having trouble reading this?"; personalisation is the address and the machine
-  slug only.
+  "Having trouble reading this?"; personalisation is the email address and the
+  machine slug only.
 - **Sign-off and footer.** Every account email closes `— Odile` and then the
   line `Private alpha · Odile pays for the machine and the inference · no
   price` — every one, the booking receipt included, because its one action is a
@@ -1457,7 +1461,7 @@ header: `https://test.odile.fyi/confirm?t=<64 hex>` on the bench and
 `https://odile.fyi/confirm?t=<64 hex>` in production
 (`docs/product/DECISION-password-reset.md` §3.1). The link is single-use; the
 **GET spends the token** (Product Lead, 4 December 2026, card `t_95d40a00`), so
-a mail scanner's prefetch now confirms the address — the named, accepted
+a mail scanner's prefetch now confirms the email — the named, accepted
 consequence of dropping the intermediate button. The email states no expiry,
 because no clock is measured. The message carries no machine sentence and no
 footer: it is the one account email whose only job is the link, and the landing
@@ -1662,17 +1666,18 @@ marketing veil, the painting or the confirmation copy. The comp is
   `:user-valid` the ink one, with `novalidate` so the platform bubble never
   replaces the brand's line. No JavaScript checklist. The confirmation promise
   is the next screen's, not this one's.
-- **Check your email reads in the reader's order:** the address first
-  (`Confirmation email sent to <address>.`), then
+- **Check your email reads in the reader's order:** the email first
+  (`Confirmation email sent to <email>.`), then
   `Click the link within to confirm your email address.`, then
   `After confirming, sign in here.` One quiet action; no resend on this screen.
 - **Confirm has no button.** The GET spends the token; a first open lands on
   the account's building state, or on the machine's `/login` when the machine
   is already ready. A second open is the already-confirmed page; an expired
-  link is 410 and an unknown one 404. Every answer is the h1 — `This address is
+  link is 410 and an unknown one 404. Every answer is the h1 — `This email is
   already confirmed.`, `That confirmation link has expired.`, `That
   confirmation link is not valid.` — with one quiet action (sign in, open the
-  machine when ready, or **Register again**), no second line and no `--error`. The mail scanner's prefetch confirms the address; that is the
+  machine when ready, or **Register again**), no second line and no `--error`.
+  The mail scanner's prefetch confirms the email; that is the
   accepted cost of the one-click link.
 - **Building is the post-confirm destination.** H1 `Building.`; the lede names
   the slow part (the first boot prepares the encrypted disk); the note
@@ -1926,6 +1931,7 @@ names the `docs/CLAIMS.md` row that moved with it.
 | 2026-12-02 | **The landing's sheet rows are made to compute what the comp computes.** Review round 2 found the h1 and section-air rows, the frame prohibition and one evidence sentence stating values the artifact does not produce, plus three imprecise measured sentences. Corrected; no page pixel moved — `probe.json` re-runs identical across 10 widths × 2 door states and the 12 frames are byte-identical to `docs/brand/shots/homepage-v3/`. **The h1 row now carries its second stop:** `clamp(2.9rem,4.6vw,4.2rem)` above 560 px (46.4 from 561 to 1008, 66.24 at 1440, 67.2 at ≥1461) **and** `clamp(2.4rem,10.6vw,3.1rem)` at ≤560 — 49.6 at 560, 41.34 at 390, 38.4 at 320 — in §Typography, §The landing page, the three type roles and the spec's superseded table, type table and §6 note; a Builder carrying only the first formula set 46.4 px at 390 and got the round-1 three-line headline back. **The section and band air is one rule:** `clamp(64px,6vw,88px)` above 560 px (86.4 at 1440, 64 from 561 to 1066, 88 only above 1467), a flat 56 at ≤560 — in §Spacing and layout, §The landing page (twice, including the sand band) and the spec's three sites, replacing "88 at ≥981 and 64 at ≤980" and "88 at 1440, 64 at 390". **The split's reason is measured:** at the 981 switch the copy cell is 417 px and the h1 box 332 (two lines, 89 px tall; `probe.json` `widths.open.981`), not the 480 px floor that did not reproduce. **The ratio belongs to the painting:** 1.6:1 in all three boxes, with the box's outer edge 1.55 / 1.50 / 1.47 because the 4 px frame and 16 px mat are fixed. **The evidence sentence now matches its JSON:** the held page won both image orders in rounds 1–3 (7–5, then 7–6 twice) and only the final run moved with the order (recut first, held second, 6–7 both ways) — `README.md` and spec §11.3 say so. **And the frame prohibition is narrowed:** §Art direction says "no frame on the waitlist page" and §Do/Don't says "a second frame", because the home page's plate is the system's one frame. | Designer | verifier, t_09971430 |
 | 2026-12-04 | **Email, the six-character invitation code is shown as one block.** Savio changed the display only (2026-12-04T13:22Z, relayed on `t_95d40a00`): `ABCDEF`, not `ABCD-EF`. The length stays six (30 bits) and `INVITATION_PREFIX` stays two; `format_invitation_code` returns the normalised code and `INVITATION_GROUP` is retired, while `normalise_invitation_code` still strips a typed hyphen or space, so `ABCD-EF` and every 20-character code already minted still redeem by `code_hash`. This row corrects the three places the first-hour row above left at "shown four and two" (§The four templates' `invite.txt` row, §Invitation's paragraph, and §Account and machine pages), and the prefix sentence now reads "the first two characters of the six". No palette, face, artwork or surface rule moved, and no `docs/CLAIMS.md` sentence changed. | Designer | verifier, ODL-1002 |
 | 2026-12-04 | **The mailbox is “email”.** The vocabulary the Product Lead set on `t_586bb3f5` is applied to §Email's two blocks that name the mailbox: the confirmation opens “to confirm your **email**” (the subject stays *Confirm your email address*, the full term), and the invitation opens “Use the **email address** this invitation reached” — not “the email”, which there would name the message. Unchanged: the machine's URL is still “its address”, the invitation's later “we email you its address”, and §Upgrade booking's “The same address keeps working”. No footer, price, cohort or `docs/CLAIMS.md` row moves; the confirmation's footerless exception is untouched. The two blocks are byte-equal to `templates/emails/{confirm,invite}.txt` at the ODL-1003 cut. | Designer | builder, ODL-1003 |
+| 2026-12-04 | **Email is the account's identifier.** Savio asked (2026-12-04T13:22Z) whether product copy could say “email” rather than “address”, which reads as a physical or wallet address; the Product Lead's call on `t_586bb3f5` is option A — product copy says *email* for the mailbox, *IP address* for the machine's IPv4, *its address* for its URL, *email address* in the legal pages and the full-term compounds — and ODL-1006 applies it to the console, `app.py`'s subjects, titles, bodies, notices and refusals, the home page, the waitlist confirmation, the privacy notice and the terms. The Lexicon gains the rule; §Above the fold's console measurements, §Overflow's waitlist line, §Email's live prose, §Account and machine pages' quoted strings and §Voice's three-sentence rule move with it, while “named addresses” (URLs) and every “machine's address” stay. No palette, type, art or surface rule moved, and three deck-quoted privacy sentences (the waitlist retention line, the mail-log line and the EEA contact) moved to the full legal term with the deck's `v3.12d` row — no claim, store or column changed. | Designer | verifier, ODL-1006 |
 
 ## Do / Don't
 
