@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SKILL = ROOT / "skills/odile-recipes/SKILL.md"
 FIRST_RUN = ROOT / "skills/odile-first-run/SKILL.md"
+HELP = ROOT / "skills/odile-help/SKILL.md"
 WATCH = ROOT / "templates/cron/watch.py"
 BRIEF = ROOT / "templates/cron/morning-brief.json"
 WATCHDOG = ROOT / "templates/cron/watchdog.json"
@@ -34,6 +35,15 @@ PUBKEY = ROOT / "installer/odile-signing-key.pub"
 SEND_BRIEF = ROOT / "scripts/send_brief.py"
 BRIEF_TEMPLATE = ROOT / "templates/brief.txt"
 SENDER_COMMAND = "sudo -n /usr/bin/python3 ~/.hermes/scripts/send_brief.py"
+
+# ODL-1007: assembled so the card's tree-wide `git grep` guards — which must
+# come back empty — do not match this file's own assertions.
+RETIRED = (
+    "Which " + "address?",
+    "the seed carries no " + "address",
+    "no " + "address file",
+    "IP " + "email",
+)
 
 
 def brief_prompt(text: str) -> str:
@@ -124,11 +134,18 @@ class SkillShape(unittest.TestCase):
         self.assertEqual({normal(prompt) for prompt in copies.values()},
                          {normal(copies["templates/cron/morning-brief.json"])})
 
-    def test_the_first_run_asks_for_the_address_and_writes_the_address_file(self) -> None:
-        """ODL-469: the ritual asks one more thing and carries no address in the seed."""
+    def test_the_first_run_asks_for_the_email_and_writes_the_brief_file(self) -> None:
+        """ODL-469/ODL-1007: the ritual asks one more thing and carries no email in the seed."""
         text = " ".join(FIRST_RUN.read_text(encoding="utf-8").split())
         self.assertIn("May I email the brief too?", text)
-        self.assertIn("Which address?", text)
+        self.assertIn("Which email address?", text)
+        self.assertIn("Welcome back, <name>. Last one: May I email the brief too? "
+                      "Which email address?", text)
+        self.assertIn("If they say yes, take the email address", text)
+        self.assertIn("the seed carries no email", text)
+        self.assertIn("If they gave an email address, confirm `~/.hermes/brief.json` holds it.", text)
+        self.assertIn("inbox at the email address you gave", text)
+        self.assertIn("inbox at the email address you gave, if you gave one", text)
         self.assertIn("~/.hermes/brief.json", text)
         self.assertIn('{"to": "<address>"}', text)
         self.assertIn("chmod 600", text)
@@ -154,11 +171,56 @@ class SkillShape(unittest.TestCase):
         self.assertIn("runs when the machine comes back up if it was due while it was "
                       "down", claims, "the close must quote the deck's A11 row")
 
-    def test_the_recipes_skill_turns_email_on_with_the_same_address_file(self) -> None:
+    def test_the_recipes_skill_turns_email_on_with_the_same_brief_file(self) -> None:
         section = self.text.split("## 1. Morning brief", 1)[1].split("## 2.", 1)[0]
+        self.assertIn("the email changed — ask once: \"Which email address?\"", section)
+        self.assertIn("the seed carries no email", section)
+        self.assertIn("With no email on file the send exits 2", section)
         self.assertIn("~/.hermes/brief.json", section)
         self.assertIn('{"to": "<address>"}', section)
         self.assertIn(SENDER_COMMAND, section)
+
+    def test_the_three_skills_say_email_not_address(self) -> None:
+        """ODL-1007: the retired spoken wording cannot come back.
+
+        The dated design record (docs/product/FIRST-RUN-SIX-ACTS.md:335) keeps
+        the old label; the three tenant skills may not, and the installer and
+        the release carry these same bytes, so a stale embed fails here too.
+        """
+        texts = {
+            "odile-first-run": FIRST_RUN.read_text(encoding="utf-8"),
+            "odile-recipes": SKILL.read_text(encoding="utf-8"),
+            "odile-help": HELP.read_text(encoding="utf-8"),
+        }
+        for name, text in texts.items():
+            for retired in RETIRED:
+                self.assertNotIn(retired, text, name)
+
+    def test_the_card_guards_are_empty(self) -> None:
+        """ODL-1007: the card's `git grep` guards come back empty.
+
+        The retired question is scoped to `skills/` because the dated design
+        record `docs/product/FIRST-RUN-SIX-ACTS.md:335` keeps the old label; the
+        other three phrases must be gone from the whole tree, installer included.
+        """
+        guards = ((RETIRED[0], ("skills",)),) + tuple((phrase, ()) for phrase in RETIRED[1:])
+        for phrase, paths in guards:
+            command = ["git", "grep", "-n", "-F", phrase]
+            if paths:
+                command += ["--", *paths]
+            result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+            self.assertIn(result.returncode, (0, 1), result.stderr)
+            self.assertEqual(result.stdout, "", f"{' '.join(command)}:\n{result.stdout}")
+
+    def test_the_only_bare_address_words_are_the_four_placeholders(self) -> None:
+        """ODL-1007: `<address>` is the code token; spoken copy says email."""
+        placeholders = 0
+        for name in ("odile-first-run", "odile-recipes", "odile-help"):
+            text = (ROOT / f"skills/{name}/SKILL.md").read_text(encoding="utf-8")
+            placeholders += text.count("<address>")
+            remainder = text.replace("email address", "").replace("<address>", "")
+            self.assertNotIn("address", remainder, name)
+        self.assertEqual(placeholders, 4)
 
     def test_the_tenant_context_points_at_the_recipes(self) -> None:
         text = AGENTS.read_text(encoding="utf-8")

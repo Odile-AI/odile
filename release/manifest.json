@@ -1,7 +1,7 @@
 {
   "audit_sha256": "6d3f7be0e7137613b5ef480cf70b44683a111423de61c39f563ea76029781c9d",
   "backup_sha256": "98e663e8b76fc1948fe92ee1a0b72cbd7ef544df4246ace9415729bb11da533d",
-  "generated_at": "2026-11-28T16:05:00Z",
+  "generated_at": "2026-12-04T23:45:00Z",
   "hermes": {
     "commit": "e89b13c77b17e260204b900a4cbba8fd446d6565",
     "commit_source": "git",
@@ -1332,7 +1332,7 @@
       "source_sha256": "03efd94d420bfdd70ea477a985c14fc56574e265e6e1a0f6cf601a33d07ec8af"
     }
   },
-  "installer_sha256": "adf7b030250231c702add33fa92c61310bfb1668d960a3d7b742eae0886ae11d",
+  "installer_sha256": "748a582c5ab566240fec3a1c70c316760392063eb3a08dfb0ad43c8c1f5d5e65",
   "mode": "scratch",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated",
   "packages": {
@@ -1406,10 +1406,10 @@
     "email/himalaya": "9533aefb949721a61647724b01b09449034ecfc9ba0acb64333dba1c067a8305",
     "media/youtube-content": "99c1d16fe30c7124b9c7c1beb1338b915f7e04cc30f42fb593e5830dbb5065e1",
     "note-taking/obsidian": "b94764d4470516f8a3a33d48485426a8866008949cf915f8198224b3885ad103",
-    "odile-first-run": "9be74ed81ba9d9b3631c7e54fb235c0edf75eb9973c6a9bd5e5dbf012508ed95",
-    "odile-help": "562888b282f586f4b3c5adadf5758afa20860b053a5d584917247313423dd54e",
+    "odile-first-run": "98b05ddc78bc3c7ba1a06c69761f925e96922c9f2124d52066f72b0b17440225",
+    "odile-help": "0aa49d3cf1e49c25da1ec8561f194557962041aed9d0b2ee85e634255ad458c1",
     "odile-home": "9b303aeb2f03934604f5800ac3fba089a51b5d106f91ed0eec26f9c78db12256",
-    "odile-recipes": "042ee31bb66125f0ca6b167298d01841ea8e25be64dea4363910378b8e92e9c0",
+    "odile-recipes": "738cb640235c50d399ddfd3b67e4537b48f922c5ff550ca25dafa179008a635a",
     "productivity/document-to-action-items": "83d657838d8cea1bf919735e94ba5cfbcffed675a15ada2c9a804844bc646eaf",
     "productivity/google-workspace": "75a4034625d970687123de44d7ea9ee065905106c578fd356e1734005e36ba48",
     "productivity/maps": "84bb0816d6f399ccc2bc48ea624a054d98d9ab332bc3a7b47e6766a747a6ad4f",
