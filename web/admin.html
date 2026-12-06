@@ -36,6 +36,14 @@ body{margin:0;background:var(--paper);color:var(--ink);font:400 18px/1.6 var(--t
 main{max-width:1180px;margin:0 auto;padding:32px 24px 64px}
 main > header,main > h1,main > .foot,main > div[role=status],
 main > section > h2{max-width:760px}
+main > header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;min-height:1.6em}
+/* The wordmark must not move (ODL-1009 §3.2). The old header's line box put
+   its border box 10 px above the header's top at both widths; -10 px keeps
+   the same x/y (390: 18,14; 1440: 154,22) and the header's own height, so the
+   tables below do not move. */
+.top .brand{margin-top:-10px}
+.top form{display:block;margin:0;max-width:none}
+.top button{width:auto}
 .skip{position:absolute;left:-9999px;top:0}
 .skip:focus-visible{left:24px;top:12px;z-index:10;display:inline-block;min-height:44px;padding:12px 16px;
   background:var(--ink);color:var(--paper);text-decoration:none;
@@ -390,6 +398,7 @@ input[type=number][aria-invalid=true]{border-bottom-color:var(--error)}
 <main id="main">
   <header class="top">
     <a class="brand" href="/">Odile</a>
+    <form method="post" action="/account/signout"><button class="secondary" type="submit">Sign out</button></form>
   </header>
 
   <!--allowed-->

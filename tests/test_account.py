@@ -1125,9 +1125,16 @@ class BrandSheetTests(AccountBase):
         self.assertLess(text.index(":root{"),
                         text.index("::selection{background:#1c1813;color:#eadfc4}"))
         # The ink-filled primary needs the inverted pair: the page pair paints
-        # nothing on it (the label's own background is --ink).
-        self.assertIn("button::selection,.button::selection{background:var(--paper);"
+        # nothing on it (the label's own background is --ink). The secondary
+        # control paints paper, not ink, so it keeps the page pair — the split
+        # web/admin.html carries, measured at 880 px selected (Brand gate
+        # round 2, must: the old rule gave the secondary the inverted pair and
+        # painted 0 of 5,852 px).
+        self.assertIn("button:not(.secondary)::selection,"
+                      ".button:not(.secondary)::selection{background:var(--paper);"
                       "color:var(--ink)}", text)
+        self.assertIn("button.secondary::selection{background:var(--ink);"
+                      "color:var(--paper)}", text)
         self.assertIn("button:hover,.button:hover{background:var(--ink-hover);"
                       "border-color:var(--ink-hover);color:var(--paper)}", text)
         self.assertIn("button.secondary:hover{background:rgba(28,24,19,.05);"
@@ -1149,6 +1156,226 @@ class BrandSheetTests(AccountBase):
             self.assertIn(
                 "p{margin:0 0 16px;max-width:66ch;overflow-wrap:anywhere}",
                 page, name)
+
+
+class SignOutTests(AccountBase):
+    """ODL-1010, from ODL-1009's memo: one POST ends this browser's session.
+
+    Option A only: the route clears `odile_account` at `Path=/` and answers
+    303 to /login?signed-out=1. It reads no row and writes no row, so a second
+    press changes nothing and a copied cookie is A's named residual — both
+    pinned here. The control is the account header's one form, inside the
+    page's `<!--signed-in-->` marker, so it renders on all six signed-in
+    states and nowhere else.
+    """
+
+    CONTROL = ('<form method="post" action="/account/signout">'
+               '<button class="secondary" type="submit">Sign out</button></form>')
+    NOTE = "You are signed out of this browser."
+
+    def state_account(self, state: str):
+        """One account in the state the page reads, and its signed-in cookie."""
+        email = self.email()
+        if state == "repoint":
+            # The page's `repoint` is an unverified row the admin log says was
+            # moved here; the schema's state for it is still `unverified`.
+            row = self.seed_account(email, "confirm", verified=False)
+            with self.connect() as connection:
+                connection.execute(
+                    "INSERT INTO admin_log (account_id, actor, action,"
+                    " previous_email, new_email, created_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (int(row["id"]), "admin@example.com", app.REPOINT_ACTION,
+                     "old@example.com", email, TRIAL_START))
+                connection.commit()
+        else:
+            row = self.seed_account(
+                email, state, verified=(state != "confirm"),
+                reason="create: HTTP 404: Plan not found."
+                if state == "failed" else "")
+        return row, self.sign_in(email)
+
+    def test_the_header_carries_one_post_control_on_every_signed_in_state(self):
+        for state in ("confirm", "repoint", "building", "ready", "failed"):
+            with self.subTest(state=state):
+                _row, cookie = self.state_account(state)
+                _headers, text = self.page(cookie)
+                self.assertEqual(text.count('action="/account/signout"'), 1)
+                self.assertIn(self.CONTROL, text)
+                self.assertIsNone(
+                    re.search(r"<a\b[^>]*>\s*Sign out\s*</a>", text),
+                    "the control is a link, not a form button")
+        # The signed-in 404 is a signed-in state: the header carries it too.
+        mine, cookie = self.state_account("ready")
+        other = self.email()
+        self.seed_account(other, "ready")
+        status, _headers, body = request(
+            self.port, "GET", "/account/%s" % self.slug_for(other), cookie=cookie)
+        self.assertEqual(status, 404, body[:200])
+        text = body.decode("utf-8")
+        self.assertEqual(text.count('action="/account/signout"'), 1)
+        self.assertIn(self.CONTROL, text)
+        # The sign-in seam and its 413 answers carry no control.
+        for path in ("/login", "/signin"):
+            _status, _headers, body = request(self.port, "GET", path)
+            text = body.decode("utf-8")
+            self.assertNotIn('action="/account/signout"', text, path)
+            _status, _headers, body = request(
+                self.port, "POST", path, body="x" * (app.MAX_BODY + 1))
+            self.assertEqual(_status, 413, path)
+            self.assertNotIn('action="/account/signout"',
+                             body.decode("utf-8"), "%s 413" % path)
+        # The deleted answer, the three mailed-link answers and the refusal.
+        for text in (app.render_deleted(),
+                     app.render_change(state="pending"),
+                     app.render_change(state="changed"),
+                     app.render_change(state="closed"),
+                     app.render_refusal(back="/account",
+                                        label="Go to your account")):
+            self.assertNotIn('action="/account/signout"', text)
+
+    def test_the_signed_out_browser_lands_on_the_sign_in_page_with_the_note(self):
+        row, cookie = self.state_account("ready")
+        status, headers, body = request(
+            self.port, "POST", "/account/signout", body="", cookie=cookie)
+        self.assertEqual(status, 303, body[:300])
+        self.assertEqual(headers.get("Location"), "/login?signed-out=1")
+        cleared = headers.get("Set-Cookie", "")
+        self.assertIn(app.SESSION_COOKIE + "=;", cleared)
+        self.assertIn("Path=/", cleared)
+        self.assertIn("Max-Age=0", cleared)
+        self.assertIn("HttpOnly", cleared)
+        self.assertIn("SameSite=Lax", cleared)
+        # The browser now holds no cookie: following the redirect lands on the
+        # sign-in page with the one sentence.
+        status, _headers, body = request(
+            self.port, "GET", "/login?signed-out=1")
+        self.assertEqual(status, 200, body[:200])
+        self.assertIn(self.NOTE, body.decode("utf-8"))
+        # The Back-button fact: /account without the cookie is a 303 to /login.
+        status, headers, body = request(self.port, "GET", "/account")
+        self.assertEqual(status, 303, body[:200])
+        self.assertEqual(headers.get("Location"), "/login")
+
+    def test_the_answer_clears_the_cookie_at_the_path_that_set_it(self):
+        def path_of(header: str) -> str:
+            for part in header.split(";"):
+                name, _, value = part.strip().partition("=")
+                if name.lower() == "path":
+                    return value
+            return ""
+
+        set_cookie = app.cookie_header(1, 1, secure=True)
+        clear = app._clear_cookie()
+        self.assertEqual(path_of(set_cookie), "/")
+        self.assertEqual(path_of(clear), "/")
+        self.assertEqual(path_of(clear), path_of(set_cookie))
+        self.assertNotIn("Path=/account", set_cookie)
+        self.assertNotIn("Path=/account", clear)
+
+    def test_a_second_press_from_a_signed_out_browser_changes_nothing(self):
+        row, cookie = self.state_account("ready")
+        before = dict(self.account(row["id"]))
+        before_log = len(self.log_rows())
+        first = request(self.port, "POST", "/account/signout", body="",
+                        cookie=cookie)
+        self.assertEqual(first[0], 303)
+        # A signed-out browser sends no cookie; the same 303 and Location.
+        status, headers, body = request(
+            self.port, "POST", "/account/signout", body="")
+        self.assertEqual(status, 303, body[:200])
+        self.assertEqual(headers.get("Location"), "/login?signed-out=1")
+        self.assertIn(app.SESSION_COOKIE + "=;", headers.get("Set-Cookie", ""))
+        after = dict(self.account(row["id"]))
+        self.assertEqual(after, before, "the sign-out wrote the account row")
+        self.assertEqual(after["session_epoch"], before["session_epoch"])
+        self.assertEqual(len(self.log_rows()), before_log,
+                         "the sign-out wrote an admin-log row")
+
+    def test_a_cross_site_press_is_refused_and_ends_nothing(self):
+        _row, cookie = self.state_account("ready")
+        status, _headers, body = request(
+            self.port, "POST", "/account/signout", body="", cookie=cookie,
+            origin="https://evil.example")
+        self.assertEqual(status, 403, body[:300])
+        text = body.decode("utf-8")
+        self.assertIn("That form came from another site.", text)
+        self.assertIn("Nothing was changed.", text)
+        self.assertNotIn(app.SESSION_COOKIE + "=;", _headers.get("Set-Cookie", ""))
+        # The browser stays signed in.
+        status, _headers, body = request(self.port, "GET", "/account",
+                                        cookie=cookie)
+        self.assertEqual(status, 200, body[:200])
+
+    def test_a_get_cannot_sign_out(self):
+        _row, cookie = self.state_account("ready")
+        status, _headers, body = request(self.port, "GET", "/account/signout",
+                                        cookie=cookie)
+        self.assertEqual(status, 405, body[:300])
+        self.assertEqual(body, b"method not allowed: POST to sign out\n")
+        status, _headers, body = request(self.port, "HEAD", "/account/signout",
+                                        cookie=cookie)
+        self.assertEqual(status, 405)
+        self.assertEqual(body, b"")
+        # A link, a prefetch or a crawler ends nothing.
+        status, _headers, body = request(self.port, "GET", "/account",
+                                        cookie=cookie)
+        self.assertEqual(status, 200, body[:200])
+
+    def test_a_copied_cookie_still_opens_the_account_page(self):
+        """Option A's named residual: the server never learns of the sign-out."""
+        row, cookie = self.state_account("ready")
+        before = dict(self.account(row["id"]))
+        status, _headers, _body = request(
+            self.port, "POST", "/account/signout", body="", cookie=cookie)
+        self.assertEqual(status, 303)
+        # The saved value, replayed in a second jar, still opens the page.
+        status, _headers, body = request(self.port, "GET", "/account",
+                                        cookie=cookie)
+        self.assertEqual(status, 200, body[:200])
+        self.assertIn("Your machine is ready.",
+                      body.decode("utf-8"))
+        after = dict(self.account(row["id"]))
+        self.assertEqual(after["session_epoch"], before["session_epoch"],
+                         "this route bumped session_epoch; option A only")
+
+    def test_a_plain_sign_in_page_does_not_say_signed_out(self):
+        note = '<p class="note" role="status">%s</p>' % self.NOTE
+        for path in ("/login", "/signin"):
+            _status, _headers, body = request(self.port, "GET", path)
+            self.assertNotIn(self.NOTE, body.decode("utf-8"), path)
+        status, _headers, body = request(
+            self.port, "GET", "/login?signed-out=1")
+        self.assertEqual(status, 200)
+        text = body.decode("utf-8")
+        self.assertIn(note, text)
+        self.assertLess(text.index("<h1>Open your account.</h1>"),
+                        text.index(note))
+        self.assertLess(text.index(note), text.index('<p class="lede">'))
+        self.assertIn('action="/login"', text)
+        _status, _headers, body = request(
+            self.port, "GET", "/signin?signed-out=1")
+        text = body.decode("utf-8")
+        self.assertIn(note, text)
+        self.assertIn('action="/signin"', text)
+        # A signed-in browser that types the URL itself has not signed out
+        # (ODL-1009 round-2 nit-later): the sentence stays true where it lands.
+        signed_in_email = self.email()
+        self.seed_account(signed_in_email, "ready")
+        signed_in = self.sign_in(signed_in_email)
+        status, _headers, body = request(
+            self.port, "GET", "/login?signed-out=1", cookie=signed_in)
+        self.assertEqual(status, 200)
+        self.assertNotIn(self.NOTE, body.decode("utf-8"),
+                         "a signed-in browser was told its session ended")
+        # A failed sign-in stays silent.
+        email = self.email()
+        self.seed_account(email, "ready")
+        status, _headers, body = request(
+            self.port, "POST", "/signin",
+            form(email=email, password=WRONG_SIGN_IN))
+        self.assertEqual(status, 401, body[:200])
+        self.assertNotIn(self.NOTE, body.decode("utf-8"))
 
 
 if __name__ == "__main__":
