@@ -141,6 +141,10 @@ p.way a{display:inline-flex;align-items:center;min-height:44px}
   .skip:focus-visible{left:18px}
   h1{font-size:2.5rem}
   button,.button{width:100%}
+  /* The filled action sits in a form, and the form is the flex item: without
+     this it shrinks to the button's min-content and "full width at ≤560"
+     (BRAND.md §Component states) resolves against ~141 px, not the column. */
+  .actions form{width:100%}
   .actions{gap:16px 0}
   .record{padding:16px}
   .settings{margin-top:48px}
@@ -292,9 +296,12 @@ p.way a{display:inline-flex;align-items:center;min-height:44px}
 <!--failed-->
 <div class="grid">
 <div class="state-block">
-<h1>The machine could not be built.</h1>
-<p class="lede">The build failed. Try again.</p>
+<h1>{{FAILED_TITLE}}</h1>
+<p class="lede">{{FAILED_LEDE}}</p>
+{{FAILED_REASON}}
+<!--build-failure-->
 <p class="note">If it fails twice, we are looking at it. Write to <a href="mailto:help@odile.fyi">help@odile.fyi</a> if you have not heard from us.</p>
+<!--/build-failure-->
 {{STATE_ERROR}}
 <div class="actions"><form method="post" action="/account/retry"><button type="submit">Try again</button></form></div>
 <p class="trial">Your trial ends on {{TRIAL}}.</p>

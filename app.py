@@ -1731,6 +1731,11 @@ ACCOUNT_ACTIONS_RE = re.compile(r"<!--(actions)-->(.*?)<!--/actions-->", re.S)
 # have no machine to name.
 ACCOUNT_RECORD_RE = re.compile(r"<!--record-->(.*?)<!--/record-->", re.S)
 ACCOUNT_RECORD_STATES = ("confirm", "building", "ready")
+# The failed state's fallback support note belongs to the build (ODL-1011). A
+# 402 or a 409 is not a repeated build failure and its one action is the retry,
+# so the note is dropped there rather than naming a second action beside it.
+ACCOUNT_BUILD_NOTE_RE = re.compile(
+    r"<!--build-failure-->(.*?)<!--/build-failure-->", re.S)
 # The sign-in/simple-answer seam inserts its body where the account page's
 # state blocks sit, and every full render strips the marker.
 ACCOUNT_BODY_RE = re.compile(r"<!--body-->(.*?)<!--/body-->", re.S)
@@ -1745,6 +1750,44 @@ ACCOUNT_PAGE_TITLES = {
     "failed": "The machine could not be built \u2014 Odile",
     "missing": "That page is not here \u2014 Odile",
 }
+
+# A failed provision is three different stories (ODL-1011), and the page keeps
+# them apart: the provider's code in `accounts.provision_reason` says which.
+# Each case carries its title, its heading and the one lead-in sentence naming
+# the one next action; the retry form below is the same `POST /account/retry`
+# in all three. A 402 and a 409 are order failures, so neither may claim the
+# build failed ("The 402 and 409 cases do not claim the build itself failed").
+FAILURE_CASES = {
+    "payment": ("The order could not be paid \u2014 Odile",
+                "The order could not be paid.",
+                "Trying again needs credit on our account."),
+    "soldout": ("The plan is sold out right now \u2014 Odile",
+                "The plan is sold out right now.",
+                "Try again later."),
+    "build": ("The machine could not be built \u2014 Odile",
+              "The machine could not be built.",
+              "The build failed. Try again."),
+}
+FAILURE_402_RE = re.compile(r"\b402\b")
+FAILURE_409_RE = re.compile(r"\b409\b")
+
+
+def failure_case(reason: str | None) -> str:
+    """Which failure the row's reason records: `payment`, `soldout` or `build`.
+
+    `provision_reason` is the provisioner's own sentence, prefixed with the
+    provider's code (`create: HTTP 402: ...`); the phrase is read as well
+    because a reason written by hand carries no code. Anything else — a 404
+    plan error, a 500, an empty reason — is the build, which keeps ODL-978's
+    copy. One reason cannot be both: the payment test runs first.
+    """
+    text = (reason or "").strip().lower()
+    if ("insufficient account balance" in text or "payment failed" in text
+            or FAILURE_402_RE.search(text)):
+        return "payment"
+    if "sold out" in text or FAILURE_409_RE.search(text):
+        return "soldout"
+    return "build"
 
 # The account page's own actions (ODL-578): the change form and the two reset
 # links. D-12 is the change form's line and D-16 the lost-code block, both
@@ -1804,12 +1847,21 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
     when the move has just landed — the one line the browser that made the
     second confirmation sees. `form` says which of the page's two forms owns a
     page-level error (a rate limit), so it lands beside the form that spent it.
+
+    ODL-1011 adds the failure's own reason: a `failed` row renders
+    `provision_reason` (the provider's sentence, HTML-escaped) under one
+    lead-in sentence, and `FAILURE_CASES` picks the heading and the one next
+    action from the provider's code, so a 402, a 409 and a build failure are
+    three pages instead of one. The retry form is the same on all three.
     """
     state = state or account_state(row, repointed=repointed)
+    failure = failure_case(row["provision_reason"]) if state == "failed" else "build"
+    title = FAILURE_CASES[failure][0] if state == "failed" else ACCOUNT_PAGE_TITLES[state]
+    reason = (row["provision_reason"] or "").strip()
     slug = row["slug"]
     host = "%s.%s" % (slug, TENANT_DOMAIN)
     ipv4 = (tenant["ipv4"] if tenant is not None and tenant["ipv4"] else row["ipv4"]) or ""
-    body = page("account.html", TITLE=html.escape(ACCOUNT_PAGE_TITLES[state]))
+    body = page("account.html", TITLE=html.escape(title))
     body = ACCOUNT_STATE_RE.sub(
         lambda match: match.group(2) if match.group(1) == state else "", body)
     body = ACCOUNT_SIGNED_IN_RE.sub(lambda match: match.group(2), body)
@@ -1818,6 +1870,8 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
     body = ACCOUNT_RECORD_RE.sub(
         lambda match: match.group(1) if state in ACCOUNT_RECORD_STATES else "",
         body)
+    body = ACCOUNT_BUILD_NOTE_RE.sub(
+        lambda match: match.group(1) if failure == "build" else "", body)
     body = ACCOUNT_BODY_RE.sub("", body)
     if email_change == "pending":
         notice = '<p class="note" role="status">%s</p>' % CHANGE_PENDING
@@ -1833,6 +1887,16 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
         "REPORT": html.escape("https://%s/verify" % host, quote=True),
         "OPEN": html.escape("https://%s/login" % host, quote=True),
         "TRIAL": html.escape(brand_date(row["trial_ends_at"])),
+        # ODL-1011: the failure's heading and its one next action come from
+        # the provider's code, and the provider's own sentence is rendered
+        # under one lead-in sentence. It is provider text, so it is escaped;
+        # an empty reason leaves the line out, not the case's copy.
+        "FAILED_TITLE": html.escape(FAILURE_CASES[failure][1]),
+        "FAILED_LEDE": html.escape(FAILURE_CASES[failure][2]),
+        "FAILED_REASON": (
+            '<p class="note">This is the reason we recorded: <q>%s</q></p>'
+            % html.escape(reason)
+            if state == "failed" and reason else ""),
         # A failed build has no machine to reset, and the state must not name
         # one (ODL-583); the link is dropped, not the whole block.
         "MACHINE_RESET_LINK": "" if state in ("failed", "missing") else
