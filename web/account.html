@@ -30,7 +30,17 @@ main.account{max-width:760px}
 .skip:focus-visible{left:24px;top:12px;z-index:10;display:inline-block;min-height:44px;padding:12px 16px;
   background:var(--ink);color:var(--paper);text-decoration:none;font:600 10px/1.2 var(--text);
   letter-spacing:.20em;text-transform:uppercase;outline:2px solid var(--ink);outline-offset:3px}
-.top{margin:0 0 32px}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin:0 0 32px;height:1.6em}
+/* The wordmark must not move (ODL-1009 §3.1). In the old single-line header
+   its border box sat 10 px above the header's top at both widths; a flex item
+   is not in that line box, so flex-start plus the measured -10 px margin puts
+   it back at the same x/y (390: 18,14; 1440: 364,22). The height keeps the old
+   text line's box, so the control's extra height overflows into the header's
+   32 px bottom margin — no state block moves (memo §3.1: "nothing else on the
+   page moves") and the button is still the whole 44 px target. */
+.top .brand{align-self:flex-start;margin-top:-10px}
+.top form{margin:0}
+.top button{width:auto}
 .brand{display:inline-block;padding:12px 0;margin:-12px 0;color:var(--ink);text-decoration:none;
   font-family:var(--display);font-size:1.5rem;font-weight:500;letter-spacing:-.03em;line-height:.88}
 .brand:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
@@ -137,7 +147,11 @@ p.way a{display:inline-flex;align-items:center;min-height:44px}
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <main id="main" class="account">
-<header class="top"><a class="brand" href="/">Odile</a></header>
+<header class="top"><a class="brand" href="/">Odile</a>
+<!--signed-in-->
+<form method="post" action="/account/signout"><button class="secondary" type="submit">Sign out</button></form>
+<!--/signed-in-->
+</header>
 <!--body-->{{BODY}}<!--/body-->
 <!--confirm-->
 <div class="grid">

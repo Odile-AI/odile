@@ -1208,7 +1208,12 @@ def read_session(value: str | None) -> tuple[int, int] | None:
 
 
 def cookie_header(account_id: int, epoch: int, *, secure: bool) -> str:
-    """The one first-party cookie: HttpOnly, Lax, no domain, path `/account`."""
+    """The one first-party cookie: HttpOnly, Lax, no domain, path `/`.
+
+    The path is `/`, not `/account`: the cookie opens every signed-in surface
+    (`/account`, `/account/<slug>`, `/admin`), and `_clear_cookie()` names the
+    same Path so the sign-out clears what the sign-in set.
+    """
     cookie = "%s=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000" % (
         SESSION_COOKIE, session_value(account_id, epoch))
     return cookie + ("; Secure" if secure else "")
@@ -1669,19 +1674,28 @@ def render_deleted() -> str:
 
 
 def signin_body(*, email: str = "", error: str = "",
-                action: str = "/signin") -> str:
+                action: str = "/signin", signed_out: bool = False) -> str:
     """The comp's sign-in screen: h1, one lede, two fields, one filled action.
 
     ODL-1001 §13. A wrong password is a form-level line under the password and
     above the button — `id=notice`, one alert, the address kept — so the retry
     is visible and nothing dead-ends; the two quiet links reach the reset and
     the register page.
+
+    ODL-1010: `signed_out` is the landing `POST /account/signout` names
+    (`/login?signed-out=1`), never a browser state. The note names this browser
+    and nothing else, so it is true on every signed-in state the control renders
+    on (ODL-1009 C5); a plain visit and a failed sign-in leave it False and say
+    nothing about a session.
     """
     slot = form_err_slot(error) if error else ""
     invalid = ' aria-invalid="true" aria-describedby="notice"' if error else ""
+    note = ('<p class="note" role="status">You are signed out of this browser.</p>'
+            if signed_out else "")
     return (
         '<div class="stack">'
         "<h1>Open your account.</h1>"
+        "%s"
         '<p class="lede">Your account page holds your machine\'s address and its state.</p>'
         '<form method="post" action="%s" novalidate>'
         '<label for="email">Email</label>'
@@ -1700,7 +1714,7 @@ def signin_body(*, email: str = "", error: str = "",
         "</div>"
         '<p class="foot"><a href="/">odile.fyi</a><a href="/faq">Questions</a>'
         '<a href="/privacy">Privacy</a></p>'
-        % (html.escape(action, quote=True), html.escape(email), PASSWORD_MIN,
+        % (note, html.escape(action, quote=True), html.escape(email), PASSWORD_MIN,
            invalid, slot)
     )
 
@@ -1780,7 +1794,10 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
     code reset (`/forgot`) and the machine's reset. The two reset links name the
     machine, so the `failed` state (which names no machine, ODL-583) and the
     signed-in 404 drop them; the change form and the lost-code block (D-16)
-    carry no machine name and stay in every signed-in state.
+    carry no machine name. The whole actions block is nested inside the
+    `<!--ready-->` state and renders on `ready` only (ODL-1009 C1), so nothing
+    that must appear on every signed-in state lives in it — the header does
+    (ODL-1010).
 
     ODL-962 adds the change of address under those actions. `email_change` is
     `"pending"` while both inboxes still have to confirm, or the new address
@@ -3119,9 +3136,17 @@ class Handler(BaseHTTPRequestHandler):
                                   "text/plain; charset=utf-8", head=head)
             return self._confirm_page(token, head)
         if path in ("/login", "/signin"):
+            # ODL-1010: the note is the sign-out landing only, never a plain
+            # visit; the form still posts to the path the browser is on. The
+            # sentence must be true where it lands (ODL-1009 C5), so a signed-in
+            # browser that types the URL itself is not told a session ended —
+            # the ODL-1009 round-2 nit-later this card carries.
             return self._send(200, render_account(
                 title="Sign in \u2014 Odile",
-                body=signin_body(action=path)), head=head)
+                body=signin_body(
+                    action=path,
+                    signed_out=bool(qs.get("signed-out"))
+                    and self._session_account() is None)), head=head)
         if path == "/forgot":
             # The account reset (ODL-578): one form, no token, no mail.
             return self._send(200, render_forgot(), head=head)
@@ -3136,6 +3161,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._account_email_confirm(head, qs)
         if path == "/admin":
             return self._admin_page(head)
+        if path == "/account/signout":
+            # POST only (ODL-1010, memo §4.3). Answered before the
+            # `/account/<slug>` branch below, which would read "signout" as a
+            # machine name and answer the branded 404 whose sentence ("belongs
+            # to another account") is false. A link, a prefetch or a crawler
+            # ends nothing.
+            return self._send(405, "method not allowed: POST to sign out\n",
+                              "text/plain; charset=utf-8", head=head)
         if path.startswith("/account/"):
             # The same page addressed by the machine it belongs to: a
             # signed-in request for another account's machine is a branded 404
@@ -3322,6 +3355,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._tenant_recovery()
         if path not in ("/waitlist", "/claim", "/register", "/confirm", "/signin",
                         "/login", "/account/retry", "/account/resend",
+                        "/account/signout",
                         "/account/password", "/account/email", "/account/delete",
                         "/forgot") + tuple(ADMIN_POST_ROUTES):
             self._drain_body()
@@ -3357,7 +3391,8 @@ class Handler(BaseHTTPRequestHandler):
         # is the request, not a malformed one (the page's button is the POST).
         # A mint is the same: its only field is optional, so no body at all is
         # the fourteen-day default (ODL-966).
-        empty_ok = path in ("/account/retry", "/account/resend", "/admin/codes")
+        empty_ok = path in ("/account/retry", "/account/resend", "/admin/codes",
+                            "/account/signout")
         chunked = "chunked" in (self.headers.get("Transfer-Encoding") or "").lower()
         if malformed or chunked or length < 0 or length > MAX_BODY or (length == 0 and not empty_ok):
             # A body too large to read, a chunked one with no length to read
@@ -3404,6 +3439,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._signin(fields)
         if path == "/account/retry":
             return self._account_retry()
+        if path == "/account/signout":
+            return self._account_signout()
         if path == "/account/resend":
             return self._account_resend()
         if path == "/account/password":
@@ -4309,6 +4346,22 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             con.close()
         return self._send(303, "", location="/account")
+
+    def _account_signout(self):
+        """POST /account/signout: end this browser's session (ODL-1010 A).
+
+        Option A only: the server never learns that the sign-out happened. It
+        reads no row and writes no row, so a second press answers the same 303
+        and changes nothing — and a copied `odile_account` cookie still opens
+        `/account` until the account's `session_epoch` moves (the password
+        change's bump, ODL-578). One route serves the account page and the
+        console; the refusal names the account page because one route names one
+        surface (ODL-1009 §4.4). A cross-site POST is that 403 and ends nothing.
+        """
+        if not self._same_origin():
+            return self._cross_site_refused("account")
+        return self._send(303, "", location="/login?signed-out=1",
+                          headers={"Set-Cookie": _clear_cookie()})
 
     def _account_answer(self, row, status, message, field="", *, form="password"):
         """One refusal in the account page's own paper (429, 422).

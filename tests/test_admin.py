@@ -1280,8 +1280,11 @@ class DeleteTests(AdminBase):
         self.assertIn(
             '<button type="submit" class="secondary">Mint a code</button>', page)
         self.assertIn('<button type="submit">Re-point the email</button>', page)
-        self.assertEqual(page.count('class="secondary"'), 2,
+        self.assertEqual(page.count('class="secondary"'), 3,
                          "a console action has the wrong weight")
+        # The third is the header's sign-out control (ODL-1010): the memo's one
+        # form, `<button class="secondary">Sign out</button>`, on every
+        # signed-in console page including this one.
         sheet = re.search(r"<style>(.*?)</style>", page, re.S)
         assert sheet is not None
         self.assertIn(
@@ -1840,7 +1843,10 @@ class ConsoleSheetTests(unittest.TestCase):
         self.assertRegex(
             sheet,
             r"@media \(max-width:980px\)\{table\.accounts\{table-layout:auto\}")
-        action = re.search(r"form\{([^}]*)\}", sheet)
+        # The page's own action block is the unbounded `form{...}` rule; the
+        # header's sign-out form carries its own `.top form{...}` override
+        # (ODL-1010), so match the global rule at a line start.
+        action = re.search(r"\nform\{([^}]*)\}", sheet)
         self.assertIsNotNone(action, "the console has no form rule")
         assert action is not None
         self.assertIn("max-width:66ch", action.group(1),
@@ -2629,6 +2635,68 @@ class LogLimitTests(AdminBase):
         self.assertIn("18:51:00 UTC on 27 November 2026", section)
         self.assertIn("gone51@example.com", section)
         self.assertNotIn("gone01@example.com", section)
+
+
+class SignOutTests(AdminBase):
+    """ODL-1010: the console header carries the same control and the same route.
+
+    The console renders for a signed-in account only, and its 403 "Not here."
+    page is the measured dead end: the header carries the form on both, so a
+    signed-in non-admin can end the session instead of clearing cookies by hand.
+    """
+
+    CONTROL = ('<form method="post" action="/account/signout">'
+               '<button class="secondary" type="submit">Sign out</button></form>')
+
+    def test_the_console_header_carries_the_sign_out_on_the_allowed_and_forbidden_pages(self):
+        target = self.email()
+        self.seed_account(target)
+        cookie = self.sign_in(target)
+        for path, expected in (("/admin", 200),):
+            status, _headers, body = request(self.port, "GET", path,
+                                             cookie=self.admin_cookie)
+            self.assertEqual(status, expected, body[:300])
+            text = body.decode("utf-8")
+            self.assertEqual(text.count('action="/account/signout"'), 1, path)
+            self.assertIn(self.CONTROL, text, path)
+        # The signed-in non-admin's 403 is the dead end this control fixes.
+        status, _headers, body = request(self.port, "GET", "/admin",
+                                        cookie=cookie)
+        self.assertEqual(status, 403, body[:300])
+        text = body.decode("utf-8")
+        self.assertIn("<h1>%s</h1>" % FORBIDDEN_HEAD, text)
+        self.assertEqual(text.count('action="/account/signout"'), 1)
+        self.assertIn(self.CONTROL, text)
+        self.assertIsNone(re.search(r"<a\b[^>]*>\s*Sign out\s*</a>", text))
+
+    def test_the_console_press_lands_on_the_sign_in_page_and_clears_the_cookie(self):
+        status, headers, body = request(
+            self.port, "POST", "/account/signout", body="",
+            cookie=self.admin_cookie)
+        self.assertEqual(status, 303, body[:300])
+        self.assertEqual(headers.get("Location"), "/login?signed-out=1")
+        cleared = headers.get("Set-Cookie", "")
+        self.assertIn(app.SESSION_COOKIE + "=;", cleared)
+        self.assertIn("Max-Age=0", cleared)
+        self.assertIn("Path=/", cleared)
+        # The browser now holds no cookie, so the console is a 303 to /login.
+        status, headers, body = request(self.port, "GET", "/admin")
+        self.assertEqual(status, 303, body[:200])
+        self.assertEqual(headers.get("Location"), "/login")
+
+    def test_a_cross_site_press_on_the_console_surface_answers_the_account_refusal(self):
+        status, _headers, body = request(
+            self.port, "POST", "/account/signout", body="",
+            cookie=self.admin_cookie, origin="https://evil.example")
+        self.assertEqual(status, 403, body[:300])
+        text = body.decode("utf-8")
+        self.assertIn("That form came from another site.", text)
+        self.assertIn("Nothing was changed.", text)
+        self.assertIn('href="/account">Go to your account</a>', text)
+        # One route names one surface; the console is still reachable.
+        status, _headers, body = request(self.port, "GET", "/admin",
+                                        cookie=self.admin_cookie)
+        self.assertEqual(status, 200, body[:200])
 
 
 if __name__ == "__main__":
