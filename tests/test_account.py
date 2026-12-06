@@ -21,6 +21,9 @@ What is pinned here, in the card's own words:
 * the failed state carries the true retry sentence, one same-origin form that
   reaches `POST /account/retry`, and no machine id; the POST re-queues a failed
   row once and changes nothing from a non-failed state;
+* a failed provision renders the provider's reason, HTML-escaped, and keeps a
+  402, a 409 and a genuine build failure as three pages with their own heading
+  and their own one next action;
 * no state carries JavaScript or a third-party request.
 
     /usr/bin/python3 -m unittest tests.test_account -v
@@ -30,6 +33,7 @@ from __future__ import annotations
 
 import email
 import hashlib
+import html
 import http.client
 import json
 import os
@@ -63,6 +67,31 @@ WAIT = "You can close this page. We email you when the machine is ready."
 #: ODL-978: the failed state's one true sentence. The old copy promised a
 #: retry no code performed; the form below it is now the retry.
 FAILED_LEDE = "The build failed. Try again."
+#: ODL-1011: the three failures the page keeps distinct. `provision_reason`
+#: carries the provider's sentence; 402 is the provider account's balance, 409
+#: is the plan's stock, and anything else is the build. Each case names its own
+#: reason and its own one next action, so no two pages can be read as the same.
+FAILURE_CASES = {
+    "payment": (
+        "create: HTTP 402: Payment failed: Insufficient account balance:"
+        " this costs $4.74 and the balance is $0.26.",
+        "The order could not be paid \u2014 Odile",
+        "The order could not be paid.",
+        "Trying again needs credit on the account.",
+    ),
+    "soldout": (
+        "create: HTTP 409: Plan is sold out right now (3 order(s) waiting).",
+        "The plan is sold out right now \u2014 Odile",
+        "The plan is sold out right now.",
+        "Try again later.",
+    ),
+    "build": (
+        "create: HTTP 500: the machine did not boot.",
+        "The machine could not be built \u2014 Odile",
+        "The machine could not be built.",
+        FAILED_LEDE,
+    ),
+}
 #: The value a provisioner writes after ODL-947: the machine's own boot-report
 #: measurement, distinct from the release pin on purpose (the two differ).
 MACHINE_MEASUREMENT = "c0" * 48
@@ -565,6 +594,93 @@ class FourStateTests(AccountBase):
         self.assertIsNone(
             re.search(r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', text),
             "a third-party asset request")
+
+    def failure_page(self, reason: str) -> str:
+        """One failed account carrying `reason`, and its rendered page."""
+        email = self.email()
+        self.seed_account(email, "failed", reason=reason)
+        _headers, text = self.page(self.sign_in(email))
+        return text
+
+    def test_each_failure_names_its_own_reason_and_its_one_next_action(self):
+        """ODL-1011: a 402, a 409 and a build failure are three pages.
+
+        The provider's sentence is rendered verbatim (escaped), each page
+        carries only its own reason, and each names the one action that is
+        true for it — the same `Try again` only after credit, later for a
+        sold-out plan, now for a build that failed.
+        """
+        pages = {}
+        for case, (reason, title, heading, lede) in FAILURE_CASES.items():
+            with self.subTest(case=case):
+                text = self.failure_page(reason)
+                pages[case] = text
+                self.assertIn(html.escape(reason), text)
+                self.assertIn("<title>%s</title>" % title, text)
+                self.assertIn("<h1>%s</h1>" % heading, text)
+                self.assertIn(lede, text)
+                # One action, one same-origin form, and it is the retry.
+                self.assertEqual(text.count('action="/account/retry"'), 1)
+                self.assertIn('<form method="post" action="/account/retry">', text)
+                self.assertIn('<button type="submit">Try again</button>', text)
+                self.assertIn("Your trial ends on %s." % BRAND_TRIAL, text)
+                self.assertNotIn("<script", text.lower())
+        # Each rendered page carries its own reason and not the other two.
+        for case, text in pages.items():
+            for other, (reason, _title, _heading, _lede) in FAILURE_CASES.items():
+                if other == case:
+                    continue
+                with self.subTest(case=case, other=other):
+                    self.assertNotIn(reason, text)
+        # A failed order is not a failed build: the 402 and 409 pages never
+        # claim the machine could not be built, and they name no second action
+        # (the build's fallback support note is the build's).
+        for case in ("payment", "soldout"):
+            with self.subTest(case=case):
+                self.assertNotIn("The build failed.", pages[case])
+                self.assertNotIn("The machine could not be built.", pages[case])
+                self.assertNotIn("If it fails twice", pages[case])
+                self.assertNotIn("mailto:help@odile.fyi", pages[case])
+        self.assertIn("The build failed. Try again.", pages["build"])
+        self.assertIn("If it fails twice", pages["build"])
+
+    def test_the_provider_reason_is_html_escaped(self):
+        reason = 'create: HTTP 418: the plan said "<b>sold out</b>" & "wait".'
+        text = self.failure_page(reason)
+        self.assertIn(html.escape(reason), text)
+        self.assertNotIn("<b>sold out</b>", text)
+
+    def test_a_reason_without_a_code_still_names_its_case(self):
+        """A hand-written reason carries the phrase, not the provider's code."""
+        reasons = {
+            "payment": "Insufficient account balance: the balance is $0.26.",
+            "soldout": "Plan is sold out right now (3 order(s) waiting).",
+            "build": "the machine did not boot",
+        }
+        for case, reason in reasons.items():
+            with self.subTest(case=case):
+                text = self.failure_page(reason)
+                self.assertIn("<h1>%s</h1>" % FAILURE_CASES[case][2], text)
+                self.assertIn(FAILURE_CASES[case][3], text)
+
+    def test_a_reason_with_only_the_provider_code_still_names_its_case(self):
+        """The code alone is enough: the provider's phrase may be re-cut."""
+        reasons = {
+            "payment": "create: HTTP 402: declined.",
+            "soldout": "create: HTTP 409: try later.",
+        }
+        for case, reason in reasons.items():
+            with self.subTest(case=case):
+                text = self.failure_page(reason)
+                self.assertIn("<h1>%s</h1>" % FAILURE_CASES[case][2], text)
+
+    def test_the_reason_line_appears_only_when_the_row_has_one(self):
+        email = self.email()
+        self.seed_account(email, "failed")
+        _headers, text = self.page(self.sign_in(email))
+        self.assertIn("<h1>The machine could not be built.</h1>", text)
+        self.assertIn(FAILED_LEDE, text)
+        self.assertNotIn("This is the reason we recorded", text)
 
     def test_the_confirm_state_offers_one_press_to_send_the_email_again(self):
         _email, _row, cookie = self.state_account("confirm")
