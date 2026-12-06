@@ -22,22 +22,28 @@ body{margin:0;background:var(--paper);color:var(--ink);
   font:400 18px/1.6 var(--text);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 ::selection{background:#1c1813;color:#eadfc4}
 /* A filled control is ink on paper, so the page pair paints nothing on it;
-   the inverted pair makes the selection visible on every filled control. */
-button::selection,.button::selection{background:var(--paper);color:var(--ink)}
+   the inverted pair makes the selection visible on every filled control. The
+   secondary control paints paper, not ink, so it keeps the page pair — the
+   same split web/admin.html carries. */
+button:not(.secondary)::selection,.button:not(.secondary)::selection{background:var(--paper);color:var(--ink)}
+button.secondary::selection{background:var(--ink);color:var(--paper)}
 main{max-width:720px;margin:0 auto;padding:32px 24px 64px}
 main.account{max-width:760px}
 .skip{position:absolute;left:-9999px;top:0}
 .skip:focus-visible{left:24px;top:12px;z-index:10;display:inline-block;min-height:44px;padding:12px 16px;
   background:var(--ink);color:var(--paper);text-decoration:none;font:600 10px/1.2 var(--text);
   letter-spacing:.20em;text-transform:uppercase;outline:2px solid var(--ink);outline-offset:3px}
-.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin:0 0 32px;height:1.6em}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin:0 0 32px;height:max(1.6em,calc(1.32rem + 6px))}
 /* The wordmark must not move (ODL-1009 §3.1). In the old single-line header
    its border box sat 10 px above the header's top at both widths; a flex item
    is not in that line box, so flex-start plus the measured -10 px margin puts
-   it back at the same x/y (390: 18,14; 1440: 364,22). The height keeps the old
-   text line's box, so the control's extra height overflows into the header's
-   32 px bottom margin — no state block moves (memo §3.1: "nothing else on the
-   page moves") and the button is still the whole 44 px target. */
+   it back at the same x/y (390: 18,14; 1440: 364,22). At a 16 px root the
+   height keeps the old 28.8 px text line's box, so the control's extra height
+   overflows into the header's 32 px bottom margin — no state block moves
+   (memo §3.1: "nothing else on the page moves") and the button is still the
+   whole 44 px target. At a 32 px root the 48 px wordmark no longer fits that
+   box: the max() floor grows the header to 48.23 px so the wordmark box keeps
+   its 24 px clear space above the h1 (Brand gate round 2, should). */
 .top .brand{align-self:flex-start;margin-top:-10px}
 .top form{margin:0}
 .top button{width:auto}

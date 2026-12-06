@@ -1125,9 +1125,16 @@ class BrandSheetTests(AccountBase):
         self.assertLess(text.index(":root{"),
                         text.index("::selection{background:#1c1813;color:#eadfc4}"))
         # The ink-filled primary needs the inverted pair: the page pair paints
-        # nothing on it (the label's own background is --ink).
-        self.assertIn("button::selection,.button::selection{background:var(--paper);"
+        # nothing on it (the label's own background is --ink). The secondary
+        # control paints paper, not ink, so it keeps the page pair — the split
+        # web/admin.html carries, measured at 880 px selected (Brand gate
+        # round 2, must: the old rule gave the secondary the inverted pair and
+        # painted 0 of 5,852 px).
+        self.assertIn("button:not(.secondary)::selection,"
+                      ".button:not(.secondary)::selection{background:var(--paper);"
                       "color:var(--ink)}", text)
+        self.assertIn("button.secondary::selection{background:var(--ink);"
+                      "color:var(--paper)}", text)
         self.assertIn("button:hover,.button:hover{background:var(--ink-hover);"
                       "border-color:var(--ink-hover);color:var(--paper)}", text)
         self.assertIn("button.secondary:hover{background:rgba(28,24,19,.05);"
