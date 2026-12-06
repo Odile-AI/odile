@@ -77,7 +77,7 @@ FAILURE_CASES = {
         " this costs $4.74 and the balance is $0.26.",
         "The order could not be paid \u2014 Odile",
         "The order could not be paid.",
-        "Trying again needs credit on the account.",
+        "Trying again needs credit on our account.",
     ),
     "soldout": (
         "create: HTTP 409: Plan is sold out right now (3 order(s) waiting).",
@@ -132,6 +132,20 @@ def free_port() -> int:
     port = sock.getsockname()[1]
     sock.close()
     return port
+
+
+def css_media_block(document: str, opener: str) -> str:
+    """The body of the first at-rule whose prelude is `opener`."""
+    start = document.index(opener)
+    opening = document.index("{", start)
+    depth, index = 1, opening + 1
+    while index < len(document) and depth:
+        if document[index] == "{":
+            depth += 1
+        elif document[index] == "}":
+            depth -= 1
+        index += 1
+    return document[opening + 1:index - 1]
 
 
 def request(port: int, method: str, path: str, body: str | None = None,
@@ -681,6 +695,20 @@ class FourStateTests(AccountBase):
         self.assertIn("<h1>The machine could not be built.</h1>", text)
         self.assertIn(FAILED_LEDE, text)
         self.assertNotIn("This is the reason we recorded", text)
+
+    def test_the_failed_states_one_action_is_full_width_on_a_phone(self):
+        """BRAND.md §Component states: the filled action is full width at ≤560.
+
+        The button's `width:100%` resolves against its form, and the form is
+        the flex item inside `.actions`; without a width of its own the form
+        shrinks to the label (141 px), not the column. ODL-1011 round 2.
+        """
+        document = (ROOT / "web" / "account.html").read_text(encoding="utf-8")
+        self.assertIn(".actions{display:flex", document,
+                      "the action row stopped being a flex row; re-measure")
+        self.assertIn(".actions form{width:100%}",
+                      css_media_block(document, "@media (max-width:560px)"),
+                      "the phone fill shrinks to the form's min-content again")
 
     def test_the_confirm_state_offers_one_press_to_send_the_email_again(self):
         _email, _row, cookie = self.state_account("confirm")

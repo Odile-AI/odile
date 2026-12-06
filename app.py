@@ -1760,7 +1760,7 @@ ACCOUNT_PAGE_TITLES = {
 FAILURE_CASES = {
     "payment": ("The order could not be paid \u2014 Odile",
                 "The order could not be paid.",
-                "Trying again needs credit on the account."),
+                "Trying again needs credit on our account."),
     "soldout": ("The plan is sold out right now \u2014 Odile",
                 "The plan is sold out right now.",
                 "Try again later."),
