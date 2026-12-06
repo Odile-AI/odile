@@ -76,7 +76,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 551,
+    "textWidth": 523,
     "overflow": 0
    },
    "390": {
@@ -154,7 +154,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 350,
+    "textWidth": 306,
     "overflow": 0
    },
    "320": {
@@ -163,7 +163,7 @@
      640
     ],
     "scrollW": 320,
-    "scrollH": 494,
+    "scrollH": 523,
     "h1": {
      "text": "That page is not here.",
      "size": "40px",
@@ -183,7 +183,7 @@
       18,
       182,
       284,
-      86
+      115
      ]
     },
     "record": null,
@@ -196,7 +196,7 @@
       "name": "GO TO YOUR ACCOUNT",
       "w": 284,
       "h": 44,
-      "y": 293,
+      "y": 322,
       "fill": "rgb(28, 24, 19)"
      }
     ],
@@ -232,7 +232,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 278,
+    "textWidth": 267,
     "overflow": 0
    }
   },
@@ -676,7 +676,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 349,
+    "textWidth": 327,
     "overflow": 0
    },
    "320": {
@@ -685,7 +685,7 @@
      640
     ],
     "scrollW": 320,
-    "scrollH": 749,
+    "scrollH": 724,
     "h1": {
      "text": "Check your email.",
      "size": "40px",
@@ -710,7 +710,7 @@
     },
     "record": [
      18,
-     433,
+     407,
      284,
      159
     ],
@@ -720,7 +720,7 @@
      18,
      85,
      284,
-     507
+     482
     ],
     "settings": null,
     "buttons": [
@@ -728,7 +728,7 @@
       "name": "SEND THE EMAIL AGAIN",
       "w": 252,
       "h": 44,
-      "y": 357,
+      "y": 331,
       "fill": "rgba(0, 0, 0, 0)"
      }
     ],
@@ -899,7 +899,7 @@
     "buttons": [
      {
       "name": "TRY AGAIN",
-      "w": 141,
+      "w": 354,
       "h": 44,
       "y": 346,
       "fill": "rgb(28, 24, 19)"
@@ -914,7 +914,7 @@
      },
      {
       "name": "TRY AGAIN",
-      "w": 141,
+      "w": 354,
       "h": 44
      },
      {
@@ -987,7 +987,7 @@
     "buttons": [
      {
       "name": "TRY AGAIN",
-      "w": 141,
+      "w": 284,
       "h": 44,
       "y": 346,
       "fill": "rgb(28, 24, 19)"
@@ -1002,7 +1002,7 @@
      },
      {
       "name": "TRY AGAIN",
-      "w": 141,
+      "w": 284,
       "h": 44
      },
      {
@@ -1214,7 +1214,7 @@
      {
       "name": "delete_email",
       "h": 45,
-      "label": "Type your account's address",
+      "label": "Type your account's email",
       "invalid": null,
       "describedby": null
      },
@@ -1415,7 +1415,7 @@
      {
       "name": "delete_email",
       "h": 45,
-      "label": "Type your account's address",
+      "label": "Type your account's email",
       "invalid": null,
       "describedby": null
      },
@@ -1616,7 +1616,7 @@
      {
       "name": "delete_email",
       "h": 45,
-      "label": "Type your account's address",
+      "label": "Type your account's email",
       "invalid": null,
       "describedby": null
      },
@@ -2284,7 +2284,7 @@
     "scrollW": 1440,
     "scrollH": 460,
     "h1": {
-     "text": "This address is already confirmed.",
+     "text": "This email is already confirmed.",
      "size": "65.6px",
      "lh": "66.912px",
      "family": "\"Cormorant Garamond\"",
@@ -2345,7 +2345,7 @@
     "scrollW": 390,
     "scrollH": 383,
     "h1": {
-     "text": "This address is already confirmed.",
+     "text": "This email is already confirmed.",
      "size": "40px",
      "lh": "40.8px",
      "family": "\"Cormorant Garamond\"",
@@ -2406,7 +2406,7 @@
     "scrollW": 320,
     "scrollH": 383,
     "h1": {
-     "text": "This address is already confirmed.",
+     "text": "This email is already confirmed.",
      "size": "40px",
      "lh": "40.8px",
      "family": "\"Cormorant Garamond\"",
@@ -2469,7 +2469,7 @@
     "scrollW": 1440,
     "scrollH": 460,
     "h1": {
-     "text": "This address is already confirmed.",
+     "text": "This email is already confirmed.",
      "size": "65.6px",
      "lh": "66.912px",
      "family": "\"Cormorant Garamond\"",
@@ -2530,7 +2530,7 @@
     "scrollW": 390,
     "scrollH": 383,
     "h1": {
-     "text": "This address is already confirmed.",
+     "text": "This email is already confirmed.",
      "size": "40px",
      "lh": "40.8px",
      "family": "\"Cormorant Garamond\"",
@@ -2591,7 +2591,7 @@
     "scrollW": 320,
     "scrollH": 383,
     "h1": {
-     "text": "This address is already confirmed.",
+     "text": "This email is already confirmed.",
      "size": "40px",
      "lh": "40.8px",
      "family": "\"Cormorant Garamond\"",
@@ -2774,7 +2774,7 @@
      900
     ],
     "scrollW": 1440,
-    "scrollH": 1064,
+    "scrollH": 1091,
     "h1": {
      "text": "Your Odile machine",
      "size": "24px",
@@ -3068,7 +3068,7 @@
       "h": 44
      },
      {
-      "name": "OPEN YOUR WORKSPACE",
+      "name": "",
       "w": 185,
       "h": 44
      }
@@ -3149,7 +3149,7 @@
       "h": 44
      },
      {
-      "name": "OPEN YOUR WORKSPACE",
+      "name": "",
       "w": 185,
       "h": 44
      }
@@ -3230,7 +3230,7 @@
       "h": 51
      },
      {
-      "name": "OPEN YOUR WORKSPACE",
+      "name": "",
       "w": 185,
       "h": 44
      }
@@ -8397,7 +8397,7 @@
      900
     ],
     "scrollW": 1440,
-    "scrollH": 1449,
+    "scrollH": 1728,
     "h1": {
      "text": "Verify",
      "size": "65.6px",
@@ -8457,7 +8457,7 @@
      844
     ],
     "scrollW": 390,
-    "scrollH": 1840,
+    "scrollH": 2407,
     "h1": {
      "text": "Verify",
      "size": "40px",
@@ -8517,7 +8517,7 @@
      640
     ],
     "scrollW": 320,
-    "scrollH": 2132,
+    "scrollH": 2929,
     "h1": {
      "text": "Verify",
      "size": "40px",
@@ -8579,7 +8579,7 @@
      900
     ],
     "scrollW": 1440,
-    "scrollH": 1478,
+    "scrollH": 1756,
     "h1": {
      "text": "Verify",
      "size": "65.6px",
@@ -8639,7 +8639,7 @@
      844
     ],
     "scrollW": 390,
-    "scrollH": 1869,
+    "scrollH": 2436,
     "h1": {
      "text": "Verify",
      "size": "40px",
@@ -8699,7 +8699,7 @@
      640
     ],
     "scrollW": 320,
-    "scrollH": 2161,
+    "scrollH": 2958,
     "h1": {
      "text": "Verify",
      "size": "40px",
@@ -9428,7 +9428,7 @@
      {
       "name": "delete_email",
       "h": 45,
-      "label": "Type your account's address",
+      "label": "Type your account's email",
       "invalid": null,
       "describedby": null
      },
@@ -9629,7 +9629,7 @@
      {
       "name": "delete_email",
       "h": 45,
-      "label": "Type your account's address",
+      "label": "Type your account's email",
       "invalid": null,
       "describedby": null
      },
@@ -11343,12 +11343,6 @@
     [
      "INPUT",
      "",
-     "2px",
-     "solid"
-    ],
-    [
-     "A",
-     "OPEN YOUR WORKSPACE",
      "2px",
      "solid"
     ]
