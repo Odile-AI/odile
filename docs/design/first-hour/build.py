@@ -214,6 +214,10 @@ main.mail{max-width:640px}
   main{padding:24px 18px 48px}
   h1{font-size:2.5rem}
   button,.button,.download{width:100%}
+  /* The filled action sits in a form, and the form is the flex item: without
+     this it shrinks to the button's min-content and "full width at ≤560"
+     (BRAND.md §Component states) resolves against ~141 px, not the column. */
+  .actions form{width:100%}
   .actions{gap:16px 0}
   .record{padding:16px}
   pre{font-size:12px}
