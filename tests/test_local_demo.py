@@ -155,6 +155,28 @@ class LocalDemoTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn('<p class="flash error">the file name is', page)
 
+    def test_the_error_response_keeps_focus_in_the_submitted_form(self) -> None:
+        """A full-page error response returns focus to the invalid field.
+
+        Without this, the browser focuses <body> and the next Tab starts at the
+        chat field at the top of the document, seven tabs from the file form.
+        A success response is not moved: its task is done and a phone keyboard
+        should not open over the confirmation.
+        """
+        _, _, page = self.get()
+        self.assertNotIn("autofocus", page)
+
+        _, _, page = self.post("/chat", {"message": ""})
+        self.assertRegex(page, r'id="message"[^>]*\bautofocus\b')
+        _, _, page = self.post("/shell", {"command": ""})
+        self.assertRegex(page, r'id="command"[^>]*\bautofocus\b')
+        _, _, page = self.post("/file", {"name": "../escaped.txt", "content": "nope"})
+        self.assertRegex(page, r'id="name"[^>]*\bautofocus\b')
+        self.assertNotRegex(page, r'id="message"[^>]*\bautofocus\b')
+
+        _, _, page = self.post("/file", {"name": "note.txt", "content": "x"})
+        self.assertNotIn("autofocus", page)
+
     def test_a_written_file_is_a_plain_flash_and_one_byte_is_singular(self) -> None:
         status, _, page = self.post("/file", {"name": "note.txt", "content": "x"})
         self.assertEqual(status, 200)

@@ -139,7 +139,7 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--serif)}
         <div class="transcript">{{chat}}</div>
         <form class="composer" method="post" action="/chat">
           <label class="visually-hidden" for="message">Message</label>
-          <input id="message" name="message" type="text" placeholder="Ask the machine…" autocomplete="off">
+          <input id="message" name="message" type="text" placeholder="Ask the machine…" autocomplete="off"{{message_focus}}>
           <button class="btn" type="submit">Ask</button>
         </form>
       </section>
@@ -150,7 +150,7 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--serif)}
         <div class="term-wrap" role="log" aria-label="Shell transcript">{{shell}}</div>
         <form class="composer" method="post" action="/shell">
           <label class="visually-hidden" for="command">Command</label>
-          <input id="command" name="command" type="text" placeholder="printf 'hello\n'" autocomplete="off" spellcheck="false">
+          <input id="command" name="command" type="text" placeholder="printf 'hello\n'" autocomplete="off" spellcheck="false"{{command_focus}}>
           <button class="btn secondary" type="submit">Run</button>
         </form>
         <p class="help">Runs as you, on this computer, in the demo workspace. Five seconds, then the process group is killed.</p>
@@ -162,7 +162,7 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--serif)}
         <ul class="files">{{files}}</ul>
         <form class="fileform" method="post" action="/file">
           <label class="visually-hidden" for="name">File name</label>
-          <input id="name" name="name" type="text" placeholder="note.md" autocomplete="off" spellcheck="false">
+          <input id="name" name="name" type="text" placeholder="note.md" autocomplete="off" spellcheck="false"{{name_focus}}>
           <label class="visually-hidden" for="content">Contents</label>
           <textarea id="content" name="content" rows="3" placeholder="Write something that survives a restart."></textarea>
           <button class="btn secondary" type="submit">Write file</button>

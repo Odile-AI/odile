@@ -265,7 +265,7 @@ def run_shell(command: str, workspace: Path) -> tuple[int, str]:
 PLACEHOLDER_RE = re.compile(r"\{\{([a-z_]+)\}\}")
 
 
-def render_page(session: DemoSession) -> str:
+def render_page(session: DemoSession, focus: str = "") -> str:
     template = TEMPLATE_PATH.read_text(encoding="utf-8")
     snap = session.snapshot()
     flash = {where: (kind, text) for where, kind, text in snap.flash}
@@ -281,6 +281,12 @@ def render_page(session: DemoSession) -> str:
         "chat_flash": flash_html(flash.get("chat")),
         "shell_flash": flash_html(flash.get("shell")),
         "file_flash": flash_html(flash.get("file")),
+        # A full-page POST returns a new document, so the browser resets focus
+        # and scroll to the top. A validation error puts one autofocus attribute
+        # on its field, which also brings the field into view.
+        "message_focus": " autofocus" if focus == "message" else "",
+        "command_focus": " autofocus" if focus == "command" else "",
+        "name_focus": " autofocus" if focus == "name" else "",
     }
     return PLACEHOLDER_RE.sub(lambda match: values.get(match.group(1), ""), template)
 
@@ -435,6 +441,7 @@ def make_handler(session: DemoSession, password: str):
 
         def _post(self, path: str, body: bytes) -> None:
             fields = parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True)
+            focus = ""
 
             def field(name: str) -> str:
                 values = fields.get(name) or [""]
@@ -445,12 +452,14 @@ def make_handler(session: DemoSession, password: str):
                 if message:
                     session.add_chat(message)
                 else:
+                    focus = "message"
                     session.set_flash("chat", "Type a message first.", "error")
             elif path == "/shell":
                 command = field("command")
                 if command:
                     session.add_shell(command)
                 else:
+                    focus = "command"
                     session.set_flash("shell", "Type a command first.", "error")
             elif path == "/file":
                 name = field("name")
@@ -458,13 +467,14 @@ def make_handler(session: DemoSession, password: str):
                 try:
                     written = session.write_file(name, content[0])
                 except ValueError as exc:
+                    focus = "name"
                     session.set_flash("file", str(exc), "error")
                 else:
                     session.set_flash("file", f"wrote {name} ({byte_label(written)})")
             else:
                 self._send_text(404, "not found\n")
                 return
-            self._send_html(200, render_page(session))
+            self._send_html(200, render_page(session, focus=focus))
 
         def do_GET(self) -> None:
             try:
