@@ -44,10 +44,13 @@
  * Simple (once, behind a local marker, so a later Advanced survives a reload)
  * and the empty chat's vendor copy is replaced by one Odile sentence, set in
  * the sheet's chat-prose role (16 px / 1.6 / no tracking, ink) rather than
- * the vendor's 14 px muted label (3.69:1). The demo host is the exception:
- * its own chrome writes that empty state and keeps the 32 px wordmark, so the
- * intro rewrite stands down there and only the tenant gets Odile's one
- * sentence.
+ * the vendor's 14 px muted label (3.69:1). The sentence is held, not written
+ * once: the app's own New session re-texts the same paragraph in place, so
+ * every scan compares the text and restores the sentence, and the observer
+ * treats a text change inside the intro as a scan trigger. The demo host is
+ * the exception: its own chrome writes that empty state and keeps the 32 px
+ * wordmark, so the intro rewrite stands down there and only the tenant gets
+ * Odile's one sentence.
  */
 ;(() => {
   'use strict'
@@ -146,10 +149,9 @@
   // The empty chat's copy is the vendor's: a wordmark line and a rotating
   // sentence from `intro-copy.jsonl`. Odile's empty chat carries one sentence,
   // so the intro is hidden from its first paint (below), the wordmark line is
-  // hidden, and the body paragraph is the sentence. The `data-odile-intro`
-  // mark makes the rewrite own the node once. On the demo host this stands
-  // down: the demo chrome writes its own lede and the sheet keeps the 32 px
-  // wordmark there, so the demo's empty state is left exactly as it was.
+  // hidden, and the body paragraph is the sentence. On the demo host this
+  // stands down: the demo chrome writes its own lede and the sheet keeps the
+  // 32 px wordmark there, so the demo's empty state is left exactly as it was.
   function guardIntroCopy() {
     if (IS_DEMO_HOST) {
       return
@@ -171,6 +173,15 @@
     }, 15000)
   }
 
+  // True when the node is (or sits inside) the empty chat's intro. The app's
+  // New session does not remount the intro: it re-texts the same paragraph, so
+  // a text node change inside it has to be as visible to the observer as an
+  // element insertion is.
+  function insideIntro(node) {
+    const host = node && (node.nodeType === 1 ? node : node.parentElement)
+    return Boolean(host && typeof host.closest === 'function' && host.closest(INTRO))
+  }
+
   function rewriteIntro() {
     if (IS_DEMO_HOST) {
       return
@@ -180,26 +191,30 @@
       return
     }
     const body = intro.querySelector(INTRO_BODY)
-    if (body) {
-      for (const wordmark of intro.querySelectorAll(INTRO_WORDMARK)) {
-        wordmark.style.setProperty('display', 'none', 'important')
-      }
-      if (body.getAttribute('data-odile-intro') !== '1') {
-        body.textContent = INTRO_SENTENCE
-        // The sheet's chat-prose role (BRAND.md §Typography: 16 px, --ink,
-        // 1.6 leading, 0 tracking). The vendor paints this node as a 14 px
-        // muted label (--ink at 54 %, 3.69:1 on paper) with `tracking-tight`
-        // (-0.4 px); the empty line is the invitation, so it takes the prose
-        // role at full ink (15.3:1). Inline !important because the vendor's
-        // utility classes set all three properties.
-        body.style.setProperty('font-size', '16px', 'important')
-        body.style.setProperty('line-height', '1.6', 'important')
-        body.style.setProperty('letter-spacing', 'normal', 'important')
-        body.style.setProperty('color', '#1C1813', 'important')
-        body.setAttribute('data-odile-intro', '1')
-      }
-      intro.setAttribute('data-odile-intro', '1')
+    if (!body) {
+      return
     }
+    // The app's New session re-texts this same marked paragraph in place, so
+    // the mark outlives the sentence it certified: compare the text, not the
+    // mark, and re-apply the role and the wordmark hide on every rewrite.
+    for (const wordmark of intro.querySelectorAll(INTRO_WORDMARK)) {
+      wordmark.style.setProperty('display', 'none', 'important')
+    }
+    if (body.textContent !== INTRO_SENTENCE) {
+      body.textContent = INTRO_SENTENCE
+      // The sheet's chat-prose role (BRAND.md §Typography: 16 px, --ink,
+      // 1.6 leading, 0 tracking). The vendor paints this node as a 14 px
+      // muted label (--ink at 54 %, 3.69:1 on paper) with `tracking-tight`
+      // (-0.4 px); the empty line is the invitation, so it takes the prose
+      // role at full ink (15.3:1). Inline !important because the vendor's
+      // utility classes set all four properties.
+      body.style.setProperty('font-size', '16px', 'important')
+      body.style.setProperty('line-height', '1.6', 'important')
+      body.style.setProperty('letter-spacing', 'normal', 'important')
+      body.style.setProperty('color', '#1C1813', 'important')
+      body.setAttribute('data-odile-intro', '1')
+    }
+    intro.setAttribute('data-odile-intro', '1')
     const style = document.getElementById(INTRO_STYLE)
     if (style) {
       style.remove()
@@ -449,16 +464,19 @@
           }
           continue
         }
-        if (
-          record.type === 'characterData' &&
-          record.target.parentElement &&
-          record.target.parentElement.closest(WORDMARK)
-        ) {
-          scan()
-          return
+        if (record.type === 'characterData') {
+          const parent = record.target.parentElement
+          // The wordmark's text and the empty chat's re-texted paragraph
+          // (the app's New session writes vendor copy back into the same
+          // node) are both text-node writes on a surface this script owns.
+          if (parent && (parent.closest(WORDMARK) || insideIntro(parent))) {
+            scan()
+            return
+          }
+          continue
         }
         for (const node of record.addedNodes) {
-          if (touchesChrome(node)) {
+          if (touchesChrome(node) || insideIntro(node)) {
             scan()
             return
           }

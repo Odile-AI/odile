@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "38aebb3d7ec7fee2b6159d44359aae2befc478466da5c1fc27543cfa2001fb2d",
-      "size": 1821531,
+      "sha256": "0f800605b296de2c569d6916de4a65c8fdac0a328e8ec96325844a8aa567c071",
+      "size": 1822937,
       "url": "odile_install.py"
     },
     "skills": {
@@ -14,14 +14,14 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-07T12:16:00Z",
+  "generated_at": "2026-12-07T14:11:00Z",
   "manifest": {
-    "sha256": "4fd8827157a5047486947622577e8446016842a09a216055eaf3d7bd9308cdeb",
+    "sha256": "8ff93294016ba7a2b3141a0fc2751ab07c4a59297cc5e7bda7609d6253a60d7c",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "The empty workspace is Odile's now: a first visit opens Simple, the empty chat carries one sentence, and the machine has already answered the shared-metrics offer with no.\n\nBefore, a fresh browser opened the vendor's Advanced layout, the empty chat carried the vendor's wordmark line and rotating intro copy, and the machine's config had never answered the usage offer, so the strip \u201cShare usage stats? Counts only. Never your messages or files.\u201d painted. After, the brand script (parse-blocking, before the bundle) writes hermes.desktop.interfaceMode.v1 = 'simple' once behind a local marker \u2014 a marker outside hermes.desktop.*, which syncs to the machine store, so a second browser seeds too \u2014 and leaves a later Advanced choice alone (the bundle encodes Advanced as the key's absence, so the marker, not the key, is what makes the seed once). The empty chat's wordmark line is hidden and its body paragraph is one sentence in the sheet's chat-prose role \u2014 16 px, --ink, 1.6 leading, 0 tracking; the vendor painted it at 14 px, 54 % alpha (3.69:1) with -0.4 px tracking \u2014 written in the same textContent write, with the intro hidden until that write lands so no frame carries the vendor copy at 390 or 1440. The demo host (demo.odile.fyi) stands down, because its own chrome writes its lede and keeps the 32 px wordmark. The installer writes telemetry.shared_metrics {enabled:false, send:false, offer_version:2} into the tenant config only when the section is absent, so a later Settings opt-in survives every re-run. Check it: on a machine with no saved browser storage, open the Webapp \u2014 Simple with Sidebar left, one sentence, no strip; switch to Advanced through the Layout editor, reload, and it stays Advanced.\n\nHashes below the fold: installer 38aebb3d7ec7fee2b6159d44359aae2befc478466da5c1fc27543cfa2001fb2d (1,821,531 bytes); manifest 4fd8827157a5047486947622577e8446016842a09a216055eaf3d7bd9308cdeb. Release 2026.12.04-4 is the next free suffix: ODL-1003 took 2026.12.04-1 and ODL-1007 took 2026.12.04-3 (installer 748a582c5ab566240fec3a1c70c316760392063eb3a08dfb0ad43c8c1f5d5e65, 1,810,792 bytes), which keeps its id and its bytes. Committed, not deployed.",
+  "notes": "The empty workspace is Odile's now: a first visit opens Simple, the empty chat holds one sentence, and the machine has already answered the shared-metrics offer with no.\n\nBefore, a fresh browser opened the vendor's Advanced layout, the empty chat carried the vendor's wordmark line and rotating intro copy, and the machine's config had never answered the usage offer, so the strip \u201cShare usage stats? Counts only. Never your messages or files.\u201d painted. After, the brand script (parse-blocking, before the bundle) writes hermes.desktop.interfaceMode.v1 = 'simple' once behind a local marker \u2014 a marker outside hermes.desktop.*, which syncs to the machine store, so a second browser seeds too \u2014 and leaves a later Advanced choice alone (the bundle encodes Advanced as the key's absence, so the marker, not the key, is what makes the seed once). The empty chat's wordmark line is hidden and its body paragraph is one sentence in the sheet's chat-prose role \u2014 16 px, --ink, 1.6 leading, 0 tracking; the vendor painted it at 14 px, 54 % alpha (3.69:1) with -0.4 px tracking \u2014 with the intro hidden until that write lands so no frame carries the vendor copy at 390 or 1440. The sentence is held, not written once: the app's own New session re-texts the same paragraph in place, so every scan compares the text and restores the sentence and its role (and re-hides the wordmark), and a text change inside the intro is a scan trigger \u2014 the vendor's line never paints after the click at 390 or 1440. The demo host (demo.odile.fyi) stands down, because its own chrome writes its lede and keeps the 32 px wordmark. The installer writes telemetry.shared_metrics {enabled:false, send:false, offer_version:2} into the tenant config only when the section is absent, so a later Settings opt-in survives every re-run. Check it: on a machine with no saved browser storage, open the Webapp \u2014 Simple with Sidebar left, one sentence, no strip; press New session \u2014 the same sentence; switch to Advanced through the Layout editor, reload, and it stays Advanced.\n\nHashes below the fold: installer 0f800605b296de2c569d6916de4a65c8fdac0a328e8ec96325844a8aa567c071 (1,822,937 bytes); the manifest and this document name each other in their structured fields. Release 2026.12.04-5 is the next free suffix under the repository's zero-padded day, later than every cut before it by generated_at (14:11Z on 2026-12-07), and no other ref carries it. 2026.12.04-4 is this card's round-3 cut (installer 38aebb3d7ec7fee2b6159d44359aae2befc478466da5c1fc27543cfa2001fb2d, 1,821,531 bytes), superseded before merge by this round and keeping its id and its row; ODL-1003 took 2026.12.04-1 and ODL-1007 took 2026.12.04-3 (installer 748a582c5ab566240fec3a1c70c316760392063eb3a08dfb0ad43c8c1f5d5e65, 1,810,792 bytes), which keep their ids and their bytes. Committed, not deployed.",
   "product": "odile",
-  "release": "2026.12.04-4",
+  "release": "2026.12.04-5",
   "schema": 1
 }
