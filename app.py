@@ -1289,10 +1289,11 @@ def pinned_measurement() -> str:
     """The 96-hex launch measurement the release pin promises.
 
     The pin is the image's build-time expectation and the value a rebuild is
-    compared with (docs/runbooks/verify.md). ODL-947 retired it from the ready
-    email: that mail prints the machine's own boot-report measurement, because
-    a machine's boot legitimately differs from the pin (its measured command
-    line carries the instance id, the address and the sealed line).
+    compared with (docs/runbooks/verify.md). ODL-947 retired it from the
+    email's body: the recovery kit attached to that mail prints the machine's
+    own boot-report measurement, because a machine's boot legitimately differs
+    from the pin (its measured command line carries the instance id, the
+    address and the sealed line).
     """
     with open(os.path.join(ROOT, "odile-verify.pin"), encoding="utf-8") as handle:
         value = str(json.load(handle).get("measurement", "")).strip().lower()

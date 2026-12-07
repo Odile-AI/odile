@@ -184,8 +184,9 @@ READY_TEMPLATE = ROOT / "templates" / "emails" / "ready.txt"
 # the value a rebuild is compared with. ODL-947 retired it from the ready email:
 # a machine's own boot report is per machine (its command line carries the
 # instance id, address and sealed line), so the pin and the boot legitimately
-# differ — the mail now prints the report's 96 hex, the one its `/verify` page
-# shows. The pin stays the build-time expectation (`expected_measurement`).
+# differ — the recovery kit attached to that mail prints the report's 96 hex,
+# the one its `/verify` page shows. The pin stays the build-time expectation
+# (`expected_measurement`).
 MEASUREMENT_PIN = ROOT / "odile-verify.pin"
 MEASUREMENT_RE = re.compile(r"^[0-9a-f]{96}$")
 
@@ -963,7 +964,7 @@ def queue_ready_email(
             return queue.message_path(slug)
         value = (measurement or (facts or {}).get("measurement") or "").strip().lower()
         if not MEASUREMENT_RE.match(value):
-            raise ClaimError("the ready email's measurement is not 96 hex characters")
+            raise ClaimError("the recovery kit's measurement is not 96 hex characters")
         if facts is None:
             host = host or url.split("//", 1)[-1].split("/", 1)[0]
             facts = {
@@ -1033,12 +1034,12 @@ def queue_ready_email(
 def expected_measurement(config: Config) -> str:
     """The release pin's 96-hex launch measurement: the build-time expectation.
 
-    ODL-947 retired it from the ready email, which prints the machine's own boot
-    report and legitimately differs; the pin stays the value a rebuild is
-    compared with. The release pin (`odile-verify.pin`, updated by ODL-454) is
-    the default; an operator can pass ``expected_measurement`` in the config
-    while a re-pin is pending. An invalid value is a config error, never a
-    sentence on the page.
+    ODL-947 retired it from the email's body; the recovery kit attached to
+    that mail prints the machine's own boot report, which legitimately
+    differs; the pin stays the value a rebuild is compared with. The release
+    pin (`odile-verify.pin`, updated by ODL-454) is the default; an operator
+    can pass ``expected_measurement`` in the config while a re-pin is pending.
+    An invalid value is a config error, never a sentence on the page.
     """
     value = (config.get("expected_measurement") or "").strip().lower()
     if not value:
