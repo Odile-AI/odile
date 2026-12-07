@@ -1192,8 +1192,16 @@ def session_value(account_id: int, epoch: int) -> str:
 
 
 def read_session(value: str | None) -> tuple[int, int] | None:
-    """(account id, epoch) from a cookie value, or None if it is forged/old."""
-    if not value:
+    """(account id, epoch) from a cookie value, or None if it is forged/old.
+
+    A non-ASCII value is malformed — a hand-edited cookie, or one a proxy
+    re-encoded — and takes the same answer as a forged one. `session_value()`
+    mints ASCII only, so no valid cookie carries a byte above 0x7e; without
+    this check `body.encode("ascii")` raises `UnicodeEncodeError` and
+    `compare_digest` raises `TypeError` on a non-ASCII mac, and either escapes
+    the handler as a dropped connection instead of a 303 to `/login`.
+    """
+    if not value or not value.isascii():
         return None
     parts = value.strip().split(".")
     if len(parts) != 4 or parts[0] != SESSION_VERSION:
