@@ -104,13 +104,35 @@ balance ($0.26) makes the pool the only way to serve the next tester at no charg
 recycled the first walk's machine on 2026-12-07; its log (`handover-odl-69f886.log`)
 holds two runs and gives the wall clock this ADR sizes the lease from. The first
 (04:44:04Z) composed the line, built and published the pair by 04:52:55Z
-(8 m 45 s), trimmed the fence, ran the panel, and restored the fence at 04:59:02Z
+(8 m 51 s), trimmed the fence, ran the panel, and restored the fence at 04:59:02Z
 with `sha256 … match=True` and `mode 600`; it was interrupted during its `/verify`
 wait. The second, successful run (05:08:12Z → 05:33:18Z, **25 m 06 s**) rebuilt and
 published the pair (05:08:17Z → 05:17:13Z, 8 m 56 s), ran the panel with its 420 s
 wait, and got `/verify` 200 at 05:33:17Z. The 7200 s lease is **4.8×** that
 measured run, and `pool.touch` at each phase means the deadline bounds a stalled
 step, not the whole recycle.
+
+**The first run proves the build must carry the real `snpreport`.** The first
+run (04:44:04Z) baked the bench stand-in — `snpreport bench stand-in
+(command-line-derived keys; no /dev/sev-guest on HQ)` at 04:45:31Z, sha256
+`53c72f06…` — and `/verify` never answered; the last refusal is 05:07:41Z. The
+second run passed `--snpreport` the real binary from
+`$ODILE_BLACKBOX_CHROOT/usr/local/lib/bb/snpreport` (sha256
+`1e2a6c0782bebf471a6973a2bf1f0eee5fac86005a5ee56c5b8939ef40cacc77`) and got
+200 at 05:33:17Z. The mechanism is in `handover.py`: the stand-in's boot report
+reads `status: report_failed` on a real SNP guest, `odile-access-report` fails,
+and `/verify` never answers. A recycle that silently falls back to the stand-in
+therefore reproduces the first run exactly; §5 step 3 makes the real binary a
+precondition and refuses otherwise.
+
+**The workers' sandbox hides the build's own inputs.** Both worker units run
+`PrivateTmp=yes` today. Measured on HQ with the same property
+(`systemd-run -p PrivateTmp=yes … ls /var/tmp`), the unit sees an empty
+`/var/tmp` while the build's initramfs chroot is `/var/tmp/bb/chroot` (4.2 GB)
+and its output is disk-backed: the reference run's pair is 9.5 GB on disk and
+the host has 15 GB of RAM, so a tmpfs at the default half-RAM cannot hold it.
+The unit binds the host chroot and a disk-backed scratch tree into its private
+`/var/tmp` (§6) instead of writing the host's shared `/var/tmp`.
 
 **The provider hands back the network facts, structurally.** `?action=boot-image`
 returns `network.{ipv4, gateway4, ipv6, gateway6, interface, nameservers,
@@ -250,8 +272,10 @@ WHERE machine_pool.state = 'available';
 ```
 
 `rowcount = 0` means the row is `reserved`/`wiping`: a release raced a claim, the
-lease is kept, and the line `pool: <id> kept reserved by <slug>; release ignored`
-is logged. `REPLACE` would have deleted the lease and re-opened the machine.
+lease is kept, and the line `pool: <id> kept reserved by <holder>; release by
+<slug> ignored` is logged (`<holder>` is `reserved_by`, the run that owns the
+lease; `<slug>` is the releasing tenant). `REPLACE` would have deleted the lease
+and re-opened the machine.
 
 ### 4.3 The atomic claim
 
@@ -412,10 +436,11 @@ Recorded as the decision:
    (`redeemed_by_account_id`) and nothing else.
 2. **An unredeemed or unconfirmed code holds no machine.** The draw is reachable
    only from provisioning, and provisioning is reachable only for a confirmed
-   account: `claim._queue_rows` requires `provision_state = 'queued'` and
-   `email_verified_at IS NOT NULL`; `claim.eligible` requires a paid plan, a boot
-   key, a claim and no ready event. An invitation that is never redeemed, or
-   redeemed but never confirmed, is invisible to the pool.
+   account: `provision._queue_rows` (provision.py:2377) requires
+   `provision_state = 'queued'` and `email_verified_at IS NOT NULL`;
+   `claim.eligible` (claim.py:1802) requires a paid plan, a boot key, a claim and
+   no ready event. An invitation that is never redeemed, or redeemed but never
+   confirmed, is invisible to the pool.
 3. **The machine is chosen when a confirmed account reaches provisioning**, from
    the pool first, and from the provider only if the pool has no drawable Nano.
 4. Revoking a code changes nothing about the pool; deleting an account returns its
@@ -456,26 +481,45 @@ server, one slug and one release. The builder generalises it; it does not copy i
    space-separated, and a newline in it would change the measurement. Write it
    with `os.open(O_CREAT|O_EXCL|O_NOFOLLOW, 0o600)` inside a 0700 directory; the
    file is the only copy and is removed in the `finally`.
-3. **Build and publish the pair.** `sealed-initrd.sh`,
+3. **Build and publish the pair.** `sealed-initrd.sh --chroot
+   "$ODILE_BLACKBOX_CHROOT" --source "$ODILE_BLACKBOX_SOURCE" --snpreport
+   "$ODILE_BLACKBOX_CHROOT/usr/local/lib/bb/snpreport"`,
    `sealed-image.sh --production --cmdline-file <line>`, `uki.sh --in … --sign
-   --pin …`, then `deploy_releases.py --publish-disk` and `publish_uki.py`. The
-   build root is `pool_recycle_root` (default `/opt/odile/current`); it must be a
-   checkout of the release being served, and the helper refuses when its
-   `release/release.json` is missing, because that document's `release` is the
-   `bb.release` the line claims and the disk bakes. The build directory is a 0700
-   `mktemp -d /var/tmp/odile-recycle-XXXXXX` with `umask 077` and is deleted after
-   publish; today's tools write `boot/cmdline` and `seal.txt` 0644 into a 0755
-   tree, which the helper must not inherit.
+   --pin …`, then `deploy_releases.py --publish-disk` and `publish_uki.py`.
+   `ODILE_BLACKBOX_CHROOT` defaults to `/var/tmp/bb/chroot` and
+   `ODILE_BLACKBOX_SOURCE` to `/var/tmp/bb/src/blackbox-images` (the host's
+   `/tmp/blackbox-images` is a symlink to it); both are passed explicitly so the
+   build does not depend on the host's `/tmp`. The real `snpreport` is
+   `$ODILE_BLACKBOX_CHROOT/usr/local/lib/bb/snpreport`, pinned to sha256
+   `1e2a6c0782bebf471a6973a2bf1f0eee5fac86005a5ee56c5b8939ef40cacc77`
+   (`deploy/image/sealed-initrd.sh:87`): the helper hashes it before the build
+   and refuses when it is absent or differs — it never silently substitutes the
+   TCG stand-in (§2). The build root is `pool_recycle_root`: the config key when
+   set, otherwise the running package's own checkout
+   (`Path(odilectl.__file__).resolve().parents[1]`), which is `/opt/odile` on
+   production and the release directory behind `/opt/odile-test/current` on the
+   bench; the key in `/root/.odile/config.yaml` and
+   `/root/.odile/config.test.yaml` is for a reviewed head built elsewhere (the
+   handover's `/var/tmp/odl975-build` is the precedent). The helper refuses when
+   that root's `release/release.json` is missing, because its `release` is the
+   `bb.release` the line claims and the disk bakes. The build directory is a
+   0700 `mktemp -d` under the unit's disk-backed scratch
+   (`/var/tmp/odile-build`, bound from `/var/lib/odile/recycle`; §6), with
+   `umask 077`, `TMPDIR` and `ODILE_SEALED_ROOTFS` pointing there, and is
+   deleted after publish; today's tools write `boot/cmdline` and `seal.txt`
+   0644 into a 0755 tree, which the helper must not inherit.
 4. **Trim the fence, byte-for-byte.** `/root/.odile/servury_uki_server_id` must
    name exactly one id, and it must be this machine. `Fence` reads the resting
    bytes, mode and uid; writes a `.resting` copy (0600) and a `.trimmed` marker
    (pid, boot id, digest); replaces the file in one `os.replace`; and restores the
-   resting bytes in the `finally`, verifying `sha256`, `mode 600` and `uid 0`. A
-   process killed mid-window leaves a `.trimmed` marker whose pid is dead; the
-   next `Fence` entry (`Fence.recover()`) restores from `.resting` before doing
-   anything. Without that, a trimmed fence survives as exactly one id and
-   `tools/uki_cycle.py`'s default target would silently become the pooled
-   machine.
+   resting bytes in the `finally`, verifying `sha256`, `mode 600` and `uid 0`. All
+   three files live directly in `/root/.odile`, which is what the unit's
+   `ReadWritePaths` names — never the sidecars, which do not exist at unit start
+   and would be a 226/NAMESPACE failure (§6). A process killed mid-window leaves
+   a `.trimmed` marker whose pid is dead; the next `Fence` entry
+   (`Fence.recover()`) restores from `.resting` before doing anything. Without
+   that, a trimmed fence survives as exactly one id and `tools/uki_cycle.py`'s
+   default target would silently become the pooled machine.
 5. **Recycle with the panel.** `tools/servury_panel.py --recycle --server <id>
    --os debian13 --want-snp --want-fde --want-measured --ssh-key-file <pubkey>
    --boot-url/--boot-sha256 --disk-url/--disk-sha256 --cmdline-file <line>
@@ -501,15 +545,15 @@ installer). The recycle ends when `/verify` answers.
 | file | function / change |
 |---|---|
 | `odilectl/pool.py` (new) | `POOL_SCHEMA`, `DRAWABLE_PLANS`, `RESERVATION_TTL_SECONDS`; `ensure(conn)`, `record_pool(conn, slug, released, *, reason, at)`, `row(conn, server_id)`, `rows(conn)`, `peek(conn, machines, *, slug)` (read-only, for the dry run), `acquire(conn, machines, *, slug, now) -> Lease\|None`, `touch(conn, lease, *, now)`, `settle(conn, lease, *, reason)`, `release(conn, lease, *, reason, failed=True)`, `bind(conn, server_id)`, `reap(conn, *, now, machines=None) -> list[dict]`, `status_lines(conn)` |
-| `odilectl/recycle.py` (new) | `Fence` (recover, widen, restore), `compose_line(...)`, `recycle(config, *, lease, public_key, token, release, out)` -> `RecycleResult` (disk/uki urls+shas, timings); the build root is the config key `pool_recycle_root` (default `/opt/odile/current`) |
-| `odilectl/providers/base.py`, `odilectl/providers/servury.py` | `Provider.rename(server_id, hostname) -> Machine`; the Servury adapter posts `?action=hostname` (the verb the handover already uses). The fake provider in `tests/test_odilectl.py` gains it. |
+| `odilectl/recycle.py` (new) | `Fence` (recover, widen, restore), `compose_line(...)`, `build_pair(config, *, line, release, out)` -> `Pair` (disk/uki files+shas), `publish(pair)` -> URLs, `recycle(config, *, lease, public_key, token, release, out)` -> `RecycleResult`; `build_pair` resolves `pool_recycle_root` (the config key, else `Path(odilectl.__file__).resolve().parents[1]`), refuses when `release/release.json` is missing, hashes `$ODILE_BLACKBOX_CHROOT/usr/local/lib/bb/snpreport` against `1e2a6c07…` and refuses absent/mismatch, and passes `--chroot`/`--source` explicitly |
+| `odilectl/providers/base.py`, `odilectl/providers/servury.py` | `Provider.rename(server_id, hostname) -> Machine` as a **sixth abstract method**; the Servury adapter posts `?action=hostname` and re-reads the machine. Every implementation is named and must carry it: `ServuryProvider` (`providers/servury.py:62`); `_RecordingProvider` (`provision.py:2336`, instantiated at `2473` — the account queue's only path) delegates and records it, or the queue dies with `TypeError: Can't instantiate abstract class _RecordingProvider`; `StubProvider` (`tests/test_state.py:104`); `FixtureProvider` (`tests/test_claim.py:137`); `FixtureProvider` (`tests/test_seed.py:1182`). `tests/test_odilectl.py` has no Provider subclass — it drives `ServuryProvider(..., transport=RecordedTransport(...))` (lines 167, 562), which is how the adapter is covered. There is no raising default on the ABC: a default would let a provider instantiate and fail only at the first draw, the failure this ADR exists to remove. |
 | `odilectl/provision.py` | `run()`: fetch the list once, `pool.acquire` **before** the hostname-reuse list; on a lease, `bind()` the seed token, `recycle()`, then poll/record; the dry run adds a `pool.draw` action whose value is the lease or `none`. `_record_machine()`: `pool.bind` after the machine is recorded. `provision_queue()`: `pool.reap` first. |
-| `odilectl/claim.py` | `provision_tenant()`: reap, `pool.acquire` **before** `_find_machine` (a machine named the slug may be half-recycled), rotate the token, `recycle`, then write the row and `pool.bind`; narrow the `except`'s `terminate` to `created_here`; `settle` the lease. `run_pending()` unchanged except the reap now inside. The `provisioned` event carries `pooled: true` and the pool row's `released_at`. |
+| `odilectl/claim.py` | `provision_tenant()`: reap, `pool.acquire` **before** `_find_machine` (a machine named the slug may be half-recycled), rotate the token, `recycle`, then write the row and `pool.bind`; narrow the `except`'s `terminate` to `created_here` (a hostname-adopted or pool-drawn machine is settled, never terminated); `settle` the lease. `run_pending()` unchanged except the reap now inside. The `provisioned` event carries `pooled: true` and the pool row's `released_at`. |
 | `odilectl/offboard.py` | `POOL_SCHEMA` re-export; `record_pool`/`pool_row` delegate to `pool`; the `already_released` branch writes the missing pool row instead of reporting "nothing to write"; the printer renders `reserved`/`wiping` with the holder and the deadline. |
 | `odilectl/state.py`, `odilectl/reconcile.py` | a pooled `server_id` is not `unknown_vm`: `reconcile.py` reads `pool.rows()` and passes the ids, so a reconcile run does not tell an operator to adopt or destroy a machine the pool is holding. |
 | `odilectl/cli.py` | `odilectl pool status [--json]`, `odilectl pool reap [--apply]` |
-| `deploy/claim-worker/odile-claim.service`, `deploy/bench/deploy_bench.py` | sandbox and timeout: `ReadWritePaths` gains the fence, its `.resting`/`.trimmed` sidecars, `/srv/odile-releases` and the `/var/tmp` build root; `TimeoutStartSec=3600` (a recycle is ~20 min of one tenant's tick). |
-| tests | new `tests/test_pool.py`, `tests/test_recycle.py`; extend `tests/test_odilectl.py`, `tests/test_claim.py`, `tests/test_offboard.py`, `tests/test_state.py`, `tests/test_servury_panel.py` |
+| `deploy/claim-worker/odile-claim.service`, `deploy/bench/deploy_bench.py` | sandbox and timeout. Keep `PrivateTmp=yes`; bind the build's inputs into it: `BindPaths=/var/tmp/bb` (the host chroot and source tree) and `BindPaths=/var/lib/odile/recycle:/var/tmp/odile-build` (disk-backed scratch), with `scripts/deploy.sh` creating `/var/lib/odile/recycle` 0700 root first. `ReadWritePaths` gains `/root/.odile` — the existing directory, not its `.resting`/`.trimmed` sidecars, which do not exist at unit start and are a 226/NAMESPACE failure — plus `/var/tmp/bb`, `/var/tmp/odile-build` and `/srv/odile-releases`; `/var/lib/odile` already. `Environment=TMPDIR=/var/tmp/odile-build`, `ODILE_BLACKBOX_CHROOT=/var/tmp/bb/chroot`, `ODILE_BLACKBOX_SOURCE=/var/tmp/bb/src/blackbox-images`, `ODILE_SEALED_ROOTFS=/var/tmp/odile-build/sealed-rootfs`. `TimeoutStartSec=3600` = the measured 25 m 06 s recycle (which already contains the 420 s panel wait and the 16 m 04 s `/verify` wait) + up to 900 s provider poll + headroom; a killed run is safe (`pool.reap`, `Fence.recover`). |
+| tests | new `tests/test_pool.py`, `tests/test_recycle.py`; extend `tests/test_odilectl.py` (the Servury adapter's `rename`), `tests/test_claim.py` (its `FixtureProvider`, the drawn path, and `ClaimWorkerUnitTests` for every unit path — `/root/.odile` covers the fence, no sidecar is named, and every named path exists at start), `tests/test_seed.py` (its `FixtureProvider`), `tests/test_state.py` (its `StubProvider`), `tests/test_bench_deploy.py` (the bench unit template), `tests/test_offboard.py`, `tests/test_servury_panel.py` |
 
 **Log lines** (grep-able, all on one physical line in the code):
 `pool: draw <id> <slug> reserved until <iso> (plan <n>, released <iso>)`;
@@ -525,6 +569,7 @@ installer). The recycle ends when `/verify` answers.
 `pool: reap <id> dropped (bound to <slug>)`;
 `pool: reap deferred — recycle in flight`;
 `recycle <slug>: line composed (bb.iid=<id>, bb.key=<fingerprint>, odile.token=<redacted>)`;
+`recycle <slug>: snpreport 1e2a6c07… (servury-release-chip-derived)`;
 `recycle <slug>: pair disk <sha16>… uki <sha16>… published`;
 `recycle <slug>: fence trimmed <id>, restored sha256 match=True mode 600`;
 `recycle <slug>: panel recycle complete in <n>s; /verify 200 after <n>s`;
@@ -546,12 +591,13 @@ and writes nothing.
 | 5 | rename fails | `available`, `failures+1` | `pool: release <id> available (rename failed: …)` |
 | 6 | line compose refuses (no network facts) | `available`, `failures+1` | `recycle <slug>: FAILED at line: …; machine <id> back in the pool` |
 | 7 | build or publish fails | `available`, `failures+1` | same, step `build`/`publish` |
+| 7a | real `snpreport` absent or hash mismatch | `available`, `failures+1`, before the panel | `recycle <slug>: FAILED at build: no real snpreport at <path>` / `snpreport sha256 <x> is not 1e2a6c07…` |
 | 8 | fence busy | `available`, `failures` unchanged | `recycle <slug>: FAILED at fence: held` |
 | 9 | panel recycle fails | `wiping -> available`, `failures+1` | same, step `panel` |
 | 10 | `/verify` times out | `wiping -> available`, `failures+1` | same, step `verify` |
 | 11 | process killed mid-recycle | lease expires; unbound -> `available` | `pool: reap <id> available (lease expired at …)` |
 | 12 | killed after record, before bind | bound -> row dropped | `pool: reap <id> dropped (bound to <slug>)` |
-| 13 | release races a claim | `reserved` kept | `pool: <id> kept reserved by <slug>; release ignored` |
+| 13 | release races a claim | `reserved` kept | `pool: <id> kept reserved by <holder>; release by <slug> ignored` |
 | 14 | tenant row already names the machine | not drawable | `pool: skip <id> named by tenant <slug>` |
 
 ## 8. What is deliberately out
@@ -614,9 +660,19 @@ $ grep -rn 'FROM machine_pool' --include=*.py .
 $ /usr/bin/python3 tools/leak_scan.py --tree        # the ADR is in the scanned tree
 PASS: nothing to leak in 553 files
 
+$ systemd-run -p PrivateTmp=yes … ls /var/tmp
+# empty: /var/tmp is a private tmpfs; the host chroot and the 9.5 GB output are not in it
+
 $ make check
 make check: OK
 ```
+
+The reference log's `snpreport` lines are the build precondition of §5 step 3:
+`04:45:31Z snpreport bench stand-in …` + `snpreport_sha256=53c72f06…` on the
+first run, and `05:09:38Z snpreport Servury's release binary (sha256
+1e2a6c07…) — chip-derived keys` + `snpreport_source=servury-release-chip-derived`
+on the second. The `systemd-run` line is the measured `/var/tmp` visibility
+check behind §2's sandbox paragraph.
 
 The leak run's full line (including its byte total) and `make check`'s full line
 are in the card's evidence. The provider read-back on 2026-12-07
@@ -634,7 +690,9 @@ One card, lane **backend**, size **M**, cut from this ADR as `t_56d5525a`
 idempotence test; `pool.acquire`'s conditional `UPDATE` and the two-worker test;
 the FCFS/tier/term filters and the Core skip; the lease, `touch` and the
 lock-deferring reaper; the rename behind `Provider.rename`; the recycle order of
-§5 including the fence's `.resting` recovery, the 0600 line and the console
+§5 including the fence's `.resting` recovery, the 0600 line, the real
+`--snpreport` (absent or mismatched refuses; never the stand-in), the
+disk-backed build scratch behind `PrivateTmp`, and the console
 disarm; the failure semantics of §4.7 (a drawn machine never terminated); the unit
 sandbox and timeout; reconcile's pooled ids; the dry-run action; and `odilectl pool
 status`.
