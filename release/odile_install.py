@@ -13982,9 +13982,22 @@ BRAND_JS = r"""/* Odile Webapp brand — the names and the credit a skin cannot 
  * `data-hermes-theme-font` loses its href before it reaches <head>.
  *
  * Installed by installer/odile_install.py (ensure_webapp_brand); the tag is
- * parse-blocking so the font guard and the first-visit key run before the
+ * parse-blocking so the font guard and the first-visit keys run before the
  * vendor's module graph. A Webapp rebuild drops the tag; the next installer
  * run puts it back.
+ *
+ * Two workspace defaults ride the same tag (ODL-1020), because they must be
+ * true before the bundle's first paint: a browser with nothing saved opens in
+ * Simple (once, behind a local marker, so a later Advanced survives a reload)
+ * and the empty chat's vendor copy is replaced by one Odile sentence, set in
+ * the sheet's chat-prose role (16 px / 1.6 / no tracking, ink) rather than
+ * the vendor's 14 px muted label (3.69:1). The sentence is held, not written
+ * once: the app's own New session re-texts the same paragraph in place, so
+ * every scan compares the text and restores the sentence, and the observer
+ * treats a text change inside the intro as a scan trigger. The demo host is
+ * the exception: its own chrome writes that empty state and keeps the 32 px
+ * wordmark, so the intro rewrite stands down there and only the tenant gets
+ * Odile's one sentence.
  */
 ;(() => {
   'use strict'
@@ -14002,6 +14015,25 @@ BRAND_JS = r"""/* Odile Webapp brand — the names and the credit a skin cannot 
   const THEME_FONT = 'link[data-hermes-theme-font]'
   const TITLE_SUFFIXES = [' · Hermes Agent', ' · Hermes']
   const EARLY_STYLE = 'odile-early-paint'
+  // ODL-1020: the two workspace defaults a fresh browser should carry. The
+  // interface-mode key is the bundle's own (`store/interface-mode.ts`); the
+  // marker is ours and deliberately NOT under `hermes.desktop.*`, because
+  // those keys sync to the machine store and a synced marker would tell a
+  // second browser it had already seeded.
+  const MODE_KEY = 'hermes.desktop.interfaceMode.v1'
+  const MODE_DEFAULT = 'simple'
+  const MODE_MARKER = 'odile-webapp-interface-mode-seeded'
+  const INTRO = '[data-slot="aui_intro"]'
+  const INTRO_WORDMARK = INTRO + ' p.wordmark'
+  const INTRO_BODY = INTRO + ' > div > p:not(.wordmark)'
+  const INTRO_SENTENCE = 'Ask a question. Give me a task. For example, what annoyed you the most yesterday?'
+  const INTRO_STYLE = 'odile-intro-copy'
+  // The demo host runs its own chrome beside this script; that chrome owns the
+  // demo's empty state (its lede and the 32 px wordmark, BRAND.md §Name and
+  // mark), so the tenant copy below must not run there. Same literal as the
+  // chrome's DEMO_HOST, so the two agree on which host is the demo.
+  const DEMO_HOST = 'demo.odile.fyi'
+  const IS_DEMO_HOST = location.hostname === DEMO_HOST
   let themeFontGuard = false
 
   // True when this browser already holds an appearance: a global theme key or
@@ -14039,6 +14071,103 @@ BRAND_JS = r"""/* Odile Webapp brand — the names and the credit a skin cannot 
       // the skin in Appearance; nothing else depends on the key.
     }
   }
+
+  // First visit: open Simple. The bundle encodes Advanced as the key's
+  // absence, so "no value" cannot tell a browser that was never asked from one
+  // whose owner chose Advanced. The marker makes the seed once per browser:
+  // after this first write, switching to Advanced removes the key and the
+  // marker keeps this script from putting it back on the next reload.
+  function chooseDefaultMode() {
+    try {
+      if (localStorage.getItem(MODE_MARKER)) {
+        return
+      }
+      localStorage.setItem(MODE_MARKER, '1')
+      if (!localStorage.getItem(MODE_KEY)) {
+        localStorage.setItem(MODE_KEY, MODE_DEFAULT)
+      }
+    } catch (_) {
+      // Storage unavailable (private mode / quota): the bundle opens Advanced
+      // and the Appearance picker still offers Simple; nothing else depends
+      // on the key.
+    }
+  }
+
+  // The empty chat's copy is the vendor's: a wordmark line and a rotating
+  // sentence from `intro-copy.jsonl`. Odile's empty chat carries one sentence,
+  // so the intro is hidden from its first paint (below), the wordmark line is
+  // hidden, and the body paragraph is the sentence. On the demo host this
+  // stands down: the demo chrome writes its own lede and the sheet keeps the
+  // 32 px wordmark there, so the demo's empty state is left exactly as it was.
+  function guardIntroCopy() {
+    if (IS_DEMO_HOST) {
+      return
+    }
+    if (!document.head) {
+      return
+    }
+    const style = document.createElement('style')
+    style.id = INTRO_STYLE
+    style.textContent = INTRO + '{visibility:hidden !important}'
+    document.head.appendChild(style)
+    // A bundle that never renders the intro must not leave the empty chat
+    // hidden: the sheet only ever covers the intro node.
+    setTimeout(() => {
+      const intro = document.querySelector(INTRO)
+      if (!intro || intro.getAttribute('data-odile-intro') === '1') {
+        style.remove()
+      }
+    }, 15000)
+  }
+
+  // True when the node is (or sits inside) the empty chat's intro. The app's
+  // New session does not remount the intro: it re-texts the same paragraph, so
+  // a text node change inside it has to be as visible to the observer as an
+  // element insertion is.
+  function insideIntro(node) {
+    const host = node && (node.nodeType === 1 ? node : node.parentElement)
+    return Boolean(host && typeof host.closest === 'function' && host.closest(INTRO))
+  }
+
+  function rewriteIntro() {
+    if (IS_DEMO_HOST) {
+      return
+    }
+    const intro = document.querySelector(INTRO)
+    if (!intro) {
+      return
+    }
+    const body = intro.querySelector(INTRO_BODY)
+    if (!body) {
+      return
+    }
+    // The app's New session re-texts this same marked paragraph in place, so
+    // the mark outlives the sentence it certified: compare the text, not the
+    // mark, and re-apply the role and the wordmark hide on every rewrite.
+    for (const wordmark of intro.querySelectorAll(INTRO_WORDMARK)) {
+      wordmark.style.setProperty('display', 'none', 'important')
+    }
+    if (body.textContent !== INTRO_SENTENCE) {
+      body.textContent = INTRO_SENTENCE
+      // The sheet's chat-prose role (BRAND.md §Typography: 16 px, --ink,
+      // 1.6 leading, 0 tracking). The vendor paints this node as a 14 px
+      // muted label (--ink at 54 %, 3.69:1 on paper) with `tracking-tight`
+      // (-0.4 px); the empty line is the invitation, so it takes the prose
+      // role at full ink (15.3:1). Inline !important because the vendor's
+      // utility classes set all four properties.
+      body.style.setProperty('font-size', '16px', 'important')
+      body.style.setProperty('line-height', '1.6', 'important')
+      body.style.setProperty('letter-spacing', 'normal', 'important')
+      body.style.setProperty('color', '#1C1813', 'important')
+      body.setAttribute('data-odile-intro', '1')
+    }
+    intro.setAttribute('data-odile-intro', '1')
+    const style = document.getElementById(INTRO_STYLE)
+    if (style) {
+      style.remove()
+    }
+  }
+
 
   // First paint: until `gateway.ready` resolves a skin name against the
   // gateway registry, the bundle paints its own palette — a blue accent on the
@@ -14229,6 +14358,7 @@ BRAND_JS = r"""/* Odile Webapp brand — the names and the credit a skin cannot 
       hideNotice(region)
     }
     hideWaking()
+    rewriteIntro()
     renameWordmark()
     renamePlaceholders()
     renameTitle()
@@ -14239,12 +14369,12 @@ BRAND_JS = r"""/* Odile Webapp brand — the names and the credit a skin cannot 
     if (!node || node.nodeType !== 1) {
       return false
     }
-    if (typeof node.closest === 'function' && (node.closest(REGION) || node.closest(WORDMARK))) {
+    if (typeof node.closest === 'function' && (node.closest(REGION) || node.closest(WORDMARK) || node.closest(INTRO))) {
       return true
     }
     if (
       typeof node.matches === 'function' &&
-      (node.matches(REGION) || node.matches(WORDMARK) || node.matches(PLACEHOLDER))
+      (node.matches(REGION) || node.matches(WORDMARK) || node.matches(PLACEHOLDER) || node.matches(INTRO))
     ) {
       return true
     }
@@ -14253,7 +14383,8 @@ BRAND_JS = r"""/* Odile Webapp brand — the names and the credit a skin cannot 
     }
     return (
       typeof node.querySelector === 'function' &&
-      Boolean(node.querySelector(REGION) || node.querySelector(WORDMARK) || node.querySelector(PLACEHOLDER))
+      Boolean(node.querySelector(REGION) || node.querySelector(WORDMARK) ||
+              node.querySelector(PLACEHOLDER) || node.querySelector(INTRO))
     )
   }
 
@@ -14280,16 +14411,19 @@ BRAND_JS = r"""/* Odile Webapp brand — the names and the credit a skin cannot 
           }
           continue
         }
-        if (
-          record.type === 'characterData' &&
-          record.target.parentElement &&
-          record.target.parentElement.closest(WORDMARK)
-        ) {
-          scan()
-          return
+        if (record.type === 'characterData') {
+          const parent = record.target.parentElement
+          // The wordmark's text and the empty chat's re-texted paragraph
+          // (the app's New session writes vendor copy back into the same
+          // node) are both text-node writes on a surface this script owns.
+          if (parent && (parent.closest(WORDMARK) || insideIntro(parent))) {
+            scan()
+            return
+          }
+          continue
         }
         for (const node of record.addedNodes) {
-          if (touchesChrome(node)) {
+          if (touchesChrome(node) || insideIntro(node)) {
             scan()
             return
           }
@@ -14306,7 +14440,9 @@ BRAND_JS = r"""/* Odile Webapp brand — the names and the credit a skin cannot 
   }
 
   guardFirstPaint()
+  guardIntroCopy()
   chooseDefaultSkin()
+  chooseDefaultMode()
   guardThemeFonts()
   watchHead()
 
@@ -17608,6 +17744,61 @@ SKIN_NAME = "odile"
 SKIN_BLOCK = ["display:", f"  skin: {SKIN_NAME}"]
 
 
+# ODL-1020: the tenant's answer to the vendor's shared-metrics offer. The
+# vendor treats the question as decided only when `enabled` or `send` is
+# written explicitly (`hermes_cli/observability/shared_metrics_consent.py`),
+# and an "off" without `offer_version: 2` is asked again; this is the demo
+# seed's own answer (deploy/demo-host/seed/session-receipt.json). The block is
+# create-only: a later opt-in from Settings rewrites these keys, and a re-run
+# must leave that answer alone.
+TELEMETRY_SECTION = ["  shared_metrics:", "    enabled: false", "    send: false",
+                     "    offer_version: 2"]
+
+
+def merge_telemetry(text: str) -> str | None:
+    """None when the config already answers the shared-metrics offer, else the merged config.
+
+    The answer is the `telemetry.shared_metrics` section; any other key in the
+    file — including other `telemetry` keys — is kept where it was. A file
+    that has no `telemetry` block gains one at the end.
+    """
+    preamble, blocks = split_blocks(text)
+    current = blocks.get("telemetry", [])
+    paths = {path for path in line_paths(current) if path}
+    if any(path == "telemetry.shared_metrics" or path.startswith("telemetry.shared_metrics.")
+           for path in paths):
+        return None
+    if "telemetry" in blocks:
+        block = list(current)
+        while block and not block[-1].strip():
+            block.pop()
+        blocks["telemetry"] = block + TELEMETRY_SECTION
+        lines: list[str] = list(preamble)
+        for value in blocks.values():
+            lines.extend(value)
+        return "\n".join(lines).rstrip("\n") + "\n"
+    return text.rstrip("\n") + "\n\ntelemetry:\n" + "\n".join(TELEMETRY_SECTION) + "\n"
+
+
+def ensure_telemetry(layout: Layout, dry: bool) -> bool:
+    """Write the shared-metrics answer once; a re-run prints `same` and writes nothing."""
+    target = layout.hermes_home / "config.yaml"
+    try:
+        current = target.read_text(encoding="utf-8")
+    except OSError:
+        print(f"{'would write' if dry else 'wait':<12} {target} (no config yet)")
+        return False
+    merged = merge_telemetry(current)
+    if merged is None or merged == current:
+        print(f"same         {target} (shared_metrics answered off)")
+        return False
+    print(f"{'would write' if dry else 'write':<12} {target} "
+          f"(telemetry.shared_metrics off, only when absent)")
+    if not dry:
+        write_atomic(target, merged.encode("utf-8"), 0o644, *user_ids(layout))
+    return True
+
+
 def merge_display_skin(text: str) -> str | None:
     """None when display.skin already names the Odile skin, else the merged config.
 
@@ -19286,6 +19477,49 @@ def self_test() -> int:
         check.ok("the early guard waits for a resolved theme",
                  "value.toLowerCase() === '#0053fd'" in BRAND_JS
                  and "setTimeout(" in BRAND_JS)
+        # The workspace defaults (ODL-1020): a fresh browser opens Simple once
+        # behind a local marker, and the empty chat carries one sentence.
+        check.ok("the brand script seeds Simple once, behind a local marker",
+                 "const MODE_KEY = 'hermes.desktop.interfaceMode.v1'" in BRAND_JS
+                 and "const MODE_DEFAULT = 'simple'" in BRAND_JS
+                 and "const MODE_MARKER = " in BRAND_JS
+                 and "if (localStorage.getItem(MODE_MARKER))" in BRAND_JS
+                 and "localStorage.setItem(MODE_KEY, MODE_DEFAULT)" in BRAND_JS)
+        check.ok("the interface-mode marker is not a synced preference",
+                 "const MODE_MARKER = 'odile-" in BRAND_JS)
+        check.ok("the empty chat carries Odile's one sentence, not the vendor's copy",
+                 "const INTRO = '[data-slot=\"aui_intro\"]'" in BRAND_JS
+                 and "const INTRO_SENTENCE = 'Ask a question. Give me a task. "
+                     "For example, what annoyed you the most yesterday?'" in BRAND_JS
+                 and "body.textContent = INTRO_SENTENCE" in BRAND_JS
+                 and "INTRO + ' p.wordmark'" in BRAND_JS)
+        check.ok("the sentence is held across the app's New session",
+                 "body.textContent !== INTRO_SENTENCE" in BRAND_JS
+                 and "function insideIntro(node)" in BRAND_JS
+                 and "parent.closest(WORDMARK) || insideIntro(parent)" in BRAND_JS)
+        check.ok("the intro is hidden until its copy is replaced",
+                 "INTRO + '{visibility:hidden !important}'" in BRAND_JS
+                 and "data-odile-intro" in BRAND_JS)
+        # The tenant's shared-metrics answer, create-only.
+        absent = "model:\n  default: x\n"
+        seeded = merge_telemetry(absent)
+        check.ok("an absent shared-metrics answer is written off",
+                 seeded is not None
+                 and "telemetry:\n  shared_metrics:\n    enabled: false\n    send: false\n"
+                     "    offer_version: 2" in seeded)
+        check.ok("a written answer reads as `same`",
+                 merge_telemetry(seeded) is None)
+        opted_in = ("telemetry:\n  shared_metrics:\n    enabled: true\n    send: true\n"
+                    "    offer_version: 2\n")
+        check.ok("an owner's opt-in is never overwritten",
+                 merge_telemetry(opted_in) is None)
+        check.ok("another telemetry key is kept when the section is added",
+                 (merge_telemetry("telemetry:\n  local_only: true\n") or "")
+                 .count("  local_only: true") == 1
+                 and merge_telemetry("telemetry:\n  local_only: true\n") is not None)
+        check.ok("the installer answers the offer when it writes the config",
+                 "ensure_telemetry(layout, args.dry_run)" in
+                 INSTALLER_PATH.read_text(encoding="utf-8"))
         shell = ("<!doctype html>\n<html>\n  <head>\n    <title>Hermes</title>\n"
                  "  </head>\n<body></body>\n")
         once = with_brand(shell, "abc123")
@@ -20717,6 +20951,8 @@ def dry_run(args: argparse.Namespace) -> int:
     print("would build the Webapp bundle (first run only)")
     print(f"would write {layout.hermes_home}/config.yaml ({len(MANAGED_KEYS)} managed blocks; "
           f"public_url {layout.webapp_public_url})")
+    print(f"would seed  {layout.hermes_home}/config.yaml telemetry.shared_metrics off "
+          "(enabled/send false, offer_version 2; only when the section is absent)")
     print(f"would write {layout.home}/AGENTS.md, {len(TENANT_SKILLS)} embedded skill(s) "
           f"under {layout.skills}, {layout.hermes_home}/scripts/send_brief.py (0755) "
           f"and {layout.hermes_home}/brief.txt")
@@ -20905,6 +21141,8 @@ def tenant_main(args: argparse.Namespace) -> int:
     changed |= ensure_webapp_build(layout, args.dry_run)
     changed |= ensure_webapp_brand(layout, args.dry_run)
     config_changed = ensure_config(layout, seed, args.dry_run)
+    telemetry_changed = ensure_telemetry(layout, args.dry_run)
+    config_changed |= telemetry_changed
     changed |= config_changed
     skin_changed = ensure_skin(layout, args.dry_run)
     changed |= skin_changed

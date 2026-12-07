@@ -23,7 +23,9 @@ import contextlib
 import importlib.util
 import io
 import os
+import pwd
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -49,6 +51,390 @@ VENDOR_SHELL = (
     "  </body>\n"
     "</html>\n"
 )
+
+# The brand script is JavaScript; this shim lets one test run it (node) against
+# the records the app producer makes when it re-texts the empty chat in place.
+# It implements only the DOM the script touches (see the harness header).
+BRAND_DOM_HARNESS = r"""/* Minimal DOM for the brand script's behavioural legs (ODL-1020 round 4).
+ *
+ * The brand script is a parse-blocking IIFE over document/localStorage/
+ * MutationObserver. This shim implements only what it touches, plus a way to
+ * deliver the mutation records the real app produces when it re-texts the
+ * empty chat in place. It is not a browser: a pass here means "the script's
+ * own reactive path rewrites the paragraph", and the browser legs in
+ * docs/evidence/workspace-defaults.md carry the rest.
+ */
+'use strict'
+
+const fs = require('fs')
+const vm = require('vm')
+
+let DOC = null
+
+class StyleDecl {
+  constructor() { this.map = new Map() }
+  setProperty(name, value) { this.map.set(name, String(value)) }
+  getPropertyValue(name) { return this.map.has(name) ? this.map.get(name) : '' }
+}
+
+class ClassList {
+  constructor(el) { this.el = el }
+  _set() {
+    return new Set((this.el.getAttribute('class') || '').split(/\s+/).filter(Boolean))
+  }
+  add(name) {
+    const set = this._set(); set.add(name)
+    this.el.setAttribute('class', Array.from(set).join(' '))
+  }
+  contains(name) { return this._set().has(name) }
+}
+
+function compound(el, part) {
+  let rest = part.trim()
+  const tag = rest.match(/^([a-zA-Z][a-zA-Z0-9]*)/)
+  if (tag) {
+    if (el.tagName !== tag[1].toUpperCase()) return false
+    rest = rest.slice(tag[0].length)
+  }
+  for (const not of rest.matchAll(/:not\(\.([\w-]+)\)/g)) {
+    if (el.classList.contains(not[1])) return false
+  }
+  rest = rest.replace(/:not\([^)]*\)/g, '')
+  for (const cls of rest.matchAll(/\.([\w-]+)/g)) {
+    if (!el.classList.contains(cls[1])) return false
+  }
+  rest = rest.replace(/\.[\w-]+/g, '')
+  for (const id of rest.matchAll(/#([\w-]+)/g)) {
+    if (el.getAttribute('id') !== id[1]) return false
+  }
+  rest = rest.replace(/#[\w-]+/g, '')
+  for (const attr of rest.matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g)) {
+    if (!el.hasAttribute(attr[1])) return false
+    if (attr[2] !== undefined && el.getAttribute(attr[1]) !== attr[2]) return false
+  }
+  rest = rest.replace(/\[[^\]]*\]/g, '')
+  if (rest.trim() !== '') throw new Error('unparsed selector tail: ' + rest + ' of ' + part)
+  return true
+}
+
+function matchFrom(el, tokens, index) {
+  if (!compound(el, tokens[index])) return false
+  if (index === 0) return true
+  let comb = ' '
+  let parentIndex = index - 1
+  if (tokens[parentIndex] === '>') { comb = '>'; parentIndex -= 1 }
+  if (parentIndex < 0) return false
+  if (comb === '>') {
+    const parent = el.parentElement
+    return Boolean(parent) && matchFrom(parent, tokens, parentIndex)
+  }
+  let parent = el.parentElement
+  while (parent) {
+    if (matchFrom(parent, tokens, parentIndex)) return true
+    parent = parent.parentElement
+  }
+  return false
+}
+
+function matches(el, selector) {
+  if (!el || el.nodeType !== 1) return false
+  return selector.split(',').some((part) => {
+    const tokens = part.trim().replace(/\s*>\s*/g, ' > ').split(/\s+/).filter(Boolean)
+    return tokens.length > 0 && matchFrom(el, tokens, tokens.length - 1)
+  })
+}
+
+class Text {
+  constructor(value, doc) {
+    this.nodeType = 3
+    this.nodeValue = value
+    this.ownerDocument = doc
+    this.parentNode = null
+  }
+  get parentElement() {
+    return this.parentNode && this.parentNode.nodeType === 1 ? this.parentNode : null
+  }
+}
+
+function detach(node) {
+  if (node.parentNode) {
+    const index = node.parentNode.childNodes.indexOf(node)
+    if (index >= 0) node.parentNode.childNodes.splice(index, 1)
+  }
+  node.parentNode = null
+}
+
+class Element {
+  constructor(tagName, doc) {
+    this.nodeType = 1
+    this.tagName = tagName.toUpperCase()
+    this.ownerDocument = doc
+    this.parentNode = null
+    this.childNodes = []
+    this.attrs = new Map()
+    this.style = new StyleDecl()
+    this.classList = new ClassList(this)
+  }
+  get id() { return this.getAttribute('id') || '' }
+  set id(value) { this.setAttribute('id', value) }
+  get parentElement() {
+    return this.parentNode && this.parentNode.nodeType === 1 ? this.parentNode : null
+  }
+  get children() { return this.childNodes.filter((node) => node.nodeType === 1) }
+  get firstChild() { return this.childNodes[0] || null }
+  getAttribute(name) { return this.attrs.has(name) ? this.attrs.get(name) : null }
+  setAttribute(name, value) { this.attrs.set(name, String(value)) }
+  removeAttribute(name) { this.attrs.delete(name) }
+  hasAttribute(name) { return this.attrs.has(name) }
+  appendChild(node) {
+    detach(node)
+    node.parentNode = this
+    this.childNodes.push(node)
+    return node
+  }
+  insertBefore(node, ref) {
+    detach(node)
+    node.parentNode = this
+    const index = this.childNodes.indexOf(ref)
+    this.childNodes.splice(index < 0 ? this.childNodes.length : index, 0, node)
+    return node
+  }
+  get textContent() {
+    return this.childNodes.map((node) => (node.nodeType === 3 ? node.nodeValue : node.textContent)).join('')
+  }
+  set textContent(value) {
+    for (const child of this.childNodes) child.parentNode = null
+    this.childNodes = []
+    if (value !== '') this.appendChild(new Text(String(value), this.ownerDocument))
+  }
+  matches(selector) { return matches(this, selector) }
+  closest(selector) {
+    let el = this
+    while (el && el.nodeType === 1) {
+      if (el.matches(selector)) return el
+      el = el.parentNode
+    }
+    return null
+  }
+  querySelectorAll(selector) {
+    const found = []
+    const visit = (node) => {
+      for (const child of node.childNodes) {
+        if (child.nodeType !== 1) continue
+        if (child.matches(selector)) found.push(child)
+        visit(child)
+      }
+    }
+    visit(this)
+    return found
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null }
+  remove() { detach(this) }
+  addEventListener() {}
+}
+
+class Document {
+  constructor() {
+    this.nodeType = 9
+    this.readyState = 'complete'
+    this.title = 'Hermes'
+    this.documentElement = new Element('html', this)
+    this.head = new Element('head', this)
+    this.body = new Element('body', this)
+    this.documentElement.appendChild(this.head)
+    this.documentElement.appendChild(this.body)
+    this._observers = []
+  }
+  createElement(tagName) { return new Element(tagName, this) }
+  createTextNode(value) { return new Text(String(value), this) }
+  getElementById(id) {
+    const find = (node) => {
+      for (const child of node.childNodes) {
+        if (child.nodeType !== 1) continue
+        if (child.getAttribute('id') === id) return child
+        const hit = find(child)
+        if (hit) return hit
+      }
+      return null
+    }
+    return find(this.documentElement)
+  }
+  querySelector(selector) { return this.documentElement.querySelector(selector) }
+  querySelectorAll(selector) { return this.documentElement.querySelectorAll(selector) }
+  addEventListener() {}
+  createTreeWalker(root) {
+    const nodes = []
+    const visit = (node) => {
+      for (const child of node.childNodes) {
+        if (child.nodeType === 3) nodes.push(child)
+        else visit(child)
+      }
+    }
+    visit(root)
+    let index = 0
+    return { nextNode: () => (index < nodes.length ? nodes[index++] : null) }
+  }
+}
+
+class MutationObserver {
+  constructor(callback) {
+    this.callback = callback
+    this.targets = []
+    this.options = []
+    if (DOC) DOC._observers.push(this)
+  }
+  observe(target, options) {
+    this.targets.push(target)
+    this.options.push(options || {})
+  }
+  disconnect() {}
+}
+
+class LocalStorage {
+  constructor() { this.map = new Map() }
+  getItem(key) { return this.map.has(key) ? this.map.get(key) : null }
+  setItem(key, value) { this.map.set(key, String(value)) }
+  removeItem(key) { this.map.delete(key) }
+}
+
+const VENDOR_1440 = 'Search the repo, edit files, run tests, open PRs. Tell me the goal and I\'ll handle the mechanical parts.'
+const VENDOR_390 = 'Ask a question, paste an error, or point me at a repo. I can read code, run tools, and help you ship.'
+const SENTENCE = 'Ask a question. Give me a task. For example, what annoyed you the most yesterday?'
+
+function build(hostname) {
+  DOC = new Document()
+  const root = DOC.createElement('div')
+  root.setAttribute('id', 'root')
+  DOC.body.appendChild(root)
+  const intro = DOC.createElement('div')
+  intro.setAttribute('data-slot', 'aui_intro')
+  root.appendChild(intro)
+  const wrap = DOC.createElement('div')
+  intro.appendChild(wrap)
+  const wordmark = DOC.createElement('p')
+  wordmark.setAttribute('class', 'wordmark')
+  wordmark.textContent = 'HERMES AGENT'
+  wrap.appendChild(wordmark)
+  const body = DOC.createElement('p')
+  body.setAttribute('class', 'text-muted-foreground tracking-tight')
+  body.textContent = VENDOR_1440
+  wrap.appendChild(body)
+  const storage = new LocalStorage()
+  const timers = []
+  const sandbox = {
+    document: DOC,
+    location: { hostname },
+    localStorage: storage,
+    MutationObserver,
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length },
+    clearTimeout: () => {},
+    NodeFilter: { SHOW_TEXT: 4 },
+    console,
+    __timers: timers,
+  }
+  vm.createContext(sandbox)
+  vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), sandbox)
+  return { doc: DOC, intro, wordmark, body, storage, sandbox }
+}
+
+function bodyObserver(doc) {
+  const found = doc._observers.find((observer) =>
+    observer.targets.includes(doc.body) && observer.options.some((options) => options.subtree))
+  if (!found) throw new Error('no observer on document.body')
+  return found
+}
+
+function fire(observer, records) { observer.callback(records) }
+
+function state(fixture) {
+  const { body, wordmark, intro, storage, doc } = fixture
+  return {
+    text: body.textContent,
+    introMark: intro.getAttribute('data-odile-intro'),
+    bodyMark: body.getAttribute('data-odile-intro'),
+    wordmarkDisplay: wordmark.style.getPropertyValue('display'),
+    font: body.style.getPropertyValue('font-size'),
+    leading: body.style.getPropertyValue('line-height'),
+    tracking: body.style.getPropertyValue('letter-spacing'),
+    color: body.style.getPropertyValue('color'),
+    hideSheet: Boolean(doc.getElementById('odile-intro-copy')),
+    mode: storage.getItem('hermes.desktop.interfaceMode.v1'),
+    marker: storage.getItem('odile-webapp-interface-mode-seeded'),
+  }
+}
+
+const results = []
+function check(name, condition, detail) {
+  results.push({ name, ok: Boolean(condition), detail })
+}
+
+// 1. Fresh tenant: one sentence, wordmark hidden, chat-prose role, Simple.
+const fresh = build('tenant.example.test')
+let freshState = state(fresh)
+check('fresh: the paragraph is the one sentence', freshState.text === SENTENCE, freshState.text)
+check('fresh: the wordmark is hidden', freshState.wordmarkDisplay === 'none', freshState.wordmarkDisplay)
+check('fresh: chat-prose role', freshState.font === '16px' && freshState.leading === '1.6' &&
+  freshState.tracking === 'normal' && freshState.color === '#1C1813', freshState)
+check('fresh: the intro hide sheet is gone', freshState.hideSheet === false, freshState.hideSheet)
+check('fresh: Simple seeded once behind the local marker',
+  freshState.mode === 'simple' && freshState.marker === '1', { mode: freshState.mode, marker: freshState.marker })
+
+// 2. New session #1: the app sets nodeValue on the existing text node
+//    (characterData), as the vendor does at 1440. The observer must scan.
+const observer = bodyObserver(fresh.doc)
+const textNode = fresh.body.firstChild
+textNode.nodeValue = VENDOR_1440
+fire(observer, [{ type: 'characterData', target: textNode, addedNodes: [], removedNodes: [] }])
+let afterText = state(fresh)
+check('new session 1440 (characterData): the sentence is back', afterText.text === SENTENCE, afterText.text)
+check('new session: the role is re-applied', afterText.font === '16px' && afterText.leading === '1.6' &&
+  afterText.tracking === 'normal' && afterText.color === '#1C1813', afterText)
+check('new session: the wordmark stays hidden', afterText.wordmarkDisplay === 'none', afterText.wordmarkDisplay)
+check('new session: the mark survives', afterText.bodyMark === '1' && afterText.introMark === '1', afterText)
+
+// 3. New session #2: the app replaces the paragraph's text by assigning
+//    textContent (childList with a new text node), as it does at 390.
+fresh.body.textContent = VENDOR_390
+fire(observer, [{ type: 'childList', target: fresh.body, addedNodes: [fresh.body.firstChild], removedNodes: [] }])
+let afterChild = state(fresh)
+check('new session 390 (childList text node): the sentence is back', afterChild.text === SENTENCE, afterChild.text)
+check('new session 390: no duplicated words', afterChild.text.split(SENTENCE).length === 2, afterChild.text)
+
+// 4. A text change elsewhere in the body must not be mistaken for the intro
+//    (no scan storm): a paragraph outside the intro keeps its text.
+const other = fresh.doc.createElement('p')
+fresh.doc.body.appendChild(other)
+other.textContent = 'a transcript line'
+fire(observer, [{ type: 'childList', target: fresh.doc.body, addedNodes: [other], removedNodes: [] }])
+check('outside the intro: untouched', other.textContent === 'a transcript line', other.textContent)
+check('outside the intro: the sentence still ours', state(fresh).text === SENTENCE, state(fresh).text)
+
+// 5. Our own rewrite is idempotent: delivering the write we made changes
+//    nothing and does not duplicate.
+fresh.body.textContent = SENTENCE
+fire(observer, [{ type: 'childList', target: fresh.body, addedNodes: [fresh.body.firstChild], removedNodes: [] }])
+check('idempotent: one sentence, no growth', state(fresh).text === SENTENCE, state(fresh).text)
+check('idempotent: one text node', fresh.body.childNodes.length === 1, fresh.body.childNodes.length)
+
+// 6. The demo host stands down: its chrome keeps the vendor lede and the
+//    wordmark (BRAND.md §Name and mark).
+const demo = build('demo.odile.fyi')
+const demoState = state(demo)
+check('demo: the chrome copy is untouched', demoState.text === VENDOR_1440, demoState.text)
+check('demo: the wordmark stays visible', demoState.wordmarkDisplay === '', demoState.wordmarkDisplay)
+check('demo: no intro hide sheet', demoState.hideSheet === false, demoState.hideSheet)
+check('demo: no tenant sentence rewrite', demoState.bodyMark === null, demoState.bodyMark)
+
+const failures = results.filter((result) => !result.ok)
+for (const result of results) {
+  console.log((result.ok ? 'ok   ' : 'FAIL ') + result.name)
+  if (!result.ok) console.log('      ' + JSON.stringify(result.detail))
+}
+process.exitCode = failures.length ? 1 : 0
+"""
+
+# The behavioural leg runs only where node exists; the source pins carry the rest.
+NODE = shutil.which("node") or ""
 
 
 def load_module(path: Path, name: str):
@@ -289,6 +675,275 @@ class HelperUnionTests(unittest.TestCase):
                             f"the helper lost {name}; a deploy from this branch "
                             "would revert the tab or the chrome")
         self.assertIn("--icons", HELPER.read_text(encoding="utf-8"))
+
+
+class WorkspaceDefaultsTests(unittest.TestCase):
+    """ODL-1020: a new workspace opens Simple, one sentence, no usage offer.
+
+    Three writes carry the defaults, and each is create-only so an owner's
+    later choice survives a re-assert:
+
+      * the brand script seeds `hermes.desktop.interfaceMode.v1 = simple` once,
+        behind a local marker, before the bundle reads it;
+      * the brand script replaces the empty chat's copy with one sentence
+        (the wordmark line and the vendor sentence are one line now);
+      * the installer writes `telemetry.shared_metrics` off only when the
+        section is absent from the tenant config.
+
+    The brand script is JavaScript, so the three behaviours the bundle can
+    observe are pinned against the shipped bytes; the installer half runs its
+    own merge function against real files.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.script = TEMPLATE.read_text(encoding="utf-8")
+        cls.helper = load_module(HELPER, "odile_webapp_brand_defaults")
+
+    def test_the_brand_seeds_the_interface_mode_once_behind_a_marker(self):
+        # The vendor's key and the quiet answer, in the brand script that the
+        # shell runs parse-blocking before the app's module graph.
+        self.assertIn("const MODE_KEY = 'hermes.desktop.interfaceMode.v1'", self.script)
+        self.assertIn("const MODE_DEFAULT = 'simple'", self.script)
+        self.assertIn("const MODE_MARKER = ", self.script)
+        # The marker is checked before the write, and the write never replaces
+        # a value this browser already has (Advanced is the key's absence).
+        guard = self.script.index("MODE_MARKER")
+        self.assertLess(self.script.index("if (localStorage.getItem(MODE_MARKER))"),
+                        self.script.index("localStorage.setItem(MODE_KEY"))
+        self.assertGreater(self.script.index("localStorage.setItem(MODE_KEY"), guard)
+        self.assertIn("chooseDefaultMode()", self.script)
+
+    def test_the_marker_is_not_a_shared_preference(self):
+        # `hermes.desktop.*` keys sync to the machine store; a marker that
+        # synced would make a second browser think it had already seeded.
+        start = self.script.index("const MODE_MARKER = ")
+        line = self.script[start:self.script.index("\n", start)]
+        self.assertNotIn("hermes.desktop.", line)
+
+    def test_the_empty_chat_carries_one_sentence_and_no_vendor_line(self):
+        self.assertIn(
+            "const INTRO_SENTENCE = 'Ask a question. Give me a task. "
+            "For example, what annoyed you the most yesterday?'", self.script)
+        self.assertIn('const INTRO = \'[data-slot="aui_intro"]\'', self.script)
+        # One visible line: the intro's wordmark is hidden and the body
+        # paragraph is the sentence.
+        self.assertIn("p.wordmark", self.script)
+        self.assertIn("INTRO + ' p.wordmark'", self.script)
+        self.assertIn("body.textContent = INTRO_SENTENCE", self.script)
+        # ... and the no-flash guard hides the intro until the rewrite lands.
+        self.assertIn("INTRO + '{visibility:hidden !important}'", self.script)
+
+    def test_the_sentence_takes_the_chat_prose_role(self):
+        # BRAND.md §Typography Webapp chat prose: 16 px, --ink, 1.6 leading,
+        # 0 tracking. The vendor's node is a 14 px muted label (3.69:1 on
+        # paper) with `tracking-tight`; the script writes the measured role at
+        # the same moment it writes the sentence, so no frame carries the
+        # muted size or the vendor's negative tracking.
+        start = self.script.index("body.textContent = INTRO_SENTENCE")
+        window = self.script[start:self.script.index("data-odile-intro", start)]
+        for declaration in ("'font-size', '16px', 'important'",
+                            "'line-height', '1.6', 'important'",
+                            "'letter-spacing', 'normal', 'important'",
+                            "'color', '#1C1813', 'important'"):
+            self.assertIn(declaration, window,
+                          "the sentence must be written in the chat-prose role")
+        self.assertIn("setProperty", window)
+
+    def test_the_sentence_is_held_when_the_app_re_texts_the_intro(self):
+        # The app's New session re-texts the same paragraph in place: the
+        # element is not remounted, so `data-odile-intro` outlives the
+        # sentence it certified (the round-3 regression). The rewrite must
+        # compare the text, not the mark, and re-apply the whole chat-prose
+        # row plus the wordmark hide on every pass.
+        self.assertIn("if (body.textContent !== INTRO_SENTENCE) {", self.script)
+        self.assertNotIn("body.getAttribute('data-odile-intro') !== '1'", self.script)
+        start = self.script.index("if (body.textContent !== INTRO_SENTENCE) {")
+        window = self.script[start:self.script.index("\n    }", start)]
+        for declaration in ("'font-size', '16px', 'important'",
+                            "'line-height', '1.6', 'important'",
+                            "'letter-spacing', 'normal', 'important'",
+                            "'color', '#1C1813', 'important'"):
+            self.assertIn(declaration, window,
+                          "a re-text must get the chat-prose row back, not only the words")
+        # The wordmark is hidden before the comparison, so it is re-applied on
+        # every pass too.
+        hide = self.script.index("wordmark.style.setProperty('display', 'none', 'important')",
+                                 self.script.index("function rewriteIntro"))
+        self.assertLess(hide, start)
+
+    def test_a_text_change_inside_the_intro_is_a_scan_trigger(self):
+        # A characterData record used to scan only inside p.wordmark, and a
+        # childList record only for element nodes; the vendor's in-place
+        # paragraph update is a text-node change, so neither fired.
+        self.assertIn("function insideIntro(node)", self.script)
+        start = self.script.index("const observer = new MutationObserver")
+        window = self.script[start:self.script.index("observer.observe(document.body", start)]
+        self.assertIn("record.type === 'characterData'", window)
+        self.assertIn("parent.closest(WORDMARK) || insideIntro(parent)", window)
+        self.assertIn("touchesChrome(node) || insideIntro(node)", window)
+
+    @unittest.skipUnless(NODE,
+                         "node is not installed: the brand script's JS leg is source-pinned only")
+    def test_the_script_restores_the_sentence_in_a_dom(self):
+        # The source pins above say what the script contains; this leg runs
+        # it. A minimal DOM plus the mutation records the app produces when
+        # it re-texts the empty chat (a characterData write at 1440, a
+        # textContent replacement at 390) prove the reactive path restores the
+        # sentence and its role, keeps the wordmark hidden, and stays out of
+        # the demo host. RED on the round-3 bytes: both New-session legs keep
+        # the vendor copy.
+        with tempfile.TemporaryDirectory() as tmp:
+            harness = Path(tmp) / "brand_dom_harness.js"
+            harness.write_text(BRAND_DOM_HARNESS, encoding="utf-8")
+            result = subprocess.run([NODE, str(harness), str(TEMPLATE)],
+                                    capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 0,
+                         "the brand script did not hold the empty chat:\n"
+                         + result.stdout + result.stderr)
+        self.assertIn("ok   new session 1440 (characterData): the sentence is back", result.stdout)
+        self.assertIn("ok   new session 390 (childList text node): the sentence is back", result.stdout)
+        self.assertIn("ok   demo: the wordmark stays visible", result.stdout)
+
+    def test_the_demo_host_keeps_its_own_empty_state(self):
+        # The demo chrome owns the demo's lede and its 32 px wordmark
+        # (BRAND.md §Name and mark; webapp-chrome.css: the wordmark is
+        # replaced, not removed). Both intro entry points must stand down on
+        # that host, and only there.
+        self.assertIn("const DEMO_HOST = 'demo.odile.fyi'", self.script)
+        self.assertIn("const IS_DEMO_HOST = location.hostname === DEMO_HOST",
+                      self.script)
+        for function in ("guardIntroCopy", "rewriteIntro"):
+            start = self.script.index("function " + function)
+            body = self.script[start:self.script.index("\n  }", start)]
+            self.assertIn("if (IS_DEMO_HOST) {", body,
+                          f"{function} must stand down on the demo host")
+            self.assertLess(body.index("if (IS_DEMO_HOST) {"),
+                            body.index("document."),
+                            f"{function} must check the host before touching the DOM")
+
+    def test_the_composer_placeholder_rotation_is_untouched(self):
+        for needle in ("const PLACEHOLDER_ATTRS = ['data-placeholder', 'placeholder']",
+                       "function renamePlaceholders()",
+                       "attributeFilter: PLACEHOLDER_ATTRS"):
+            self.assertIn(needle, self.script)
+
+    def test_the_shipped_helper_carries_the_same_bytes(self):
+        self.assertEqual((IMAGE / "webapp-brand.js").read_bytes(), TEMPLATE.read_bytes())
+        self.assertEqual(self.helper.brand_version(TEMPLATE.read_bytes()),
+                         sha256_text(self.script)[:12])
+
+
+def sha256_text(text: str) -> str:
+    import hashlib
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+class TelemetryWriteTests(unittest.TestCase):
+    """The tenant config answers the shared-metrics offer, create-only."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.installer = load_module(INSTALLER, "odile_installer_for_telemetry")
+        cls.user = pwd.getpwuid(os.geteuid()).pw_name
+
+    def layout(self, root: Path):
+        return self.installer.Layout.scratch(root=root, user=self.user, webapp_port=9140,
+                                             public_url="http://odile-sim.test:9140")
+
+    def config(self, root: Path, text: str) -> Path:
+        home = root / "home" / self.user / ".hermes"
+        home.mkdir(parents=True, exist_ok=True)
+        path = home / "config.yaml"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    VENDOR_CONFIG = "model:\n  default: x\n\nagent:\n  reasoning_effort: high\n"
+
+    def test_an_absent_answer_is_written_off_and_settled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.config(Path(tmp), self.VENDOR_CONFIG)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                changed = self.installer.ensure_telemetry(self.layout(Path(tmp)), dry=False)
+            self.assertTrue(changed)
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("telemetry:\n  shared_metrics:\n    enabled: false\n"
+                          "    send: false\n    offer_version: 2", text)
+            self.assertIn("write", out.getvalue())
+            # The managed blocks above it did not move.
+            self.assertTrue(text.startswith("model:\n  default: x\n"))
+
+    def test_a_second_run_is_same_and_touches_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.config(Path(tmp), self.VENDOR_CONFIG)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.installer.ensure_telemetry(self.layout(Path(tmp)), dry=False)
+            before = path.read_bytes()
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                changed = self.installer.ensure_telemetry(self.layout(Path(tmp)), dry=False)
+            self.assertFalse(changed)
+            self.assertIn("same", out.getvalue())
+            self.assertEqual(path.read_bytes(), before)
+
+    def test_an_owner_who_opted_in_keeps_the_opt_in(self):
+        # Settings can still turn the offer on: the installer must never
+        # overwrite an answer the owner gave after the first run.
+        opted_in = (self.VENDOR_CONFIG
+                    + "\ntelemetry:\n  shared_metrics:\n    enabled: true\n"
+                      "    send: true\n    offer_version: 2\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.config(Path(tmp), opted_in)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                changed = self.installer.ensure_telemetry(self.layout(Path(tmp)), dry=False)
+            self.assertFalse(changed)
+            self.assertIn("same", out.getvalue())
+            self.assertEqual(path.read_text(encoding="utf-8"), opted_in)
+
+    def test_an_old_off_answer_without_the_version_is_answered_once(self):
+        # `enabled: false` without `offer_version` is a pre-type-ahead "No
+        # thanks" the vendor asks again; the section is present, so the
+        # installer leaves it to the offer rather than moving the owner's bytes.
+        old = self.VENDOR_CONFIG + "\ntelemetry:\n  shared_metrics:\n    enabled: false\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.config(Path(tmp), old)
+            with contextlib.redirect_stdout(io.StringIO()):
+                changed = self.installer.ensure_telemetry(self.layout(Path(tmp)), dry=False)
+            self.assertFalse(changed)
+            self.assertEqual(path.read_text(encoding="utf-8"), old)
+
+    def test_a_telemetry_block_without_the_section_gains_it_and_keeps_the_rest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.config(Path(tmp), self.VENDOR_CONFIG
+                               + "\ntelemetry:\n  local_only: true\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                changed = self.installer.ensure_telemetry(self.layout(Path(tmp)), dry=False)
+            self.assertTrue(changed)
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("  local_only: true", text)
+            self.assertIn("  shared_metrics:\n    enabled: false\n    send: false\n"
+                          "    offer_version: 2", text)
+            self.assertEqual(text.count("telemetry:"), 1)
+
+    def test_the_dry_run_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.config(Path(tmp), self.VENDOR_CONFIG)
+            before = (path.read_bytes(), path.stat().st_mtime_ns)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                changed = self.installer.ensure_telemetry(self.layout(Path(tmp)), dry=True)
+            self.assertTrue(changed)
+            self.assertIn("would write", out.getvalue())
+            self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), before)
+
+    def test_the_installer_runs_the_write_and_the_plan_names_it(self):
+        source = INSTALLER.read_text(encoding="utf-8")
+        self.assertIn("telemetry_changed = ensure_telemetry(layout, args.dry_run)", source)
+        self.assertIn("config_changed |= telemetry_changed", source)
+        self.assertIn("would write", source)
+        self.assertIn("shared_metrics", source)
 
 
 class UnitFileTests(unittest.TestCase):

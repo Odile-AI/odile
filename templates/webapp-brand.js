@@ -35,9 +35,22 @@
  * `data-hermes-theme-font` loses its href before it reaches <head>.
  *
  * Installed by installer/odile_install.py (ensure_webapp_brand); the tag is
- * parse-blocking so the font guard and the first-visit key run before the
+ * parse-blocking so the font guard and the first-visit keys run before the
  * vendor's module graph. A Webapp rebuild drops the tag; the next installer
  * run puts it back.
+ *
+ * Two workspace defaults ride the same tag (ODL-1020), because they must be
+ * true before the bundle's first paint: a browser with nothing saved opens in
+ * Simple (once, behind a local marker, so a later Advanced survives a reload)
+ * and the empty chat's vendor copy is replaced by one Odile sentence, set in
+ * the sheet's chat-prose role (16 px / 1.6 / no tracking, ink) rather than
+ * the vendor's 14 px muted label (3.69:1). The sentence is held, not written
+ * once: the app's own New session re-texts the same paragraph in place, so
+ * every scan compares the text and restores the sentence, and the observer
+ * treats a text change inside the intro as a scan trigger. The demo host is
+ * the exception: its own chrome writes that empty state and keeps the 32 px
+ * wordmark, so the intro rewrite stands down there and only the tenant gets
+ * Odile's one sentence.
  */
 ;(() => {
   'use strict'
@@ -55,6 +68,25 @@
   const THEME_FONT = 'link[data-hermes-theme-font]'
   const TITLE_SUFFIXES = [' · Hermes Agent', ' · Hermes']
   const EARLY_STYLE = 'odile-early-paint'
+  // ODL-1020: the two workspace defaults a fresh browser should carry. The
+  // interface-mode key is the bundle's own (`store/interface-mode.ts`); the
+  // marker is ours and deliberately NOT under `hermes.desktop.*`, because
+  // those keys sync to the machine store and a synced marker would tell a
+  // second browser it had already seeded.
+  const MODE_KEY = 'hermes.desktop.interfaceMode.v1'
+  const MODE_DEFAULT = 'simple'
+  const MODE_MARKER = 'odile-webapp-interface-mode-seeded'
+  const INTRO = '[data-slot="aui_intro"]'
+  const INTRO_WORDMARK = INTRO + ' p.wordmark'
+  const INTRO_BODY = INTRO + ' > div > p:not(.wordmark)'
+  const INTRO_SENTENCE = 'Ask a question. Give me a task. For example, what annoyed you the most yesterday?'
+  const INTRO_STYLE = 'odile-intro-copy'
+  // The demo host runs its own chrome beside this script; that chrome owns the
+  // demo's empty state (its lede and the 32 px wordmark, BRAND.md §Name and
+  // mark), so the tenant copy below must not run there. Same literal as the
+  // chrome's DEMO_HOST, so the two agree on which host is the demo.
+  const DEMO_HOST = 'demo.odile.fyi'
+  const IS_DEMO_HOST = location.hostname === DEMO_HOST
   let themeFontGuard = false
 
   // True when this browser already holds an appearance: a global theme key or
@@ -92,6 +124,103 @@
       // the skin in Appearance; nothing else depends on the key.
     }
   }
+
+  // First visit: open Simple. The bundle encodes Advanced as the key's
+  // absence, so "no value" cannot tell a browser that was never asked from one
+  // whose owner chose Advanced. The marker makes the seed once per browser:
+  // after this first write, switching to Advanced removes the key and the
+  // marker keeps this script from putting it back on the next reload.
+  function chooseDefaultMode() {
+    try {
+      if (localStorage.getItem(MODE_MARKER)) {
+        return
+      }
+      localStorage.setItem(MODE_MARKER, '1')
+      if (!localStorage.getItem(MODE_KEY)) {
+        localStorage.setItem(MODE_KEY, MODE_DEFAULT)
+      }
+    } catch (_) {
+      // Storage unavailable (private mode / quota): the bundle opens Advanced
+      // and the Appearance picker still offers Simple; nothing else depends
+      // on the key.
+    }
+  }
+
+  // The empty chat's copy is the vendor's: a wordmark line and a rotating
+  // sentence from `intro-copy.jsonl`. Odile's empty chat carries one sentence,
+  // so the intro is hidden from its first paint (below), the wordmark line is
+  // hidden, and the body paragraph is the sentence. On the demo host this
+  // stands down: the demo chrome writes its own lede and the sheet keeps the
+  // 32 px wordmark there, so the demo's empty state is left exactly as it was.
+  function guardIntroCopy() {
+    if (IS_DEMO_HOST) {
+      return
+    }
+    if (!document.head) {
+      return
+    }
+    const style = document.createElement('style')
+    style.id = INTRO_STYLE
+    style.textContent = INTRO + '{visibility:hidden !important}'
+    document.head.appendChild(style)
+    // A bundle that never renders the intro must not leave the empty chat
+    // hidden: the sheet only ever covers the intro node.
+    setTimeout(() => {
+      const intro = document.querySelector(INTRO)
+      if (!intro || intro.getAttribute('data-odile-intro') === '1') {
+        style.remove()
+      }
+    }, 15000)
+  }
+
+  // True when the node is (or sits inside) the empty chat's intro. The app's
+  // New session does not remount the intro: it re-texts the same paragraph, so
+  // a text node change inside it has to be as visible to the observer as an
+  // element insertion is.
+  function insideIntro(node) {
+    const host = node && (node.nodeType === 1 ? node : node.parentElement)
+    return Boolean(host && typeof host.closest === 'function' && host.closest(INTRO))
+  }
+
+  function rewriteIntro() {
+    if (IS_DEMO_HOST) {
+      return
+    }
+    const intro = document.querySelector(INTRO)
+    if (!intro) {
+      return
+    }
+    const body = intro.querySelector(INTRO_BODY)
+    if (!body) {
+      return
+    }
+    // The app's New session re-texts this same marked paragraph in place, so
+    // the mark outlives the sentence it certified: compare the text, not the
+    // mark, and re-apply the role and the wordmark hide on every rewrite.
+    for (const wordmark of intro.querySelectorAll(INTRO_WORDMARK)) {
+      wordmark.style.setProperty('display', 'none', 'important')
+    }
+    if (body.textContent !== INTRO_SENTENCE) {
+      body.textContent = INTRO_SENTENCE
+      // The sheet's chat-prose role (BRAND.md §Typography: 16 px, --ink,
+      // 1.6 leading, 0 tracking). The vendor paints this node as a 14 px
+      // muted label (--ink at 54 %, 3.69:1 on paper) with `tracking-tight`
+      // (-0.4 px); the empty line is the invitation, so it takes the prose
+      // role at full ink (15.3:1). Inline !important because the vendor's
+      // utility classes set all four properties.
+      body.style.setProperty('font-size', '16px', 'important')
+      body.style.setProperty('line-height', '1.6', 'important')
+      body.style.setProperty('letter-spacing', 'normal', 'important')
+      body.style.setProperty('color', '#1C1813', 'important')
+      body.setAttribute('data-odile-intro', '1')
+    }
+    intro.setAttribute('data-odile-intro', '1')
+    const style = document.getElementById(INTRO_STYLE)
+    if (style) {
+      style.remove()
+    }
+  }
+
 
   // First paint: until `gateway.ready` resolves a skin name against the
   // gateway registry, the bundle paints its own palette — a blue accent on the
@@ -282,6 +411,7 @@
       hideNotice(region)
     }
     hideWaking()
+    rewriteIntro()
     renameWordmark()
     renamePlaceholders()
     renameTitle()
@@ -292,12 +422,12 @@
     if (!node || node.nodeType !== 1) {
       return false
     }
-    if (typeof node.closest === 'function' && (node.closest(REGION) || node.closest(WORDMARK))) {
+    if (typeof node.closest === 'function' && (node.closest(REGION) || node.closest(WORDMARK) || node.closest(INTRO))) {
       return true
     }
     if (
       typeof node.matches === 'function' &&
-      (node.matches(REGION) || node.matches(WORDMARK) || node.matches(PLACEHOLDER))
+      (node.matches(REGION) || node.matches(WORDMARK) || node.matches(PLACEHOLDER) || node.matches(INTRO))
     ) {
       return true
     }
@@ -306,7 +436,8 @@
     }
     return (
       typeof node.querySelector === 'function' &&
-      Boolean(node.querySelector(REGION) || node.querySelector(WORDMARK) || node.querySelector(PLACEHOLDER))
+      Boolean(node.querySelector(REGION) || node.querySelector(WORDMARK) ||
+              node.querySelector(PLACEHOLDER) || node.querySelector(INTRO))
     )
   }
 
@@ -333,16 +464,19 @@
           }
           continue
         }
-        if (
-          record.type === 'characterData' &&
-          record.target.parentElement &&
-          record.target.parentElement.closest(WORDMARK)
-        ) {
-          scan()
-          return
+        if (record.type === 'characterData') {
+          const parent = record.target.parentElement
+          // The wordmark's text and the empty chat's re-texted paragraph
+          // (the app's New session writes vendor copy back into the same
+          // node) are both text-node writes on a surface this script owns.
+          if (parent && (parent.closest(WORDMARK) || insideIntro(parent))) {
+            scan()
+            return
+          }
+          continue
         }
         for (const node of record.addedNodes) {
-          if (touchesChrome(node)) {
+          if (touchesChrome(node) || insideIntro(node)) {
             scan()
             return
           }
@@ -359,7 +493,9 @@
   }
 
   guardFirstPaint()
+  guardIntroCopy()
   chooseDefaultSkin()
+  chooseDefaultMode()
   guardThemeFonts()
   watchHead()
 
