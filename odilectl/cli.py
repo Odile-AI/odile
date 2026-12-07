@@ -34,6 +34,7 @@ from . import (
     invite,
     keys,
     provision,
+    pool,
     purge,
     reconcile,
     release,
@@ -53,6 +54,7 @@ __version__ = "0.1.0"
 MODULES = (
     invite,
     provision,
+    pool,
     keys,
     status,
     health,

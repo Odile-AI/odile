@@ -22,6 +22,14 @@ default_plan_id: 138
 default_days: 31
 default_vcpus: 1
 
+# The recycle's build root and seed endpoint (ADR-009). `pool_recycle_root` is
+# the reviewed checkout the disk+UKI pair is built from; unset, the running
+# package's own checkout is used (/opt/odile on production, the release behind
+# /opt/odile-test/current on the bench). `seed_url` is what the measured line
+# hands the guest at first boot; unset, https://<tenant_domain>/seed.
+# pool_recycle_root: /opt/odile
+# seed_url: https://odile.fyi/seed
+
 # Every instance's inference runs on its own NEAR AI key (ODL-242). The mint
 # needs the account's management credential: a rotating session credential,
 # 0600, never the inference key. `near_account` is the switch — without it no

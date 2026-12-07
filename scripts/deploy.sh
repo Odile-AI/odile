@@ -243,6 +243,13 @@ install -m 644 deploy/keys-usage/odile-keys-usage.timer \
 # create them before the timer can run the worker. /var/lib/odile is the web
 # service's and already exists.
 install -d -o root -g root -m 0700 /root/.odile/hetzner /root/.odile/keys
+# ADR-009: the claim worker can recycle a freed machine. Its build scratch is
+# disk-backed (the pair is 9.5 GB; a tmpfs cannot hold it) and the published
+# pair lands under /srv/odile-releases. The unit binds
+# /var/lib/odile/recycle over /var/tmp/odile-build and names both in
+# ReadWritePaths, so both must exist before the first start (226/NAMESPACE).
+install -d -o root -g root -m 0700 /var/lib/odile/recycle
+install -d -o root -g root -m 0755 /srv/odile-releases
 install -m 644 deploy/roadmap/odile-roadmap.service \
   /etc/systemd/system/odile-roadmap.service
 install -m 644 deploy/roadmap/odile-roadmap.timer \

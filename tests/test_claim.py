@@ -50,7 +50,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import app  # noqa: E402
-from odilectl import claim, dns, provision  # noqa: E402
+from odilectl import claim, dns, provision, pool, recycle  # noqa: E402
 from odilectl import cli as odilectl_cli  # noqa: E402
 from odilectl.config import Config  # noqa: E402
 from odilectl.errors import ConfigError, ProviderError, UsageError  # noqa: E402
@@ -204,6 +204,12 @@ class FixtureProvider(Provider):
     def list(self) -> list[Machine]:
         return list(self.machines.values())
 
+    def rename(self, server_id: str, hostname: str) -> Machine:
+        self.calls.append(("rename", server_id, hostname))
+        machine = replace(self.machines[server_id], hostname=hostname)
+        self.machines[server_id] = machine
+        return machine
+
     def live(self) -> list[Machine]:
         return [m for m in self.machines.values() if m.state not in ("terminated", "failed")]
 
@@ -290,6 +296,10 @@ class ClaimBase(unittest.TestCase):
         self.hetzner_token.chmod(0o600)
         self.write_config()
         self.config = Config.load(self.config_path)
+        self.lock = self.directory / "recycle.lock"
+        patcher = mock.patch.object(claim.pool_module, "LOCK_PATH", self.lock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         box_fixture.patchers(self)
         self.con = claim.open_db(self.db_path)
         self.addCleanup(self.con.close)
@@ -1345,8 +1355,142 @@ class ClaimWorkerUnitTests(unittest.TestCase):
             self.assertIn(expected, made[0],
                           "the pair directories must be root-only: %r" % made[0])
 
+    def test_the_recycle_sandbox_names_existing_paths_and_the_disk_scratch(self) -> None:
+        """ADR-009 §6: PrivateTmp keeps its chroot and its 9.5 GB scratch."""
+        text = self.UNIT.read_text(encoding="utf-8")
+        self.assertIn("PrivateTmp=yes", text)
+        self.assertIn("TimeoutStartSec=3600", text)
+        self.assertEqual(self.directives(text, "BindPaths"),
+                         ["/var/tmp/bb", "/var/lib/odile/recycle:/var/tmp/odile-build"])
+        environment = self.directives(text, "Environment")
+        for value in ("TMPDIR=/var/tmp/odile-build",
+                      "ODILE_BLACKBOX_CHROOT=/var/tmp/bb/chroot",
+                      "ODILE_BLACKBOX_SOURCE=/var/tmp/bb/src/blackbox-images",
+                      "ODILE_SEALED_ROOTFS=/var/tmp/odile-build/sealed-rootfs"):
+            self.assertIn(value, environment)
+        writable = [value.lstrip("-") for value in
+                    self.directives(text, "ReadWritePaths")]
+        self.assertIn("/root/.odile", writable,
+                      "the fence and its sidecars live directly in /root/.odile")
+        for path in ("/var/tmp/bb", "/var/tmp/odile-build", "/srv/odile-releases"):
+            self.assertIn(path, writable)
+        for value in writable:
+            self.assertNotIn(".resting", value)
+            self.assertNotIn(".trimmed", value)
+
+    def test_deploy_creates_the_recycle_scratch_before_starting_the_unit(self) -> None:
+        lines = self.DEPLOY.read_text(encoding="utf-8").splitlines()
+        start = next(index for index, line in enumerate(lines)
+                     if line.strip().startswith("systemctl start odile-claim.service"))
+        made = [line for line in lines[:start]
+                if line.strip().startswith("install -d")
+                and "/var/lib/odile/recycle" in line]
+        self.assertTrue(made,
+                        "deploy.sh never creates /var/lib/odile/recycle; the "
+                        "unit's BindPaths source must exist at start")
+        for expected in ("-o root", "-g root", "-m 0700"):
+            self.assertIn(expected, made[0])
+
 
 # --------------------------------------------------------------------- failure
+
+
+class PooledDrawTests(ClaimBase):
+    """ADR-009: a confirmed account draws a released machine before it orders."""
+
+    def seed_pool_machine(self, provider: FixtureProvider,
+                          server_id: str = "srv-pool0001",
+                          expires_at: int = MACHINE_EXPIRES) -> None:
+        """One paid machine in the pool and at the provider, with its old name."""
+        provider.machines[server_id] = Machine(
+            server_id=server_id, hostname="odl-old", state="active",
+            ipv4="203.0.113.120", plan_id=138, expires_at=expires_at,
+            raw_status="active",
+        )
+        pool.record_pool(
+            self.con, "odl-old",
+            {"server_id": server_id, "ipv4": "203.0.113.120",
+             "hostname": "odl-old"},
+            reason="offboard", at="2026-12-01T19:02:21Z",
+        )
+
+    def test_a_pooled_machine_is_recycled_and_never_created(self):
+        self.paid_claim()
+        provider = FixtureProvider()
+        self.seed_pool_machine(provider)
+        with mock.patch.object(recycle, "recycle") as recycler:
+            result = self.provision(provider)
+
+        self.assertTrue(result.ok, result.reason)
+        self.assertTrue(result.pooled)
+        self.assertFalse(result.created)
+        self.assertEqual(result.server_id, "srv-pool0001")
+        self.assertEqual([call for call in provider.calls if call[0] == "create"], [])
+        self.assertEqual([call for call in provider.calls if call[0] == "rename"],
+                         [("rename", "srv-pool0001", SLUG)])
+        self.assertEqual(recycler.call_count, 1)
+        self.assertEqual(recycler.call_args.kwargs["lease"].server_id,
+                         "srv-pool0001")
+        self.assertIsNone(pool.row(self.con, "srv-pool0001"),
+                          "the tenant's row was written but the pool row stayed")
+        self.assertEqual(self.tenant()["server_id"], "srv-pool0001")
+        vm = [json.loads(row["detail"]) for row in self.events()
+              if row["detail"] and json.loads(row["detail"]).get("step") == "vm"][-1]
+        self.assertTrue(vm["pooled"])
+        self.assertEqual(vm["pooled_released_at"], "2026-12-01T19:02:21Z")
+
+    def test_a_failed_recycle_returns_the_machine_and_never_terminates_it(self):
+        self.paid_claim()
+        provider = FixtureProvider()
+        self.seed_pool_machine(provider)
+        with mock.patch.object(
+            recycle, "recycle",
+            side_effect=recycle.RecycleError("build", "the pair did not build"),
+        ):
+            result = self.provision(provider)
+
+        self.assertFalse(result.ok)
+        self.assertFalse(result.terminated)
+        self.assertTrue(result.pooled)
+        row = pool.row(self.con, "srv-pool0001")
+        self.assertEqual(row["state"], "available")
+        self.assertEqual(row["failures"], 1)
+        self.assertIn("the pair did not build", json.loads(row["detail"])["last_failure"]["reason"])
+        self.assertEqual(self.tenant()["server_id"], None,
+                         "a failed recycle named a machine on the tenant row")
+        self.assertEqual(len(provider.live()), 1,
+                         "a drawn machine was terminated on a failed recycle")
+        self.assertEqual([call for call in provider.calls if call[0] == "terminate"], [])
+
+        # The account is retryable: the same machine is drawn again, not a new one.
+        with mock.patch.object(recycle, "recycle"):
+            retry = self.provision(provider, now=NOW + 120)
+        self.assertTrue(retry.ok, retry.reason)
+        self.assertEqual(retry.server_id, "srv-pool0001")
+        self.assertEqual([call for call in provider.calls if call[0] == "create"], [])
+
+    def test_a_drawn_machine_keeps_the_paid_term_the_provider_reports(self):
+        """ADR-009 §4.4: the draw never restarts a paid term.
+
+        The first tester's machine was paid for 365 days; it is plan 138 and
+        drawable, and a drawn machine keeps the `expires_at` the provider
+        reports (SERVURY-TERM-POLICY rule 4).
+        """
+        self.paid_claim()
+        paid_until = int(datetime(2027, 11, 24, 12, 0,
+                                  tzinfo=timezone.utc).timestamp())
+        provider = FixtureProvider(expires_at=paid_until)
+        self.seed_pool_machine(provider, expires_at=paid_until)
+        with mock.patch.object(recycle, "recycle") as recycler:
+            result = self.provision(provider)
+
+        self.assertTrue(result.ok, result.reason)
+        self.assertTrue(result.pooled)
+        self.assertEqual(recycler.call_args.kwargs["lease"].expires_at,
+                         paid_until, "the lease did not carry the paid expiry")
+        self.assertEqual(self.tenant()["expires_at"], claim.iso_epoch(paid_until),
+                         "the tenant row did not keep the provider's paid term")
+        self.assertEqual(result.expires_at, claim.iso_epoch(paid_until))
 
 
 class FailureTests(ClaimBase):
@@ -1444,6 +1588,23 @@ class FailureTests(ClaimBase):
         self.assertTrue(retry.ok, retry.reason)
         self.assertEqual(len(provider.live()), 1)
         self.assertEqual(len([p for p in self.ready_files() if p.suffix == ".eml"]), 1)
+
+    def test_a_hostname_adopted_machine_survives_a_failure(self) -> None:
+        """ADR-009 §4.7: only a machine this run created is ever terminated."""
+        self.paid_claim()
+        provider = FixtureProvider()
+        provider.machines["srv-adopted"] = Machine(
+            server_id="srv-adopted", hostname=SLUG, state="active", ipv4=IPV4,
+            plan_id=138, expires_at=MACHINE_EXPIRES, raw_status="active",
+        )
+        self.cloud.fail_create = True  # the DNS write fails after the adoption
+        result = self.provision(provider)
+
+        self.assertFalse(result.ok)
+        self.assertFalse(result.terminated)
+        self.assertNotIn(("terminate", "srv-adopted"), provider.calls)
+        self.assertEqual(provider.machines["srv-adopted"].state, "active",
+                         "a hostname-adopted machine was terminated")
 
     def test_a_dns_failure_after_the_machine_exists_rolls_both_back(self) -> None:
         self.paid_claim()

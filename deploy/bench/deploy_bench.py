@@ -130,6 +130,9 @@ CURRENT = ROOT / "current"
 PREVIOUS = ROOT / "previous"
 
 STATE = Path("/var/lib/odile-test")
+# The claim worker's disk-backed recycle scratch (ADR-009 §6): the unit binds
+# this over /var/tmp/odile-build, and the source must exist at unit start.
+RECYCLE = Path("/var/lib/odile/recycle")
 DB_PATH = STATE / "waitlist.db"
 ATTEST_PATH = STATE / "attestation.json"
 ROADMAP_PATH = STATE / "roadmap.html"
@@ -282,23 +285,33 @@ EnvironmentFile={{ETC}}/bench.env
 Environment=PYTHONUNBUFFERED=1
 Environment=ODILECTL_CONFIG={{WORKER_CONFIG}}
 ExecStart=/usr/bin/python3 -m odilectl.provision --worker --apply --config {{WORKER_CONFIG}}
-# provision polls a machine for up to 900 s; systemd's oneshot default is 90 s.
-TimeoutStartSec=1800
+# The measured recycle is 25 m 06 s (ADR-009 §2) plus the up-to-900 s provider
+# poll and headroom. A killed run is safe: pool.reap and Fence.recover repair it.
+TimeoutStartSec=3600
 Nice=10
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=read-only
+# ADR-009: the pool draw can recycle a freed machine. PrivateTmp hides the
+# host's /var/tmp, so bind the initramfs chroot and source tree in and give the
+# 9.5 GB pair a disk-backed scratch (created 0700 root by the bench deploy).
+BindPaths=/var/tmp/bb
+BindPaths=/var/lib/odile/recycle:/var/tmp/odile-build
+Environment=TMPDIR=/var/tmp/odile-build
+Environment=ODILE_BLACKBOX_CHROOT=/var/tmp/bb/chroot
+Environment=ODILE_BLACKBOX_SOURCE=/var/tmp/bb/src/blackbox-images
+Environment=ODILE_SEALED_ROOTFS=/var/tmp/odile-build/sealed-rootfs
 # The state database, the outbox and the seed-key handoff, plus the directory
 # that holds the worker's own config — as of ODL-242 the same directory carries
 # the NEAR management credential, which `odilectl keys` rotates in place by
 # writing a temp file beside `near-account.json` and renaming it over. With
 # ProtectHome=read-only that rename is EROFS, and a registration already
 # claimed `building` stays there with no server id (2026-11-24T03:52:15Z).
-# Everything else on the host root, including the rest of /root, stays
-# read-only; only this directory, the state database and the outbox are
-# writable.
-ReadWritePaths={{STATE}} /var/lib/odile {{WORKER_HOME}}
+# ADR-009 adds the fence and its sidecars (directly in /root/.odile, so the
+# directory is named, never the sidecars), the bound chroot/scratch and the
+# published pair.
+ReadWritePaths={{STATE}} /var/lib/odile {{WORKER_HOME}} /var/tmp/bb /var/tmp/odile-build /srv/odile-releases
 """
 
 WORKER_TIMER = """[Unit]
@@ -862,7 +875,8 @@ def render_unit(template, *, root: Path | None = None, state: Path | None = None
 
 def ensure_dirs(dry: bool) -> bool:
     changed = False
-    for path, mode in ((ROOT, 0o755), (RELEASES, 0o755), (ETC, 0o755)):
+    for path, mode in ((ROOT, 0o755), (RELEASES, 0o755), (ETC, 0o755),
+                       (Path("/srv/odile-releases"), 0o755)):
         if path.is_dir():
             print(f"same         {path}")
             continue
@@ -879,6 +893,17 @@ def ensure_dirs(dry: bool) -> bool:
             STATE.mkdir(parents=True, exist_ok=True)
             os.chmod(STATE, 0o700)
             chown(STATE, service_ids())
+        changed = True
+    # ADR-009: the worker's recycled pair needs a disk-backed scratch, and the
+    # unit binds /var/lib/odile/recycle over its private /var/tmp/odile-build.
+    # The bind source must exist at unit start or the start is 226/NAMESPACE.
+    if RECYCLE.is_dir():
+        print(f"same         {RECYCLE}")
+    else:
+        print(f"{'would create' if dry else 'create':<12} {RECYCLE} (0700 root:root)")
+        if not dry:
+            RECYCLE.mkdir(parents=True, exist_ok=True)
+            os.chmod(RECYCLE, 0o700)
         changed = True
     return changed
 

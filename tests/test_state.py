@@ -130,6 +130,10 @@ class StubProvider(Provider):
         self.calls.append("list")
         return list(self.machines)
 
+    def rename(self, server_id: str, hostname: str):  # pragma: no cover
+        self.calls.append("rename")
+        raise AssertionError("reconcile must not rename a machine")
+
 
 # The state schema as ODL-212 shipped it. The migration test writes this
 # fixture, then opens it with the current code; the fixture is the only place
@@ -1220,6 +1224,15 @@ class ReconcileTest(TempStoreMixin):
         self.assertEqual(report.drift[0].slug, "odl-orphan")
         self.assertEqual(report.drift[0].fix, "manual")
         self.assertEqual(report.fixed, ())
+        self.assertEqual(self.store.tenants(), ())
+
+    def test_a_pooled_machine_is_not_an_unknown_vm(self):
+        """ADR-009: the pool owns the machine, so reconcile does not report it."""
+        provider = StubProvider([machine(server_id="srv-pool", hostname="odl-old")])
+        report = state.reconcile(
+            self.store, provider, apply=True, now=NOW, pooled=["srv-pool"]
+        )
+        self.assertEqual(report.drift, ())
         self.assertEqual(self.store.tenants(), ())
 
     def test_a_machine_still_running_behind_a_destroyed_tenant_is_drift(self):

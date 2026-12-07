@@ -101,6 +101,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from . import keys
+from . import pool
 from .config import Config
 from .core import Context, Report, applied, plan, render_datetime
 from .errors import ConfigError, ProviderError, UsageError
@@ -1924,6 +1925,82 @@ def _record(ctx: Context, spec: CreateSpec, machine: Machine, release: str) -> d
         ) from None
 
 
+def _provision_drawn(ctx: Context, spec: CreateSpec, lease, connection,
+                     *, release: str, args, bind):
+    """Draw, bind the token, recycle, record, and drop the pool row.
+
+    ADR-009 §5/§4.6 for `odilectl provision`: the list was fetched once, the
+    draw happened before the hostname-reuse list, and a drawn machine is never
+    terminated on failure — `pool.settle` returns it to `available`.
+    """
+    from . import recycle as recycle_module
+
+    try:
+        seed = bind(lease.server_id)
+        if not seed.token:
+            raise ProviderError(
+                f"provision: {lease.server_id} was drawn but its seed token was "
+                f"not bound: {seed.reason or 'no token'}"
+            )
+        recycle_module.recycle(
+            ctx.config,
+            lease=lease,
+            public_key=spec.ssh_key,
+            token=seed.token,
+            release=release,
+        )
+        machine = ctx.provider.poll(
+            lease.server_id, timeout=args.timeout, interval=args.interval
+        )
+        record = _record(ctx, spec, machine, release)
+        pool.bind(connection, lease.server_id)
+        return machine, record, seed
+    except Exception as error:
+        # `pool.settle` is idempotent: recycle already released a failed run,
+        # and a failure after the recycle returns an unbound lease.
+        try:
+            pool.settle(connection, lease, reason=str(error)[:500],
+                        now=_stamp())
+        except Exception:
+            pass
+        raise
+
+
+def _ensure_invited_row(ctx: Context, slug: str) -> None:
+    """A drawn machine's token needs a tenants row before the recycle builds.
+
+    The draw is reachable from a manual `odilectl provision`, whose slug may
+    have no row yet. `_record_machine` would invite it after the order, but a
+    drawn machine boots *during* the recycle, so the row (and the seed token
+    bound to it) must exist first. Idempotent: an existing row is untouched.
+    """
+    store = StateStore.open(_state_path(ctx))
+    try:
+        try:
+            store.get(slug)
+        except UnknownTenant:
+            store.invite(slug, detail={"source": "odilectl provision"})
+    finally:
+        store.close()
+
+
+def _pool_draw_line(ctx: Context, slug: str) -> str:
+    """The dry run's `pool.draw:` line, read-only; never writes the table."""
+    path = _state_path(ctx)
+    captured: list[str] = []
+    try:
+        connection = sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=2.0)
+    except sqlite3.Error:
+        return "pool.draw: none (no state database)"
+    try:
+        pool.peek(connection, None, slug=slug, out=captured.append)
+    except sqlite3.Error:
+        return "pool.draw: none (the pool table is unreadable)"
+    finally:
+        connection.close()
+    return captured[-1] if captured else "pool.draw: none"
+
+
 def run(ctx: Context, args) -> Report:
     release = pinned_release(args.pin)
     plan_id = _plan_id(ctx, args)
@@ -2093,6 +2170,14 @@ def run(ctx: Context, args) -> Report:
     )
 
     if not ctx.mutate:
+        # The dry run names the draw before it names `provider.create`, and
+        # writes nothing: `peek` reads the pool tolerantly (a missing table is
+        # an empty pool) and the action's own line carries the reason. A
+        # reopen stays the first action, because it happens before the draw.
+        actions.insert(
+            1 if reprovision else 0,
+            {"action": _pool_draw_line(ctx, spec.hostname)},
+        )
         return plan(
             NAME,
             ctx,
@@ -2114,6 +2199,7 @@ def run(ctx: Context, args) -> Report:
     # this returns is the one the guard below reads: the store that writes it,
     # not the read-only peek the dry run uses.
     reopened, tenant_before = _reopen_destroyed(ctx, spec.hostname)
+    _ensure_invited_row(ctx, spec.hostname)
     state_now, machine_now = (
         (tenant_before.state, tenant_before.server_id) if tenant_before else (None, None)
     )
@@ -2126,7 +2212,8 @@ def run(ctx: Context, args) -> Report:
         row_before and row_before[0] == "destroyed") else ""
     backup = _provision_backup(ctx, spec.hostname, previous_instance)
 
-    existing = [machine for machine in ctx.provider.list() if machine.hostname == spec.hostname]
+    machines = ctx.provider.list()
+    existing = [machine for machine in machines if machine.hostname == spec.hostname]
     if len(existing) > 1:
         raise ProviderError(
             f"provision: {len(existing)} machines are named {spec.hostname}; refusing to guess"
@@ -2135,6 +2222,19 @@ def run(ctx: Context, args) -> Report:
     # missing machine is `reconcile`'s finding to make, not this command's.
     _refuse_an_unrecordable_order(spec.hostname, state_now, machine_now, existing)
 
+    # The draw (ADR-009 §4): one provider list, then the pool before the
+    # hostname-reuse list, so a freed machine serves this account instead of a
+    # new one being ordered beside it.
+    pool_connection = sqlite3.connect(str(_state_path(ctx)), timeout=5.0)
+    pool_connection.row_factory = sqlite3.Row
+    pool.ensure(pool_connection)
+    lease = pool.acquire(
+        pool_connection, machines, slug=spec.hostname, now=_stamp(),
+        provider=ctx.provider,
+    )
+    if lease is None:
+        pool_connection.close()
+
     # The instance's inference key is minted *before* the order: a provider
     # refusal here leaves no paid machine without a key (ODL-242). A machine
     # that is already up re-issues its setup token without revoking the key it
@@ -2142,7 +2242,8 @@ def run(ctx: Context, args) -> Report:
     # waits, and re-minted (old one revoked) when it has already left HQ. A
     # reopen is always a re-mint: destroy revoked that key.
     key_binding, issued_key, waiting_key = _issue_key(
-        ctx, spec.hostname, keep=bool(existing) and not reopened
+        ctx, spec.hostname,
+        keep=bool(existing) and not reopened and lease is None,
     )
 
     def bind(instance_id: str) -> SeedBinding:
@@ -2155,6 +2256,45 @@ def run(ctx: Context, args) -> Report:
                 _rebind_waiting_key(ctx, spec.hostname, key_binding, waiting_key,
                                     binding.token_hash, instance_id)
         return binding
+
+    if lease is not None:
+        try:
+            machine, record, seed = _provision_drawn(
+                ctx, spec, lease, pool_connection, release=release, args=args,
+                bind=bind,
+            )
+        finally:
+            pool_connection.close()
+        backup = _remember_backup(ctx, backup)
+        lines = [
+            f"  server_id: {machine.server_id}",
+            f"  hostname:  {machine.hostname}",
+            f"  state:     {machine.state} ({machine.raw_status or 'no raw status'})",
+            f"  ipv4:      {machine.ipv4 or '-'}",
+            f"  expires:   {render_datetime(machine.expires_at)}",
+            f"  release:   {record['release']} (from the pin, recorded with the tenant)",
+            f"  pool:      drawn {lease.server_id} released {lease.released_at}",
+            *_key_lines(key_binding),
+            *_seed_lines(seed),
+            *_backup_lines(backup),
+        ]
+        return applied(
+            NAME,
+            ctx,
+            lines,
+            head="provision: drew a released machine from the pool",
+            machine=machine.to_dict(),
+            created=False,
+            pooled=True,
+            recorded=record["recorded"],
+            reopened=reopened,
+            web_row=record["web_row"],
+            release=record["release"],
+            tenant_state=record["tenant_state"],
+            key=key_binding.to_dict(),
+            seed=seed.to_dict(),
+            backup=backup.to_dict(),
+        )
 
     if existing:
         machine = existing[0]
@@ -2346,6 +2486,7 @@ class _RecordingProvider(Provider):
     def __init__(self, inner: Provider) -> None:
         self.inner = inner
         self.created: list[Machine] = []
+        self.renamed: list[tuple[str, str]] = []
 
     def create(self, spec: CreateSpec) -> Machine:
         machine = self.inner.create(spec)
@@ -2364,6 +2505,11 @@ class _RecordingProvider(Provider):
 
     def list(self) -> list[Machine]:
         return self.inner.list()
+
+    def rename(self, server_id: str, hostname: str) -> Machine:
+        machine = self.inner.rename(server_id, hostname)
+        self.renamed.append((server_id, hostname))
+        return machine
 
 
 def _stamp() -> str:
@@ -2660,6 +2806,10 @@ def provision_queue(config, *, apply: bool = True, slug: str | None = None,
             for row in pending[:limit] if limit else pending:
                 out(f"would wait for {row['slug']}'s /verify before ready")
             return results
+        # ADR-009 §4.5: the worker's tick reaps expired leases before it draws.
+        # The reaper defers while a recycle holds the lock, so this is cheap.
+        pool.ensure(connection)
+        pool.reap(connection, now=_stamp())
         for row in rows[:limit] if limit else rows:
             stamp = _stamp()
             if not _claim_queued(connection, int(row["id"]), stamp):
