@@ -2247,10 +2247,10 @@ class TenantHttpProbe:
 # provider says the VM is active. The one definition both the account queue and
 # the claim queue use is this probe: the machine's own `/verify` page answers
 # 200 *and* its own `/attestation` report is available, and the page prints the
-# same measurement the report carries. The page is the object the ready email
-# tells the tester to read, so a mail written from a report the page does not
-# show would be the defect this card measured. No credential, no SSH, no port
-# other than 443: the two URLs are the machine's public surfaces.
+# same measurement the report carries. The page is the object the first-visit
+# guide tells the tester to read, so a kit written from a report the page does
+# not show would be the defect this card measured. No credential, no SSH, no
+# port other than 443: the two URLs are the machine's public surfaces.
 
 VERIFY_TIMEOUT = 45.0        # /verify runs the machine's audit: ~20 s measured
 ATTESTATION_TIMEOUT = 15.0
@@ -2308,9 +2308,10 @@ def machine_measurement(domain: str, slug: str, *,
                         opener: Callable[..., Any] | None = None) -> str | None:
     """The machine's own 96-hex boot-report measurement, or None.
 
-    This is the number the ready email prints (ODL-947) and the one its
-    `/verify` page reports: the 48-byte SHA-384 launch digest from the SEV-SNP
-    report, which is also what the machine's boot record calls `measurement`.
+    This is the number the recovery kit attached to the ready email prints
+    (ODL-947) and the one its `/verify` page reports: the 48-byte SHA-384 launch
+    digest from the SEV-SNP report, which is also what the machine's boot record
+    calls `measurement`.
     Cheap: one JSON file served by the machine's own Caddy.
     """
     if not SLUG_RE.match(slug or "") or not domain or "/" in domain or "?" in domain:
