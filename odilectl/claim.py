@@ -1426,17 +1426,36 @@ def _provision_pooled(
     interval: float,
     guest_probe: Callable[[str, str], Any] | None,
     backup,
+    machines: Sequence[Machine],
 ) -> ProvisionResult | None:
     """Draw a released machine and recycle it; None when the pool has none.
 
-    ADR-009 §4.6/§5: reap, draw before the hostname list, rotate the setup
-    token, recycle the machine, then write the tenant row and drop the pool row
-    in the same commit. A drawn machine is never terminated on failure — the
-    pool row returns to `available` with `failures + 1` and the next run can
-    draw it again.
+    ADR-009 §4.6/§5/§4.9: reap first, then (unless the row already names the
+    machine the provider lists at this slug — the gate below) draw before the
+    hostname list, rotate the setup token, recycle the machine, then write the
+    tenant row and drop the pool row in the same commit. A drawn machine is
+    never terminated on failure — the pool row returns to `available` with
+    `failures + 1` and the next run can draw it again.
+
+    `machines` is the one provider list the caller fetched; it is passed to
+    `pool.acquire` and, on the gate's `None`, to `_find_machine`, so the gate
+    and the adoption cannot read two different answers.
     """
     pool_module.ensure(con)
-    machines = provider.list()
+    pool_module.reap(con, now=moment)
+    named = tenant["server_id"]
+    if named:
+        for listed in machines:
+            if listed.server_id != named:
+                continue
+            if (listed.hostname == slug
+                    and listed.state not in ("terminated", "failed")):
+                pool_module.log(
+                    "pool: draw skipped — %s is %s and names %s; the reuse"
+                    " path serves it" % (slug, tenant["state"], named)
+                )
+                return None
+            break
     lease = pool_module.acquire(
         con, machines, slug=slug, now=moment, provider=provider,
     )
@@ -1707,6 +1726,9 @@ def provision_tenant(
         # refuse here, so no machine is billed; a claim is a first machine,
         # never a rebuild, so `previous_instance` is "".
         backup = _provision_backup(Context(config=config), slug, "")
+        # One provider list for both the draw and the adoption (§4.9): a gate
+        # and an adoption that read two lists can disagree.
+        machines = provider.list()
         drawn = _provision_pooled(
             con,
             slug,
@@ -1722,10 +1744,11 @@ def provision_tenant(
             interval=interval,
             guest_probe=guest_probe,
             backup=backup,
+            machines=machines,
         )
         if drawn is not None:
             return drawn
-        machine = _find_machine(provider, slug)
+        machine = _find_machine(provider, slug, machines)
         if machine is not None:
             adopted = True
         else:

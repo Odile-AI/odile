@@ -14,6 +14,7 @@ built one.
 from __future__ import annotations
 
 import base64
+import contextlib
 import importlib.util
 import io
 import json
@@ -1902,6 +1903,164 @@ class FixtureFlowTest(TempConfigMixin):
         self.assertFalse(payload["created"])
         self.assertEqual(payload["machine"]["state"], "active")
         self.assertEqual([call["action"] for call in transport.calls], ["servers"])
+
+    def test_provision_reuses_a_live_rows_machine_and_never_draws(self):
+        """ADR-009 §4.9: the row's machine wins over an available pool row.
+
+        Both paths are seeded at once: a `provisioning` state row naming
+        `abc12345`, which the provider lists at the slug, and one `available`
+        pool row (`srv-pool0001`). Before §4.9 the run drew the pooled box,
+        renamed it to the slug and recycled it, then `_record_machine` refused
+        it — two machines named the slug and 25 minutes spent. The dry run is
+        taken with no `machine_pool` table at all: the §4.9 line must not read
+        the pool, so it still names the skip and creates nothing.
+        """
+        config_path = self.make_config()
+        database = Path(config_path).parent / "waitlist.db"
+        store = state.StateStore.open(database)
+        try:
+            store.invite(SLUG)
+            store.claim(SLUG)
+            store.provision(
+                SLUG, server_id=SERVER_ID, hostname=SLUG,
+                ipv4="203.0.113.121", plan_id=138, release="2026.11.1",
+                expires_at=1_797_000_000,
+            )
+        finally:
+            store.close()
+
+        expected_skip = (
+            f"pool.draw: none ({SLUG} is provisioning and names {SERVER_ID};"
+            " the reuse path serves it)"
+        )
+        code, out, err = run_cli(
+            [
+                "provision", SLUG, "--key", str(self.key_file()),
+                "--pin", str(self.pin_file()), "--dry-run", "--json",
+            ],
+            config_path,
+            provider_factory=explode_provider,
+        )
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["actions"][0]["action"], expected_skip)
+        probe = sqlite3.connect(str(database))
+        self.addCleanup(probe.close)
+        tables = {
+            row[0] for row in probe.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        self.assertNotIn("machine_pool", tables,
+                         "the live-row dry run opened the pool")
+
+        # The same live row, now beside one drawable machine in the pool.
+        connection = sqlite3.connect(str(database))
+        self.addCleanup(connection.close)
+        pool.record_pool(
+            connection, "odl-old",
+            {"server_id": "srv-pool0001", "ipv4": "203.0.113.120",
+             "hostname": "odl-old"},
+            reason="offboard", at="2026-12-01T19:02:21Z",
+        )
+        transport = RecordedTransport({
+            ("GET", "servers"): [
+                (200, servers_response(
+                    machine_row(hostname=SLUG, plan_id=138),
+                    machine_row(id="srv-pool0001", hostname="odl-old", plan_id=138),
+                ))
+            ],
+        })
+        captured = io.StringIO()
+        with mock.patch.object(recycle, "recycle") as recycler, \
+                contextlib.redirect_stdout(captured):
+            code, out, err = run_cli(
+                [
+                    "provision", SLUG, "--key", str(self.key_file()),
+                    "--pin", str(self.pin_file()), "--interval", "0",
+                    "--apply", "--json",
+                ],
+                config_path,
+                provider_factory=lambda _config: servury.ServuryProvider(
+                    TEST_KEY, transport=transport),
+            )
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertTrue(payload["ok"], payload)
+        self.assertFalse(payload.get("pooled", False), "the live row was drawn")
+        self.assertEqual(
+            [line for line in captured.getvalue().splitlines() if "draw skipped" in line],
+            [
+                f"pool: draw skipped — {SLUG} is provisioning and names {SERVER_ID};"
+                " the reuse path serves it"
+            ],
+        )
+        self.assertEqual(recycler.call_count, 0)
+        # The transport is the money: one provider list, no rename, no recycle.
+        self.assertEqual([call["action"] for call in transport.calls], ["servers"])
+        row = pool.row(connection, "srv-pool0001")
+        self.assertEqual(row["state"], "available", "the pool row was drawn")
+        self.assertEqual(row["failures"], 0, "the pool row counted a failure")
+        self.assertIsNone(row["reserved_by"])
+
+    def test_provision_settles_a_drawn_lease_when_the_key_mint_fails(self):
+        """ADR-009 §4.6: settle is the finally of everything after the draw.
+
+        `_issue_key` runs between `pool.acquire` and `pool.bind`. A failure
+        there must return the drawn machine to `available` with `failures + 1`
+        now, not leave it `reserved` for the 7200 s lease. The draw's own
+        rename has already run, so the provider sequence ends at its read-back:
+        one list, the rename, the read-back — and no recycle.
+        """
+        config_path = self.make_config()
+        database = Path(config_path).parent / "waitlist.db"
+        connection = sqlite3.connect(str(database))
+        self.addCleanup(connection.close)
+        pool.record_pool(
+            connection, "odl-old",
+            {"server_id": "srv-pool0001", "ipv4": "203.0.113.120",
+             "hostname": "odl-old"},
+            reason="offboard", at="2026-12-01T19:02:21Z",
+        )
+        transport = RecordedTransport({
+            ("GET", "servers"): [
+                (200, servers_response(
+                    machine_row(id="srv-pool0001", hostname="odl-old", plan_id=138)
+                ))
+            ],
+            ("POST", "hostname"): [(200, {"success": True, "data": {}})],
+            ("GET", "server"): [
+                (200, server_row(id="srv-pool0001", hostname=SLUG, plan_id=138))
+            ],
+        })
+        with mock.patch.object(
+            provision, "_issue_key",
+            side_effect=ProviderError("provision: key mint refused"),
+        ), mock.patch.object(recycle, "recycle") as recycler:
+            code, out, err = run_cli(
+                [
+                    "provision", SLUG, "--key", str(self.key_file()),
+                    "--pin", str(self.pin_file()), "--interval", "0",
+                    "--apply", "--json",
+                ],
+                config_path,
+                provider_factory=lambda _config: servury.ServuryProvider(
+                    TEST_KEY, transport=transport),
+            )
+        self.assertEqual(code, 4, err)
+        self.assertIn("key mint refused", json.loads(out)["error"])
+        row = pool.row(connection, "srv-pool0001")
+        self.assertEqual(row["state"], "available", "the lease was left held")
+        self.assertIsNone(row["reserved_by"])
+        self.assertEqual(row["failures"], 1)
+        self.assertIn(
+            "key mint refused", json.loads(row["detail"])["last_failure"]["reason"]
+        )
+        self.assertEqual(
+            [call["action"] for call in transport.calls],
+            ["servers", "hostname", "server"],
+        )
+        self.assertEqual(recycler.call_count, 0)
 
     def test_provision_apply_polls_an_existing_pending_machine(self):
         transport = RecordedTransport(

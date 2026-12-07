@@ -1984,8 +1984,22 @@ def _ensure_invited_row(ctx: Context, slug: str) -> None:
         store.close()
 
 
-def _pool_draw_line(ctx: Context, slug: str) -> str:
-    """The dry run's `pool.draw:` line, read-only; never writes the table."""
+def _pool_draw_line(
+    ctx: Context, slug: str, state: str | None = None,
+    server_id: str | None = None,
+) -> str:
+    """The dry run's `pool.draw:` line, read-only; never writes the table.
+
+    A live row prints the §4.9 decision without reading the pool: the row's
+    machine wins over the draw, so this line must not describe a draw that
+    will not happen (ADR-009 §6's dry-run paragraph).
+    """
+    if state in MACHINE_STATES:
+        named = server_id or "no machine"
+        return (
+            f"pool.draw: none ({slug} is {state} and names {named}; "
+            "the reuse path serves it)"
+        )
     path = _state_path(ctx)
     captured: list[str] = []
     try:
@@ -2176,7 +2190,10 @@ def run(ctx: Context, args) -> Report:
         # reopen stays the first action, because it happens before the draw.
         actions.insert(
             1 if reprovision else 0,
-            {"action": _pool_draw_line(ctx, spec.hostname)},
+            {"action": _pool_draw_line(
+                ctx, spec.hostname, state_before,
+                row_before[1] if row_before else None,
+            )},
         )
         return plan(
             NAME,
@@ -2224,47 +2241,82 @@ def run(ctx: Context, args) -> Report:
 
     # The draw (ADR-009 §4): one provider list, then the pool before the
     # hostname-reuse list, so a freed machine serves this account instead of a
-    # new one being ordered beside it.
-    pool_connection = sqlite3.connect(str(_state_path(ctx)), timeout=5.0)
-    pool_connection.row_factory = sqlite3.Row
-    pool.ensure(pool_connection)
-    lease = pool.acquire(
-        pool_connection, machines, slug=spec.hostname, now=_stamp(),
-        provider=ctx.provider,
-    )
-    if lease is None:
-        pool_connection.close()
-
-    # The instance's inference key is minted *before* the order: a provider
-    # refusal here leaves no paid machine without a key (ODL-242). A machine
-    # that is already up re-issues its setup token without revoking the key it
-    # is spending with — the raw key is re-bound to the new token when it still
-    # waits, and re-minted (old one revoked) when it has already left HQ. A
-    # reopen is always a re-mint: destroy revoked that key.
-    key_binding, issued_key, waiting_key = _issue_key(
-        ctx, spec.hostname,
-        keep=bool(existing) and not reopened and lease is None,
-    )
-
-    def bind(instance_id: str) -> SeedBinding:
-        """Bind the token, then pin this instance's key to it."""
-        binding = _bind_seed_token(ctx, spec.hostname, instance_id)
-        if binding.bound and binding.token_hash:
-            if issued_key is not None:
-                _bind_key_to_token(ctx, spec.hostname, issued_key, binding.token_hash, instance_id)
-            elif waiting_key is not None:
-                _rebind_waiting_key(ctx, spec.hostname, key_binding, waiting_key,
-                                    binding.token_hash, instance_id)
-        return binding
-
-    if lease is not None:
+    # new one being ordered beside it. A live row is the exception (§4.9): its
+    # machine wins over the draw, so only §4.5's entry-point reap runs and the
+    # reuse branch below serves it.
+    reuse = state_now in MACHINE_STATES
+    lease = None
+    if reuse:
+        pool_connection = sqlite3.connect(str(_state_path(ctx)), timeout=5.0)
+        pool_connection.row_factory = sqlite3.Row
         try:
-            machine, record, seed = _provision_drawn(
+            pool.ensure(pool_connection)
+            pool.reap(pool_connection, now=_stamp())
+        finally:
+            pool_connection.close()
+        pool.log(
+            f"pool: draw skipped — {spec.hostname} is {state_now} and names "
+            f"{machine_now}; the reuse path serves it"
+        )
+    else:
+        pool_connection = sqlite3.connect(str(_state_path(ctx)), timeout=5.0)
+        pool_connection.row_factory = sqlite3.Row
+        pool.ensure(pool_connection)
+        lease = pool.acquire(
+            pool_connection, machines, slug=spec.hostname, now=_stamp(),
+            provider=ctx.provider,
+        )
+        if lease is None:
+            pool_connection.close()
+
+    drawn = None
+    try:
+        # The instance's inference key is minted *before* the order: a provider
+        # refusal here leaves no paid machine without a key (ODL-242). A machine
+        # that is already up re-issues its setup token without revoking the key it
+        # is spending with — the raw key is re-bound to the new token when it still
+        # waits, and re-minted (old one revoked) when it has already left HQ. A
+        # reopen is always a re-mint: destroy revoked that key.
+        key_binding, issued_key, waiting_key = _issue_key(
+            ctx, spec.hostname,
+            keep=bool(existing) and not reopened and lease is None,
+        )
+
+        def bind(instance_id: str) -> SeedBinding:
+            """Bind the token, then pin this instance's key to it."""
+            binding = _bind_seed_token(ctx, spec.hostname, instance_id)
+            if binding.bound and binding.token_hash:
+                if issued_key is not None:
+                    _bind_key_to_token(ctx, spec.hostname, issued_key, binding.token_hash, instance_id)
+                elif waiting_key is not None:
+                    _rebind_waiting_key(ctx, spec.hostname, key_binding, waiting_key,
+                                        binding.token_hash, instance_id)
+            return binding
+
+        if lease is not None:
+            drawn = _provision_drawn(
                 ctx, spec, lease, pool_connection, release=release, args=args,
                 bind=bind,
             )
-        finally:
+    except Exception as error:
+        # ADR-009 §4.6: settle is the finally of everything between the draw
+        # and the bind — the key mint included, not only the recycle. It is
+        # idempotent: the recycle already released a failed run and `pool.bind`
+        # already deleted the row on success.
+        if lease is not None:
+            try:
+                pool.settle(pool_connection, lease, reason=str(error)[:500],
+                            now=_stamp())
+            except Exception:  # a settle failure must not hide the cause
+                pass
+        raise
+    finally:
+        if lease is not None:
             pool_connection.close()
+
+    if lease is not None:
+        assert drawn is not None
+        machine, record, seed = drawn
         backup = _remember_backup(ctx, backup)
         lines = [
             f"  server_id: {machine.server_id}",
