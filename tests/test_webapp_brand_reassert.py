@@ -340,7 +340,7 @@ class WorkspaceDefaultsTests(unittest.TestCase):
         self.assertIn(
             "const INTRO_SENTENCE = 'Ask a question. Give me a task. "
             "For example, what annoyed you the most yesterday?'", self.script)
-        self.assertIn("const INTRO = '[data-slot=\"aui_intro\"]'", self.script)
+        self.assertIn('const INTRO = \'[data-slot="aui_intro"]\'', self.script)
         # One visible line: the intro's wordmark is hidden and the body
         # paragraph is the sentence.
         self.assertIn("p.wordmark", self.script)
@@ -348,6 +348,37 @@ class WorkspaceDefaultsTests(unittest.TestCase):
         self.assertIn("body.textContent = INTRO_SENTENCE", self.script)
         # ... and the no-flash guard hides the intro until the rewrite lands.
         self.assertIn("INTRO + '{visibility:hidden !important}'", self.script)
+
+    def test_the_sentence_takes_the_chat_prose_role(self):
+        # BRAND.md §Typography Webapp chat prose: 16 px, --ink, 1.55 leading.
+        # The vendor's node is a 14 px muted label (3.69:1 on paper); the
+        # script writes the measured role at the same moment it writes the
+        # sentence, so no frame carries the muted size.
+        start = self.script.index("body.textContent = INTRO_SENTENCE")
+        window = self.script[start:self.script.index("data-odile-intro", start)]
+        for declaration in ("'font-size', '16px', 'important'",
+                            "'line-height', '1.55', 'important'",
+                            "'color', '#1C1813', 'important'"):
+            self.assertIn(declaration, window,
+                          "the sentence must be written in the chat-prose role")
+        self.assertIn("setProperty", window)
+
+    def test_the_demo_host_keeps_its_own_empty_state(self):
+        # The demo chrome owns the demo's lede and its 32 px wordmark
+        # (BRAND.md §Name and mark; webapp-chrome.css: the wordmark is
+        # replaced, not removed). Both intro entry points must stand down on
+        # that host, and only there.
+        self.assertIn("const DEMO_HOST = 'demo.odile.fyi'", self.script)
+        self.assertIn("const IS_DEMO_HOST = location.hostname === DEMO_HOST",
+                      self.script)
+        for function in ("guardIntroCopy", "rewriteIntro"):
+            start = self.script.index("function " + function)
+            body = self.script[start:self.script.index("\n  }", start)]
+            self.assertIn("if (IS_DEMO_HOST) {", body,
+                          f"{function} must stand down on the demo host")
+            self.assertLess(body.index("if (IS_DEMO_HOST) {"),
+                            body.index("document."),
+                            f"{function} must check the host before touching the DOM")
 
     def test_the_composer_placeholder_rotation_is_untouched(self):
         for needle in ("const PLACEHOLDER_ATTRS = ['data-placeholder', 'placeholder']",

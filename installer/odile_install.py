@@ -13989,7 +13989,11 @@ BRAND_JS = r"""/* Odile Webapp brand — the names and the credit a skin cannot 
  * Two workspace defaults ride the same tag (ODL-1020), because they must be
  * true before the bundle's first paint: a browser with nothing saved opens in
  * Simple (once, behind a local marker, so a later Advanced survives a reload)
- * and the empty chat's vendor copy is replaced by one Odile sentence.
+ * and the empty chat's vendor copy is replaced by one Odile sentence, set in
+ * the sheet's chat-prose role (16 px / 1.55, ink) rather than the vendor's
+ * 14 px muted label (3.69:1). The demo host is the exception: its own chrome
+ * writes that empty state and keeps the 32 px wordmark, so the intro rewrite
+ * stands down there and only the tenant gets Odile's one sentence.
  */
 ;(() => {
   'use strict'
@@ -14020,6 +14024,12 @@ BRAND_JS = r"""/* Odile Webapp brand — the names and the credit a skin cannot 
   const INTRO_BODY = INTRO + ' > div > p:not(.wordmark)'
   const INTRO_SENTENCE = 'Ask a question. Give me a task. For example, what annoyed you the most yesterday?'
   const INTRO_STYLE = 'odile-intro-copy'
+  // The demo host runs its own chrome beside this script; that chrome owns the
+  // demo's empty state (its lede and the 32 px wordmark, BRAND.md §Name and
+  // mark), so the tenant copy below must not run there. Same literal as the
+  // chrome's DEMO_HOST, so the two agree on which host is the demo.
+  const DEMO_HOST = 'demo.odile.fyi'
+  const IS_DEMO_HOST = location.hostname === DEMO_HOST
   let themeFontGuard = false
 
   // True when this browser already holds an appearance: a global theme key or
@@ -14083,9 +14093,13 @@ BRAND_JS = r"""/* Odile Webapp brand — the names and the credit a skin cannot 
   // sentence from `intro-copy.jsonl`. Odile's empty chat carries one sentence,
   // so the intro is hidden from its first paint (below), the wordmark line is
   // hidden, and the body paragraph is the sentence. The `data-odile-intro`
-  // mark makes the rewrite own the node once: on the demo host the chrome
-  // script writes its own lede afterwards and the two must not edit-war.
+  // mark makes the rewrite own the node once. On the demo host this stands
+  // down: the demo chrome writes its own lede and the sheet keeps the 32 px
+  // wordmark there, so the demo's empty state is left exactly as it was.
   function guardIntroCopy() {
+    if (IS_DEMO_HOST) {
+      return
+    }
     if (!document.head) {
       return
     }
@@ -14104,6 +14118,9 @@ BRAND_JS = r"""/* Odile Webapp brand — the names and the credit a skin cannot 
   }
 
   function rewriteIntro() {
+    if (IS_DEMO_HOST) {
+      return
+    }
     const intro = document.querySelector(INTRO)
     if (!intro) {
       return
@@ -14115,6 +14132,14 @@ BRAND_JS = r"""/* Odile Webapp brand — the names and the credit a skin cannot 
       }
       if (body.getAttribute('data-odile-intro') !== '1') {
         body.textContent = INTRO_SENTENCE
+        // The sheet's chat-prose role (BRAND.md §Typography: 16 px, --ink,
+        // 1.55 leading). The vendor paints this node as a 14 px muted label
+        // (--ink at 54 %, 3.69:1 on paper); the empty line is the invitation,
+        // so it takes the prose role at full ink (15.3:1). Inline !important
+        // because the vendor's utility classes set both properties.
+        body.style.setProperty('font-size', '16px', 'important')
+        body.style.setProperty('line-height', '1.55', 'important')
+        body.style.setProperty('color', '#1C1813', 'important')
         body.setAttribute('data-odile-intro', '1')
       }
       intro.setAttribute('data-odile-intro', '1')
