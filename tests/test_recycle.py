@@ -1,0 +1,655 @@
+"""Tests for the recycle: the line, the build's pin, the fence and the order.
+
+ADR-009 §5. No test touches the network, runs a real build or writes outside a
+temporary directory: `RUN`, `PROVIDER_GET`, `VERIFY_FETCH`, `SLEEP`, `Fence` and
+`ensure_dns` are the module's seams, so each property is driven directly.
+
+The two that matter most are the ones a plausible implementation gets wrong:
+`bb.key` must not carry the person's email comment, and a build must refuse a
+stand-in `snpreport` rather than bake one that never answers /verify.
+"""
+
+from __future__ import annotations
+
+import base64
+import fcntl
+import hashlib
+import json
+import os
+import sqlite3
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import odilectl
+from odilectl import dns, pool, recycle
+from odilectl.config import Config
+
+RELEASE = "2026.12.04-3"
+SLUG = "odl-69f886"
+SERVER = "deadbeef"
+IPV4 = "203.0.113.87"
+TOKEN = "ab" * 32
+
+# The email in the comment is the exact leak this line must not carry: it ends
+# up in a published UKI's command line.
+KEY = (
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILineFixtureKeyBytes"
+    "ForTheCar d alice@example.com"
+)
+KEY_BODY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILineFixtureKeyBytesForTheCar"
+
+NETWORK = {
+    "interface": "ens18",
+    "ipv4": "203.0.113.87/24",
+    "gateway4": "203.0.113.1",
+    "ipv6": "2001:db8:0:263::1/64",
+    "gateway6": "2001:db8::1",
+    "nameservers": ["1.1.1.1", "9.9.9.9", "2606:4700:4700::1111"],
+    "suggested_cmdline": (
+        "console=ttyS0,115200"
+        " ip=203.0.113.87::203.0.113.1:255.255.255.0:odl-old:ens18:off"
+    ),
+}
+
+# The exact token order of ADR-009 §5 step 2, and nothing else.
+TOKEN_ORDER = [
+    "root", "ro", "console", "console", "consoleblank", "systemd.show_status",
+    "ip", "bb.release", "bb.host", "bb.iid", "bb.ip4", "bb.gw4", "bb.ip6",
+    "bb.gw6", "bb.dns", "bb.key", "seal_id", "odile.token", "odile.seed_url",
+    "odile.public_url",
+]
+
+
+def compose(network=None, **overrides) -> str:
+    fields = dict(
+        slug=SLUG,
+        server_id=SERVER,
+        public_key=KEY,
+        release=RELEASE,
+        token=TOKEN,
+        seed_url="https://test.odile.fyi/seed",
+        public_url=f"https://{SLUG}.test.odile.fyi",
+    )
+    fields.update(overrides)
+    return recycle.compose_line(NETWORK if network is None else network, **fields)
+
+
+def values(line: str) -> dict[str, str]:
+    """The line's `key=value` tokens; the bare flags (`ro`) have no value."""
+    return dict(
+        item.split("=", 1) for item in line.split(" ") if "=" in item
+    )
+
+
+class ComposeLineTests(unittest.TestCase):
+    def test_tokens_are_the_adr_line_in_order_and_nothing_else(self) -> None:
+        line = compose()
+        self.assertNotIn("\n", line)
+        tokens = line.split(" ")
+        self.assertEqual([item.split("=", 1)[0] for item in tokens], TOKEN_ORDER)
+        values = dict(item.split("=", 1) for item in tokens if "=" in item)
+        self.assertEqual(values["bb.release"], RELEASE)
+        self.assertEqual(values["bb.host"], SLUG)
+        self.assertEqual(values["bb.iid"], SERVER)
+        self.assertEqual(values["bb.ip4"], "203.0.113.87/24")
+        self.assertEqual(values["bb.gw4"], "203.0.113.1")
+        self.assertEqual(values["bb.ip6"], "2001:db8:0:263::1/64")
+        self.assertEqual(values["bb.gw6"], "2001:db8::1")
+        self.assertEqual(values["bb.dns"], "1.1.1.1,9.9.9.9,2606:4700:4700::1111")
+        self.assertEqual(values["odile.token"], TOKEN)
+        self.assertEqual(values["odile.seed_url"], "https://test.odile.fyi/seed")
+        self.assertEqual(values["odile.public_url"], f"https://{SLUG}.test.odile.fyi")
+
+    def test_the_key_is_type_and_bytes_only(self) -> None:
+        line = compose()
+        self.assertNotIn("alice@example.com", line)
+        self.assertNotIn(b"alice@example.com", line.encode())
+        encoded = values(line)["bb.key"]
+        self.assertEqual(base64.b64decode(encoded).decode(), KEY_BODY)
+
+    def test_seal_id_is_sixteen_hex_and_fresh(self) -> None:
+        first = values(compose())
+        second = values(compose())
+        self.assertRegex(first["seal_id"], r"\A[0-9a-f]{16}\Z")
+        self.assertNotEqual(first["seal_id"], second["seal_id"])
+
+    def test_the_ip_token_keeps_every_other_field(self) -> None:
+        line = compose()
+        token = next(item for item in line.split(" ") if item.startswith("ip="))
+        fields = token[len("ip="):].split(":")
+        self.assertEqual(
+            fields,
+            ["203.0.113.87", "", "203.0.113.1", "255.255.255.0", SLUG,
+             "ens18", "off"],
+        )
+
+    def test_a_bare_address_takes_its_prefix_from_the_netmask(self) -> None:
+        network = dict(NETWORK, ipv4=IPV4)
+        line = compose(network)
+        self.assertIn("bb.ip4=203.0.113.87/24", line.split(" "))
+
+    def test_missing_network_facts_are_refused_before_any_write(self) -> None:
+        for name in ("ipv4", "gateway4", "gateway6"):
+            with self.subTest(missing=name):
+                network = {key: value for key, value in NETWORK.items() if key != name}
+                with self.assertRaises(recycle.RecycleError) as caught:
+                    compose(network)
+                self.assertEqual(caught.exception.step, "line")
+                self.assertIn(name, caught.exception.reason)
+
+    def test_a_suggested_line_without_ip_is_refused(self) -> None:
+        network = dict(NETWORK, suggested_cmdline="console=ttyS0,115200")
+        with self.assertRaises(recycle.RecycleError) as caught:
+            compose(network)
+        self.assertEqual(caught.exception.step, "line")
+
+
+class WriteSecretTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = Path(tempfile.mkdtemp(prefix="odile-recycle-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.directory, True))
+
+    def test_the_line_file_is_0600_inside_a_0700_directory(self) -> None:
+        path = self.directory / "line.txt"
+        recycle.write_secret(path, compose())
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(self.directory.stat().st_mode), 0o700)
+        self.assertIn("bb.host=" + SLUG, path.read_text(encoding="utf-8"))
+
+    def test_a_planted_target_is_refused(self) -> None:
+        # O_EXCL refuses an existing file and O_NOFOLLOW refuses a link: the
+        # line is the only copy and must not follow anything planted there.
+        target = self.directory / "line.txt"
+        target.write_text("planted", encoding="utf-8")
+        with self.assertRaises(FileExistsError):
+            recycle.write_secret(target, compose())
+        self.assertEqual(target.read_text(encoding="utf-8"), "planted")
+
+
+class BuildFixture(unittest.TestCase):
+    """A temp release root, chroot and source, with a recording RUN."""
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="odile-build-root-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.root, True))
+        (self.root / "release").mkdir()
+        (self.root / "release" / "release.json").write_text(
+            json.dumps({"release": RELEASE}), encoding="utf-8"
+        )
+        self.chroot = Path(tempfile.mkdtemp(prefix="odile-chroot-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.chroot, True))
+        (self.chroot / "usr/local/lib/bb").mkdir(parents=True)
+        self.snp = self.chroot / "usr/local/lib/bb/snpreport"
+        self.snp.write_bytes(b"servury release snpreport\n")
+        self.snp_sha = hashlib.sha256(self.snp.read_bytes()).hexdigest()
+        self.source = Path(tempfile.mkdtemp(prefix="odile-source-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.source, True))
+        self.out = Path(tempfile.mkdtemp(prefix="odile-out-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.out, True))
+        self.config = Config(
+            Path("/nonexistent/config.yaml"),
+            {"pool_recycle_root": str(self.root), "reseller_key": "k"},
+        )
+        self.calls: list[list[str]] = []
+
+    def recording_run(self, argv, env=None):
+        self.calls.append([str(item) for item in argv])
+        name = Path(str(argv[0])).name
+        out = Path(str(argv[argv.index("--out") + 1])) if "--out" in argv else self.out
+        if name == "sealed-image.sh":
+            (out / "odile-tenant-sealed.raw").write_bytes(b"disk bytes")
+        elif name == "uki.sh":
+            (out / "odile-tenant.efi").write_bytes(b"uki bytes")
+        return mock.Mock(returncode=0, stdout="", stderr="")
+
+
+class BuildPairTests(BuildFixture):
+    def setUp(self) -> None:
+        super().setUp()
+        patcher = mock.patch.dict(
+            os.environ,
+            {
+                "ODILE_BLACKBOX_CHROOT": str(self.chroot),
+                "ODILE_BLACKBOX_SOURCE": str(self.source),
+            },
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def build(self):
+        line = self.out / "line.txt"
+        line.write_text(compose(), encoding="utf-8")
+        return recycle.build_pair(self.config, line=line, release=RELEASE, out=self.out)
+
+    def test_the_real_snpreport_is_passed_explicitly(self) -> None:
+        with mock.patch.object(recycle, "SNPRREPORT_SHA256", self.snp_sha), \
+                mock.patch.object(recycle, "RUN", self.recording_run):
+            pair = self.build()
+        self.assertEqual(pair.root, self.root)
+        self.assertEqual(pair.disk, self.out / "odile-tenant-sealed.raw")
+        self.assertEqual(pair.uki, self.out / "odile-tenant.efi")
+        self.assertEqual(
+            pair.disk_sha,
+            hashlib.sha256(b"disk bytes").hexdigest(),
+        )
+        initrd = self.calls[0]
+        self.assertTrue(initrd[0].endswith("deploy/image/sealed-initrd.sh"))
+        self.assertEqual(initrd[initrd.index("--chroot") + 1], str(self.chroot))
+        self.assertEqual(initrd[initrd.index("--source") + 1], str(self.source))
+        self.assertEqual(initrd[initrd.index("--snpreport") + 1], str(self.snp))
+        image = self.calls[1]
+        self.assertTrue(image[0].endswith("deploy/image/sealed-image.sh"))
+        self.assertIn("--production", image)
+        self.assertIn("--cmdline-file", image)
+        self.assertTrue(self.calls[2][0].endswith("deploy/image/uki.sh"))
+
+    def test_a_stand_in_snpreport_is_refused(self) -> None:
+        # The real pin, the fixture's bytes: the exact first measured recycle.
+        self.snp.write_bytes(b"the TCG stand-in, not Servury's release binary")
+        with mock.patch.object(recycle, "RUN", self.recording_run):
+            with self.assertRaises(recycle.RecycleError) as caught:
+                self.build()
+        self.assertEqual(caught.exception.step, "build")
+        self.assertIn("is not 1e2a6c07", caught.exception.reason)
+        self.assertEqual(self.calls, [], "nothing may be built with a stand-in")
+
+    def test_an_absent_snpreport_is_refused(self) -> None:
+        self.snp.unlink()
+        with mock.patch.object(recycle, "RUN", self.recording_run):
+            with self.assertRaises(recycle.RecycleError) as caught:
+                self.build()
+        self.assertEqual(caught.exception.step, "build")
+        self.assertEqual(
+            caught.exception.reason, f"no real snpreport at {self.snp}"
+        )
+        self.assertEqual(self.calls, [])
+
+    def test_a_release_that_differs_from_the_root_is_refused(self) -> None:
+        line = self.out / "line.txt"
+        line.write_text(compose(), encoding="utf-8")
+        with mock.patch.object(recycle, "SNPRREPORT_SHA256", self.snp_sha), \
+                mock.patch.object(recycle, "RUN", self.recording_run):
+            with self.assertRaises(recycle.RecycleError) as caught:
+                recycle.build_pair(
+                    self.config, line=line, release="2020.01.01-1", out=self.out
+                )
+        self.assertEqual(caught.exception.step, "build")
+        self.assertIn(RELEASE, caught.exception.reason)
+
+
+class BuildRootTests(BuildFixture):
+    def test_the_root_defaults_to_the_running_package(self) -> None:
+        config = Config(Path("/nonexistent/config.yaml"), {"reseller_key": "k"})
+        fake = self.root
+        (fake / "odilectl").mkdir()
+        with mock.patch.object(
+            odilectl, "__file__", str(fake / "odilectl" / "__init__.py")
+        ), mock.patch.object(recycle, "SNPRREPORT_SHA256", self.snp_sha), \
+                mock.patch.dict(os.environ, {
+                    "ODILE_BLACKBOX_CHROOT": str(self.chroot),
+                    "ODILE_BLACKBOX_SOURCE": str(self.source),
+                }), mock.patch.object(recycle, "RUN", self.recording_run):
+            line = self.out / "line.txt"
+            line.write_text(compose(), encoding="utf-8")
+            pair = recycle.build_pair(config, line=line, release=RELEASE, out=self.out)
+        self.assertEqual(pair.root, fake)
+        self.assertTrue(self.calls[0][0].startswith(str(fake)))
+
+    def test_a_missing_release_json_is_refused(self) -> None:
+        config = Config(Path("/nonexistent/config.yaml"), {})
+        fake = self.root
+        (fake / "odilectl").mkdir()
+        (fake / "release/release.json").unlink()
+        with mock.patch.object(
+            odilectl, "__file__", str(fake / "odilectl" / "__init__.py")
+        ), mock.patch.object(recycle, "RUN", self.recording_run):
+            line = self.out / "line.txt"
+            line.write_text(compose(), encoding="utf-8")
+            with self.assertRaises(recycle.RecycleError) as caught:
+                recycle.build_pair(config, line=line, release=RELEASE, out=self.out)
+        self.assertEqual(caught.exception.step, "build")
+        self.assertIn("release.json", caught.exception.reason)
+
+
+class FenceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = Path(tempfile.mkdtemp(prefix="odile-fence-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.directory, True))
+        self.path = self.directory / "servury_uki_server_id"
+        self.resting = b"deadbeef\naa11bb22\n"
+        self.path.write_bytes(self.resting)
+        self.path.chmod(0o600)
+
+    def test_widen_then_restore_reproduces_the_resting_bytes(self) -> None:
+        fence = recycle.Fence(self.path)
+        fence.widen("deadbeef")
+        self.assertEqual(self.path.read_bytes(), b"deadbeef\n")
+        self.assertEqual(
+            stat.S_IMODE(Path(str(self.path) + ".resting").stat().st_mode), 0o600
+        )
+        marker = json.loads(Path(str(self.path) + ".trimmed").read_text())
+        self.assertEqual(marker["pid"], os.getpid())
+        self.assertEqual(
+            marker["sha256"], hashlib.sha256(self.resting).hexdigest()
+        )
+
+        result = fence.restore()
+        self.assertTrue(result["match"])
+        self.assertEqual(self.path.read_bytes(), self.resting)
+        self.assertEqual(
+            hashlib.sha256(self.path.read_bytes()).hexdigest(),
+            hashlib.sha256(self.resting).hexdigest(),
+        )
+        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
+        if os.geteuid() == 0:
+            self.assertEqual(self.path.stat().st_uid, 0)
+        self.assertFalse(Path(str(self.path) + ".resting").exists())
+        self.assertFalse(Path(str(self.path) + ".trimmed").exists())
+
+    def dead_pid(self) -> int:
+        """A real pid that has already exited, so os.kill(pid, 0) raises."""
+        process = subprocess.Popen([sys.executable, "-c", "pass"])
+        process.wait()
+        return process.pid
+
+    def write_marker(self, pid: int) -> None:
+        # The shape a killed `widen` leaves: the trimmed fence, a resting copy
+        # and a marker whose pid is gone.
+        Path(str(self.path) + ".resting").write_bytes(self.resting)
+        Path(str(self.path) + ".resting").chmod(0o600)
+        Path(str(self.path) + ".trimmed").write_text(
+            json.dumps({
+                "pid": pid,
+                "boot": recycle._boot_id(),
+                "sha256": hashlib.sha256(self.resting).hexdigest(),
+            }),
+            encoding="utf-8",
+        )
+        self.path.write_bytes(b"deadbeef\n")
+
+    def test_a_dead_pid_is_recovered_on_the_next_entry(self) -> None:
+        self.write_marker(self.dead_pid())
+        recycle.Fence(self.path).recover()
+        self.assertEqual(self.path.read_bytes(), self.resting)
+        self.assertFalse(Path(str(self.path) + ".trimmed").exists())
+        self.assertFalse(Path(str(self.path) + ".resting").exists())
+
+    def test_a_live_pid_defers_the_entry(self) -> None:
+        self.write_marker(os.getpid())
+        with self.assertRaises(recycle.RecycleError) as caught:
+            recycle.Fence(self.path).recover()
+        self.assertEqual(caught.exception.step, "fence")
+        self.assertEqual(
+            caught.exception.reason, f"held by live pid {os.getpid()}"
+        )
+        self.assertEqual(self.path.read_bytes(), b"deadbeef\n")
+
+    def test_no_marker_means_nothing_to_recover(self) -> None:
+        recycle.Fence(self.path).recover()
+        self.assertEqual(self.path.read_bytes(), self.resting)
+
+    def test_a_marker_from_another_boot_is_stale(self) -> None:
+        # A pid from a previous boot may now name an unrelated process.
+        self.write_marker(os.getpid())
+        marker = json.loads(Path(str(self.path) + ".trimmed").read_text())
+        marker["boot"] = "00000000-0000-0000-0000-000000000000"
+        Path(str(self.path) + ".trimmed").write_text(json.dumps(marker))
+        recycle.Fence(self.path).recover()
+        self.assertEqual(self.path.read_bytes(), self.resting)
+
+
+class RedactTests(unittest.TestCase):
+    def test_a_token_is_masked_in_a_logged_line(self) -> None:
+        line = f"recycle {SLUG}: line composed ... odile.token={TOKEN} bb.iid={SERVER}"
+        masked = recycle.redact(line)
+        self.assertNotIn(TOKEN, masked)
+        self.assertIn("odile.token=<redacted>", masked)
+        self.assertIn(f"bb.iid={SERVER}", masked)
+        self.assertNotIn("ab" * 32, masked)
+
+    def test_a_token_at_the_end_of_a_parenthesised_field_keeps_the_paren(self) -> None:
+        masked = recycle.redact(
+            f"recycle {SLUG}: line composed (odile.token={TOKEN})"
+        )
+        self.assertEqual(masked, f"recycle {SLUG}: line composed "
+                                 "(odile.token=<redacted>)")
+
+    def test_an_error_reason_masks_the_token_a_tool_echoed(self) -> None:
+        # The reason lands in the log, the pool row's last_failure and the
+        # alert body; a tool's stderr is allowed to contain the line.
+        error = recycle.RecycleError(
+            "build", f"sealed-image.sh echoed odile.token={TOKEN} and failed"
+        )
+        self.assertNotIn(TOKEN, str(error))
+        self.assertNotIn(TOKEN, error.reason)
+        self.assertIn("odile.token=<redacted>", error.reason)
+
+
+class RecordingFence:
+    """The Fence's contract, recorded instead of enacted against /root/.odile."""
+
+    instances: list["RecordingFence"] = []
+
+    def __init__(self, *args, **kwargs) -> None:
+        self.calls: list = []
+        RecordingFence.instances.append(self)
+
+    def recover(self) -> None:
+        self.calls.append("recover")
+
+    def widen(self, server_id: str) -> None:
+        self.calls.append(("widen", server_id))
+
+    def restore(self) -> dict:
+        self.calls.append("restore")
+        return {"match": True, "mode": 0o600, "sha256": "00"}
+
+
+class RecycleOrderTests(unittest.TestCase):
+    """The whole order against a temp database, with every seam recorded."""
+
+    def setUp(self) -> None:
+        self.directory = Path(tempfile.mkdtemp(prefix="odile-recycle-order-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.directory, True))
+        self.db = self.directory / "waitlist.db"
+        self.scratch = self.directory / "scratch"
+        self.scratch.mkdir()
+        self.chroot = self.directory / "chroot"
+        (self.chroot / "usr/local/lib/bb").mkdir(parents=True)
+        self.snp = self.chroot / "usr/local/lib/bb/snpreport"
+        self.snp.write_bytes(b"servury release snpreport\n")
+        self.snp_sha = hashlib.sha256(self.snp.read_bytes()).hexdigest()
+        self.root = self.directory / "build-root"
+        (self.root / "release").mkdir(parents=True)
+        (self.root / "release/release.json").write_text(
+            json.dumps({"release": RELEASE}), encoding="utf-8"
+        )
+        self.lock = self.directory / "recycle.lock"
+        self.config = Config(
+            Path("/nonexistent/config.yaml"),
+            {
+                "state_db": str(self.db),
+                "pool_recycle_root": str(self.root),
+                "reseller_key": "k",
+                "dns_zone": "odile.fyi",
+            },
+        )
+        self.lease = pool.Lease(server_id=SERVER, slug=SLUG, ipv4=IPV4)
+        self.calls: list[list[str]] = []
+        self.envs: list[dict | None] = []
+        self.lines: list[str] = []
+        self.dns_calls: list[tuple[str, str]] = []
+        RecordingFence.instances = []
+        self.seed_row()
+
+    def seed_row(self) -> None:
+        connection = sqlite3.connect(self.db)
+        try:
+            pool.ensure(connection)
+            connection.execute(
+                "INSERT INTO machine_pool (server_id, ipv4, hostname, released_at,"
+                " state, reserved_by, reserved_at, reserved_until)"
+                " VALUES (?, ?, ?, ?, 'reserved', ?, ?, ?)",
+                (SERVER, IPV4, "odl-old", "2026-12-01T00:00:00Z", SLUG,
+                 "2026-12-07T12:00:00Z", "2026-12-07T14:00:00Z"),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+    def state(self) -> sqlite3.Row:
+        connection = sqlite3.connect(self.db)
+        connection.row_factory = sqlite3.Row
+        self.addCleanup(connection.close)
+        return connection.execute(
+            "SELECT state, failures FROM machine_pool WHERE server_id = ?", (SERVER,)
+        ).fetchone()
+
+    def recording_run(self, argv, env=None):
+        self.calls.append([str(item) for item in argv])
+        self.envs.append(env)
+        name = Path(str(argv[0])).name
+        out = Path(str(argv[argv.index("--out") + 1])) if "--out" in argv else None
+        if name == "sealed-image.sh" and out is not None:
+            (out / "odile-tenant-sealed.raw").write_bytes(b"disk bytes")
+        elif name == "uki.sh":
+            target = Path(str(argv[argv.index("--in") + 1]))
+            (target / "odile-tenant.efi").write_bytes(b"uki bytes")
+        return mock.Mock(returncode=0, stdout="", stderr="")
+
+    def run_recycle(self, provider=None):
+        patches = [
+            mock.patch.object(pool, "LOCK_PATH", self.lock),
+            mock.patch.object(dns, "DEFAULT_TOKEN_FILE", self.directory / "token"),
+            mock.patch.dict(os.environ, {
+                "TMPDIR": str(self.scratch),
+                "ODILE_BLACKBOX_CHROOT": str(self.chroot),
+                "ODILE_BLACKBOX_SOURCE": str(self.directory / "source"),
+            }),
+            mock.patch.object(recycle, "SNPRREPORT_SHA256", self.snp_sha),
+            mock.patch.object(recycle, "RUN", self.recording_run),
+            mock.patch.object(
+                recycle, "PROVIDER_GET",
+                provider or (lambda config, action, server_id: {"network": NETWORK}),
+            ),
+            mock.patch.object(recycle, "VERIFY_FETCH", lambda url: 200),
+            mock.patch.object(recycle, "SLEEP", lambda seconds: None),
+            mock.patch.object(recycle, "Fence", RecordingFence),
+            mock.patch.object(
+                recycle, "ensure_dns",
+                lambda config, *, slug, ipv4: self.dns_calls.append((slug, ipv4)),
+            ),
+        ]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return recycle.recycle(
+            self.config, lease=self.lease, public_key=KEY, token=TOKEN,
+            release=RELEASE, out=self.lines.append,
+        )
+
+    def test_the_panel_recycle_and_the_console_disarm_are_both_run(self) -> None:
+        result = self.run_recycle()
+        panel = next(argv for argv in self.calls if "--recycle" in argv)
+        self.assertEqual(panel[0], str(self.root / "tools/servury_panel.py"))
+        self.assertEqual(panel[panel.index("--server") + 1], SERVER)
+        self.assertEqual(panel[panel.index("--os") + 1], "debian13")
+        self.assertIn("--want-measured", panel)
+        self.assertEqual(
+            Path(panel[panel.index("--cmdline-file") + 1]).name, "line.txt"
+        )
+        self.assertIn("--apply", panel)
+        self.assertIn("--confirm", panel)
+        self.assertEqual(panel[panel.index("--wait") + 1], "420")
+        self.assertTrue(
+            result.urls["uki_url"].startswith(
+                f"https://odile.fyi/releases/uki/{result.pair.uki_sha[:16]}.efi"
+            )
+        )
+        self.assertTrue(
+            result.urls["disk_url"].startswith(
+                f"https://odile.fyi/releases/disks/{result.pair.disk_sha[:16]}.raw"
+            )
+        )
+
+        console = next(argv for argv in self.calls if "--console" in argv)
+        self.assertEqual(console[console.index("--action") + 1], "off")
+        self.assertIn("--apply", console)
+
+        fence = RecordingFence.instances[0]
+        self.assertEqual(
+            fence.calls, ["recover", ("widen", SERVER), "restore"]
+        )
+        self.assertEqual(self.dns_calls, [(SLUG, IPV4)])
+        self.assertEqual(self.state()["state"], "wiping")
+        self.assertEqual(self.state()["failures"], 0)
+        # Every build/publish call ran with TMPDIR and ODILE_SEALED_ROOTFS in
+        # this run's own 0700 scratch, not the unit's shared tree (ADR-009 §5.3).
+        build_envs = [env for env in self.envs if env is not None]
+        self.assertEqual(len(build_envs), 5, self.envs)
+        for env in build_envs:
+            self.assertTrue(env["TMPDIR"].startswith(str(self.scratch)))
+            self.assertTrue(env["ODILE_SEALED_ROOTFS"].startswith(str(self.scratch)))
+        # The build directory is 0700 and gone; nothing is left in the scratch.
+        self.assertEqual(list(self.scratch.iterdir()), [])
+
+    def test_the_log_names_the_phases_and_never_the_token(self) -> None:
+        self.run_recycle()
+        joined = "\n".join(self.lines)
+        self.assertIn("line composed", joined)
+        self.assertIn("odile.token=<redacted>", joined)
+        self.assertNotIn(TOKEN, joined)
+        self.assertIn("snpreport 1e2a6c07", joined)
+        self.assertIn("published", joined)
+        self.assertIn("fence trimmed " + SERVER, joined)
+        self.assertIn("restored sha256 match=True mode 600", joined)
+        self.assertIn("/verify 200 after", joined)
+        self.assertTrue(all("\n" not in line for line in self.lines))
+
+    def test_a_refused_line_returns_the_machine_and_counts_the_failure(self) -> None:
+        network = {key: value for key, value in NETWORK.items() if key != "gateway4"}
+        with self.assertRaises(recycle.RecycleError) as caught:
+            self.run_recycle(
+                provider=lambda config, action, server_id: {"network": network}
+            )
+        self.assertEqual(caught.exception.step, "line")
+        self.assertEqual(self.state()["state"], "available")
+        self.assertEqual(self.state()["failures"], 1)
+        self.assertTrue(
+            any("FAILED at line:" in line and "back in the pool" in line
+                for line in self.lines)
+        )
+        self.assertIn(SERVER, next(
+            line for line in self.lines if "FAILED at line:" in line
+        ))
+        self.assertFalse(any("--recycle" in argv for argv in self.calls))
+
+    def test_a_busy_fence_releases_without_a_failure_count(self) -> None:
+        # A second run holds the lock: the machine is ours, not the machine's.
+        descriptor = os.open(str(self.lock), os.O_CREAT | os.O_RDWR, 0o600)
+        self.addCleanup(os.close, descriptor)
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with self.assertRaises(recycle.RecycleError) as caught:
+            self.run_recycle()
+        self.assertEqual(caught.exception.step, "fence")
+        self.assertEqual(caught.exception.reason, "held")
+        self.assertEqual(self.state()["state"], "available")
+        self.assertEqual(self.state()["failures"], 0)
+
+
+class RedactSeamTests(unittest.TestCase):
+    def test_redact_leaves_other_tokens_alone(self) -> None:
+        text = "bb.key=AAAA odile.token=ff" + "00" * 31 + " seal_id=0123456789abcdef"
+        masked = recycle.redact(text)
+        self.assertEqual(
+            masked, "bb.key=AAAA odile.token=<redacted> seal_id=0123456789abcdef"
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

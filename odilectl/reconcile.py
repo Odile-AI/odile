@@ -17,6 +17,7 @@ import json
 from argparse import ArgumentParser
 
 from .core import Context, Report
+from . import pool as pool_module
 from .state import DEFAULT_STATE_DB, StateStore, reconcile as compare_drift
 
 NAME = "reconcile"
@@ -67,7 +68,10 @@ def run(ctx: Context, args) -> Report:
     db_path = ctx.config.path_value("state_db", DEFAULT_STATE_DB) or DEFAULT_STATE_DB
     store = StateStore.open(db_path)
     try:
-        report = compare_drift(store, ctx.provider, apply=ctx.mutate, slug=args.slug)
+        report = compare_drift(
+            store, ctx.provider, apply=ctx.mutate, slug=args.slug,
+            pooled=[item["server_id"] for item in pool_module.rows(store.connection)],
+        )
     finally:
         store.close()
 

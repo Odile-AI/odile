@@ -68,6 +68,7 @@ from typing import Any, Callable
 
 from . import dns as dns_module
 from . import keys as keys_module
+from . import pool as pool_module
 from .core import Context, Report, applied, plan
 from .errors import ProviderError, UsageError
 from .health import HeartbeatStore
@@ -100,17 +101,12 @@ LISTING_LINES = 40
 # card's touches); the next provision adopts `state = 'available'` before it
 # orders. The no-go drop in the card is the provision-side adoption, not the
 # table: the delete path always records the machine.
-POOL_SCHEMA = """
-CREATE TABLE IF NOT EXISTS machine_pool (
-    server_id   TEXT    PRIMARY KEY,
-    ipv4        TEXT,
-    hostname    TEXT,
-    released_at TEXT    NOT NULL,
-    state       TEXT    NOT NULL DEFAULT 'available'
-                CHECK (state IN ('available', 'wiping', 'ready')),
-    detail      TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(detail))
-);
-"""
+# The recycle pool's schema lives in `odilectl/pool.py` (ADR-009 §4.2); this
+# name stays a re-export so `tests/test_offboard.py` and every caller that
+# spells `offboard.POOL_SCHEMA` keep reading the one table. `record_pool` and
+# `pool_row` delegate there too; the delete path is one writer among the pool's
+# own (draw, reap, bind).
+POOL_SCHEMA = pool_module.POOL_SCHEMA
 
 # The test seams, module globals for the same reason `reconcile.py` has one:
 # the CLI builds a real client from the config, and a test substitutes a
@@ -700,58 +696,18 @@ def _detail(survey: Survey, *, dns_result: str, reason: str,
 
 def record_pool(connection: sqlite3.Connection, slug: str, released: dict[str, Any] | None,
                 *, reason: str, at: str) -> dict[str, Any] | None:
-    """Write the one `machine_pool` row for a released machine; idempotent.
+    """Record a released machine in the pool; see `odilectl.pool.record_pool`.
 
-    The row is the handover's record: the provider's id, the address and name
-    the old tenant knew it by, the instant it was let go and `available` for
-    the next provision. A second delete of the same slug has no machine to
-    release, so it writes nothing (the first row stays). The caller owns the
-    transaction: the insert rides the store's own connection, so the release
-    and the pool row commit together.
+    Kept as the delete path's name (ADR-009 §6): an upsert that keeps a live
+    lease is the pool module's rule, not this file's.
     """
-    if not released:
-        return None
-    server_id = released.get("server_id")
-    if not server_id:
-        return None
-    connection.executescript(POOL_SCHEMA)
-    detail = {"slug": slug, "reason": reason}
-    # A second release of the same machine replaces the one row, so the table
-    # holds one `available` entry per provider id and the newer facts win.
-    connection.execute(
-        "INSERT OR REPLACE INTO machine_pool"
-        " (server_id, ipv4, hostname, released_at, state, detail)"
-        " VALUES (?, ?, ?, ?, 'available', ?)",
-        (server_id, released.get("ipv4"), released.get("hostname"), at,
-         json.dumps(detail, sort_keys=True)),
-    )
-    connection.commit()
-    return {"server_id": server_id, "ipv4": released.get("ipv4"),
-            "hostname": released.get("hostname"), "released_at": at,
-            "state": "available"}
+    return pool_module.record_pool(connection, slug, released, reason=reason, at=at)
 
 
 def pool_row(connection: sqlite3.Connection,
              server_id: str | None) -> dict[str, Any] | None:
-    """The one `machine_pool` row for `server_id`, or None; read-only.
-
-    A host whose destroys never released a machine has no table yet, so a
-    missing table is an empty pool rather than an error — and a read that
-    creates the table would make "nothing to write" a write.
-    """
-    if not server_id:
-        return None
-    exists = connection.execute(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'machine_pool'"
-    ).fetchone()
-    if not exists:
-        return None
-    row = connection.execute(
-        "SELECT server_id, ipv4, hostname, released_at, state FROM machine_pool"
-        " WHERE server_id = ?",
-        (server_id,),
-    ).fetchone()
-    return dict(row) if row is not None else None
+    """The one `machine_pool` row for `server_id`, or None; read-only."""
+    return pool_module.row(connection, server_id)
 
 
 def _revoke_key(ctx: Context, survey: Survey, lines: list[str], state_db: Path) -> dict[str, Any]:
@@ -910,6 +866,7 @@ def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
     pooled: dict[str, Any] | None = None
     released_id: str | None = None
     already_released = False
+    pooled_written = False
     try:
         tenant = None
         try:
@@ -929,6 +886,19 @@ def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
                 or (tenant_detail.get("machine") or {}).get("server_id")
             )
             pooled = pool_row(store.connection, released_id)
+            if pooled is None and released_id:
+                # A release whose pool write was lost (a crash between the
+                # release and this row) is repaired here instead of reported as
+                # "nothing to write": the machine is free and must be drawable.
+                record = tenant_detail.get("released")
+                if not isinstance(record, dict):
+                    record = tenant_detail.get("machine")
+                if isinstance(record, dict):
+                    pooled = record_pool(
+                        store.connection, slug, record, reason=reason,
+                        at=_iso(int(CLOCK())),
+                    )
+                    pooled_written = pooled is not None
         else:
             if tenant.state != "destroyed":
                 detail = _detail(
@@ -956,18 +926,36 @@ def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
             pooled = record_pool(store.connection, slug, released,
                                  reason=reason, at=_iso(int(CLOCK())))
             if pooled:
-                lines.append(
-                    f"  pool:       machine_pool {pooled['server_id']} available "
-                    f"since {pooled['released_at']}")
+                if pooled.get("state") == "available":
+                    lines.append(
+                        f"  pool:       machine_pool {pooled['server_id']} available "
+                        f"since {pooled['released_at']}")
+                else:
+                    lines.append(
+                        f"  pool:       machine_pool {pooled['server_id']} "
+                        f"{pooled['state']} held by {pooled.get('reserved_by')} "
+                        f"until {pooled.get('reserved_until')}")
     finally:
         store.close()
 
     if already_released:
         if pooled:
-            lines.append(
-                f"  pool:       machine_pool {pooled['server_id']} {pooled['state']} "
-                f"since {pooled['released_at']}; nothing to write"
-            )
+            if pooled_written:
+                lines.append(
+                    f"  pool:       machine_pool {pooled['server_id']} available "
+                    f"since {pooled['released_at']} (written now)"
+                )
+            elif pooled["state"] == "available":
+                lines.append(
+                    f"  pool:       machine_pool {pooled['server_id']} {pooled['state']} "
+                    f"since {pooled['released_at']}; nothing to write"
+                )
+            else:
+                lines.append(
+                    f"  pool:       machine_pool {pooled['server_id']} {pooled['state']} "
+                    f"held by {pooled.get('reserved_by')} until "
+                    f"{pooled.get('reserved_until')}; nothing to write"
+                )
         elif released_id:
             lines.append(
                 f"  pool:       no machine_pool row for {released_id}; nothing to write"

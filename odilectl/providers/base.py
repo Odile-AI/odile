@@ -13,6 +13,10 @@ The provider package has one implementation. If a second provider ever
 arrives, the commands do not change; `CreateSpec` and `Machine` are the
 contract.
 
+`rename` (ADR-009 §4.6) is the sixth call: a pool-drawn machine is renamed to
+the tenant's slug before it is handed over, because the provider hostname is
+the join key `provision.run`, `destroy`'s survey and `status --slug` all read.
+
 Statuses are normalised to six words so the state machine does not inherit a
 vendor's spelling: pending, active, suspended, failed, terminated, unknown. The
 provider's own word is kept in `Machine.raw_status` for a human.
@@ -195,3 +199,11 @@ class Provider(abc.ABC):
     @abc.abstractmethod
     def list(self) -> list[Machine]:
         """Every machine on the account, in provider order."""
+
+    @abc.abstractmethod
+    def rename(self, server_id: str, hostname: str) -> Machine:
+        """Set the machine's hostname and return it as it reads afterwards.
+
+        Idempotent: setting the same hostname twice is not an error, so an
+        ambiguous timeout is not a reason to terminate anything.
+        """

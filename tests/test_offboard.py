@@ -451,6 +451,31 @@ class ApplyTest(OffboardTest):
         self.assertEqual(len(self.pool_rows()), 1,
                          "the second delete wrote a second pool row")
 
+    def test_an_already_released_row_writes_the_pool_row_it_lost(self):
+        """ADR-009 §6: a release whose pool write was lost is repaired, not reported."""
+        self.activate_row()
+        self.seed_machine()
+        code, out, err, _ = self.run_cli(
+            ["destroy", SLUG, "--export", str(self.bundle), "--apply"],
+            routes={("GET", "servers"): [(200, servers_response())]},
+            dns=FakeDNS(RECORD),
+        )
+        self.assertEqual(code, 0, err)
+        with state.StateStore.open(self.db) as store:
+            store.connection.execute("DELETE FROM machine_pool")
+            store.connection.commit()
+        code, out, err, _ = self.run_cli(
+            ["destroy", SLUG, "--skip-export", "--apply"],
+            routes={("GET", "servers"): [(200, empty_servers())]},
+            dns=FakeDNS(),
+        )
+        self.assertEqual(code, 0, err)
+        self.assertIn("(written now)", out)
+        pooled = self.pool_rows()
+        self.assertEqual(len(pooled), 1)
+        self.assertEqual(pooled[0]["server_id"], SERVER_ID)
+        self.assertEqual(pooled[0]["state"], "available")
+
     def test_a_second_apply_names_the_pool_row_it_kept(self):
         """The rerun reports the row the first run wrote, not a write it made."""
         self.activate_row()

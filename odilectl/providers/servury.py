@@ -155,6 +155,24 @@ class ServuryProvider(Provider):
             raise ProviderError("servers: response has no 'servers' list")
         return [self._machine(row) for row in rows]
 
+    def rename(self, server_id: str, hostname: str) -> Machine:
+        # The verb the handover already uses: `?action=hostname&id=<id>` with
+        # a JSON `{"hostname": ...}` body. Re-read the machine so the caller
+        # gets the provider's answer, not its own request.
+        self._call("POST", "hostname", params={"hostname": hostname},
+                   server_id=server_id)
+        return self._fetch(server_id)
+
+    def boot_image(self, server_id: str) -> dict[str, Any]:
+        """The machine's current boot facts; the recycle reads `network`.
+
+        Adapter-specific, not on the five-call ABC: the draw reuses the verb
+        the panel tool and the handover already call (ADR-009 §8). The object
+        carries the previous tenant's `image.cmdline`, so callers must read
+        `network` only and never log the whole answer.
+        """
+        return self._call("GET", "boot-image", server_id=server_id)
+
     # ----------------------------------------------------------------- private
 
     def _fetch(self, server_id: str) -> Machine:

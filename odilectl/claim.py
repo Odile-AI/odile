@@ -92,6 +92,7 @@ from pathlib import Path
 from typing import Any, Callable, Sequence, TextIO
 
 from . import dns as dns_module
+from . import pool as pool_module
 from .config import DEFAULT_CONFIG_PATH, ENV_CONFIG_PATH, Config
 from .core import Context, Report, plan
 from .dns import DEFAULT_ZONE, PROVISION_TTL, CloudflareDNS, record_name
@@ -425,6 +426,8 @@ class ProvisionResult:
     ok: bool
     created: bool = False
     adopted: bool = False
+    # ADR-009: the machine came from the recycle pool, not a new order.
+    pooled: bool = False
     skipped: bool = False
     # ODL-947: the machine exists but its guest half has not answered `/verify`
     # yet; the row stays `provisioned` and the one ready email waits.
@@ -450,6 +453,7 @@ class ProvisionResult:
             "ok": self.ok,
             "created": self.created,
             "adopted": self.adopted,
+            "pooled": self.pooled,
             "skipped": self.skipped,
             "pending": self.pending,
             "server_id": self.server_id,
@@ -1253,22 +1257,26 @@ def _dns_client(config: Config, *, token_file: str | None = None,
     )
 
 
-def _find_machine(provider: Provider, slug: str) -> Machine | None:
+def _find_machine(provider: Provider, slug: str,
+                  machines: Sequence[Machine] | None = None) -> Machine | None:
     """The live machine for this slug, or None; two live rows are a refusal.
 
     A terminated or failed order is ignored: the hostname is ours, but the
     machine is not a resource, and the provision path should order a new one.
+    `machines` is the list the pool draw already fetched, so the draw and the
+    adoption read one provider answer.
     """
-    machines = [
+    listing = list(machines) if machines is not None else provider.list()
+    machines_named = [
         machine
-        for machine in provider.list()
+        for machine in listing
         if machine.hostname == slug and machine.state not in ("terminated", "failed")
     ]
-    if len(machines) > 1:
+    if len(machines_named) > 1:
         raise ProviderError(
-            f"claim: {len(machines)} machines are named {slug}; refusing to guess"
+            f"claim: {len(machines_named)} machines are named {slug}; refusing to guess"
         )
-    return machines[0] if machines else None
+    return machines_named[0] if machines_named else None
 
 
 def _guest_domain(config: Config) -> str:
@@ -1401,6 +1409,219 @@ def _finish_ready(
     )
 
 
+def _provision_pooled(
+    con: sqlite3.Connection,
+    slug: str,
+    *,
+    tenant: sqlite3.Row,
+    provider: Provider,
+    config: Config,
+    dns_client: CloudflareDNS,
+    outbox: ReadyOutbox,
+    release: str,
+    measurement: str,
+    moment: int,
+    timeout: float,
+    interval: float,
+    guest_probe: Callable[[str, str], Any] | None,
+    backup,
+) -> ProvisionResult | None:
+    """Draw a released machine and recycle it; None when the pool has none.
+
+    ADR-009 §4.6/§5: reap, draw before the hostname list, rotate the setup
+    token, recycle the machine, then write the tenant row and drop the pool row
+    in the same commit. A drawn machine is never terminated on failure — the
+    pool row returns to `available` with `failures + 1` and the next run can
+    draw it again.
+    """
+    pool_module.ensure(con)
+    machines = provider.list()
+    lease = pool_module.acquire(
+        con, machines, slug=slug, now=moment, provider=provider,
+    )
+    if lease is None:
+        return None
+
+    domain = dns_module.tenant_zone(config)
+    name = record_name(slug, domain)
+    host = f"{slug}.{domain}"
+    url = f"https://{host}"
+    machine = lease.machine
+    dns_action: str | None = None
+    dns_record_id: str | None = None
+    dns_written = False
+    issued: dict[str, Any] | None = None
+    try:
+        if machine is None or machine.state != "active" or not machine.ipv4:
+            machine = provider.poll(lease.server_id, timeout=timeout,
+                                    interval=interval)
+        server_id = lease.server_id
+        ipv4 = machine.ipv4
+        if machine.state != "active" or not ipv4:
+            raise ProviderError(
+                f"claim: {server_id} is {machine.raw_status or machine.state} "
+                "with no IPv4 address"
+            )
+
+        # The token goes into the measured line before the build, so it is
+        # rotated before the recycle; the machine re-presents it at first boot.
+        issued = _SEED.rotate(
+            con,
+            slug,
+            instance_id=server_id,
+            ttl_hours=SETUP_TOKEN_TTL_HOURS,
+            now=datetime.fromtimestamp(moment, timezone.utc),
+        )
+        token = issued["token"]
+        con.execute(
+            "UPDATE tenants SET setup_token_hash = ? WHERE id = ?",
+            (hash_token(token), tenant["id"]),
+        )
+        con.commit()
+
+        from . import recycle as recycle_module
+
+        recycle_module.recycle(
+            config,
+            lease=lease,
+            public_key=tenant["ssh_public_key"],
+            token=token,
+            release=release,
+        )
+        # The recycle ends when /verify answers; the poll is the provider's
+        # side of the same fact and fills the address the row records.
+        machine = provider.poll(server_id, timeout=timeout, interval=interval)
+        if machine.state != "active" or not machine.ipv4:
+            raise ProviderError(
+                f"claim: {server_id} is {machine.raw_status or machine.state} "
+                "with no IPv4 address after the recycle"
+            )
+        ipv4 = machine.ipv4
+
+        # Idempotent: the recycle already wrote it, so this reads `same`.
+        change = dns_client.ensure(name, ipv4, PROVISION_TTL, apply=True)
+        dns_action = change.action
+        dns_record_id = change.record.id if change.record else None
+        dns_written = True
+
+        # The facts sidecar is written before the row and the bind: a failure
+        # here leaves the tenant row naming nothing and the pool row draws the
+        # machine again.
+        outbox.stage(
+            slug=slug,
+            facts={
+                "kind": "ready",
+                "slug": slug,
+                "tenant_id": int(tenant["id"]),
+                "to": tenant["email"],
+                "subject": READY_SUBJECT,
+                "server_id": server_id,
+                "ipv4": ipv4,
+                "host": host,
+                "url": url,
+                "measurement": measurement,
+                "guide_url": READY_GUIDE_URL,
+                "release": release,
+                "instance_id": server_id,
+                "token_expires": issued["expires_at"],
+                "kit_filename": f"odile-{slug}-recovery-kit.txt",
+            },
+            at=moment,
+        )
+
+        # One connection, one commit: the tenant row, its event and the pool
+        # row's deletion land together (crash before it = reaper drops the
+        # bound row; crash after it = a complete record).
+        con.execute(
+            "UPDATE tenants SET server_id = ?, ipv4 = ?, expires_at = ?,"
+            " state = 'provisioned', release = COALESCE(release, ?) WHERE id = ?",
+            (server_id, ipv4, iso_epoch(machine.expires_at), release,
+             tenant["id"]),
+        )
+        _event(con, int(tenant["id"]), "provisioned", {
+            "step": "vm",
+            "server_id": server_id,
+            "ipv4": ipv4,
+            "plan_id": machine.plan_id,
+            "release": release,
+            "expires_at": iso_epoch(machine.expires_at),
+            "adopted": True,
+            "pooled": True,
+            "pooled_released_at": lease.released_at,
+            "at": iso(datetime.fromtimestamp(moment, timezone.utc)),
+        })
+        # `bind` commits, so the UPDATE and the event above ride the same
+        # transaction as the pool row's deletion.
+        pool_module.bind(con, server_id)
+    except Exception as error:  # the one place a drawn failure becomes a clean state
+        con.rollback()
+        reason = _reason(error)
+        # A drawn machine is settled, never terminated: recycle already
+        # released it, and settle is the idempotent finally for every other
+        # failure between the claim and the bind.
+        try:
+            pool_module.settle(con, lease, reason=reason, now=moment)
+        except Exception as cleanup:  # a settle failure must not hide the reason
+            reason += f"; pool settle failed: {_reason(cleanup)}"
+        if dns_written:
+            try:
+                dns_client.remove(name, apply=True)
+            except Exception as cleanup:
+                reason += f"; DNS cleanup failed: {_reason(cleanup)}"
+        alert_path = _alert_failure(
+            config,
+            slug=slug,
+            tenant=tenant,
+            reason=reason,
+            server_id=lease.server_id,
+            terminated=False,
+            at=moment,
+        )
+        _record_failure(con, int(tenant["id"]), reason=reason,
+                        server_id=lease.server_id, terminated=False, at=moment)
+        return ProvisionResult(
+            slug=slug,
+            ok=False,
+            created=False,
+            adopted=True,
+            pooled=True,
+            server_id=lease.server_id,
+            ipv4=machine.ipv4 if machine else lease.ipv4,
+            dns_action=dns_action,
+            dns_record_id=dns_record_id,
+            dns_name=name,
+            terminated=False,
+            reason=reason,
+            alert_path=alert_path,
+        )
+
+    note = _advance_state_provisioned(con, slug, release=release,
+                                      backup=_pair_detail(backup.pair))
+    finished = _finish_ready(con, slug, config=config, outbox=outbox,
+                             now=moment, guest_probe=guest_probe)
+    return ProvisionResult(
+        slug=slug,
+        ok=True,
+        created=False,
+        adopted=True,
+        pooled=True,
+        skipped=finished.skipped,
+        pending=finished.pending,
+        server_id=machine.server_id,
+        ipv4=machine.ipv4,
+        expires_at=iso_epoch(machine.expires_at),
+        machine=machine.to_dict(),
+        dns_action=dns_action,
+        dns_record_id=dns_record_id,
+        dns_name=name,
+        token_expires=issued["expires_at"] if issued else None,
+        kit_path=finished.kit_path,
+        email_path=finished.email_path,
+        reason=finished.reason,
+        state_note="; ".join(part for part in (note, finished.state_note) if part),
+    )
+
+
 def provision_tenant(
     con: sqlite3.Connection,
     slug: str,
@@ -1485,6 +1706,24 @@ def provision_tenant(
         # refuse here, so no machine is billed; a claim is a first machine,
         # never a rebuild, so `previous_instance` is "".
         backup = _provision_backup(Context(config=config), slug, "")
+        drawn = _provision_pooled(
+            con,
+            slug,
+            tenant=tenant,
+            provider=provider,
+            config=config,
+            dns_client=dns_client,
+            outbox=outbox,
+            release=release,
+            measurement=measurement,
+            moment=moment,
+            timeout=timeout,
+            interval=interval,
+            guest_probe=guest_probe,
+            backup=backup,
+        )
+        if drawn is not None:
+            return drawn
         machine = _find_machine(provider, slug)
         if machine is not None:
             adopted = True
@@ -1586,7 +1825,10 @@ def provision_tenant(
         con.rollback()  # discard a Stage A write whose commit did not land
         reason = _reason(error)
         terminated = False
-        if machine is not None and machine.server_id:
+        # A drawn or hostname-adopted machine is settled, never terminated:
+        # it may be the pool's, or a machine the tenant already had. Only what
+        # this run created is cleaned up (ADR-009 §4.7).
+        if created_here and machine is not None and machine.server_id:
             try:
                 provider.terminate(machine.server_id)
                 terminated = True

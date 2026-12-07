@@ -1506,6 +1506,7 @@ def reconcile(
     apply: bool = False,
     now: int | None = None,
     slug: str | None = None,
+    pooled: Iterable[str] = (),
 ) -> ReconcileReport:
     """Compare the tenant rows to the provider's machine list.
 
@@ -1514,7 +1515,12 @@ def reconcile(
     tenant destroyed, and an expired ready machine is suspended. An unknown
     machine has no owner in the database, so it is reported for a human; this
     function never terminates, creates or powers a machine.
+
+    `pooled` is the recycle pool's `server_id` set (ADR-009 §6): a machine the
+    pool holds has an owner even though no tenant row names it yet, so it is
+    not an `unknown_vm` an operator is told to adopt or destroy.
     """
+    held = {str(server_id) for server_id in pooled}
     moment = int(now if now is not None else time.time())
     machines = list(provider.list())
     all_tenants = store.tenants()
@@ -1592,7 +1598,7 @@ def reconcile(
             )
 
     for machine in machines:
-        if machine.server_id in known:
+        if machine.server_id in known or machine.server_id in held:
             continue
         if machine.state == "terminated":
             continue
