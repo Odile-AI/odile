@@ -102,6 +102,23 @@ table, and no document says what stops a remap.**
 - One `odile-diag` line that prints report version, policy and TCB from the
   guest's own `/dev/sev-guest`, so "SNP is on" is a reading, not a constant.
 
+## The guest-side party: an in-process plugin (2026-12-07)
+
+Adopting Hermes Mini at `/m/` puts a **third party inside the guest** — one the
+host row above says nothing about, because it is not the host and not Odile. The
+plugin runs `in_process` in the tenant's gateway, as the tenant user, and can
+read `state.db`, `.env`, the provider key and the VAPID key, open sockets, and
+kill the gateway. That is the tenant's own access, not a new privilege: it adds
+no operator key, no HQ login and no escrow. What it adds is code Odile did not
+write running where the tenant's secrets live.
+
+The boundary sentence: **the plugin is tenant-user-equivalent inside the guest,
+never at HQ.** Its evidence, egress map, conditions and the supply-chain pin are
+`docs/security/hermes-mini.md` (ODL-1027). The residual — third-party in-process
+code with the tenant user's own access — is **Savio's** (`DECISION-odile-mobile.md`
+§7), and the pin is the contract: an upstream release changes the tree, and the
+diff from the pinned SHA is the next audit.
+
 ## Residual risk
 
 Until the label is parsed, `/attestation`'s `guest` field is an assertion by
