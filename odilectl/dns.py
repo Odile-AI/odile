@@ -26,10 +26,12 @@ Resolution is deliberately not re-implemented here: `dig @<zone-ns>` is the
 authoritative check (and the card's evidence), while a system-resolver wrapper
 would report a cached NXDOMAIN as a missing record.
 
-A tenant slug is ``odl-`` plus six random hex characters (`new_slug()`), so it
-never contains the user's name. The only non-tenant labels accepted are
-reserved underscore labels such as ``_odile-test`` — the live leg uses that one
-on the real zone.
+A tenant slug is two readable words and two digits (`new_slug()`:
+``quiet-otter-42``), drawn from the embedded wordlists, so it never contains
+the user's name. The legacy ``odl-`` plus six hex characters still validates
+and resolves: every slug issued before ODL-1021 keeps its URL. The only
+non-tenant labels accepted are reserved underscore labels such as
+``_odile-test`` — the live leg uses that one on the real zone.
 
 Token scope (documented, minimal)
 ---------------------------------
@@ -63,6 +65,7 @@ from __future__ import annotations
 import argparse
 import ipaddress
 import json
+import math
 import os
 import re
 import secrets
@@ -95,24 +98,98 @@ Transport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, bytes]
 
 _LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 _TENANT_SLUG = re.compile(r"^odl-[0-9a-f]{6}$")
+_WORD_SLUG = re.compile(r"^[a-z]+-[a-z]+-[0-9]{2}$")
 _ZONE = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+
+
+# ------------------------------------------------------------ the wordlists
+#
+# ODL-1021 / D7-A. The lists are embedded on purpose: minting a slug is a
+# local draw, with no download and no third-party call (DECISION-founder-walk-
+# followup.md §Privacy-first). Every word is lower-case ASCII with no hyphen
+# and no digit, so a drawn slug is always one DNS label.
+#
+# 128 × 128 × 100 = 1,638,400 slugs = 20.64 bits. A slug is not a secret; the
+# number only has to keep a scan from walking the tenant list cheaply.
+ADJECTIVES = (
+    "able", "agile", "amber", "ample", "brave", "bright", "brisk", "calm",
+    "candid", "cheerful", "clever", "coastal", "cozy", "crisp", "curious",
+    "dapper", "daring", "decent", "deft", "eager", "early", "earnest", "easy",
+    "elegant", "even", "fair", "fancy", "fast", "fine", "firm", "fleet",
+    "fluent", "fresh", "friendly", "gentle", "gifted", "glad", "golden",
+    "grand", "grave", "great", "green", "happy", "hardy", "hearty", "honest",
+    "humble", "ideal", "jolly", "keen", "kind", "large", "light", "lively",
+    "lucky", "lunar", "mellow", "merry", "mild", "modest", "nifty", "nimble",
+    "noble", "novel", "patient", "plain", "pleasant", "plucky", "polite",
+    "proud", "pure", "quick", "quiet", "rapid", "rare", "ready", "regal",
+    "rich", "rosy", "royal", "rustic", "safe", "savvy", "scarlet", "serene",
+    "sharp", "shiny", "silent", "silver", "simple", "sincere", "sleek",
+    "slight", "smart", "smiling", "smooth", "snowy", "soft", "solar", "solid",
+    "sound", "spare", "spry", "stable", "steady", "stellar", "still", "stout",
+    "strong", "sunny", "sure", "sweet", "swift", "tidy", "true", "trusty",
+    "upbeat", "valiant", "vast", "vivid", "warm", "wavy", "welcome", "white",
+    "wide", "wild", "wise", "witty",
+)
+
+NOUNS = (
+    "acorn", "anchor", "apple", "arrow", "aspen", "badger", "beacon", "bear",
+    "beaver", "bell", "birch", "bobcat", "bramble", "breeze", "brook",
+    "cabin", "cactus", "camel", "candle", "canyon", "cedar", "cherry",
+    "cliff", "cloud", "clover", "comet", "coral", "crane", "creek",
+    "cricket", "crown", "daisy", "dawn", "deer", "delta", "dune", "eagle",
+    "elm", "ember", "falcon", "fern", "ferry", "field", "finch", "fire",
+    "fjord", "forest", "fox", "garden", "glade", "goat", "grove", "gull",
+    "hare", "hawk", "hazel", "hearth", "heron", "hill", "horse", "kite",
+    "lake", "lantern", "lily", "lion", "lynx", "meadow", "mist", "moon",
+    "moose", "moss", "mountain", "mouse", "nest", "oak", "ocean", "olive",
+    "orchid", "otter", "owl", "panda", "peach", "pearl", "pebble", "pine",
+    "poppy", "prairie", "quartz", "rabbit", "rain", "raven", "reed", "ridge",
+    "river", "robin", "rock", "rose", "rowan", "sage", "sail", "salmon",
+    "sand", "seal", "sparrow", "spring", "spruce", "squirrel", "star",
+    "stone", "storm", "stream", "summit", "sun", "swan", "thyme", "tide",
+    "tiger", "trail", "tulip", "valley", "vine", "violet", "walnut", "wave",
+    "willow", "wind", "wolf", "wren",
+)
+
+#: What one draw is worth, stated where it is computed rather than in prose.
+SLUG_ENTROPY_BITS = math.log2(len(ADJECTIVES) * len(NOUNS) * 100)
 
 
 # ------------------------------------------------------------------- names and slugs
 
 
-def new_slug() -> str:
-    """A random tenant slug: ``odl-`` plus six hex characters, nothing personal."""
-    return "odl-" + secrets.token_hex(3)
+def new_slug(taken: Callable[[str], bool] | None = None) -> str:
+    """A readable tenant slug: ``<adjective>-<noun>-<two digits>``.
+
+    D7-A's shape (`quiet-otter-42`), drawn from the embedded lists. ``taken``
+    is an optional predicate (``lambda slug: ...``) naming slugs the store
+    already holds; a taken draw is redrawn, up to five times, and a store that
+    refuses five in a row raises rather than handing back a collision. The
+    unique constraints on ``accounts.slug`` and ``tenants.slug`` remain the
+    race-safe truth; this predicate only keeps the ordinary case from reaching
+    an IntegrityError at all.
+    """
+    for _attempt in range(5):
+        candidate = "%s-%s-%02d" % (
+            secrets.choice(ADJECTIVES), secrets.choice(NOUNS), secrets.randbelow(100))
+        if taken is None or not taken(candidate):
+            return candidate
+    raise RuntimeError("dns: five drawn slugs were all taken")
 
 
 def validate_slug(slug: str) -> str:
     """Return the lower-case DNS label for ``slug``, or raise `ValueError`.
 
-    A tenant slug must be exactly ``odl-`` plus six hex characters; a label
-    starting with ``_`` is reserved for live test records such as
-    ``_odile-test``. This is where "the slug never contains the user's name"
-    is enforced at the DNS boundary.
+    Two tenant shapes are accepted, because both are real URLs:
+
+    * the current draw, ``<adjective>-<noun>-<two digits>`` (`quiet-otter-42`);
+    * the legacy ``odl-`` plus six hex characters, which every slug issued
+      before ODL-1021 has and which must keep resolving — the bench's
+      ``odl-69f886`` is in the founder's email and bookmarks.
+
+    A label starting with ``_`` is reserved for live test records such as
+    ``_odile-test``. This is where "the slug never contains the user's name" is
+    enforced at the DNS boundary.
     """
     value = (slug or "").strip().lower()
     if not value or len(value) > 63:
@@ -123,10 +200,13 @@ def validate_slug(slug: str) -> str:
             "slug must be a DNS label: letters, digits and hyphens, not "
             "starting or ending with a hyphen"
         )
-    if not value.startswith("_") and not _TENANT_SLUG.match(value):
+    if value.startswith("_"):
+        return value
+    if not (_TENANT_SLUG.match(value) or _WORD_SLUG.match(value)):
         raise ValueError(
-            "a tenant slug is 'odl-' plus six hex characters (use the reserved "
-            "'_name' form only for a live test record)"
+            "a tenant slug is two lower-case words and two digits "
+            "(quiet-otter-42) or the legacy 'odl-' plus six hex characters "
+            "(use the reserved '_name' form only for a live test record)"
         )
     return value
 

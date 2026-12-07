@@ -68,6 +68,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from odilectl.dns import validate_slug as validate_tenant_slug  # noqa: E402
 from odilectl.errors import OdileError  # noqa: E402
 from odilectl.provision import DEFAULT_PIN, pinned_release  # noqa: E402
 
@@ -86,7 +87,22 @@ DEFAULT_PLAN = 138  # Blackbox Nano, 1 vCPU / 2 GB / 25 GB, Canada
 DEFAULT_DAYS = 31
 MIN_RELEASE = (2026, 11, 1)
 
-SLUG_RE = re.compile(r"^odl-[0-9a-f]{6}$")
+
+def valid_tenant_slug(value: str) -> bool:
+    """Is this exactly a lower-case tenant label the DNS layer accepts?
+
+    ODL-1021: two shapes are real URLs — the wordlist draw (`quiet-otter-42`)
+    and the legacy `odl-` plus six hex — so this reads the one validator in
+    `odilectl.dns` instead of keeping a second regex. Upper case is refused
+    because the label is a hostname the provider stores verbatim, and the
+    reserved `_name` form is a live test record, not a tenant.
+    """
+    try:
+        return validate_tenant_slug(value) == value and not value.startswith("_")
+    except ValueError:
+        return False
+
+
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 # A plain authorized_keys line: a key type, one base64 blob, one optional
 # comment. No options, no forced command, no private key, no second line.
@@ -1025,8 +1041,10 @@ def self_test() -> int:
     shown = redact_key(fixture)
     check("redaction hides the body", fixture.split()[1] not in shown, shown)
     check("redaction keeps the type", shown.startswith("ssh-ed25519 "))
-    check("slug accepts odl-7f3a2c", bool(SLUG_RE.match("odl-7f3a2c")))
-    check("slug rejects odl-7F3A2C", not SLUG_RE.match("odl-7F3A2C"))
+    check("slug accepts odl-7f3a2c", valid_tenant_slug("odl-7f3a2c"))
+    check("slug accepts quiet-otter-42", valid_tenant_slug("quiet-otter-42"))
+    check("slug rejects odl-7F3A2C", not valid_tenant_slug("odl-7F3A2C"))
+    check("slug rejects a bare name", not valid_tenant_slug("savio"))
     check("email accepts ada@example.com", bool(EMAIL_RE.match("ada@example.com")))
     check("email rejects a bare word", not EMAIL_RE.match("ada"))
 
@@ -1045,7 +1063,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         description="Provision exactly one real tenant with the user's boot key.",
         epilog="The default is a dry run; --apply spends money.",
     )
-    parser.add_argument("--slug", help="tenant slug, odl- plus six hex digits")
+    parser.add_argument("--slug", help="tenant slug, e.g. quiet-otter-42 (or odl-7f3a2c)")
     parser.add_argument("--email", help="the tenant's email (tenants.email)")
     parser.add_argument("--key", help="the user's boot PUBLIC key file (exactly one line)")
     parser.add_argument("--plan", type=int, default=DEFAULT_PLAN,
@@ -1076,8 +1094,9 @@ def main(argv: list[str]) -> int:
     if missing:
         print(f"provision_one: --{' --'.join(missing)} required", file=sys.stderr)
         return 2
-    if not SLUG_RE.match(args.slug):
-        print("provision_one: slug must be odl- followed by six lowercase hex digits",
+    if not valid_tenant_slug(args.slug):
+        print("provision_one: slug must be two words and two digits (quiet-otter-42) "
+              "or odl- followed by six lowercase hex digits",
               file=sys.stderr)
         return 2
     if not EMAIL_RE.match(args.email):

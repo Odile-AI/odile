@@ -43,6 +43,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
 from odilectl import claim
+from odilectl.dns import new_slug
 from status import status as status_page
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -1048,9 +1049,18 @@ def normalise_recovery_code(raw: str) -> str:
     return re.sub(r"[^A-Z2-9]", "", (raw or "").upper())
 
 
-def new_slug() -> str:
-    """`odl-` plus six random hex characters, the tenant slug the DNS owns."""
-    return "odl-" + secrets.token_hex(3)
+def _slug_taken(con: sqlite3.Connection, slug: str) -> bool:
+    """Does either table's unique slug already name ``slug``?
+
+    ODL-1021: the draw happens inside the registration transaction, so this
+    predicate sees both `accounts.slug` and `tenants.slug`. It is a redraw
+    hint, not the guard — the two UNIQUE constraints and the surrounding
+    IntegrityError retry still decide a race between two registrations.
+    """
+    return con.execute(
+        "SELECT 1 FROM accounts WHERE slug = ?"
+        " UNION ALL SELECT 1 FROM tenants WHERE slug = ? LIMIT 1",
+        (slug, slug)).fetchone() is not None
 
 
 # ------------------------------------------------------- the recovery code
@@ -4900,7 +4910,7 @@ class Handler(BaseHTTPRequestHandler):
             for _attempt in range(5):
                 try:
                     if slug is None:
-                        slug = new_slug()
+                        slug = new_slug(lambda candidate: _slug_taken(con, candidate))
                         tenant_cur = con.execute(
                             "INSERT INTO tenants (slug, email, ssh_public_key, state,"
                             " plan, created_at) VALUES (?, ?, ?, 'invited', 'alpha', ?)",

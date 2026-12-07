@@ -27,6 +27,12 @@ from datetime import datetime, timedelta, timezone
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WRAPPER = os.path.join(ROOT, "deploy", "attest-refresh", "refresh.sh")
 
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+import app  # noqa: E402
+from odilectl import dns  # noqa: E402
+
 # A plausible cached report. The measurement is 48 bytes of hex; the timestamp
 # has the one shape attest.py writes.
 MEASUREMENT = "ab" * 48
@@ -112,16 +118,20 @@ def stop_app(proc) -> None:
         proc.communicate()
 
 
-def http_request(port, path, method="GET", fields=None, raw=False, host=None):
+def http_request(port, path, method="GET", fields=None, raw=False, host=None,
+                 cookies=None):
     """One request to a test server; the body is bytes when raw=True.
 
     ``host`` sets the Host header explicitly: /verify is host-gated, so a
     test that wants the page rather than the redirect must name the demo host.
+    ``cookies`` is the raw `Cookie` header a signed-in test carries.
     """
     body = urllib.parse.urlencode(fields) if fields is not None else None
     headers = {"Content-Type": "application/x-www-form-urlencoded"} if body else {}
     if host is not None:
         headers["Host"] = host
+    if cookies:
+        headers["Cookie"] = cookies
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     conn.request(method, path, body=body, headers=headers)
     res = conn.getresponse()
@@ -1680,6 +1690,129 @@ class StatusPage(unittest.TestCase):
                 self.assertIn("no history yet", body)
             finally:
                 stop_app(proc)
+
+
+class WordlistSlugFlow(unittest.TestCase):
+    """ODL-1021 / D7-A: a new registration names a readable machine.
+
+    Medium tests: the real `app.py` on a loopback socket, a throwaway database
+    and outbox, and a valid invitation code. The slug is random, so the test
+    pins the shape and the tables, not one string.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(prefix="odile-slug-")
+        cls.db = os.path.join(cls.tmp.name, "waitlist.db")
+        cls.attest = os.path.join(cls.tmp.name, "attestation.json")
+        write_attestation(cls.attest)
+        cls.proc, cls.port = start_app(
+            ODILE_DB=cls.db, ODILE_ATTEST=cls.attest,
+            ODILE_OUTBOX=os.path.join(cls.tmp.name, "outbox"),
+            ODILE_SESSION_KEY_FILE=os.path.join(cls.tmp.name, "session.key"),
+            ODILE_ACCOUNT_HOST="https://test.odile.fyi",
+            ODILE_TENANT_DOMAIN="test.odile.fyi",
+            ODILE_REGISTER="open",
+        )
+        cls._counter = 0
+
+    @classmethod
+    def tearDownClass(cls):
+        stop_app(cls.proc)
+        cls.tmp.cleanup()
+
+    def mint(self) -> str:
+        """One outstanding invitation code, written the way the admin route does."""
+        start = datetime.now(timezone.utc)
+        for _attempt in range(20):
+            plain, code_hash, prefix = app.new_invitation_code()
+            con = sqlite3.connect(self.db, timeout=10)
+            try:
+                con.execute(
+                    "INSERT INTO invitation_codes (code_hash, code_prefix,"
+                    " generated_at, expires_at, days, created_by)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (code_hash, prefix, app.iso_stamp(start),
+                     app.iso_stamp(start + timedelta(days=14)), 14,
+                     "tests@example.com"))
+                con.commit()
+                return plain
+            except sqlite3.IntegrityError:
+                con.rollback()
+            finally:
+                con.close()
+        self.fail("could not mint an invitation code")
+
+    def register(self):
+        type(self)._counter += 1
+        email = "slug%d@example.com" % type(self)._counter
+        res, body = http_request(self.port, "/register", "POST", {
+            "code": self.mint(), "email": email,
+            "password": "a long enough password",
+            "password2": "a long enough password", "consent": "yes",
+        })
+        self.assertEqual(res.status, 200, body[:300])
+        con = sqlite3.connect(self.db, timeout=10)
+        con.row_factory = sqlite3.Row
+        try:
+            account = con.execute("SELECT * FROM accounts WHERE email = ?",
+                                  (email,)).fetchone()
+            tenant = con.execute("SELECT * FROM tenants WHERE email = ?",
+                                 (email,)).fetchone()
+        finally:
+            con.close()
+        self.assertIsNotNone(account, "registration wrote no account")
+        self.assertIsNotNone(tenant, "registration wrote no tenant")
+        return email, account, tenant
+
+    def test_registration_mints_a_two_word_slug_in_both_tables(self):
+        _email, account, tenant = self.register()
+        slug = account["slug"]
+        self.assertRegex(slug, r"^[a-z]+-[a-z]+-[0-9]{2}$")
+        self.assertEqual(tenant["slug"], slug)
+        adjective, noun, _digits = slug.split("-")
+        self.assertIn(adjective, dns.ADJECTIVES)
+        self.assertIn(noun, dns.NOUNS)
+        self.assertLessEqual(len(slug), 63)
+
+    def test_the_account_page_renders_the_new_slug(self):
+        email, account, _tenant = self.register()
+        slug = account["slug"]
+        res, body = http_request(self.port, "/login", "POST", {
+            "email": email, "password": "a long enough password"})
+        self.assertEqual(res.status, 303, body[:300])
+        cookie = res.getheader("Set-Cookie") or ""
+        self.assertIn("odile_account=", cookie)
+        res, body = http_request(self.port, "/account",
+                                 cookies=cookie.split(";", 1)[0])
+        self.assertEqual(res.status, 200)
+        self.assertIn("%s.test.odile.fyi" % slug, body)
+
+    def test_the_redraw_predicate_sees_accounts_and_tenants(self):
+        """A collision is one name in either table, not only the joined row."""
+        _email, account, _tenant = self.register()
+        slug = account["slug"]
+        con = sqlite3.connect(self.db, timeout=10)
+        try:
+            # The accounts row survives alone: the predicate must still refuse it.
+            con.execute("DELETE FROM tenants WHERE slug = ?", (slug,))
+            con.execute(
+                "INSERT INTO tenants (slug, email, ssh_public_key, state, plan,"
+                " created_at) VALUES (?, ?, ?, 'invited', 'alpha', ?)",
+                ("brave-otter-99", "redraw@example.com", app.throwaway_boot_key(),
+                 app.iso_stamp(datetime.now(timezone.utc))))
+            con.commit()
+            self.assertTrue(app._slug_taken(con, slug),
+                            "accounts.slug alone must refuse the name")
+            self.assertTrue(app._slug_taken(con, "brave-otter-99"),
+                            "tenants.slug alone must refuse the name")
+            self.assertFalse(app._slug_taken(con, "brave-otter-98"))
+        finally:
+            con.close()
+
+    def test_app_calls_the_one_slug_implementation(self):
+        """One implementation (D7-A): app.py does not carry its own copy."""
+        self.assertIs(app.new_slug, dns.new_slug)
 
 
 if __name__ == "__main__":

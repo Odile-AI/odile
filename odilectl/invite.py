@@ -1,17 +1,18 @@
 """`invite` — a tenant row and a one-time claim link.
 
-The slug is random and carries no part of the person's name: `odl-7f3a2c`.
-The row itself (and the claim token's ledger) belongs to the tenant state card;
-until it lands, the command plans the write and says so.
+The slug is two readable words and a number, drawn from the embedded
+wordlists: `quiet-otter-42`. It carries no part of the person's name. The row
+itself (and the claim token's ledger) belongs to the tenant state card; until
+it lands, the command plans the write and says so.
 """
 
 from __future__ import annotations
 
 import re
-import secrets
 from argparse import ArgumentParser
 
 from .core import Context, Report, plan
+from .dns import new_slug
 from .errors import NotWired, UsageError
 
 NAME = "invite"
@@ -38,7 +39,7 @@ def run(ctx: Context, args) -> Report:
         raise UsageError(f"invite: {args.email!r} is not an email address")
     if args.ttl_hours <= 0:
         raise UsageError("invite: --ttl-hours must be positive")
-    slug = "odl-" + secrets.token_hex(3)
+    slug = new_slug()
     actions = [
         {"action": "tenant.create", "email": email, "slug": slug, "state": "invited"},
         {"action": "claim.issue", "slug": slug, "ttl_hours": args.ttl_hours},
