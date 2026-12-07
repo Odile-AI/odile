@@ -1792,6 +1792,75 @@ job; a rule separates, it does not decorate.
 The product surfaces never use the marketing veil, the painting as a backdrop,
 the wordmark at display size, or the confirmation copy.
 
+## Odile Mobile (the phone surface)
+
+Odile Mobile is `/m/` on the tenant's own origin — the pinned plugin, branded
+as Odile. It is a product surface in the Webapp's role, not a fifth shell: the
+palette, type roles, targets and motion above apply whole. These are the
+decisions the phone adds; the comps and measurements are
+`docs/design/mobile/` and the surface record is `docs/brand/MOBILE.md`.
+
+- **Light only.** The manifest `theme_color` and `background_color` are
+  `--paper` `#EADFC4`; the document carries `color-scheme: light`; the
+  plugin's appearance switch is hidden and every `data-theme` resolves to
+  paper. Dark mode stays out of alpha.0, and the terminal remains the only
+  dark surface.
+- **One painted head, at every size.** The same warm-graded Cranach head:
+  the website icon set (`web/`) plus `icon-maskable-512.png` (the 512 master
+  at 75 % on paper, inside the 80 % safe circle), the 180 px
+  `apple-touch-icon` with its paper matte and the 64 px tab entry. No second
+  artwork: the agent avatar is the tenant's own picture, its missing state is
+  a paper medallion, and the status-bar badge is a white-alpha functional
+  glyph (a speech bubble), not a mark.
+- **Header.** A paper bar, one hairline, `min-height: 56px` plus
+  `env(safe-area-inset-top)`. The agent's own name is the screen's `h1` in
+  Cormorant 24 px / 500 / −.01em; the status is the 11 px caps `--soft`
+  label; the chats and tools controls are 44×44 px. No glass, no blur, no
+  shadow, no avatar halo, no floating pill.
+- **Chat.** The user's words are the inked block: `--ink` fill, `--paper`
+  text, 12/12/2/12 px corners. The agent writes on the paper: flat prose at
+  16 px / 1.6, 60–72 ch where the width allows. Code is the one dark panel
+  (`--term`, 13 px mono, scrolls inside itself); a table is a paper panel at
+  14 px tabular, scrolling inside its wrapper; neither may widen the page.
+  Stamps are 11 px caps `--soft`; a message's action row is 44 px.
+- **Composer.** One `--paper-light` field with a 1 px `--line` edge and a
+  2 px corner, 16 px text (so iOS does not zoom). Send is the screen's one
+  filled action: a 44×44 px `--ink` square carrying the text glyph `→`.
+  Attach and dictation are 44 px functional glyphs. Bottom padding carries
+  `env(safe-area-inset-bottom)`; no floating pill, no fade, no shadow.
+- **Drawer.** A 320 px `--card` column with one hairline and no shadow; the
+  wordmark at 24 px; rows at 52 px (44 px minimum); the active row is
+  `--paper-light` with a 2 px oxblood left rule **and** `aria-current`, so
+  colour is not the only signal. The footer carries `Desktop version`
+  (`/?view=desktop`), `Install Odile on your phone` and the 44 px
+  notification bell as quiet 16 px rows. No appearance switch, no restart
+  control.
+- **Sheets.** Install and notifications rise from the bottom on paper, 12 px
+  top corners, one hairline; the `1.34rem`/600 `h2`; one filled action and
+  one quiet one. Neither sheet carries artwork: the painted head stays in
+  browser chrome, not on a page.
+- **Login (`/login`).** A paper page, no card and no dot grid: the 32 px
+  wordmark, the display `h1` `Sign in`, the lede `Your own computer, with an
+  agent inside it.`, the measured-boot sentence with its 2 px oxblood rule,
+  labelled username and password fields at 48 px, one filled `Sign in`, and
+  the quiet `Check the boot report →`. It replaces the vendor template; it is
+  not the vendor template with a colour override. No Nous or Hermes wordmark,
+  no amber.
+- **Handoff.** On `/`, a quiet `Odile on your phone` link (16 px, 44 px
+  target, `→`) for tablets and phone-width windows; in the phone drawer,
+  `Desktop version` is the return link. One link, never a filled second
+  action; `/m/` opens directly on a desktop.
+- **Viewport.** `viewport-fit=cover` and
+  `interactive-widget=resizes-content`; no `maximum-scale`, no
+  `user-scalable=no` — 200 % text is the floor, and a 16 px field is what
+  stops iOS zooming a focused input.
+- **Copy.** The product is Odile / Odile Mobile; the agent's name comes from
+  the tenant profile. "Hermes Mini" is never user-visible: not in the
+  manifest, the title, the application name, the drawer, the notification,
+  the login or the delivery target. The install, login, push and switch
+  sentences are the Designer's (the copy deck is `docs/brand/MOBILE.md`);
+  none is a new public claim.
+
 ## Interaction
 
 - **One primary action per screen.** A second filled button is a decision the
@@ -1928,6 +1997,7 @@ names the `docs/CLAIMS.md` row that moved with it.
 | 2026-12-07 | **Email, the invitation carries its code.** `templates/emails/invite.txt` gains one block between the register link and the address paragraph — `Your invitation code: {{CODE}}` — and §Invitation's block is re-cut byte-equal to the file. The paragraph under §Invitation is corrected in the same row: the template, not a future A7 re-cut, carries the code the register form asks for, and the code is a printed value beside the link, not a second action; “the bench registers openly … carries no code” was false with ODL-967's register gate. The comp renders the filled body at 390 and 1440 (`probe.json` email-invite scrollH 1277→1330 at 390 and 1091→1143 at 1440; 320 1435→1488; no overflow, and no other leaf moved) and `copy_missing` stays `{}`. No palette, typeface, artwork or surface rule moved; no `docs/CLAIMS.md` sentence changed (a printed code is a value, not a claim). | Designer | verifier, ODL-1013 |
 | 2026-12-07 | **Email, the ready email says how to open the machine, and nothing else.** D1-A on `t_98bdc4fb` (Savio, founder walk 2026-12-07T07:42Z): the message he received asked four things — report link, measurement, sign-in, reset — and explained PASS. `templates/emails/ready.txt` is now `Your machine is ready: {{URL}}`, the one `Sign in: {{URL}}/first-visit — the password you chose when you registered.` line (D-18), `The first-visit guide is at {{GUIDE}}`, the sign-off and the unchanged alpha footer; `{{MEASUREMENT}}` leaves the template. The report does not leave the product: `/verify` still answers PASS or FAIL and the first-visit guide names it; the reset page is the first-visit sign-in page's one link (ODL-1018). §Email's one-action rule, the four-template table and the §Ready prose are re-cut to the bytes, the §Ready block is byte-equal to the file, and the five `ready` map rows whose sentences the template no longer carries are removed (the map's rule runs both ways). No palette, face, artwork or surface rule moved, and no `docs/CLAIMS.md` sentence changed. | Designer | verifier, ODL-1017 |
 | 2026-12-07 | **Email, the sheet and the code prose name the recovery kit as the measurement's home.** Round 4 of `t_98bdc4fb` (the contract lens): §Email's one-action rule gains one sentence — “The measurement is the `Measurement:` line in the recovery kit attached to the message.” — and its alpha.0 fallback names the guide and the first-visit sign-in page's reset link where it named the reset page and the guide (ODL-1018 re-cuts the sign-in note to it); §Ready's prose names the kit's `Measurement:` line as the value the reader compares with `/verify` before signing in, calls the attached document the recovery kit, and says the recovery file is the download the first visit offers, a different file (`templates/recovery-kit.md`'s own note); `/verify` stays the page that prints the value. The Lexicon gains a `recovery kit` row beside `recovery file`. The code prose names the kit in `odilectl/claim.py` (the pin comment, `expected_measurement`'s docstring and the `ClaimError` string), `odilectl/health.py` (the guest-ready probe and `machine_measurement`) and `app.py` (`pinned_measurement`), and `docs/architecture/PIN-POLICY.md`'s ODL-398 closure row says the email's body prints neither value and the kit attached to the message prints both: comments, three docstrings, one error string, one lexicon row and one table cell, with no behaviour change. No palette, face, artwork or surface rule moved; no `docs/CLAIMS.md` sentence changed; the §Ready block and `templates/emails/ready.txt` are unchanged and still byte-equal. | Designer | verifier, ODL-1024 |
+| 2026-12-07 | **Odile Mobile (the phone surface)** is recorded: `/m/` is a product surface in the Webapp's role — light only on `#EADFC4`, one painted head (the `web/` set plus a maskable 512 at 75 % on paper), a flat paper header with the agent's name as the `h1`, an ink user block and assistant prose on paper, a paper composer with one filled `→` send, a 320 px `--card` drawer with `Desktop version` and `Install Odile on your phone`, paper install/notification sheets, the re-cut `/login` (no Nous wordmark, no amber, no card), and the quiet `Odile on your phone` handoff on `/`. The viewport drops `maximum-scale` and `user-scalable=no` so 200 % text is reachable. "Hermes Mini" is named as never user-visible in the manifest, title, application name, drawer, notification, login and delivery target; the login, install, push and switch copy is the Designer's microcopy. The comps, the probe (390/320, 200 %, safe areas, targets, contrast, focus) and the asset hashes are `docs/design/mobile/` and `docs/brand/MOBILE.md`. No palette value, typeface, artwork or public sentence changed. | Designer | verifier, ODL-1028 |
 
 ## Do / Don't
 
