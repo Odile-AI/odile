@@ -421,15 +421,18 @@ web app has no `tenants`); a missing table is "no tenant names it".
   is idempotent (setting a hostname twice), so an ambiguous timeout is not a
   reason to terminate anything.
 - **Settle.** `pool.settle(connection, lease)` is the `finally` of everything
-  between `pool.acquire` and `pool.bind` — the key mint, the backup pair, the
-  recycle's own steps — not only of the recycle: if a tenant row names the
-  machine, the pool row is deleted (the record landed); otherwise the lease is
+  between `pool.acquire` and `pool.bind` — the key mint and the recycle's own
+  steps — not only of the recycle: if a tenant row names the machine, the pool
+  row is deleted (the record landed); otherwise the lease is
   released to `available` with `failures + 1`. It is idempotent (`pool.bind`
   has already deleted the row on success), and it is the only place a drawn
-  machine can go back to the pool. The measured gap: `provision.run` holds the
-  lease across `_issue_key` and the backup pair, so a failure there leaves the
-  row `reserved` for the whole 7200 s TTL — the reap backstop, but two hours of
-  a paid machine held by a run that already exited. A failure before the
+  machine can go back to the pool. The window starts at `pool.acquire`: the
+  backup pair is minted before the draw on both paths (`_provision_backup`
+  precedes the acquire in `provision.run` and in `claim.provision_tenant`), so
+  a failure there holds no lease and settles nothing. The measured gap:
+  `provision.run` holds the lease across `_issue_key`, so a failure there leaves
+  the row `reserved` for the whole 7200 s TTL — the reap backstop, but two hours
+  of a paid machine held by a run that already exited. A failure before the
   recycle is HQ's, not the machine's, and still counts one failure: the
   alternative, a second verb that releases without counting, needs a classifier
   for every exception in the window, and `failures` only sorts the machine last
@@ -544,11 +547,12 @@ when the row names nothing — the half-recycled draw — because only a row tha
 names a machine skips it. `pool.acquire`'s resume, the reaper's bound-row drop
 (§4.5.3) and §4.7's failure semantics are unchanged. A host that already ran
 the broken interaction keeps its residue until one of the two machines is
-renamed or terminated; the `len(existing) > 1` refusal names it, and no new
-state is invented for it. No access model, provider, network path, trust
-boundary or standing credential moves, and no sentence in `docs/CLAIMS.md`
-gets stronger: this makes "The machine goes back to the recycle pool instead of
-being destroyed" true at one more edge.
+renamed or terminated; the `len(existing) > 1` guard (provision) and
+`_find_machine`'s sibling (claim) name it, and no new state is invented for
+it. No access model, provider, network path, trust boundary or standing
+credential moves, and no sentence in `docs/CLAIMS.md` gets stronger: this makes
+"The machine goes back to the recycle pool instead of being destroyed" true at
+one more edge.
 
 ## 5. The recycle order
 
@@ -703,10 +707,10 @@ nothing.
 | 9 | panel recycle fails | `wiping -> available`, `failures+1` | same, step `panel` |
 | 10 | `/verify` times out | `wiping -> available`, `failures+1` | same, step `verify` |
 | 11 | process killed mid-recycle | lease expires; unbound -> `available` | `pool: reap <id> available (lease expired at …)` |
-| 12 | killed after record, before bind | bound -> row dropped | `pool: reap <id> dropped (bound to <slug>)` |
+| 12 | killed or raises after record, before bind | bound -> row dropped | `pool: reap <id> dropped (bound to <slug>)` (kill) / `pool: settle <id> dropped (recorded by <slug>)` (raise) |
 | 13 | release races a claim | `reserved` kept | `pool: <id> kept reserved by <holder>; release by <slug> ignored` |
 | 14 | tenant row already names the machine | not drawable | `pool: skip <id> named by tenant <slug>` |
-| 15 | key mint, backup pair or any step between the draw and `pool.bind` fails | `available`, `failures+1` (settle) | `pool: release <id> available (<reason>); failures=<n>` |
+| 15 | key mint or any step between the draw and the tenant's record fails | `available`, `failures+1` (settle) | `pool: release <id> available (<reason>); failures=<n>` |
 
 ## 8. What is deliberately out
 
