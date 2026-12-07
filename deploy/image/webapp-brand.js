@@ -43,10 +43,11 @@
  * true before the bundle's first paint: a browser with nothing saved opens in
  * Simple (once, behind a local marker, so a later Advanced survives a reload)
  * and the empty chat's vendor copy is replaced by one Odile sentence, set in
- * the sheet's chat-prose role (16 px / 1.55, ink) rather than the vendor's
- * 14 px muted label (3.69:1). The demo host is the exception: its own chrome
- * writes that empty state and keeps the 32 px wordmark, so the intro rewrite
- * stands down there and only the tenant gets Odile's one sentence.
+ * the sheet's chat-prose role (16 px / 1.6 / no tracking, ink) rather than
+ * the vendor's 14 px muted label (3.69:1). The demo host is the exception:
+ * its own chrome writes that empty state and keeps the 32 px wordmark, so the
+ * intro rewrite stands down there and only the tenant gets Odile's one
+ * sentence.
  */
 ;(() => {
   'use strict'
@@ -186,12 +187,14 @@
       if (body.getAttribute('data-odile-intro') !== '1') {
         body.textContent = INTRO_SENTENCE
         // The sheet's chat-prose role (BRAND.md §Typography: 16 px, --ink,
-        // 1.55 leading). The vendor paints this node as a 14 px muted label
-        // (--ink at 54 %, 3.69:1 on paper); the empty line is the invitation,
-        // so it takes the prose role at full ink (15.3:1). Inline !important
-        // because the vendor's utility classes set both properties.
+        // 1.6 leading, 0 tracking). The vendor paints this node as a 14 px
+        // muted label (--ink at 54 %, 3.69:1 on paper) with `tracking-tight`
+        // (-0.4 px); the empty line is the invitation, so it takes the prose
+        // role at full ink (15.3:1). Inline !important because the vendor's
+        // utility classes set all three properties.
         body.style.setProperty('font-size', '16px', 'important')
-        body.style.setProperty('line-height', '1.55', 'important')
+        body.style.setProperty('line-height', '1.6', 'important')
+        body.style.setProperty('letter-spacing', 'normal', 'important')
         body.style.setProperty('color', '#1C1813', 'important')
         body.setAttribute('data-odile-intro', '1')
       }

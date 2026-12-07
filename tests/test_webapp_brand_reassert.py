@@ -350,14 +350,16 @@ class WorkspaceDefaultsTests(unittest.TestCase):
         self.assertIn("INTRO + '{visibility:hidden !important}'", self.script)
 
     def test_the_sentence_takes_the_chat_prose_role(self):
-        # BRAND.md §Typography Webapp chat prose: 16 px, --ink, 1.55 leading.
-        # The vendor's node is a 14 px muted label (3.69:1 on paper); the
-        # script writes the measured role at the same moment it writes the
-        # sentence, so no frame carries the muted size.
+        # BRAND.md §Typography Webapp chat prose: 16 px, --ink, 1.6 leading,
+        # 0 tracking. The vendor's node is a 14 px muted label (3.69:1 on
+        # paper) with `tracking-tight`; the script writes the measured role at
+        # the same moment it writes the sentence, so no frame carries the
+        # muted size or the vendor's negative tracking.
         start = self.script.index("body.textContent = INTRO_SENTENCE")
         window = self.script[start:self.script.index("data-odile-intro", start)]
         for declaration in ("'font-size', '16px', 'important'",
-                            "'line-height', '1.55', 'important'",
+                            "'line-height', '1.6', 'important'",
+                            "'letter-spacing', 'normal', 'important'",
                             "'color', '#1C1813', 'important'"):
             self.assertIn(declaration, window,
                           "the sentence must be written in the chat-prose role")
