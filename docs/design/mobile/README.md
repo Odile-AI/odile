@@ -50,9 +50,10 @@ claim.
 
 ## What the Builder copies
 
-`docs/brand/MOBILE.md` §What the Builder copies carries every path, size and
-sha256, and the apply order. The short form: `odile-mobile.css` and the six
-icon files go into `dashboard/`; `pwa.json` replaces the manifest; the login
+`docs/brand/MOBILE.md` §4 (Asset inventory — paths, sizes, hashes) carries
+every path, size and sha256; §9 (Builder conditions) is the apply order. The
+short form: `odile-mobile.css` and the six icon files go into `dashboard/`;
+`pwa.json` replaces the manifest; the login
 template is replaced wholesale (the vendor page is one inline `<style>`, so it
 cannot be themed from outside); `index.html` loses `maximum-scale` and
 `user-scalable=no`, gains `color-scheme: light` and one paper `theme-color`,

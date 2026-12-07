@@ -3,8 +3,10 @@
 
 Writes probe.json beside this file: geometry, page overflow, touch targets,
 contrast sampled off the render, focus, keyboard reach, simulated safe areas
-(iPhone 14: 47 px top, 34 px bottom) and a 32 px-root (200 %) pass at 390 and
-320. The screenshots are shoot.py's; the numbers here are the committed record.
+(iPhone 14: 47 px top, 34 px bottom), a 32 px-root (200 %) pass at 390 and
+320, and one coarse-pointer pass (`has_touch` -> `pointer: coarse`,
+`hover: none`; the same two viewports, same controls counted). The
+screenshots are shoot.py's; the numbers here are the committed record.
 
     /usr/bin/python3 docs/design/mobile/probe.py > docs/design/mobile/probe.json
 """
@@ -292,7 +294,8 @@ def main() -> None:
         "css_sha256": sha(HERE / "comp.css"),
         "build_sha256": sha(HERE / "build.py"),
         "states": {},
-        "summary": {"overflow": [], "target_failures": [], "contrast_failures": [], "focus_failures": []},
+        "summary": {"overflow": [], "target_failures": [], "contrast_failures": [],
+                    "focus_failures": [], "coarse_failures": []},
     }
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
@@ -351,6 +354,46 @@ def main() -> None:
                             composer: b ? {top:+b.top.toFixed(1), bottom:+b.bottom.toFixed(1), gap:+(window.innerHeight-b.bottom).toFixed(1)} : null,
                             logHeight: l ? +l.getBoundingClientRect().height.toFixed(1) : null};
                 }""")
+                ctx.close()
+
+            # coarse pointer: has_touch flips (pointer: coarse) / (hover: none)
+            # in Chromium, so every control must exist and stay 44 px in that
+            # context too; a control that only appears on hover is invisible here
+            record["coarse"] = {}
+            for width, height in WIDTHS:
+                ctx = browser.new_context(viewport={"width": width, "height": height},
+                                          device_scale_factor=1, has_touch=True)
+                page = ctx.new_page()
+                page.goto(url)
+                page.wait_for_timeout(120)
+                page.evaluate("() => document.fonts.ready")
+                coarse = page.evaluate("""() => {
+                    const controls = [...document.querySelectorAll('button,a[href],input,textarea,select')];
+                    const sizes = []; const hidden = [];
+                    for (const el of controls) {
+                        const cs = getComputedStyle(el); const r = el.getBoundingClientRect();
+                        const name = (el.getAttribute('aria-label') || el.textContent || el.id || el.tagName).trim().slice(0, 40);
+                        if (cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0 && r.width > 0 && r.height > 0) {
+                            sizes.push(Math.min(r.width, r.height));
+                        } else {
+                            hidden.push(name);
+                        }
+                    }
+                    return {
+                        pointerCoarse: matchMedia('(pointer: coarse)').matches,
+                        hoverNone: matchMedia('(hover: none)').matches,
+                        maxTouchPoints: navigator.maxTouchPoints,
+                        controls: controls.length,
+                        visible: sizes.length,
+                        targetMin: sizes.length ? +Math.min(...sizes).toFixed(1) : null,
+                        hidden,
+                        overflowX: document.documentElement.scrollWidth - window.innerWidth,
+                    };
+                }""")
+                record["coarse"][str(width)] = coarse
+                if (not coarse["pointerCoarse"] or not coarse["hoverNone"]
+                        or (coarse["targetMin"] or 0) < 44 or coarse["overflowX"] > 1):
+                    out["summary"]["coarse_failures"].append({"state": state, "width": width, **coarse})
                 ctx.close()
             out["states"][state] = record
         browser.close()

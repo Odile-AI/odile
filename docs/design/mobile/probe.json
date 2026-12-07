@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-07T20:30:03Z",
+ "generated_at": "2026-12-07T20:58:14Z",
  "chrome": "/root/.hermes/tools/chromium-1208/chrome-linux64/chrome",
  "device_scale_factor": 1,
  "root_font": "16px (100%); 32px (200% text)",
@@ -603,6 +603,28 @@
      "overflowX": 0,
      "composer": null,
      "logHeight": null
+    }
+   },
+   "coarse": {
+    "390": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 4,
+     "visible": 4,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
+    },
+    "320": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 4,
+     "visible": 4,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
     }
    }
   },
@@ -1229,6 +1251,28 @@
      "overflowX": 0,
      "composer": null,
      "logHeight": null
+    }
+   },
+   "coarse": {
+    "390": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 4,
+     "visible": 4,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
+    },
+    "320": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 4,
+     "visible": 4,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
     }
    }
   },
@@ -2527,6 +2571,28 @@
      },
      "logHeight": 167
     }
+   },
+   "coarse": {
+    "390": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 10,
+     "visible": 10,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
+    },
+    "320": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 10,
+     "visible": 10,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
+    }
    }
   },
   "chat-long": {
@@ -3387,6 +3453,28 @@
       "gap": 0
      },
      "logHeight": 167
+    }
+   },
+   "coarse": {
+    "390": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 9,
+     "visible": 9,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
+    },
+    "320": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 9,
+     "visible": 9,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
     }
    }
   },
@@ -4710,6 +4798,28 @@
       "gap": 0
      },
      "logHeight": 167
+    }
+   },
+   "coarse": {
+    "390": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 10,
+     "visible": 10,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
+    },
+    "320": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 10,
+     "visible": 10,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
     }
    }
   },
@@ -6844,6 +6954,28 @@
      },
      "logHeight": 167
     }
+   },
+   "coarse": {
+    "390": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 21,
+     "visible": 21,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
+    },
+    "320": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 21,
+     "visible": 21,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
+    }
    }
   },
   "install": {
@@ -8352,6 +8484,28 @@
       "gap": 0
      },
      "logHeight": 167
+    }
+   },
+   "coarse": {
+    "390": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 12,
+     "visible": 12,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
+    },
+    "320": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 12,
+     "visible": 12,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
     }
    }
   },
@@ -9867,6 +10021,28 @@
       "gap": 0
      },
      "logHeight": 167
+    }
+   },
+   "coarse": {
+    "390": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 11,
+     "visible": 11,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
+    },
+    "320": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 11,
+     "visible": 11,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
     }
    }
   },
@@ -11403,6 +11579,28 @@
      },
      "logHeight": 167
     }
+   },
+   "coarse": {
+    "390": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 12,
+     "visible": 12,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
+    },
+    "320": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 12,
+     "visible": 12,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
+    }
    }
   },
   "push-blocked": {
@@ -12938,6 +13136,28 @@
      },
      "logHeight": 167
     }
+   },
+   "coarse": {
+    "390": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 12,
+     "visible": 12,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
+    },
+    "320": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 12,
+     "visible": 12,
+     "targetMin": 44,
+     "hidden": [],
+     "overflowX": 0
+    }
    }
   },
   "handoff": {
@@ -13250,6 +13470,32 @@
      "composer": null,
      "logHeight": null
     }
+   },
+   "coarse": {
+    "390": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 2,
+     "visible": 1,
+     "targetMin": 44,
+     "hidden": [
+      "Odile on your phone \u2192"
+     ],
+     "overflowX": 0
+    },
+    "320": {
+     "pointerCoarse": true,
+     "hoverNone": true,
+     "maxTouchPoints": 1,
+     "controls": 2,
+     "visible": 1,
+     "targetMin": 44,
+     "hidden": [
+      "Odile on your phone \u2192"
+     ],
+     "overflowX": 0
+    }
    }
   }
  },
@@ -13257,6 +13503,7 @@
   "overflow": [],
   "target_failures": [],
   "contrast_failures": [],
-  "focus_failures": []
+  "focus_failures": [],
+  "coarse_failures": []
  }
 }
