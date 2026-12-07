@@ -11,9 +11,10 @@ the one test that drives the whole path in order, over the real service:
 * the account page says what it is waiting for, and does not say "ready";
 * when the machine's own `/attestation` and `/verify` answer, the account
   queue writes `ready` and exactly one ready mail, with no press;
-* that mail prints the machine's own 96-hex measurement, which is what its
-  `/verify` page prints — the sentence that asks the tester to compare the two
-  is true;
+* that mail says how to open the machine and nothing else — the address, the
+  one sign-in line and the guide (ODL-1017, D1-A): no report link, measurement,
+  PASS sentence or reset line — while the facts sidecar still records the
+  machine's own measurement, the number its `/verify` page prints;
 * a later press on *Send the email again* re-queues the identical bytes.
 
 The network shape of the probe (the machine's own two URLs, the heartbeatless
@@ -159,7 +160,7 @@ class ReadyPathTests(FlowBase):
         connection.close()
         return result
 
-    def test_ready_is_the_machines_own_answer_and_the_mail_prints_its_number(self):
+    def test_ready_is_the_machines_own_answer_and_the_mail_says_how_to_open(self):
         address, account, cookie = self.register_and_confirm()
         slug = account["slug"]
         message_path = self.outbox / "ready" / ("%s.eml" % slug)
@@ -204,12 +205,27 @@ class ReadyPathTests(FlowBase):
         part = message.get_body(preferencelist=("plain",))
         self.assertIsNotNone(part)
         body = part.get_content()
-        found = MEASUREMENT_RE.findall(body)
-        self.assertEqual(found, [MACHINE_MEASUREMENT],
-                         "the mail does not print exactly the machine's measurement")
-        self.assertNotIn(app.pinned_measurement(), body,
-                         "the mail still prints the release pin")
-        self.assertIn("Check the report before you sign in", body)
+        # ODL-1017 (D1-A): the mail is the address, the one sign-in line and
+        # the guide. The machine's own measurement is still recorded in the
+        # facts — it is what the machine's `/verify` page prints — and it is
+        # not printed in the mail.
+        self.assertEqual(MEASUREMENT_RE.findall(body), [],
+                         "the mail still prints a 96-hex measurement")
+        for removed in ("/verify", "Measurement", "PASS", "reset",
+                        "Check the report", "report"):
+            with self.subTest(removed=removed):
+                self.assertNotIn(removed, body)
+        self.assertIn("Your machine is ready: https://%s.test.odile.fyi" % slug,
+                      body)
+        self.assertIn(
+            "Sign in: https://%s.test.odile.fyi/first-visit — "
+            "the password you chose when you registered." % slug,
+            body,
+        )
+        self.assertIn("The first-visit guide is at %s" % claim.READY_GUIDE_URL,
+                      body)
+        self.assertIn("Private alpha · Odile pays for the machine and the inference"
+                      " · no price", body)
         facts = json.loads((self.outbox / "ready" / ("%s.json" % slug)).read_text())
         self.assertEqual(facts["measurement"], MACHINE_MEASUREMENT)
         before = hashlib.sha256(message_path.read_bytes()).hexdigest()
@@ -330,7 +346,9 @@ class SharedBuilderTests(unittest.TestCase):
         message = email.message_from_bytes(Path(again).read_bytes(),
                                            policy=email_policy.default)
         body = message.get_body(preferencelist=("plain",)).get_content()
-        self.assertIn(MACHINE_MEASUREMENT, body)
+        self.assertNotIn(MACHINE_MEASUREMENT, body)
+        self.assertIn("Sign in: ", body)
+        self.assertIn("The first-visit guide is at ", body)
 
     def test_a_mail_without_the_machines_number_is_refused(self):
         with self.assertRaises(claim.ClaimError):

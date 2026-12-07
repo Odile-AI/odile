@@ -7,8 +7,8 @@ queues:
 
 * the claim form asks for the invited email and one consent tick, and the POST
   stores a throwaway public key with no private half;
-* the ready email carries the URL, the measurement the machine reports and one
-  link, and none of the old ceremony commands;
+* the ready email carries the machine's address, the one sign-in line and the
+  guide, and none of the old report, measurement, PASS or reset lines;
 * the ceremony page explains the first visit, not a terminal ritual.
 
 Hermetic: a throwaway SQLite file, the real app on loopback, and no provider,
@@ -491,48 +491,52 @@ class ClaimPageTests(unittest.TestCase):
 
     # -- the ready email --------------------------------------------------
 
-    def test_the_ready_email_has_url_measurement_and_one_link(self) -> None:
-        body = claim.ready_body(
-            url=f"https://{self.slug}.odile.fyi", measurement=MEASUREMENT,
-        )
-        self.assertIn(f"URL https://{self.slug}.odile.fyi", body)
-        self.assertIn(f"Measurement {MEASUREMENT}", body)
-        # B-once (ODL-925): the action names the tokenless page and the
-        # password chosen at registration; no setup token travels in the mail.
-        self.assertIn(
+    def test_the_ready_email_is_the_address_the_sign_in_and_the_guide(self) -> None:
+        """ODL-1017 (D1-A): the mail says how to open the machine, nothing else.
+
+        Savio's founder walk: the report link, the measurement, the PASS
+        explanation and the reset line leave. The machine's address, the one
+        tokenless first-visit sign-in line (D-18's password sentence) and the
+        guide stay, and the alpha footer is unchanged.
+        """
+        body = claim.ready_body(url=f"https://{self.slug}.odile.fyi")
+        self.assertEqual(
+            body,
+            f"Your machine is ready: https://{self.slug}.odile.fyi\n"
+            "\n"
             f"Sign in: https://{self.slug}.odile.fyi/first-visit — "
-            "the password you chose when you registered.", body)
-        self.assertIn(
-            "Check the report before you sign in; it says PASS or FAIL.", body)
-        # D-7 said once, followed by D-10's line (brand round).
-        self.assertEqual(body.count("it says PASS or FAIL"), 1)
-        self.assertIn("That password opens", body)
-        self.assertNotIn("Check the report first", body)
-        self.assertIn(
-            f"The first-visit guide is at {claim.READY_GUIDE_URL}", body
+            "the password you chose when you registered.\n"
+            "\n"
+            f"The first-visit guide is at {claim.READY_GUIDE_URL}\n"
+            "\n"
+            "— Odile\n"
+            "\n"
+            "Private alpha · Odile pays for the machine and the inference · no price\n",
         )
-        # The subject is the message's own line, not its first sentence; the
-        # body does not repeat it, and the URL is the first thing the reader sees.
-        self.assertTrue(body.startswith(f"URL https://{self.slug}.odile.fyi"), body)
+        # The four lines the walk removed, and the value the old `Measurement`
+        # line printed. `PASS` is asserted case-sensitively: the footer's
+        # "no price" is not a verdict.
+        for removed in ("/verify", "Measurement", MEASUREMENT, "PASS",
+                        "reset", "report"):
+            with self.subTest(removed=removed):
+                self.assertNotIn(removed, body)
+        self.assertTrue(
+            body.startswith(f"Your machine is ready: https://{self.slug}.odile.fyi"),
+            body,
+        )
+        # The subject is the message's own line, not its first sentence.
         self.assertNotIn(claim.READY_SUBJECT, body)
         # One imperative URL — the first-visit page. The guide is a named
         # address in a sentence, so no line opens with an imperative for it.
         self.assertEqual(
-            len(
-                [
-                    line
-                    for line in body.splitlines()
-                    if line.startswith("Sign in:")
-                ]
-            ),
+            len([line for line in body.splitlines()
+                 if line.startswith("Sign in:")]),
             1,
         )
         self.assertEqual(
             [line for line in body.splitlines() if line.startswith("Open ")], []
         )
         self.assertEqual(body.count(claim.READY_GUIDE_URL), 1)
-        # The reset line survives: §3.2's three surfaces keep the URL findable.
-        self.assertIn(f"https://{self.slug}.odile.fyi/first-visit/reset", body)
         self.assertEqual(body.count("first-visit?t="), 0)
         self.assertEqual(body.count("?t="), 0)
         self.assertNotIn("Set your sign-in", body)
@@ -550,17 +554,20 @@ class ClaimPageTests(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn("{{URL}}", template)
-        self.assertIn("{{MEASUREMENT}}", template)
         self.assertIn("{{GUIDE}}", template)
+        # ODL-1017: the measurement left the mail; its placeholder with it.
+        self.assertNotIn("{{MEASUREMENT}}", template)
         self.assertNotIn("{{FIRST_VISIT}}", template)
-        self.assertEqual(template.count("{{URL}}/first-visit"), 2,
-                         "the page and its reset line, both tokenless")
+        self.assertEqual(template.count("{{URL}}/first-visit"), 1,
+                         "the one sign-in line")
+        for removed in ("/verify", "Measurement", "PASS", "reset", "report"):
+            with self.subTest(removed=removed):
+                self.assertNotIn(removed, template)
         for old in OLD_COMMANDS:
             self.assertNotIn(old, template.lower())
         self.assertEqual(
-            claim.ready_body(url="https://a.odile.fyi", measurement="ab" * 48),
+            claim.ready_body(url="https://a.odile.fyi"),
             template.replace("{{URL}}", "https://a.odile.fyi")
-                    .replace("{{MEASUREMENT}}", "ab" * 48)
                     .replace("{{GUIDE}}", claim.READY_GUIDE_URL),
         )
 
