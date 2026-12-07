@@ -372,17 +372,13 @@ table.codes button::selection{background:var(--ink);color:var(--paper)}
   table.codes td:nth-child(5)::before{content:"Redeemed by · ";color:var(--soft)}
   table.codes td:nth-child(6){padding-top:8px}
 }
-/* The mint's one-time answer: the code at the sheet's display size and the
-   sentence that it will not be shown again. This block is the only place the
-   plaintext is ever painted. */
+/* The mint's one-time answer: the invitation itself, its code filled. It is
+   the message the person receives — 17 px/1.55 in the text face, 66 ch, the
+   template's own hard lines kept by `pre-wrap` — and one click selects the
+   whole body (the recovery code's `user-select:all`). This block is the only
+   place the plaintext is ever painted. */
 .issued{margin:0 0 16px;padding:16px 18px;border:1px solid var(--edge);max-width:66ch}
-.issued .code{display:block;margin:6px 0 10px;font-size:clamp(1.05rem,4.4vw,1.5rem);line-height:1.2;letter-spacing:.10em;font-style:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-/* At 390 the pre-ODL-1002 five-group value overran its 301 px box and the
-   block broke after the fourth (Brand gate round 2, should). Below 560 the
-   six-character value keeps its two groups on one line; at 320 the panel is
-   narrower than some legal values and the sheet lets a long value wrap inside
-   its own field. */
-@media (max-width:560px){.issued .code{font-size:clamp(.9rem,4vw,1.5rem);letter-spacing:.06em}}
+.issued .invitation{margin:0 0 12px;padding:0;border:0;background:transparent;font:400 17px/1.55 var(--text);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);-webkit-user-select:all;user-select:all}
 .issued .note{margin:0}
 /* The mint's only field: a whole number of days, underlined like the console's
    address fields and never wider than two digits plus their padding. */
@@ -439,7 +435,7 @@ input[type=number][aria-invalid=true]{border-bottom-color:var(--error)}
     <h2 id="invitations">Invitation codes</h2>
     {{ISSUED_CODE}}
     <p class="note">One code per person, handed over by hand. A code works until its expiry, unless it is redeemed or revoked first.</p>
-    <form method="post" action="/admin/codes" novalidate>
+    <form method="post" action="/admin/codes#invitations" novalidate>
       <label for="days">Days until the code expires (1–30; blank is 14)</label>
       <input id="days" name="days" type="number" inputmode="numeric" min="1" max="30" step="1" placeholder="14" value="{{DAYS}}" autocomplete="off"{{DAYS_INVALID}}>
       {{DAYS_ERROR}}
