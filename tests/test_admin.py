@@ -1801,7 +1801,7 @@ class ConsoleSheetTests(unittest.TestCase):
                              codes=[code_row], log=[log_row], notice="A notice."),
             app.render_admin(allowed=True, actor=ADMIN, accounts=[row],
                              codes=[code_row], log=[log_row],
-                             issued_code="ABCD-EFGH-JKLM-NPQR-STUV"),
+                             issued_body=app.invitation_message("ABCDEF")),
             app.render_admin(allowed=False),
         ]
 
@@ -1993,11 +1993,18 @@ class CodesSheetTests(unittest.TestCase):
         self.assertIn("background:transparent", rule.group(1))
         self.assertIn("border-color:var(--edge)", rule.group(1))
 
-    def test_the_one_time_code_holds_one_line_at_390(self):
-        self.assertRegex(
-            self.sheet(),
-            r"@media \(max-width:560px\)\{\.issued \.code\{font-size:clamp\(\.9rem,",
-            "the one-time code has no small-screen size")
+    def test_the_one_time_answer_is_the_invitation_in_one_copyable_block(self):
+        rule = re.search(r"\.issued \.invitation\{([^}]*)\}", self.sheet())
+        self.assertIsNotNone(rule, "the invitation block matches no rule")
+        assert rule is not None
+        self.assertIn("font:400 17px/1.55", rule.group(1))
+        self.assertIn("white-space:pre-wrap", rule.group(1))
+        self.assertIn("user-select:all", rule.group(1))
+        page = app.render_admin(allowed=True, actor=ADMIN,
+                                issued_body=app.invitation_message("ABCDEF"))
+        self.assertIn('<pre class="invitation">', page)
+        self.assertEqual(page.count("ABCDEF"), 1,
+                         "the code is painted more than once")
 
     def test_a_codes_answer_renders_in_the_codes_section(self):
         page = self.page()
@@ -2487,9 +2494,17 @@ class LogRouteTests(AdminBase):
                     self.port, "POST", "/admin/codes", form(days="14"),
                     cookie=self.admin_cookie)
                 self.assertEqual(status, 200, body[:400])
-                prefix = app.normalise_invitation_code(
-                    re.search(r'<strong class="code">([A-Z0-9-]+)</strong>',
-                              body.decode("utf-8")).group(1))[:2]
+                message = re.search(
+                    r'<pre class="invitation">(.*?)</pre>',
+                    body.decode("utf-8"), re.S)
+                self.assertIsNotNone(message, "the mint answer is not an invitation")
+                assert message is not None
+                code = re.search(
+                    r"^Your invitation code: ([A-Z0-9]+)$",
+                    html.unescape(message.group(1)), re.M)
+                self.assertIsNotNone(code, "the invitation carries no code line")
+                assert code is not None
+                prefix = app.normalise_invitation_code(code.group(1))[:2]
                 return form(prefix=prefix), False
             self.fail("add this console action's success payload here,"
                       " or it ships unlogged")

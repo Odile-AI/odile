@@ -133,7 +133,7 @@ geometry; the filled control is the only ink-filled object on the screen.
 | First visit, recovery code + file | `first-visit-recovery` | You are signed in. | Download your recovery file (filled) | 458 / 821 | 470 / 773 |
 | `/verify` PASS | `verify-pass` | Verify | Open the first-visit page (quiet) | — / 1869 | — / 1478 |
 | `/verify` FAIL | `verify-fail` | Verify | Write to help@odile.fyi (quiet) | — / 1840 | — / 1449 |
-| Invitation email | `email-invite` | Your Odile machine | the register URL (link) | — / 1277 | — / 1064 |
+| Invitation email | `email-invite` | Your Odile machine | the register URL (link) | — / 1330 | — / 1143 |
 | Confirmation email | `email-confirm` | Confirm your email address | the confirm URL (link) | — / 566 | — / 564 |
 | Ready email | `email-ready` | Your machine is waiting. | the first-visit URL (link) | — / 1146 | — / 1064 |
 
@@ -386,8 +386,10 @@ It must be worth landing on:
   aligned, plain text first. The comp renders the message as the reader meets
   it at 390 and 1440 (soft-wrapped); no HTML card, no image, no pixel.
 - **Invitation:** the register URL is the one action; the body is
-  `templates/emails/invite.txt` verbatim, including “Bring one real thing…”
-  and the alpha footer. From/Subject are the table's.
+  `templates/emails/invite.txt` with the code filled — the six-character code,
+  shown as one block (`ABCDEF`) — including “Bring one real thing…” and the
+  alpha footer. From/Subject are the table's. The code is a printed value, not
+  a second action.
 - **Confirmation:** the one named exception to the footer rule. The body is
   exactly the link and the ignore sentence:
   `Hello,` / `Open this link to confirm your email:` / `{{CONFIRM}}` /
@@ -518,9 +520,10 @@ words).
 - **Two new labels:** “Open the first-visit page” and “Write to help@odile.fyi”
   on `/verify`; both are labels, not claims. The `confirm-used-ready` action
   “Open your machine” reuses the shipped account label.
-- **The invitation code** in the comp is illustrative (`ABCD-EF`, a typed value
-  the normaliser accepts); the mechanism call is six characters shown as one
-  block and belongs to ODL-1002's
+- **The invitation code** is illustrative: the invitation comp fills `ABCDEF`
+  (the one block a reader gets) and the register's typed error value is
+  `ABCD-EF`, which the normaliser also accepts; the mechanism call is six
+  characters shown as one block and belongs to ODL-1002's
   code path. Its `code_prefix` must be 2 characters, or the console stores the
   whole code in plaintext.
 - **The confirm GET spends the token**; a mail scanner's prefetch confirms the
