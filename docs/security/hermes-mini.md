@@ -234,8 +234,9 @@ the push handler, a `pushsubscriptionchange` listener exists. Canary on a real
 iPhone, focused and closed, plus one rotation simulated in DevTools.
 
 **C7 — headers and CSP on the `/m/` handle.**
-`installer/odile_install.py::CADDY_SITE_TEMPLATE` (the tenant block) — inside
-the `/m/*` handle add:
+`installer/odile_install.py::CADDY_SITE_TEMPLATE` (the tenant block) — this
+head has no `/m/` handle yet; ODL-1029 adds it. Inside the handle ODL-1029
+adds, set:
 `Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-…' ×4;
 style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src
 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self';
@@ -313,8 +314,11 @@ regression, not a fix):
   `IN_PLACE`, no `SAFE_FOR_TEMPLATES`, no `eval`/`new Function`/`document.write`.
 - **API auth:** all plugin routes under `/api/`, cookie/token gate by
   middleware (live 401 `no_cookie`); static shell public by design and
-  data-free; `_PLUGIN_ASSET_CONTENT_TYPES` suffix allowlist means `.py`,
-  `.yaml` and `.md` answer 404 (live), and `is_relative_to` blocks traversal.
+  data-free. Two host controls (not code in the vendored drop) bound the
+  static shell: `hermes_cli/web_routers/dashboard_ui.py:392`
+  `_PLUGIN_ASSET_CONTENT_TYPES` is a suffix allowlist, so `.py`, `.yaml` and
+  `.md` answer 404 (live), and the host's plugin-path resolver
+  (`hermes_cli/agent_plugins.py:207`, `is_relative_to`) blocks traversal.
 - **CSRF:** `SameSite=Lax`, `HttpOnly`, `Secure` on HTTPS; wrong
   `Origin`/`Sec-Fetch-Site` rejected on cookie writes. No token — acceptable
   while the only state-changing verbs a cross-site page can reach are the
