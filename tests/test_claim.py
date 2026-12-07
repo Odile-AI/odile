@@ -1469,6 +1469,54 @@ class PooledDrawTests(ClaimBase):
         self.assertEqual(retry.server_id, "srv-pool0001")
         self.assertEqual([call for call in provider.calls if call[0] == "create"], [])
 
+    def test_a_row_naming_a_live_machine_wins_over_the_draw(self):
+        """ADR-009 §4.9, claim: the row's machine beats an available pool row.
+
+        The §2 window — `provisioned`, `server_id` set, facts never staged
+        (the kill between the row commit and `outbox.stage`) — with the row's
+        machine live under the slug and one `available` pool row. Before §4.9
+        the run drew and recycled the pooled box, repointed the row to it, and
+        left the row's own machine `active` under the slug with no row naming
+        it: a paid orphan. The gate returns None, and `_find_machine` adopts
+        the row's machine from the same one list.
+        """
+        self.paid_claim()
+        provider = FixtureProvider()
+        self.con.execute(
+            "UPDATE tenants SET server_id = ?, ipv4 = ?, state = 'provisioned'"
+            " WHERE slug = ?",
+            ("srv-live0001", "203.0.113.9", SLUG),
+        )
+        self.con.commit()
+        provider.machines["srv-live0001"] = Machine(
+            server_id="srv-live0001", hostname=SLUG, state="active",
+            ipv4="203.0.113.9", plan_id=113, expires_at=MACHINE_EXPIRES,
+            raw_status="active",
+        )
+        self.seed_pool_machine(provider)
+
+        with mock.patch.object(recycle, "recycle") as recycler:
+            result = self.provision(provider)
+
+        self.assertTrue(result.ok, result.reason)
+        self.assertEqual(recycler.call_count, 0)
+        self.assertEqual(
+            [call for call in provider.calls if call[0] == "rename"], [],
+            "the draw renamed a machine beside the row's own",
+        )
+        row = pool.row(self.con, "srv-pool0001")
+        self.assertEqual(row["state"], "available", "the pool row was drawn")
+        self.assertEqual(row["failures"], 0)
+        self.assertIsNone(row["reserved_by"])
+        self.assertEqual(result.server_id, "srv-live0001")
+        self.assertEqual(self.tenant()["server_id"], "srv-live0001")
+        self.assertEqual(
+            [machine.server_id for machine in provider.live()
+             if machine.hostname == SLUG],
+            ["srv-live0001"],
+            "a live machine was left under the slug with no row naming it",
+        )
+
     def test_a_drawn_machine_keeps_the_paid_term_the_provider_reports(self):
         """ADR-009 §4.4: the draw never restarts a paid term.
 
