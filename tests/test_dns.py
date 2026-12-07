@@ -158,17 +158,62 @@ class DnsBase(unittest.TestCase):
 
 
 class SlugTest(unittest.TestCase):
-    def test_a_new_slug_is_odl_plus_six_hex_characters(self):
+    def test_a_new_slug_is_two_words_and_two_digits(self):
+        """ODL-1021 / D7-A: `quiet-otter-42`, drawn from the embedded lists."""
         for _ in range(100):
             slug = dns.new_slug()
-            self.assertRegex(slug, r"^odl-[0-9a-f]{6}$")
+            self.assertRegex(slug, r"^[a-z]+-[a-z]+-[0-9]{2}$")
+            adjective, noun, digits = slug.split("-")
+            self.assertIn(adjective, dns.ADJECTIVES)
+            self.assertIn(noun, dns.NOUNS)
+            self.assertEqual(len(digits), 2)
+            self.assertLessEqual(len(slug), 63)
 
     def test_new_slugs_are_random(self):
         slugs = {dns.new_slug() for _ in range(100)}
         self.assertGreater(len(slugs), 90)
 
-    def test_a_tenant_slug_is_not_a_person_name(self):
-        for slug in ("ada-lovelace", "savio", "odl-7f3a2", "odl-7f3a2c9", "odl-zzzzzz"):
+    def test_the_wordlists_are_dns_safe_and_long_enough(self):
+        """The entropy is a property of the lists, so the lists are pinned."""
+        for name, words in (("ADJECTIVES", dns.ADJECTIVES), ("NOUNS", dns.NOUNS)):
+            self.assertEqual(len(words), 128, name)
+            self.assertEqual(len(words), len(set(words)), name)
+            for word in words:
+                self.assertRegex(word, r"^[a-z]{2,16}$", name)
+        self.assertFalse(set(dns.ADJECTIVES) & set(dns.NOUNS),
+                         "one word in both lists would not add a bit")
+        self.assertGreaterEqual(dns.SLUG_ENTROPY_BITS, 20.0)
+        longest = max(len(a) + len(n) + 5 for a in dns.ADJECTIVES for n in dns.NOUNS)
+        self.assertLessEqual(longest, 63, "a drawn slug must fit one DNS label")
+
+    def test_a_collision_on_a_taken_slug_redraws(self):
+        drawn = []
+
+        def taken(slug: str) -> bool:
+            drawn.append(slug)
+            return len(drawn) <= 3
+
+        slug = dns.new_slug(taken)
+        self.assertEqual(len(drawn), 4, "three taken draws then one fresh one")
+        self.assertRegex(slug, r"^[a-z]+-[a-z]+-[0-9]{2}$")
+
+    def test_five_taken_draws_raise_instead_of_returning_a_collision(self):
+        with self.assertRaises(RuntimeError):
+            dns.new_slug(lambda slug: True)
+
+    def test_a_legacy_slug_is_still_accepted(self):
+        """Every slug already issued is `odl-<6 hex>`; it must keep resolving."""
+        for slug in ("odl-7f3a2c", "ODL-7F3A2C"):
+            self.assertEqual(dns.record_name(slug, ZONE), "odl-7f3a2c.odile.fyi")
+
+    def test_the_new_shape_is_accepted(self):
+        self.assertEqual(dns.record_name("quiet-otter-42", ZONE),
+                         "quiet-otter-42.odile.fyi")
+
+    def test_a_tenant_slug_is_not_a_bare_person_name(self):
+        for slug in ("ada-lovelace", "savio", "odl-7f3a2", "odl-7f3a2c9", "odl-zzzzzz",
+                     "quiet-otter-4", "quiet-otter-421", "quiet--42", "quiet-otter-42x",
+                     "quiet-otter-42.evil.fyi"):
             with self.subTest(slug=slug):
                 with self.assertRaises(ValueError):
                     dns.record_name(slug, ZONE)

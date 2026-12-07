@@ -3014,8 +3014,8 @@ over it, `2026.11.28-2` was this branch's pre-rebase cut (05:40Z, superseded
 before any merge), and this card's `2026.11.28-3` is later than every cut
 before it by `generated_at` (16:05Z); no other ref carries it.
 
-**The `2026.12.07-1` cut (ODL-1018: the first-visit page says one thing and
-asks one action, over `2026.12.04-3`).** `web/first-visit.html`
+**The `2026.12.07-2` cut (ODL-1018: the first-visit page says one thing and
+asks one action, over `2026.12.04-5`).** `web/first-visit.html`
 (`d2f3900a…`, 89,794 bytes) is re-embedded, not edited here: the page prints
 no `Sign-in name` row and posts no name, the sign-in state drops the lede and
 the no-2FA note for one hint and one quiet link to `/first-visit/reset`, the
@@ -3023,17 +3023,21 @@ recovery page is headed `Save these two things` and labels both artefacts, and
 `Open your workspace` is one primary button, visible and disabled until the
 saved tick; on the tick the download yields its fill
 (`body:has(#saved:checked) .download`). The fixed sign-in name stays in the
-tenant `.env`; the page renders none. Only the page's bytes changed, so the
-manifest's diff against `2026.12.04-3`'s `7050b05f…` is `installer_sha256`
-only, and the `6d3f7be0…` audit row, the `98e663e8…` backup row, the 48 skill
-rows and the `b9bb5d9a…` `skills_bundle_sha256` stay. The installer is
-`32ad8bf5…` (1,811,382 bytes) and the manifest `b21254a6…` (49,954 bytes).
-`--self-test` prints `self-test: PASS`; `tools/recut_release.py --check`
-verifies all four signatures. `release/release.json` (`7ec4ca14…`, 1,741
-bytes) names `2026.12.07-1` at `2026-12-07T13:24:00Z`. It is committed, not
-deployed. The id ledger: `2026.12.04-3` was the newest cut, no ref carries a
-`2026.12.07-*` id at 13:24Z, and this card's `2026.12.07-1` is the first cut
-of the day; ODL-1020's cut lands after this one and takes `2026.12.07-2`.
+tenant `.env`; the page renders none. `2026.12.04-5` is ODL-1020's cut, which
+landed on `main` first (merge commit `bbdb5500`, 2026-12-07T16:58:29Z) and embedded the
+workspace brand script, so this cut is that installer plus the re-embedded
+page: the manifest's diff against `2026.12.04-5`'s `8ff93294…` is
+`installer_sha256` only, and the `6d3f7be0…` audit row, the `98e663e8…` backup
+row, the 48 skill rows and the `b9bb5d9a…` `skills_bundle_sha256` stay. The
+installer is `993ce0e6…` (1,823,527 bytes) and the manifest `14b1ca87…`
+(49,954 bytes). `--self-test` prints `self-test: PASS`;
+`tools/recut_release.py --check` verifies all four signatures.
+`release/release.json` (`91b90d80…`, 2,120 bytes) names `2026.12.07-2` at
+`2026-12-07T17:27:00Z`. It is committed, not deployed. The id ledger:
+`2026.12.07-1` was this branch's pre-merge cut over `2026.12.04-3`, superseded
+by this one and keeping its id; ODL-1020 landed first with `2026.12.04-4` and
+`2026.12.04-5` (16:58:29Z), its `-5` the newest cut before this one at 14:11Z;
+no other ref carries `2026.12.07-2`.
 
 **The `2026.12.04-1` cut (ODL-1003: the first visit's sign-in and recovery
 code, the machine's `/verify`, and the three first-hour emails, over
@@ -3092,6 +3096,61 @@ suffix under the repository's zero-padded day, later than every cut before it by
 69,661 bytes), so the simulation answered that one URL with this host's copy of
 the pinned 68,015-byte script; the shipped installer bytes and the pin are
 unchanged, and the pin bump is a separate card.
+
+**The `2026.12.04-4` cut (ODL-1020: the fresh workspace — Simple, one
+sentence, no usage offer, over `2026.12.04-3`).** The installer now carries the
+brand script's two workspace defaults and the tenant's answer to the
+shared-metrics offer. `templates/webapp-brand.js` (`5dda5138…`, 18,163 bytes,
+byte-identical to `deploy/image/webapp-brand.js` and to the embedded literal)
+seeds `hermes.desktop.interfaceMode.v1 = 'simple'` once behind the local marker
+`odile-webapp-interface-mode-seeded` (deliberately outside `hermes.desktop.*`,
+which syncs to the machine store), so a later Advanced choice survives a
+reload; the empty chat's wordmark line is hidden and its body is one sentence in
+the sheet's chat-prose role — 16 px / 1.6 / 0 tracking / `--ink`, written in the
+same `textContent` write as the sentence, with the intro hidden until that write
+lands so the vendor copy never paints at 390 or 1440; the demo host
+(`demo.odile.fyi`) stands down so its chrome keeps the 32 px wordmark and its
+own lede. `ensure_telemetry` writes `telemetry.shared_metrics {enabled: false,
+send: false, offer_version: 2}` into the tenant `config.yaml` only when the
+section is absent, so a Settings opt-in is never overwritten. The installer is
+`38aebb3d…` (1,821,531 bytes) and the manifest `4fd88271…` (49,954 bytes); the
+manifest's diff against `-3`'s `7050b05f…` is `installer_sha256` only (the
+`6d3f7be0…` audit row, the `98e663e8…` backup row, the 48 skill rows and the
+`b9bb5d9a…` `skills_bundle_sha256` are `-3`'s). `--self-test` prints
+`self-test: PASS`; `--verify-signature --pubkey installer/odile-signing-key.pub`
+prints `signature: OK (sha256 38aebb3d…)`; `tools/recut_release.py --check`
+verifies all four signatures. `release/release.json` (`c59ca289…`, 2,906 bytes)
+names `2026.12.04-4` at `2026-12-07T12:16:00Z`. It is committed, not deployed.
+The id ledger: `2026.12.04-3` is ODL-1007's cut (installer `748a582c…`,
+1,810,792 bytes) and keeps its id and its bytes; no other ref carries `-4`, and
+it is later than every cut before it by `generated_at` (12:16Z on 2026-12-07).
+
+**The `2026.12.04-5` cut (ODL-1020 round 4: the empty chat's sentence held
+across the app's own New session, over `2026.12.04-4`).** The app's New session
+does not remount the intro: it re-texts the same paragraph in place, so the
+brand script's one-time `data-odile-intro` mark outlived the sentence it
+certified and the paragraph reverted to the vendor's rotating line
+(`Search the repo, edit files, run tests, open PRs…` at 1440,
+`Ask a question, paste an error, or point me at a repo…` at 390) until a
+reload. The script now compares the text on every scan
+(`body.textContent !== INTRO_SENTENCE`), re-applies the chat-prose row and the
+wordmark hide on every pass, and treats a `characterData`/`childList` change
+inside the intro (a text-node write, not an element insertion) as a scan
+trigger. `templates/webapp-brand.js` is `d13c8170…` (19,286 bytes,
+byte-identical to `deploy/image/webapp-brand.js` and to the embedded literal).
+The installer is `0f800605…` (1,822,937 bytes) and the manifest `8ff93294…`
+(49,954 bytes); the manifest's diff against `-4`'s `4fd88271…` is
+`installer_sha256` only (the `6d3f7be0…` audit row, the `98e663e8…` backup row,
+the 48 skill rows and the `b9bb5d9a…` `skills_bundle_sha256` are `-4`'s).
+`--self-test` prints `self-test: PASS` (it gained one row: the sentence is held
+across the New session); `--verify-signature` prints
+`signature: OK (sha256 0f800605…)`; `tools/recut_release.py --check` verifies
+all four signatures. `release/release.json` (`593d7574…`, 3,584 bytes) names
+`2026.12.04-5` at `2026-12-07T14:11:00Z`. It is committed, not deployed. The id
+ledger: `2026.12.04-4` is this card's round-3 cut (installer `38aebb3d…`,
+1,821,531 bytes), superseded before merge by this round and keeping its id and
+its row; no other ref carries `-5`, and it is later than every cut before it by
+`generated_at` (14:11Z on 2026-12-07).
 
 **The `2026.11.27-1` cut (ODL-937: the rebuilt machine's first visit, over
 `2026.11.26-1`).** A seed that carries `backup.previous_instance` now makes

@@ -1332,7 +1332,7 @@
       "source_sha256": "03efd94d420bfdd70ea477a985c14fc56574e265e6e1a0f6cf601a33d07ec8af"
     }
   },
-  "installer_sha256": "32ad8bf55702228b4a7a1a4a52ea7defb118c42ddf587607fc4dacc904371a31",
+  "installer_sha256": "993ce0e666dd60a6fd62b4f774bb96b03a5c7257b02e0af0cf74eef8aaea1e94",
   "mode": "scratch",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated",
   "packages": {

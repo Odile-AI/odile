@@ -37,7 +37,8 @@ if str(ROOT) not in sys.path:
 
 import app  # noqa: E402
 from odilectl import (  # noqa: E402
-    backup_usage, bootrecord, cli, config, health, offboard, provision, providers, state,
+    backup_usage, bootrecord, cli, claim, config, health, offboard, pool,
+    provision, providers, recycle, state,
 )
 from odilectl.core import Context  # noqa: E402
 from odilectl.errors import ConfigError, ProviderError, ProviderTimeout  # noqa: E402
@@ -213,6 +214,18 @@ def explode_provider(_config):
 
 
 class TempConfigMixin(unittest.TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        # The recycle lock is a host path (/var/lib/odile/recycle.lock); a
+        # fixture points it at its own temp directory so a provision test never
+        # writes beside the production queue.
+        directory = tempfile.mkdtemp(prefix="odilectl-lock-")
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        patcher = mock.patch.object(pool, "LOCK_PATH",
+                                    Path(directory) / "recycle.lock")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def make_config(self, **overrides) -> Path:
         directory = tempfile.mkdtemp(prefix="odilectl-test-")
         self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
@@ -557,6 +570,25 @@ class ProviderRegistryTest(TempConfigMixin):
 
 
 class ServuryProviderTest(unittest.TestCase):
+    def test_rename_posts_the_hostname_and_reads_the_machine(self):
+        """ADR-009: the recycle's rename is the handover's `?action=hostname`."""
+        transport = RecordedTransport({
+            ("POST", "hostname"): [(200, {"success": True, "data": {}})],
+            ("GET", "server"): [(200, server_row(hostname=SLUG))],
+        })
+        provider = servury.ServuryProvider(TEST_KEY, transport=transport)
+        machine = provider.rename(SERVER_ID, SLUG)
+
+        self.assertEqual([call["action"] for call in transport.calls],
+                         ["hostname", "server"])
+        post = transport.calls[0]
+        self.assertEqual(post["method"], "POST")
+        self.assertEqual(post["id"], SERVER_ID)
+        self.assertEqual(post["body"], {"hostname": SLUG})
+        self.assertEqual(post["headers"]["X-Reseller-Key"], TEST_KEY)
+        self.assertEqual(machine.hostname, SLUG)
+        self.assertEqual(machine.state, "active")
+
     def test_create_sends_the_documented_order_and_keeps_the_vendor_status(self):
         transport = RecordedTransport({("POST", "create"): [(200, create_response())]})
         provider = servury.ServuryProvider(TEST_KEY, transport=transport)
@@ -803,6 +835,30 @@ class DryRunTest(TempConfigMixin):
         self.assertIn("2026.11.1", out)
         self.assertIn("provision_release", out)
 
+    def test_provision_dry_run_names_the_pool_draw_and_writes_nothing(self):
+        loaded = config.Config.load(self.make_config())
+        connection = sqlite3.connect(str(loaded.path_value("state_db")))
+        self.addCleanup(connection.close)
+        pool.ensure(connection)
+        pool.record_pool(
+            connection, "odl-old",
+            {"server_id": "srv-pool0001", "ipv4": "203.0.113.120",
+             "hostname": "odl-old"},
+            reason="offboard", at="2026-12-01T19:02:21Z",
+        )
+        before = pool.rows(connection)
+        code, out, err = run_cli(
+            [
+                "provision", SLUG, "--key", str(self.key_file()),
+                "--pin", str(self.pin_file()), "--dry-run",
+            ],
+            self.make_config(state_db=str(loaded.path_value("state_db"))),
+            provider_factory=explode_provider,
+        )
+        self.assertEqual(code, 0, err)
+        self.assertIn("pool.draw: srv-pool0001", out)
+        self.assertEqual(pool.rows(connection), before, "the dry run wrote the pool")
+
     def test_every_command_has_a_dry_run_with_json(self):
         key = str(self.key_file())
         argv_by_command = {
@@ -986,7 +1042,143 @@ class DryRunTest(TempConfigMixin):
 # --------------------------------------------------------------- the fixture flow
 
 
+class PoolCommandTest(TempConfigMixin):
+    """`odilectl pool status` and `pool reap` (ADR-009 §6)."""
+
+    def database(self) -> Path:
+        return Path(self.make_config()).parent / "waitlist.db"
+
+    def test_status_is_read_only_and_renders_a_held_row(self) -> None:
+        path = self.database()
+        connection = sqlite3.connect(str(path))
+        self.addCleanup(connection.close)
+        pool.ensure(connection)
+        pool.record_pool(connection, "odl-old",
+                         {"server_id": "srv-a", "ipv4": "203.0.113.120",
+                          "hostname": "odl-old"},
+                         reason="offboard", at="2026-12-01T19:02:21Z")
+        connection.execute(
+            "UPDATE machine_pool SET state='reserved', reserved_by='odl-new',"
+            " reserved_at='2026-12-07T12:00:00Z',"
+            " reserved_until='2026-12-07T14:00:00Z' WHERE server_id='srv-a'"
+        )
+        connection.commit()
+        code, out, err = run_cli(
+            ["pool", "status", "--json"],
+            self.make_config(state_db=str(path)), provider_factory=explode_provider,
+        )
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["pool"][0]["state"], "reserved")
+        self.assertEqual(payload["pool"][0]["reserved_by"], "odl-new")
+
+    def test_reap_apply_returns_an_expired_lease_to_available(self) -> None:
+        path = self.database()
+        connection = sqlite3.connect(str(path))
+        self.addCleanup(connection.close)
+        pool.ensure(connection)
+        pool.record_pool(connection, "odl-old",
+                         {"server_id": "srv-a", "ipv4": "203.0.113.120",
+                          "hostname": "odl-old"},
+                         reason="offboard", at="2026-12-01T19:02:21Z")
+        connection.execute(
+            "UPDATE machine_pool SET state='reserved', reserved_by='odl-dead',"
+            " reserved_at='2026-12-07T10:00:00Z',"
+            " reserved_until='2026-12-07T11:00:00Z' WHERE server_id='srv-a'"
+        )
+        connection.commit()
+        code, out, err = run_cli(
+            ["pool", "reap", "--apply", "--json"],
+            self.make_config(state_db=str(path)),
+            provider_factory=lambda _config: fixture_provider(
+                {("GET", "servers"): [(200, servers_response(
+                    machine_row(id="srv-a", hostname="odl-old", plan_id=138)))]}
+            ),
+        )
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(len(payload["actions"]), 1)
+        self.assertEqual(payload["actions"][0]["action"], "available")
+        self.assertEqual(pool.row(connection, "srv-a")["state"], "available")
+        self.assertEqual(pool.row(connection, "srv-a")["failures"], 1)
+
+    def test_reap_apply_prunes_an_old_available_row_the_account_lost(self) -> None:
+        path = self.database()
+        connection = sqlite3.connect(str(path))
+        self.addCleanup(connection.close)
+        pool.ensure(connection)
+        pool.record_pool(connection, "odl-old",
+                         {"server_id": "srv-gone", "ipv4": "203.0.113.120",
+                          "hostname": "odl-old"},
+                         reason="offboard", at="2026-12-01T19:02:21Z")
+        code, out, err = run_cli(
+            ["pool", "reap", "--apply", "--json"],
+            self.make_config(state_db=str(path)),
+            provider_factory=lambda _config: fixture_provider(
+                {("GET", "servers"): [(200, empty_servers_response())]}
+            ),
+        )
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual([item["action"] for item in payload["actions"]], ["pruned"])
+        self.assertIsNone(pool.row(connection, "srv-gone"))
+
+
 class FixtureFlowTest(TempConfigMixin):
+    def test_provision_draws_a_pooled_machine_and_orders_nothing(self):
+        """ADR-009 §5: the CLI path draws before it considers the hostname list."""
+        transport = RecordedTransport({
+            ("GET", "servers"): [
+                (200, servers_response(machine_row(hostname="odl-old", plan_id=138)))
+            ],
+            ("POST", "hostname"): [(200, {"success": True, "data": {}})],
+            ("GET", "server"): [(200, server_row(hostname=SLUG, plan_id=138)),
+                                (200, server_row(hostname=SLUG, plan_id=138))],
+        })
+        config_path = self.make_config()
+        database = Path(config_path).parent / "waitlist.db"
+        # A drawn machine boots during the recycle, so the seed token has to
+        # name a real web row already (the claim path guarantees one).
+        web = claim.open_db(database)
+        self.addCleanup(web.close)
+        web.execute(
+            "INSERT INTO tenants (slug, email, ssh_public_key, state, plan,"
+            " created_at) VALUES (?, ?, ?, 'claimed', 'Blackbox Nano', ?)",
+            (SLUG, "ada@example.invalid", KEY_TEXT, "2026-12-07T12:00:00Z"),
+        )
+        web.commit()
+        connection = sqlite3.connect(str(database))
+        self.addCleanup(connection.close)
+        pool.record_pool(
+            connection, "odl-old",
+            {"server_id": SERVER_ID, "ipv4": "203.0.113.120",
+             "hostname": "odl-old"},
+            reason="offboard", at="2026-12-01T19:02:21Z",
+        )
+        with mock.patch.object(recycle, "recycle") as recycler:
+            code, out, err = run_cli(
+                ["provision", SLUG, "--key", str(self.key_file()),
+                 "--pin", str(self.pin_file()), "--interval", "0",
+                 "--apply", "--json"],
+                config_path,
+                provider_factory=lambda _config: servury.ServuryProvider(
+                    TEST_KEY, transport=transport),
+            )
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertTrue(payload["pooled"])
+        self.assertFalse(payload["created"])
+        self.assertEqual(payload["machine"]["server_id"], SERVER_ID)
+        self.assertEqual([call["action"] for call in transport.calls],
+                         ["servers", "hostname", "server", "server"])
+        self.assertEqual(transport.calls[1]["body"], {"hostname": SLUG})
+        self.assertEqual(recycler.call_count, 1)
+        self.assertIsNone(pool.row(connection, SERVER_ID))
+        recorded = state.StateStore.open(Path(config_path).parent / "waitlist.db")
+        self.addCleanup(recorded.close)
+        self.assertEqual(recorded.get(SLUG).server_id, SERVER_ID)
+
     def _flow_transport(self, **machine_overrides):
         return RecordedTransport(
             {
@@ -3024,7 +3216,12 @@ class BoundaryTest(unittest.TestCase):
         # Every other escape hatch stays banned in these files too, so a later
         # `os.system` cannot hide behind the exception.
         local_binary_exceptions = {PACKAGE / "restore.py", PACKAGE / "purge.py",
-                                   PACKAGE / "provision.py"}
+                                   PACKAGE / "provision.py",
+                                   # ADR-009's recycle runs the local build
+                                   # tools (sealed-initrd.sh, sealed-image.sh,
+                                   # uki.sh), the publish tools and the panel
+                                   # driver; none is a shell on a tenant.
+                                   PACKAGE / "recycle.py"}
         for path in self._package_files():
             for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 for token in forbidden:
@@ -3049,8 +3246,16 @@ class BoundaryTest(unittest.TestCase):
         module outside the implementation has to name it.
         """
         pattern = re.compile(r"servury", re.IGNORECASE)
+        # ADR-009's recycle names the vendor's existing host artefacts — the
+        # panel driver `tools/servury_panel.py` and the fence file
+        # `/root/.odile/servury_uki_server_id` (the handover's own names). It
+        # does not build a provider: `PROVIDER_GET` goes through
+        # `providers.build`, so the registry still has one implementation.
+        host_artefact_exceptions = {PACKAGE / "recycle.py"}
         for path in self._package_files():
             if path == PACKAGE / "providers" / "servury.py":
+                continue
+            if path in host_artefact_exceptions:
                 continue
             for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 self.assertIsNone(

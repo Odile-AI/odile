@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "32ad8bf55702228b4a7a1a4a52ea7defb118c42ddf587607fc4dacc904371a31",
-      "size": 1811382,
+      "sha256": "993ce0e666dd60a6fd62b4f774bb96b03a5c7257b02e0af0cf74eef8aaea1e94",
+      "size": 1823527,
       "url": "odile_install.py"
     },
     "skills": {
@@ -14,14 +14,14 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-07T13:24:00Z",
+  "generated_at": "2026-12-07T17:27:00Z",
   "manifest": {
-    "sha256": "b21254a6f38186b1cd26430b0b39ac0f99f9199c81e5c0dcd5e6a3493a78a8d6",
+    "sha256": "14b1ca87df05e9fb588dec47fb7806e52029bf90bffc25881245037936a1c1af",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.07-1 re-embeds the reviewed first-visit page and re-signs the installer. The page says one thing and asks one action: the sign-in state carries no sign-in name, no pre-warning and no note, one hint (`The password you chose when you registered.`) and one quiet link to `/first-visit/reset`; the recovery page is headed `Save these two things`, labels `Your recovery code` and `Your recovery file`, and keeps the deck's \u00a74.2 row as its one explanation; `Open your workspace` is one primary button, visible and disabled until the saved tick, and on the tick the download yields its fill so one dark control is painted per frame. The fixed sign-in name stays in the tenant `.env`; the page renders none. Nothing else in the installer moved: the embedded page (`web/first-visit.html`) is the one source whose bytes changed.\n\nThis is the first cut of 2026-12-07 (no ref carried a 2026.12.07-* id at 13:24Z) and it is taken over 2026.12.04-3. ODL-1020's cut lands after this one and takes 2026.12.07-2. Committed, not deployed.",
+  "notes": "Release 2026.12.07-2 re-embeds the reviewed first-visit page over 2026.12.04-5 and re-signs the installer. The page says one thing and asks one action: the sign-in state carries no sign-in name, no pre-warning and no note, one hint (`The password you chose when you registered.`) and one quiet link to `/first-visit/reset`; the recovery page is headed `Save these two things`, labels `Your recovery code` and `Your recovery file`, and keeps the deck's \u00a74.2 row as its one explanation; `Open your workspace` is one primary button, visible and disabled until the saved tick, and on the tick the download yields its fill so one dark control is painted per frame. The fixed sign-in name stays in the tenant `.env`; the page renders none.\n\n2026.12.04-5 is ODL-1020's cut (installer 0f800605b296de2c569d6916de4a65c8fdac0a328e8ec96325844a8aa567c071, 1,822,937 bytes), which landed on main first (bbdb5500, 16:58:29Z) and embedded the workspace brand script. This cut is that installer plus the re-embedded page (`web/first-visit.html`, 89,794 bytes), so the installer moves and the manifest's diff against 2026.12.04-5's is `installer_sha256` only: the audit row, the backup row, the 48 skill rows and the skills bundle stay. No ref carried a 2026.12.07-* id at cut time except this branch's superseded 2026.12.07-1, so this is the next free suffix, later than every cut before it by generated_at. Committed, not deployed.",
   "product": "odile",
-  "release": "2026.12.07-1",
+  "release": "2026.12.07-2",
   "schema": 1
 }

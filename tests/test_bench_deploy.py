@@ -210,6 +210,8 @@ class UnitRenderTests(unittest.TestCase):
         self.assertIn("ExecStart=/usr/bin/python3 -m odilectl.provision --worker --apply", unit)
         self.assertIn("--config /root/.odile/config.test.yaml", unit)
         self.assertIn("ReadWritePaths=/var/lib/odile-test /var/lib/odile /root/.odile", unit)
+        for grant in ("/var/tmp/bb", "/var/tmp/odile-build", "/srv/odile-releases"):
+            self.assertIn(grant, unit)
         timer = deploy.render_unit(deploy.WORKER_TIMER)
         self.assertIn("Unit=odile-bench-register", timer)
         self.assertIn("WantedBy=timers.target", timer)
@@ -1412,7 +1414,9 @@ class RoadmapUnitTests(unittest.TestCase):
                 for value in values:
                     self.assertNotIn("/opt/odile-test", value, f"[{section}] {key}")
                     # /var/lib/odile is production's state; the bench has its own.
-                    self.assertNotRegex(value, r"/var/lib/odile/(?!test)", f"[{section}] {key}")
+                    # /var/lib/odile/recycle is the shared, disk-backed recycle
+                    # scratch (ADR-009), bound into the worker's private /var/tmp.
+                    self.assertNotRegex(value, r"/var/lib/odile/(?!test|recycle)", f"[{section}] {key}")
 
     def test_the_state_path_and_the_board_directory_stay_writable(self) -> None:
         # ProtectSystem=strict makes /var read-only; ProtectHome=read-only needs

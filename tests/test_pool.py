@@ -1,0 +1,409 @@
+"""Tests for the recycle pool: the migration, the atomic draw and the reaper.
+
+ADR-009 §4. Every test drives a real SQLite file, because the properties the
+card names — a conditional `UPDATE`'s `rowcount`, a table CHECK and two
+connections racing one row — only exist in the database.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import io
+import json
+import os
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from odilectl import pool
+from odilectl.providers.base import Machine, Provider
+
+OLD_SCHEMA = """\
+CREATE TABLE IF NOT EXISTS machine_pool (
+    server_id   TEXT    PRIMARY KEY,
+    ipv4        TEXT,
+    hostname    TEXT,
+    released_at TEXT    NOT NULL,
+    state       TEXT    NOT NULL DEFAULT 'available'
+                CHECK (state IN ('available', 'wiping', 'ready')),
+    detail      TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(detail))
+);
+"""
+
+NOW = "2026-12-07T12:00:00Z"
+SOON = "2026-12-07T14:00:00Z"
+
+
+def machine(server_id: str, *, plan: int = 138, state: str = "active",
+            hostname: str = "odl-old") -> Machine:
+    return Machine(server_id=server_id, hostname=hostname, state=state,
+                   ipv4="203.0.113.10", plan_id=plan, expires_at=1797000000)
+
+
+class RenamingProvider(Provider):
+    """The one call the draw makes: rename, recorded."""
+
+    name = "fixture"
+
+    def __init__(self, *, fail: bool = False) -> None:
+        self.renamed: list[tuple[str, str]] = []
+        self.fail = fail
+
+    def create(self, spec):  # pragma: no cover - the pool never creates
+        raise AssertionError("the pool must not create a machine")
+
+    def poll(self, server_id, *, timeout=900.0, interval=10.0):  # pragma: no cover
+        raise AssertionError("the pool must not poll a machine")
+
+    def power(self, server_id, action):  # pragma: no cover
+        raise AssertionError("the pool must not power a machine")
+
+    def terminate(self, server_id):  # pragma: no cover
+        raise AssertionError("the pool must not terminate a machine")
+
+    def list(self):  # pragma: no cover
+        raise AssertionError("the caller owns the list")
+
+    def rename(self, server_id: str, hostname: str) -> Machine:
+        self.renamed.append((server_id, hostname))
+        if self.fail:
+            raise RuntimeError("provider refused the rename")
+        return machine(server_id, hostname=hostname)
+
+
+class PoolBase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = Path(tempfile.mkdtemp(prefix="odile-pool-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.directory,
+                                                             ignore_errors=True))
+        self.db = self.directory / "waitlist.db"
+        self.connection = sqlite3.connect(str(self.db))
+        self.connection.row_factory = sqlite3.Row
+        self.addCleanup(self.connection.close)
+        self.lock = self.directory / "recycle.lock"
+        patcher = mock.patch.object(pool, "LOCK_PATH", self.lock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tenants(self) -> None:
+        self.connection.execute(
+            "CREATE TABLE tenants (slug TEXT PRIMARY KEY, server_id TEXT)"
+        )
+        self.connection.commit()
+
+    def insert(self, server_id: str, released: str, *, state: str = "available",
+               failures: int = 0, reserved_by: str | None = None,
+               reserved_until: str | None = None, hostname: str = "odl-old") -> None:
+        pool.ensure(self.connection)
+        self.connection.execute(
+            "INSERT INTO machine_pool (server_id, ipv4, hostname, released_at,"
+            " state, reserved_by, reserved_at, reserved_until, failures, detail)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')",
+            (server_id, "203.0.113.10", hostname, released, state, reserved_by,
+             NOW if reserved_by else None, reserved_until, failures),
+        )
+        self.connection.commit()
+
+
+class MigrationTests(PoolBase):
+    def old_table(self, rows: list[tuple[str, str, str]]) -> None:
+        self.connection.executescript(OLD_SCHEMA)
+        for server_id, released, state in rows:
+            self.connection.execute(
+                "INSERT INTO machine_pool (server_id, ipv4, hostname, released_at,"
+                " state, detail) VALUES (?, ?, ?, ?, ?, ?)",
+                (server_id, "203.0.113.10", "odl-old", released, state,
+                 json.dumps({"reason": "offboard", "slug": "odl-old"})),
+            )
+        self.connection.commit()
+
+    def test_the_migration_is_idempotent_and_copies_every_legacy_state(self) -> None:
+        # The bench's two rows were `available`; a legacy `wiping` row has NULL
+        # holder columns and would violate the new CHECK if copied as `wiping`.
+        self.old_table([
+            ("srv-a", "2026-12-01T19:02:21Z", "available"),
+            ("srv-b", "2026-12-01T19:02:47Z", "available"),
+            ("srv-c", "2026-12-01T19:02:59Z", "wiping"),
+            ("srv-d", "2026-12-01T19:03:01Z", "ready"),
+        ])
+        self.assertEqual(pool.ensure(self.connection), "migrated")
+        self.assertEqual(pool.ensure(self.connection), "same")
+        rows = pool.rows(self.connection)
+        self.assertEqual([row["server_id"] for row in rows],
+                         ["srv-a", "srv-b", "srv-c", "srv-d"])
+        self.assertEqual({row["state"] for row in rows}, {"available"})
+        self.assertEqual({row["failures"] for row in rows}, {0})
+        self.assertEqual([row["released_at"] for row in rows],
+                         ["2026-12-01T19:02:21Z", "2026-12-01T19:02:47Z",
+                          "2026-12-01T19:02:59Z", "2026-12-01T19:03:01Z"])
+        # The detail survives the rebuild.
+        self.assertEqual(json.loads(rows[0]["detail"])["reason"], "offboard")
+
+    def test_a_read_before_the_migration_sees_the_old_rows(self) -> None:
+        """`offboard`/`reconcile` on an upgraded host read before `ensure`."""
+        self.old_table([("srv-a", "2026-12-01T19:02:21Z", "available")])
+        self.assertEqual([item["server_id"] for item in pool.rows(self.connection)],
+                         ["srv-a"])
+        legacy = pool.row(self.connection, "srv-a")
+        self.assertEqual((legacy or {}).get("state"), "available")
+
+    def test_ensure_creates_then_is_a_no_op(self) -> None:
+        self.assertEqual(pool.ensure(self.connection), "created")
+        self.assertEqual(pool.ensure(self.connection), "same")
+        self.assertTrue(self.lock.parent.is_dir())
+
+    def test_the_new_check_accepts_a_reservation_and_refuses_one_without_a_deadline(self) -> None:
+        pool.ensure(self.connection)
+        self.connection.execute(
+            "INSERT INTO machine_pool (server_id, released_at, state,"
+            " reserved_by, reserved_at, reserved_until)"
+            " VALUES ('srv-a', ?, 'reserved', 'odl-new', ?, ?)",
+            (NOW, NOW, SOON),
+        )
+        self.connection.commit()
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.connection.execute(
+                "INSERT INTO machine_pool (server_id, released_at, state,"
+                " reserved_by) VALUES ('srv-b', ?, 'reserved', 'odl-new')",
+                (NOW,),
+            )
+        self.connection.rollback()
+
+
+class DrawTests(PoolBase):
+    def test_one_available_row_two_connections_exactly_one_wins(self) -> None:
+        self.insert("srv-a", "2026-12-01T19:02:21Z")
+        second = sqlite3.connect(str(self.db))
+        second.row_factory = sqlite3.Row
+        self.addCleanup(second.close)
+        first = pool.acquire(self.connection, [machine("srv-a")], slug="odl-one",
+                             now=NOW)
+        loser = pool.acquire(second, [machine("srv-a")], slug="odl-two", now=NOW)
+        self.assertIsNotNone(first)
+        self.assertEqual(first.server_id, "srv-a")
+        self.assertIsNone(loser, "two runs claimed one machine")
+        row = pool.row(self.connection, "srv-a")
+        self.assertEqual(row["state"], "reserved")
+        self.assertEqual(row["reserved_by"], "odl-one")
+        self.assertEqual(row["reserved_until"], SOON)
+
+    def test_the_order_is_fcfs_and_a_failed_machine_sorts_last(self) -> None:
+        # Inserted out of order: the draw must read released_at, then id.
+        self.insert("srv-c", "2026-12-02T00:00:00Z")
+        self.insert("srv-b", "2026-12-01T00:00:00Z", failures=1)
+        self.insert("srv-a", "2026-12-01T00:00:00Z")
+        machines = [machine(name) for name in ("srv-a", "srv-b", "srv-c")]
+        lease = pool.acquire(self.connection, machines, slug="odl-new", now=NOW)
+        self.assertEqual(lease.server_id, "srv-a")
+        lease = pool.acquire(self.connection, machines, slug="odl-two", now=NOW)
+        self.assertEqual(lease.server_id, "srv-c")
+        # Only the failed machine is left, and it is still drawable.
+        lease = pool.acquire(self.connection, machines, slug="odl-three", now=NOW)
+        self.assertEqual(lease.server_id, "srv-b")
+
+    def test_a_core_is_never_drawn_for_a_person(self) -> None:
+        self.insert("srv-core", "2026-12-01T00:00:00Z")
+        self.insert("srv-nano", "2026-12-01T01:00:00Z")
+        machines = [machine("srv-core", plan=108), machine("srv-nano", plan=138)]
+        captured = io.StringIO()
+        with contextlib.redirect_stdout(captured):
+            lease = pool.acquire(self.connection, machines, slug="odl-new", now=NOW)
+        self.assertEqual(lease.server_id, "srv-nano")
+        self.assertIn("pool: skip srv-core plan 108 (Blackbox Core) — never drawn "
+                      "for a person", captured.getvalue())
+
+    def test_a_machine_the_account_lost_or_a_tenant_names_is_skipped(self) -> None:
+        self.tenants()
+        self.insert("srv-gone", "2026-12-01T00:00:00Z")
+        self.insert("srv-held", "2026-12-01T01:00:00Z")
+        self.insert("srv-free", "2026-12-01T02:00:00Z")
+        self.connection.execute(
+            "INSERT INTO tenants (slug, server_id) VALUES ('odl-held', 'srv-held')"
+        )
+        self.connection.commit()
+        machines = [machine("srv-held"), machine("srv-free")]
+        captured = io.StringIO()
+        with contextlib.redirect_stdout(captured):
+            lease = pool.acquire(self.connection, machines, slug="odl-new", now=NOW)
+        self.assertEqual(lease.server_id, "srv-free")
+        output = captured.getvalue()
+        self.assertIn("pool: skip srv-gone not on the provider account", output)
+        self.assertIn("pool: skip srv-held named by tenant odl-held", output)
+
+    def test_all_candidates_failing_returns_none(self) -> None:
+        self.insert("srv-a", "2026-12-01T00:00:00Z")
+        lease = pool.acquire(self.connection, [machine("srv-a", state="pending")],
+                             slug="odl-new", now=NOW)
+        self.assertIsNone(lease)
+        self.assertEqual(pool.row(self.connection, "srv-a")["state"], "available")
+
+    def test_a_rename_failure_releases_with_one_failure_and_tries_the_next(self) -> None:
+        self.tenants()
+        self.insert("srv-a", "2026-12-01T00:00:00Z")
+        self.insert("srv-b", "2026-12-01T01:00:00Z")
+        provider = RenamingProvider(fail=True)
+        # First candidate fails; the provider cannot rename, so every candidate
+        # fails and the draw returns None with both back in the pool.
+        lease = pool.acquire(self.connection,
+                             [machine("srv-a"), machine("srv-b")],
+                             slug="odl-new", now=NOW, provider=provider)
+        self.assertIsNone(lease)
+        for server_id in ("srv-a", "srv-b"):
+            row = pool.row(self.connection, server_id)
+            self.assertEqual(row["state"], "available")
+            self.assertEqual(row["failures"], 1)
+            self.assertEqual(json.loads(row["detail"])["last_failure"]["step"],
+                             "rename failed")
+
+    def test_a_draw_renames_through_the_provider(self) -> None:
+        self.insert("srv-a", "2026-12-01T00:00:00Z")
+        provider = RenamingProvider()
+        lease = pool.acquire(self.connection, [machine("srv-a")], slug="odl-new",
+                             now=NOW, provider=provider)
+        self.assertEqual(provider.renamed, [("srv-a", "odl-new")])
+        self.assertEqual(lease.machine.hostname, "odl-new")
+
+    def test_a_resume_renews_the_same_lease_without_a_second_claim(self) -> None:
+        self.insert("srv-a", "2026-12-01T00:00:00Z", state="reserved",
+                    reserved_by="odl-new", reserved_until=SOON)
+        lease = pool.acquire(self.connection, [machine("srv-a")], slug="odl-new",
+                             now=NOW)
+        self.assertEqual(lease.server_id, "srv-a")
+        self.assertEqual(lease.reserved_until, SOON)
+
+    def test_the_dry_run_peek_writes_nothing(self) -> None:
+        self.insert("srv-a", "2026-12-01T00:00:00Z")
+        before = pool.rows(self.connection)
+        lease = pool.peek(self.connection, None, slug="odl-new")
+        self.assertEqual(lease.server_id, "srv-a")
+        self.assertEqual(pool.rows(self.connection), before)
+
+    def test_a_dry_run_pool_is_none_with_a_reason(self) -> None:
+        captured = io.StringIO()
+        with contextlib.redirect_stdout(captured):
+            lease = pool.peek(self.connection, None, slug="odl-new")
+        self.assertIsNone(lease)
+        self.assertIn("pool.draw: none (no machine_pool table yet)",
+                      captured.getvalue())
+
+
+class LeaseTests(PoolBase):
+    def test_record_pool_keeps_a_reserved_row_and_names_the_holder(self) -> None:
+        self.insert("srv-a", "2026-12-01T00:00:00Z", state="reserved",
+                    reserved_by="odl-owner", reserved_until=SOON)
+        captured = io.StringIO()
+        with contextlib.redirect_stdout(captured):
+            kept = pool.record_pool(
+                self.connection, "odl-release",
+                {"server_id": "srv-a", "ipv4": "203.0.113.10",
+                 "hostname": "odl-old"},
+                reason="offboard", at=NOW,
+            )
+        self.assertEqual(kept["state"], "reserved")
+        self.assertIn("pool: srv-a kept reserved by odl-owner; release by "
+                      "odl-release ignored", captured.getvalue())
+        self.assertEqual(pool.row(self.connection, "srv-a")["reserved_by"],
+                         "odl-owner")
+
+    def test_settle_drops_a_bound_row_and_releases_an_unbound_one(self) -> None:
+        self.tenants()
+        self.insert("srv-a", "2026-12-01T00:00:00Z", state="reserved",
+                    reserved_by="odl-new", reserved_until=SOON)
+        self.insert("srv-b", "2026-12-01T00:00:00Z", state="reserved",
+                    reserved_by="odl-new", reserved_until=SOON)
+        self.connection.execute(
+            "INSERT INTO tenants (slug, server_id) VALUES ('odl-new', 'srv-a')"
+        )
+        self.connection.commit()
+        self.connection.execute(
+            "UPDATE machine_pool SET hostname = 'odl-new' WHERE server_id = 'srv-a'"
+        )
+        self.connection.commit()
+        lease = pool.Lease(server_id="srv-a", slug="odl-new")
+        self.assertIsNone(pool.settle(self.connection, lease, reason="done"))
+        self.assertIsNone(pool.row(self.connection, "srv-a"))
+        other = pool.Lease(server_id="srv-b", slug="odl-new")
+        pool.settle(self.connection, other, reason="recycle failed: build")
+        row = pool.row(self.connection, "srv-b")
+        self.assertEqual(row["state"], "available")
+        self.assertEqual(row["failures"], 1)
+        # settle is idempotent: a released row is left alone, not counted twice.
+        pool.settle(self.connection, other, reason="again")
+        self.assertEqual(pool.row(self.connection, "srv-b")["failures"], 1)
+
+    def test_bind_deletes_the_pool_row(self) -> None:
+        self.insert("srv-a", "2026-12-01T00:00:00Z", state="reserved",
+                    reserved_by="odl-new", reserved_until=SOON)
+        self.assertTrue(pool.bind(self.connection, "srv-a"))
+        self.assertIsNone(pool.row(self.connection, "srv-a"))
+
+
+class ReaperTests(PoolBase):
+    def test_an_expired_unbound_lease_returns_available_with_one_failure(self) -> None:
+        self.insert("srv-a", "2026-12-01T00:00:00Z", state="reserved",
+                    reserved_by="odl-dead", reserved_until="2026-12-07T10:00:00Z")
+        actions = pool.reap(self.connection, now=NOW)
+        self.assertEqual([item["action"] for item in actions], ["available"])
+        row = pool.row(self.connection, "srv-a")
+        self.assertEqual(row["state"], "available")
+        self.assertEqual(row["failures"], 1)
+        self.assertEqual(json.loads(row["detail"])["last_failure"]["step"],
+                         "lease expired")
+
+    def test_an_expired_bound_lease_drops_the_row_not_the_machine(self) -> None:
+        self.tenants()
+        self.insert("srv-a", "2026-12-01T00:00:00Z", state="reserved",
+                    reserved_by="odl-new", reserved_until="2026-12-07T10:00:00Z")
+        self.connection.execute(
+            "INSERT INTO tenants (slug, server_id) VALUES ('odl-new', 'srv-a')"
+        )
+        self.connection.commit()
+        actions = pool.reap(self.connection, now=NOW)
+        self.assertEqual([item["action"] for item in actions], ["dropped"])
+        self.assertIsNone(pool.row(self.connection, "srv-a"))
+
+    def test_a_held_recycle_lock_defers_the_reaper(self) -> None:
+        self.insert("srv-a", "2026-12-01T00:00:00Z", state="reserved",
+                    reserved_by="odl-live", reserved_until="2026-12-07T10:00:00Z")
+        descriptor = os.open(str(self.lock), os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            captured = io.StringIO()
+            with contextlib.redirect_stdout(captured):
+                actions = pool.reap(self.connection, now=NOW)
+            self.assertEqual(actions, [])
+            self.assertIn("pool: reap deferred — recycle in flight",
+                          captured.getvalue())
+            self.assertEqual(pool.row(self.connection, "srv-a")["state"],
+                             "reserved")
+        finally:
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+            os.close(descriptor)
+
+    def test_an_expired_lease_is_not_reaped_before_its_deadline(self) -> None:
+        self.insert("srv-a", "2026-12-01T00:00:00Z", state="reserved",
+                    reserved_by="odl-live", reserved_until="2026-12-07T13:00:00Z")
+        self.assertEqual(pool.reap(self.connection, now=NOW), [])
+        self.assertEqual(pool.row(self.connection, "srv-a")["state"], "reserved")
+
+    def test_status_renders_the_available_and_the_held_rows(self) -> None:
+        self.insert("srv-a", "2026-12-01T00:00:00Z")
+        self.insert("srv-b", "2026-12-01T01:00:00Z", state="reserved",
+                    reserved_by="odl-new", reserved_until=SOON, hostname="odl-new")
+        self.insert("srv-c", "2026-12-01T02:00:00Z", state="wiping",
+                    reserved_by="odl-new", reserved_until=SOON, hostname="odl-new")
+        lines = pool.status_lines(self.connection)
+        self.assertEqual(lines[0], "pool: 1 available, 1 reserved, 1 wiping")
+        self.assertIn("pool: srv-a odl-old available since 2026-12-01T00:00:00Z",
+                      "\n".join(lines))
+        self.assertIn("pool: srv-b odl-new reserved held by odl-new until "
+                      "2026-12-07T14:00:00Z", "\n".join(lines))
+        self.assertIn("pool: srv-c odl-new wiping held by odl-new until "
+                      "2026-12-07T14:00:00Z", "\n".join(lines))
+
+
+if __name__ == "__main__":
+    unittest.main()

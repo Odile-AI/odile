@@ -9,9 +9,17 @@
 # the tenant's backup pair (ODL-924) — the store of record under
 # /root/.odile/hetzner and the pair's keys under /root/.odile/keys, which the
 # sandbox below must name or the first key write is EROFS before the paid
-# order. scripts/deploy.sh creates both /root/.odile directories 0700 root
-# first: a ReadWritePaths= path that does not exist is a 226/NAMESPACE start
-# failure, not a warning.
+# order. scripts/deploy.sh creates those directories 0700 root first: a
+# ReadWritePaths= path that does not exist is a 226/NAMESPACE start failure,
+# not a warning.
+#
+# ADR-009 adds the recycle: the draw can hand this unit a freed machine, and
+# the initrd build reads Servury's 4.2 GB chroot and writes a 9.5 GB disk+UKI
+# pair. `PrivateTmp=yes` still hides the host's /var/tmp, so the two trees are
+# bound in and the build's scratch is disk-backed under /var/lib/odile/recycle
+# (created 0700 root by scripts/deploy.sh). The fence's sidecars live directly
+# in /root/.odile: naming the sidecars instead of the directory is a
+# 226/NAMESPACE failure because they do not exist at unit start.
 [Unit]
 Description=Odile claim worker — provision every paid, claimed, keyed tenant
 Documentation=https://odile.fyi
@@ -26,16 +34,26 @@ Type=oneshot
 User=root
 WorkingDirectory=/opt/odile
 ExecStart=/usr/bin/python3 -m odilectl.claim run --apply --json
-# claim polls a machine for up to 900 s per tenant (DEFAULT_TIMEOUT); systemd's
-# default oneshot start timeout is 90 s and would kill a first provision
-# mid-poll, leaving a machine the next tick has to adopt.
-TimeoutStartSec=1800
+# The measured recycle is 25 m 06 s (ADR-009 §2), which already contains the
+# 420 s panel wait and the 16 m 04 s /verify wait; add the up-to-900 s provider
+# poll and headroom. A killed run is safe: pool.reap and Fence.recover repair it.
+TimeoutStartSec=3600
 Nice=10
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=read-only
-# /var/lib/odile: the queue WAL, the outbox, the recovery kits.
-# /root/.odile/hetzner: the pair's store of record, odile-<slug>.env (0600).
-# /root/.odile/keys: the pair's two private halves and known_hosts.
-ReadWritePaths=/var/lib/odile /root/.odile/hetzner /root/.odile/keys
+BindPaths=/var/tmp/bb
+BindPaths=/var/lib/odile/recycle:/var/tmp/odile-build
+Environment=TMPDIR=/var/tmp/odile-build
+Environment=ODILE_BLACKBOX_CHROOT=/var/tmp/bb/chroot
+Environment=ODILE_BLACKBOX_SOURCE=/var/tmp/bb/src/blackbox-images
+Environment=ODILE_SEALED_ROOTFS=/var/tmp/odile-build/sealed-rootfs
+# /var/lib/odile: the queue WAL, the outbox, the recovery kits and the
+#   disk-backed recycle scratch (/var/lib/odile/recycle -> /var/tmp/odile-build).
+# /root/.odile: the pair's store of record and keys, the fence and its
+#   .resting/.trimmed sidecars (all directly in the directory).
+# /var/tmp/bb: the initramfs chroot and blackbox-images source tree.
+# /var/tmp/odile-build: the bound scratch's unit-side name.
+# /srv/odile-releases: the published disk+UKI pair.
+ReadWritePaths=/var/lib/odile /root/.odile /var/tmp/bb /var/tmp/odile-build /srv/odile-releases

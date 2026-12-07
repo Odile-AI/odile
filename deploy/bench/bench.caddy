@@ -1,6 +1,13 @@
 # BEGIN odile-bench
 # test.odile.fyi — the A1 test bench (ODL-339).
 #
+# ODL-1021 / D7-A: `witty-comet-31.test.odile.fyi` is a second name for the
+# same site and the same machine. It is one draw from the wordlist generator
+# (`odilectl.dns.new_slug`), so the new slug shape is exercised as a real
+# hostname with its own certificate; the site is still `test.odile.fyi`, and
+# the tenant `odl-69f886` keeps its own URL untouched (the DNS validator
+# accepts both shapes). One certificate carries both names.
+#
 # A second copy of the account site and the seed service, on their own ports
 # and their own database, so a development deploy never lands on production.
 # The site answers from 127.0.0.1:8082 and /seed from 127.0.0.1:8083;
@@ -12,7 +19,7 @@
 # with deploy/bench/deploy_bench.py. Caddy runs with `admin off`, so a change
 # needs `systemctl restart caddy`; the deployer validates the whole file,
 # keeps a timestamped backup and restores it when Caddy rejects the result.
-test.odile.fyi {
+test.odile.fyi, witty-comet-31.test.odile.fyi {
 	encode zstd gzip
 
 	header {

@@ -52,6 +52,7 @@ if ROOT not in sys.path:
 
 from odilectl import claim as claim_module  # noqa: E402
 from odilectl import cli as odilectl_cli  # noqa: E402
+from odilectl import pool as pool_module  # noqa: E402
 from odilectl.config import Config  # noqa: E402
 from odilectl.providers.base import Machine, Provider  # noqa: E402
 from odilectl.providers.servury import ServuryProvider  # noqa: E402
@@ -1222,6 +1223,11 @@ class FixtureProvider(Provider):
     def list(self) -> list[Machine]:
         return list(self.machines.values())
 
+    def rename(self, server_id: str, hostname: str) -> Machine:
+        machine = replace(self.machines[server_id], hostname=hostname)
+        self.machines[server_id] = machine
+        return machine
+
 
 class FakeDNS:
     """The claim worker's DNS calls, in memory; this card is not about DNS."""
@@ -1474,6 +1480,10 @@ class ProvisionBinding(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         d = cls.tmp.name
+        cls._lock_patch = mock.patch.object(
+            pool_module, "LOCK_PATH", Path(d) / "recycle.lock"
+        )
+        cls._lock_patch.start()
         cls.db = os.path.join(d, "waitlist.db")
         cls.key = os.path.join(d, "seed-signing.pem")
         cls.pub = cls.key + ".pub"
@@ -1517,6 +1527,7 @@ class ProvisionBinding(unittest.TestCase):
         except subprocess.TimeoutExpired:
             cls.proc.kill()
             cls.proc.communicate()
+        cls._lock_patch.stop()
         cls.tmp.cleanup()
 
     _counter = 0
