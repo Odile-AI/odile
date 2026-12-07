@@ -140,6 +140,31 @@ suggested_cmdline}` and `image.cmdline`; `?action=servers` returns `plan_id` and
 `plan` per machine. The line of §5 step 2 is therefore composed from facts, not
 parsed out of the previous tenant's text, and the tier filter costs no extra call.
 
+**Both paths fire for one slug.** Two probes on the merged tree (merged at
+`3a0274a6`), each seeding a live row, a live machine named the slug and one
+`available` pool row:
+
+- **`provision`.** `odilectl provision odl-7f3a2c --apply` through `cli.main`
+  with a recorded transport: `pool: draw srv-pool0001 odl-7f3a2c reserved
+  until …`, the pooled machine renamed to the slug, one recycle; then
+  `_record_machine` refuses it — "odl-7f3a2c is provisioning and its state row
+  names 'abc12345'; the order for srv-pool0001 was not recorded" — and
+  `pool.settle` returns the row `available`, `failures = 1`. The provider now
+  lists two machines named `odl-7f3a2c`; the next run refuses at
+  `len(existing) > 1`.
+- **`claim`.** `claim.provision_tenant` in `tests/test_claim.py`'s own fixtures
+  (`recycle` patched): a `provisioned` row naming `srv-live0001` whose facts
+  were never staged — the kill window between the row commit and
+  `outbox.stage` — with `srv-live0001` live under the slug and `srv-pool0001`
+  available. It draws and recycles `srv-pool0001`, repoints the row to it, and
+  leaves `srv-live0001` `active` under the slug with **no row naming it**:
+  `live-not-named-by-row=['srv-live0001']`, a paid orphan (A2 exit criterion
+  4). No exception, no line.
+
+The sentence behind both is one: the draw fires without asking whether the row
+already has a machine. §4.6 ordered the draw before the hostname list and
+stopped there.
+
 **`invitation_codes` has no machine column** (`app.py`, `CREATE TABLE
 invitation_codes`): `code_hash`, `code_prefix`, `generated_at`, `expires_at`,
 `days`, `created_by`, `revoked_at/by`, `redeemed_by_account_id`, `redeemed_at`,
@@ -395,11 +420,20 @@ web app has no `tenants`); a missing table is "no tenant names it".
   fails, `acquire` returns `None` and the caller orders a new machine. The rename
   is idempotent (setting a hostname twice), so an ambiguous timeout is not a
   reason to terminate anything.
-- **Settle.** `pool.settle(connection, lease)` is called in the `finally` of the
-  drawn branch: if a tenant row names the machine, the pool row is deleted (the
-  recycle succeeded and the record landed); otherwise the lease is released to
-  `available`. It is idempotent, and it is the only place a drawn machine can go
-  back to the pool.
+- **Settle.** `pool.settle(connection, lease)` is the `finally` of everything
+  between `pool.acquire` and `pool.bind` — the key mint, the backup pair, the
+  recycle's own steps — not only of the recycle: if a tenant row names the
+  machine, the pool row is deleted (the record landed); otherwise the lease is
+  released to `available` with `failures + 1`. It is idempotent (`pool.bind`
+  has already deleted the row on success), and it is the only place a drawn
+  machine can go back to the pool. The measured gap: `provision.run` holds the
+  lease across `_issue_key` and the backup pair, so a failure there leaves the
+  row `reserved` for the whole 7200 s TTL — the reap backstop, but two hours of
+  a paid machine held by a run that already exited. A failure before the
+  recycle is HQ's, not the machine's, and still counts one failure: the
+  alternative, a second verb that releases without counting, needs a classifier
+  for every exception in the window, and `failures` only sorts the machine last
+  (§4.4); it does not quarantine it.
 
 ### 4.7 What a failed recycle does
 
@@ -445,6 +479,76 @@ Recorded as the decision:
    the pool first, and from the provider only if the pool has no drawable Nano.
 4. Revoking a code changes nothing about the pool; deleting an account returns its
    machine to `available` (`odilectl/offboard.py`'s `pool.record` step).
+
+### 4.9 The row's machine beats the draw (2026-12-07, round-2 review)
+
+Two paths can serve a slug: the **hostname path** (the provider already lists a
+machine named the slug, and the run reuses or adopts it) and the **draw**.
+§4.6 ordered the draw *before* the hostname list because a machine named the
+slug may be a draw that died between the rename and the record; it did not say
+what happens when the tenant's row already names a machine and a pool row is
+available. Both fire, and §2 measures the cost.
+
+**Decision: a machine the tenant's row names wins over a draw.** A run draws
+only when its tenant's row names no machine.
+
+- **`provision.run`.** Past `_refuse_an_unrecordable_order`,
+  `state_now in MACHINE_STATES` already means the provider's single
+  non-terminated machine for the slug *is* the row's own: the guard returns
+  only in that case and refuses every other live row. So the gate is exactly
+  that predicate: on a live row the run reaps at the top (`pool.ensure` +
+  `pool.reap`, the entry-point tick of §4.5), then takes the reuse branch — no
+  draw, no lease, no rename — and the pool connection closes before the branch
+  runs. Any other row (`invited`, `claimed`, a reopened `destroyed`) still
+  draws first, and a draw that died mid-recycle is finished by
+  `pool.acquire`'s resume, because its row named nothing when the process
+  died.
+- **`claim.provision_tenant`.** `_provision_pooled` reaps first, then returns
+  `None` — no draw, no lease, no rename — when the tenant row's `server_id`
+  names a machine the provider lists at the slug's hostname and not
+  `terminated`/`failed`. That is exactly the machine `_find_machine` adopts,
+  so the run takes the adoption path. The run fetches **one** provider list
+  and passes it to both the draw and `_find_machine`: a gate and an adoption
+  that read two lists can disagree. A row that names no machine still draws
+  before adoption, and a resumed lease still wins, for the same reason as
+  above.
+- **The dry run** prints the decision it will take — `pool.draw: none
+  (odl-7f3a2c is ready and names abc12345; the reuse path serves it)` — not a
+  draw that will not happen.
+
+**Why reuse wins.** The idle pooled machine is the cheaper resource, but not
+when the tenant already has one: drawing then means the 25-minute recycle of
+§2 spent on a box the run cannot record, two machines named the slug (invariant
+1's "one user, one VM" read at the provider) and, on the claim path, a paid
+orphan, which A2 exit criterion 4 forbids. Reuse is also what the operator
+asked for: `provision <slug>` on a live tenant is a re-run of *that* machine —
+the reuse path records it without an order — not a silent migration to another
+one.
+
+**Why not the draw (option b), repointing the row.** Letting the draw win needs
+an edge from a machine state back to `provisioning`, which §4.1 and
+`_refuse_an_unrecordable_order` exist to forbid. It gives the state machine two
+ways to say "the machine is gone", and it makes a re-run of `provision` on a
+healthy tenant silently migrate it onto a pooled box, abandoning the live one
+unless the abandoned id is released to the pool as well — a second bookkeeping
+path, for no benefit.
+
+**Why not accept it (option c).** The failure is loud but leaves a state the
+tools refuse to change: two machines named the slug make `run()`'s
+`len(existing) > 1` guard refuse the next provision, and the claim variant
+leaves a paid machine no row names. A guard that has to be cleared by hand at
+the provider is not a contract.
+
+**What this does not change.** The draw is still before *hostname adoption*
+when the row names nothing — the half-recycled draw — because only a row that
+names a machine skips it. `pool.acquire`'s resume, the reaper's bound-row drop
+(§4.5.3) and §4.7's failure semantics are unchanged. A host that already ran
+the broken interaction keeps its residue until one of the two machines is
+renamed or terminated; the `len(existing) > 1` refusal names it, and no new
+state is invented for it. No access model, provider, network path, trust
+boundary or standing credential moves, and no sentence in `docs/CLAIMS.md`
+gets stronger: this makes "The machine goes back to the recycle pool instead of
+being destroyed" true at one more edge.
 
 ## 5. The recycle order
 
@@ -547,8 +651,8 @@ installer). The recycle ends when `/verify` answers.
 | `odilectl/pool.py` (new) | `POOL_SCHEMA`, `DRAWABLE_PLANS`, `RESERVATION_TTL_SECONDS`; `ensure(conn)`, `record_pool(conn, slug, released, *, reason, at)`, `row(conn, server_id)`, `rows(conn)`, `peek(conn, machines, *, slug)` (read-only, for the dry run), `acquire(conn, machines, *, slug, now) -> Lease\|None`, `touch(conn, lease, *, now)`, `settle(conn, lease, *, reason)`, `release(conn, lease, *, reason, failed=True)`, `bind(conn, server_id)`, `reap(conn, *, now, machines=None) -> list[dict]`, `status_lines(conn)` |
 | `odilectl/recycle.py` (new) | `Fence` (recover, widen, restore), `compose_line(...)`, `build_pair(config, *, line, release, out)` -> `Pair` (disk/uki files+shas), `publish(pair)` -> URLs, `recycle(config, *, lease, public_key, token, release, out)` -> `RecycleResult`; `build_pair` resolves `pool_recycle_root` (the config key, else `Path(odilectl.__file__).resolve().parents[1]`), refuses when `release/release.json` is missing, hashes `$ODILE_BLACKBOX_CHROOT/usr/local/lib/bb/snpreport` against `1e2a6c07…` and refuses absent/mismatch, and passes `--chroot`/`--source` explicitly |
 | `odilectl/providers/base.py`, `odilectl/providers/servury.py` | `Provider.rename(server_id, hostname) -> Machine` as a **sixth abstract method**; the Servury adapter posts `?action=hostname` and re-reads the machine. Every implementation is named and must carry it: `ServuryProvider` (`providers/servury.py:62`); `_RecordingProvider` (`provision.py:2336`, instantiated at `2473` — the account queue's only path) delegates and records it, or the queue dies with `TypeError: Can't instantiate abstract class _RecordingProvider`; `StubProvider` (`tests/test_state.py:104`); `FixtureProvider` (`tests/test_claim.py:137`); `FixtureProvider` (`tests/test_seed.py:1182`). `tests/test_odilectl.py` has no Provider subclass — it drives `ServuryProvider(..., transport=RecordedTransport(...))` (lines 167, 562), which is how the adapter is covered. There is no raising default on the ABC: a default would let a provider instantiate and fail only at the first draw, the failure this ADR exists to remove. |
-| `odilectl/provision.py` | `run()`: fetch the list once, `pool.acquire` **before** the hostname-reuse list; on a lease, `bind()` the seed token, `recycle()`, then poll/record; the dry run adds a `pool.draw` action whose value is the lease or `none`. `_record_machine()`: `pool.bind` after the machine is recorded. `provision_queue()`: `pool.reap` first. |
-| `odilectl/claim.py` | `provision_tenant()`: reap, `pool.acquire` **before** `_find_machine` (a machine named the slug may be half-recycled), rotate the token, `recycle`, then write the row and `pool.bind`; narrow the `except`'s `terminate` to `created_here` (a hostname-adopted or pool-drawn machine is settled, never terminated); `settle` the lease. `run_pending()` unchanged except the reap now inside. The `provisioned` event carries `pooled: true` and the pool row's `released_at`. |
+| `odilectl/provision.py` | `run()`: fetch the list once, `pool.acquire` **before** the hostname-reuse list **when the row names no machine** (§4.9: a live row takes the §4.5 reap and then the reuse branch, with no draw); on a lease, `bind()` the seed token, `recycle()`, then poll/record; `settle` is the `finally` of acquire→bind (§4.6); the dry run adds a `pool.draw` action whose value is the lease, `none`, or the §4.9 skip. `_record_machine()` records; the drawn branch calls `pool.bind` after it (`_provision_drawn`). `provision_queue()`: `pool.reap` first. |
+| `odilectl/claim.py` | `provision_tenant()`: reap, one `provider.list()` passed to both the draw and `_find_machine`; `pool.acquire` **before** `_find_machine` (a machine named the slug may be half-recycled) **unless the row's `server_id` names the listed machine at the slug** (§4.9), in which case `_provision_pooled` returns `None` and the run adopts it; rotate the token, `recycle`, then write the row and `pool.bind`; narrow the `except`'s `terminate` to `created_here` (a hostname-adopted or pool-drawn machine is settled, never terminated); `settle` the lease. `run_pending()` unchanged except the reap now inside. The `provisioned` event carries `pooled: true` and the pool row's `released_at`. |
 | `odilectl/offboard.py` | `POOL_SCHEMA` re-export; `record_pool`/`pool_row` delegate to `pool`; the `already_released` branch writes the missing pool row instead of reporting "nothing to write"; the printer renders `reserved`/`wiping` with the holder and the deadline. |
 | `odilectl/state.py`, `odilectl/reconcile.py` | a pooled `server_id` is not `unknown_vm`: `reconcile.py` reads `pool.rows()` and passes the ids, so a reconcile run does not tell an operator to adopt or destroy a machine the pool is holding. |
 | `odilectl/cli.py` | `odilectl pool status [--json]`, `odilectl pool reap [--apply]` |
@@ -562,6 +666,7 @@ installer). The recycle ends when `/verify` answers.
 `pool: skip <id> plan <n> (<plan>) — never drawn for a person`;
 `pool: skip <id> not on the provider account`;
 `pool: skip <id> named by tenant <slug>`;
+`pool: draw skipped — <slug> is <state> and names <id>; the reuse path serves it`;
 `pool: resume <id> <slug> (lease renewed until <iso>)`;
 `pool: release <id> available (<reason>); failures=<n>`;
 `pool: settle <id> dropped (recorded by <slug>)`;
@@ -577,8 +682,10 @@ installer). The recycle ends when `/verify` answers.
 
 **Dry run.** `odilectl provision <slug> --dry-run` names the draw before it names
 `provider.create`: `pool.draw: <id> (plan 138, released <iso>)` or `pool.draw: none
-(<reason>)`. It reads `pool.rows()` tolerantly (a missing table is an empty pool)
-and writes nothing.
+(<reason>)`. A live row prints the §4.9 skip — `pool.draw: none (<slug> is
+<state> and names <id>; the reuse path serves it)` — without reading the pool. It
+reads `pool.rows()` tolerantly (a missing table is an empty pool) and writes
+nothing.
 
 ## 7. Failure modes, each mapped to a state and a line
 
@@ -599,6 +706,7 @@ and writes nothing.
 | 12 | killed after record, before bind | bound -> row dropped | `pool: reap <id> dropped (bound to <slug>)` |
 | 13 | release races a claim | `reserved` kept | `pool: <id> kept reserved by <holder>; release by <slug> ignored` |
 | 14 | tenant row already names the machine | not drawable | `pool: skip <id> named by tenant <slug>` |
+| 15 | key mint, backup pair or any step between the draw and `pool.bind` fails | `available`, `failures+1` (settle) | `pool: release <id> available (<reason>); failures=<n>` |
 
 ## 8. What is deliberately out
 
@@ -644,6 +752,10 @@ sidecars are inert without the recycle.
 build stops drawing and every registration pays again, while the pool rows (and
 their failure counts) stay. The data is not destructive either way: the table is a
 queue, not a ledger.
+
+**Two-way for the §4.9 gate.** It reads the tenant row and the one provider
+list the run already fetched; removing it restores the draw-first order in one
+commit. The pool schema, the lease and the reaper do not move.
 
 ## 10. Evidence
 
@@ -696,3 +808,10 @@ disk-backed build scratch behind `PrivateTmp`, and the console
 disarm; the failure semantics of §4.7 (a drawn machine never terminated); the unit
 sandbox and timeout; reconcile's pooled ids; the dry-run action; and `odilectl pool
 status`.
+
+**Follow-up (round-2 review, 2026-12-07).** §4.9 and §4.6's settle window are
+cut as `t_7ebde5a9` (board-only), which carries the gate at both entry points,
+the one-list rule, the dry-run line, the settle-on-every-failure window, and
+one test per entry point that seeds *both* paths — a live row and a drawable
+machine — because the reuse test passes today only with an empty pool
+(`test_provision_apply_reuses_an_active_machine`).
