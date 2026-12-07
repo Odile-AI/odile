@@ -3014,6 +3014,27 @@ over it, `2026.11.28-2` was this branch's pre-rebase cut (05:40Z, superseded
 before any merge), and this card's `2026.11.28-3` is later than every cut
 before it by `generated_at` (16:05Z); no other ref carries it.
 
+**The `2026.12.07-1` cut (ODL-1018: the first-visit page says one thing and
+asks one action, over `2026.12.04-3`).** `web/first-visit.html`
+(`d2f3900a…`, 89,794 bytes) is re-embedded, not edited here: the page prints
+no `Sign-in name` row and posts no name, the sign-in state drops the lede and
+the no-2FA note for one hint and one quiet link to `/first-visit/reset`, the
+recovery page is headed `Save these two things` and labels both artefacts, and
+`Open your workspace` is one primary button, visible and disabled until the
+saved tick; on the tick the download yields its fill
+(`body:has(#saved:checked) .download`). The fixed sign-in name stays in the
+tenant `.env`; the page renders none. Only the page's bytes changed, so the
+manifest's diff against `2026.12.04-3`'s `7050b05f…` is `installer_sha256`
+only, and the `6d3f7be0…` audit row, the `98e663e8…` backup row, the 48 skill
+rows and the `b9bb5d9a…` `skills_bundle_sha256` stay. The installer is
+`32ad8bf5…` (1,811,382 bytes) and the manifest `b21254a6…` (49,954 bytes).
+`--self-test` prints `self-test: PASS`; `tools/recut_release.py --check`
+verifies all four signatures. `release/release.json` (`7ec4ca14…`, 1,741
+bytes) names `2026.12.07-1` at `2026-12-07T13:24:00Z`. It is committed, not
+deployed. The id ledger: `2026.12.04-3` was the newest cut, no ref carries a
+`2026.12.07-*` id at 13:24Z, and this card's `2026.12.07-1` is the first cut
+of the day; ODL-1020's cut lands after this one and takes `2026.12.07-2`.
+
 **The `2026.12.04-1` cut (ODL-1003: the first visit's sign-in and recovery
 code, the machine's `/verify`, and the three first-hour emails, over
 `2026.11.28-3`).** The reviewed pages are re-embedded, not edited here:

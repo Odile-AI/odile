@@ -8,8 +8,12 @@ is delivered and no live store is touched.
 
 What is pinned here, in the card's own words:
 
-* a mint shows the plaintext once, with ``This is the only time the code is
-  shown.``, and stores only its SHA-256 and its two-character prefix;
+* a mint shows the plaintext once, inside the whole invitation the email
+  carries (ODL-1013), with ``This is the only time the code is shown.``, and
+  stores only its SHA-256 and its two-character prefix;
+* the console's answer is `templates/emails/invite.txt` with the code filled,
+  byte for byte, and the code from that message redeems at `/register` first
+  try;
 * the alphabet drops `0/O/1/I`, the code is shown as one block, and
   normalisation strips spaces and hyphens and uppercases before hashing;
 * ``days`` is 1-30 with 14 as the default, ``expires_at`` is
@@ -37,6 +41,7 @@ What is pinned here, in the card's own words:
 from __future__ import annotations
 
 import hashlib
+import html
 import http.client
 import json
 import os
@@ -63,7 +68,8 @@ TRIAL_START = "2026-11-20T09:00:00Z"
 TRIAL_END = "2026-12-04T09:00:00Z"
 SHOWN_ONCE = "This is the only time the code is shown."
 ISO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
-CODE_TEXT = re.compile(r'<strong class="code">([A-Z0-9-]+)</strong>')
+CODE_TEXT = re.compile(r'<pre class="invitation">(.*?)</pre>', re.S)
+CODE_LINE = re.compile(r"^Your invitation code: ([A-Z0-9]{6})$", re.M)
 
 COLUMNS = (
     "id", "code_hash", "code_prefix", "generated_at", "expires_at", "days",
@@ -479,11 +485,20 @@ class InvitationBase(unittest.TestCase):
         return blob
 
     def named_code(self, body: bytes) -> str:
-        """The one plaintext a mint response shows, in the mark-up it uses."""
+        """The one plaintext a mint response shows, in the invitation it renders.
+
+        The answer is the whole email with the code filled (ODL-1013), so the
+        code is read from its one line inside the copyable block, and the
+        block itself must be the only one on the page.
+        """
         found = CODE_TEXT.findall(body.decode("utf-8"))
         self.assertEqual(len(found), 1,
-                         "the response does not show exactly one code: %r" % found)
-        return found[0]
+                         "the response does not render exactly one invitation")
+        message = html.unescape(found[0])
+        codes = CODE_LINE.findall(message)
+        self.assertEqual(len(codes), 1,
+                         "the invitation carries no single code line: %r" % codes)
+        return codes[0]
 
 
 class MintTests(InvitationBase):
@@ -511,6 +526,27 @@ class MintTests(InvitationBase):
         self.assertEqual(shown, normalised, "a six-character code is one block")
         self.assertNotIn("-", shown)
         self.assertNotIn(row["code_hash"], text)
+
+    def test_the_mint_answer_is_the_invitation_template_with_the_code_filled(self):
+        """ODL-1013: one template, so the pasted message is the delivered one."""
+        status, _headers, body = self.mint("14")
+        self.assertEqual(status, 200, body[:400])
+        text = body.decode("utf-8")
+        found = CODE_TEXT.findall(text)
+        self.assertEqual(len(found), 1,
+                         "the mint answer is not one copyable invitation")
+        block = html.unescape(found[0])
+        code = self.named_code(body)
+        template = (ROOT / "templates" / "emails" / "invite.txt").read_text(
+            encoding="utf-8")
+        self.assertEqual(block, template.replace("{{CODE}}", code),
+                         "the console's block is not the email's own body")
+        self.assertEqual(text.count(code), 1,
+                         "the code is painted more than once on the page")
+        self.assertIn("Register here: https://test.odile.fyi/register", block)
+        self.assertIn("Use the email address this invitation reached.", block)
+        self.assertTrue(block.endswith("no price\n"),
+                        "the alpha footer is not the message's last line")
 
     def test_the_three_named_lengths_set_expiry_from_the_mint(self):
         for days in (14, 1, 30):
@@ -547,7 +583,7 @@ class MintTests(InvitationBase):
                 self.assertEqual(status, 422, body[:400])
                 text = body.decode("utf-8")
                 self.assertIn("between 1 and 30", text)
-                self.assertNotRegex(text, CODE_TEXT)
+                self.assertNotIn('<pre class="invitation">', text)
                 self.assertEqual(len(self.codes()), len(before))
                 self.assertEqual(len(self.log_rows()), len(lines))
                 # The typed value comes back in its own field, and the message
@@ -790,7 +826,11 @@ class ConsoleListTests(InvitationBase):
         self.assertNotIn("<script", page.lower())
         self.assertIsNone(re.search(
             r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', page))
-        self.assertIn('action="/admin/codes"', page)
+        self.assertIn('action="/admin/codes#invitations"', page)
+        # The mint's answer is this section, so the POST lands back on it
+        # rather than at the top of the page (ODL-1013): a no-JS form's
+        # fragment is applied to the response, and the operator sees the
+        # message the mint just made.
 
 
 class RedemptionTests(InvitationBase):
@@ -844,6 +884,34 @@ class RedemptionTests(InvitationBase):
         self.update_code(plain[:2], generated_at="2026-01-01T00:00:00Z",
                          expires_at="2026-01-02T00:00:00Z")
         self.refused(self.email(), plain)
+
+    def test_the_code_the_invitation_carries_registers_first_try(self):
+        """The tester holds only the email: its code line is the door's credential."""
+        status, _headers, body = self.mint("14")
+        self.assertEqual(status, 200, body[:400])
+        template = (ROOT / "templates" / "emails" / "invite.txt").read_text(
+            encoding="utf-8")
+        email_body = template.replace("{{CODE}}", self.named_code(body))
+        found = CODE_LINE.findall(email_body)
+        self.assertEqual(len(found), 1,
+                         "the invitation carries no single code line")
+        typed = found[0]
+        address = self.email()
+        status, _headers, registered = self.register(address, typed)
+        self.assertEqual(status, 200, registered[:400])
+        connection = self.connect()
+        try:
+            account = connection.execute(
+                "SELECT * FROM accounts WHERE email = ?", (address,)).fetchone()
+            code = connection.execute(
+                "SELECT * FROM invitation_codes WHERE code_prefix = ?",
+                (typed[:2],)).fetchone()
+        finally:
+            connection.close()
+        self.assertIsNotNone(account, "the email's code made no account")
+        self.assertIsNotNone(code)
+        assert account is not None and code is not None
+        self.assertEqual(code["redeemed_by_account_id"], account["id"])
 
     def test_a_redeemed_code_is_refused_the_second_time(self):
         status, _headers, body = self.mint("14")

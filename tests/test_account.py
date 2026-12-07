@@ -38,6 +38,7 @@ import http.client
 import json
 import os
 import re
+import select
 import shlex
 import socket
 import sqlite3
@@ -396,7 +397,7 @@ class AccountBase(unittest.TestCase):
             slug=slug,
             recipient=row["email"],
             subject=claim.READY_SUBJECT,
-            body=claim.ready_body(url=url, measurement=measurement),
+            body=claim.ready_body(url=url),
             kit_text=kit_text,
             facts={
                 "kind": "ready",
@@ -868,8 +869,8 @@ class ResendTests(AccountBase):
             seeded, policy=email_policy.default).get_body(("plain",))
         self.assertIsNotNone(seeded_part)
         assert seeded_part is not None
-        self.assertEqual(MEASUREMENT_RE.findall(seeded_part.get_content()), [pin],
-                         "the seeded pre-card mail does not print the release pin")
+        self.assertEqual(MEASUREMENT_RE.findall(seeded_part.get_content()), [],
+                         "the seeded pre-card mail prints the release pin")
 
         original_outbox = app.OUTBOX
         app.OUTBOX = str(self.outbox)
@@ -898,9 +899,11 @@ class ResendTests(AccountBase):
             self.assertIsNotNone(body)
             assert body is not None
             text = body.get_content()
-            self.assertEqual(MEASUREMENT_RE.findall(text), [MACHINE_MEASUREMENT],
-                             "the ready mail does not print exactly the machine's number")
-            self.assertNotIn(pin, text, "the ready mail still prints the release pin")
+            # ODL-1017: the mail prints no number; the sidecar above carries
+            # the machine's own value, which the /verify page prints.
+            self.assertEqual(MEASUREMENT_RE.findall(text), [],
+                             "the re-cut ready mail prints a 96-hex number")
+            self.assertNotIn(pin, text, "the ready mail prints the release pin")
             settled_mail = message_path.read_bytes()
             settled_facts = facts_path.read_bytes()
 
@@ -957,8 +960,9 @@ class ResendTests(AccountBase):
         self.assertIsNotNone(part, "the ready mail has no plain part")
         assert part is not None
         body = part.get_content()
-        self.assertIn("https://%s.test.odile.fyi" % slug, body)
-        self.assertIn("https://%s.test.odile.fyi/verify" % slug, body)
+        self.assertIn("Your machine is ready: https://%s.test.odile.fyi" % slug, body)
+        self.assertNotIn("https://%s.test.odile.fyi/verify" % slug, body,
+                         "the ready email still carries the report link")
         self.assertNotIn("first-visit?t=", body,
                          "the ready email's own link carries a setup token")
         self.assertIsNone(re.search(r"\b[0-9a-f]{64}\b", body),
@@ -1520,6 +1524,69 @@ class SignOutTests(AccountBase):
             form(email=email, password=WRONG_SIGN_IN))
         self.assertEqual(status, 401, body[:200])
         self.assertNotIn(self.NOTE, body.decode("utf-8"))
+
+
+class NonAsciiCookieTests(AccountBase):
+    """ODL-1015: a non-ASCII session cookie is a sign-out, not a dropped line.
+
+    The first-hour walk (`docs/evidence/h1-first-hour-verify.md` §8) caught two
+    roads out of `read_session` for one malformed cookie: `body.encode("ascii")`
+    raised `UnicodeEncodeError: 'ascii' codec can't encode character '\\xe9' in
+    position 3`, and a non-ASCII mac made `hmac.compare_digest` raise
+    `TypeError: comparing strings with non-ASCII characters is not supported`.
+    Each escaped the handler as a dropped connection and a printed traceback,
+    while the docstring already promised None for a forged cookie. Every cookie
+    `session_value()` mints is ASCII, so a non-ASCII value can only be
+    malformed, and its answer is the one any unsigned request gets.
+    """
+
+    #: The walk's shape: four dot-separated parts, `é` where the account id
+    #: belongs, so the signed body is `v1.é.0` — the traceback's position 3.
+    BODY_MALFORMED = "v1.\u00e9.0.deadbeef"
+    #: The other road: an ASCII body with a non-ASCII mac.
+    MAC_MALFORMED = "v1.1.0.\u00e9"
+
+    def service_output(self) -> str:
+        """What the service wrote to its combined stdout/stderr since last read.
+
+        The traceback is printed by `socketserver` after the connection is
+        closed, so give the writer a moment before draining the pipe.
+        """
+        time.sleep(0.3)
+        assert self.proc.stdout is not None
+        fd = self.proc.stdout.fileno()
+        chunks = []
+        while select.select([fd], [], [], 0.2)[0]:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks).decode("utf-8", "replace")
+
+    def test_a_non_ascii_cookie_answers_the_same_303_and_writes_no_traceback(self):
+        status, headers, body = request(
+            self.port, "GET", "/account",
+            cookie="%s=%s" % (app.SESSION_COOKIE, self.BODY_MALFORMED))
+        self.assertEqual(status, 303, body[:300])
+        self.assertEqual(headers.get("Location"), "/login")
+        output = self.service_output()
+        self.assertNotIn("UnicodeEncodeError", output)
+        self.assertNotIn("Traceback", output)
+
+    def test_a_non_ascii_mac_is_the_same_sign_out(self):
+        status, headers, body = request(
+            self.port, "GET", "/account",
+            cookie="%s=%s" % (app.SESSION_COOKIE, self.MAC_MALFORMED))
+        self.assertEqual(status, 303, body[:300])
+        self.assertEqual(headers.get("Location"), "/login")
+        output = self.service_output()
+        self.assertNotIn("TypeError", output)
+        self.assertNotIn("Traceback", output)
+
+    def test_read_session_returns_none_for_a_non_ascii_cookie(self):
+        for value in (self.BODY_MALFORMED, self.MAC_MALFORMED, "\u00e9"):
+            with self.subTest(value=value):
+                self.assertIsNone(app.read_session(value))
 
 
 if __name__ == "__main__":

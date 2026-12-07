@@ -6935,7 +6935,7 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     sys.exit(main())
 '''
-FIRST_VISIT_PAGE_SHA256 = "32d558f74da1f0b6c5d70a2a5c9c02050eda500f6b7da76283921e23c7b891f9"
+FIRST_VISIT_PAGE_SHA256 = "d2f3900aa97af9776e2d2150ae43a0845d3d9a6b618d501826afa5081573e023"
 FIRST_VISIT_PAGE = r'''<!doctype html>
 <html lang="en">
 <head>
@@ -7103,6 +7103,12 @@ section > h2{max-width:48ch}
   text-decoration:none;font:600 10px/1 var(--text);text-transform:uppercase;letter-spacing:.28em}
 .download:hover{background:var(--ink-hover);border-color:var(--ink-hover)}
 .download:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+/* D6-A (ODL-1018): the filled control is the next action. Before the saved
+   tick that is the download; once the tick is set the exit takes the fill and
+   the download yields it. Box, padding and focus ring stay put. */
+body:has(#saved:checked) .download{background:transparent;color:var(--ink);border-color:var(--edge)}
+body:has(#saved:checked) .download:hover{background:rgba(28,24,19,.05);border-color:var(--ink)}
+body:has(#saved:checked) .download::selection{background:var(--ink);color:var(--paper)}
 .label{display:block;margin:0 0 8px;font:600 10px/1 var(--text);text-transform:uppercase;
   letter-spacing:.24em;color:var(--error)}
 .consent{display:flex;align-items:flex-start;gap:12px;min-height:44px;padding:8px 0;margin:16px 0 0;
@@ -7269,10 +7275,10 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
 <!--/signed-in-->
 <!--done-->
   <h1>Save these two things</h1>
-  <section aria-labelledby="recovery">
+  <section aria-labelledby="recovery recovery-file">
     <p class="label" id="recovery">Your recovery code</p>
     <p class="code" id="code">{{RECOVERY}}</p>
-    <p class="label">Your recovery file</p>
+    <p class="label" id="recovery-file">Your recovery file</p>
     {{RECOVERY_FILE}}
     <p class="note">A recovery code and a recovery file are the way back: the code resets your sign-in, the file opens your backup. Your first visit gives you both; keep them off the machine. While the machine is still running, the agent can replace the code and show you the new one.</p>
   </section>
@@ -7369,11 +7375,11 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
 <!--replaced-done-->
   <h1>Your new recovery code.</h1>
   <p class="lede">The workspace is open; save the new code and the file now.</p>
-  <section aria-labelledby="recovery">
+  <section aria-labelledby="recovery recovery-file">
     <p class="label" id="recovery">Your recovery code</p>
     <p class="code" id="code">{{RECOVERY}}</p>
     <p>This is the only time the new code is shown. The code you had no longer works on this machine.</p>
-    <p class="label">Your recovery file</p>
+    <p class="label" id="recovery-file">Your recovery file</p>
     {{RECOVERY_FILE}}
     <p class="note">A recovery code and a recovery file are the way back: the code resets your sign-in, the file opens your backup. Your first visit gives you both; keep them off the machine. While the machine is still running, the agent can replace the code and show you the new one.</p>
     <p class="note">Your recovery code works at both places until you replace it; using it does not spend it.</p>

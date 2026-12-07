@@ -47,6 +47,7 @@ from status import status as status_page
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(ROOT, "web")
+EMAILS = os.path.join(ROOT, "templates", "emails")
 
 # The website icon set (ODL-504). One set, first-party, immutable: a browser
 # that has seen a byte of it never asks again. The bytes are the committed
@@ -1191,8 +1192,16 @@ def session_value(account_id: int, epoch: int) -> str:
 
 
 def read_session(value: str | None) -> tuple[int, int] | None:
-    """(account id, epoch) from a cookie value, or None if it is forged/old."""
-    if not value:
+    """(account id, epoch) from a cookie value, or None if it is forged/old.
+
+    A non-ASCII value is malformed — a hand-edited cookie, or one a proxy
+    re-encoded — and takes the same answer as a forged one. `session_value()`
+    mints ASCII only, so no valid cookie carries a byte above 0x7e; without
+    this check `body.encode("ascii")` raises `UnicodeEncodeError` and
+    `compare_digest` raises `TypeError` on a non-ASCII mac, and either escapes
+    the handler as a dropped connection instead of a 303 to `/login`.
+    """
+    if not value or not value.isascii():
         return None
     parts = value.strip().split(".")
     if len(parts) != 4 or parts[0] != SESSION_VERSION:
@@ -2607,25 +2616,51 @@ def _code_rows_html(codes) -> list[str]:
     return rows
 
 
-def _issued_html(plain: str, expires_at: str) -> str:
-    """The mint's one-time answer: the code, and the sentence that it is once.
+def invitation_template() -> str:
+    """`templates/emails/invite.txt`, with its one `{{CODE}}` slot.
+
+    Read before a mint writes its row, so a missing template or a lost slot
+    refuses the mint instead of losing a plaintext code to a 500. The file is
+    the message: the email a person receives and the console's answer are the
+    same bytes, and `tests/test_invitations.py` holds the pair equal modulo
+    the code.
+    """
+    with open(os.path.join(EMAILS, "invite.txt"), encoding="utf-8") as handle:
+        body = handle.read()
+    if body.count("{{CODE}}") != 1:
+        raise RuntimeError(
+            "templates/emails/invite.txt has no single {{CODE}} slot")
+    return body
+
+
+def invitation_message(code: str) -> str:
+    """The invitation's body with its code filled — one message, both faces."""
+    return invitation_template().replace("{{CODE}}", code)
+
+
+def _issued_html(body: str, expires_at: str) -> str:
+    """The mint's one-time answer: the invitation itself, its code filled.
 
     This block exists only in the POST that minted the code; no later page
-    carries it, and nothing writes the plaintext to the store or the log.
+    carries it, and nothing writes the plaintext to the store or the log. The
+    body is the email a person receives, so what the operator copies and what
+    the reader gets are one message; the `pre` is the copy — a click selects
+    the whole body (`user-select:all`, the recovery code's own rule), and
+    `pre-wrap` keeps the template's lines.
     """
     return (
         '<div role="status" class="issued">'
-        '<p class="ok">New invitation code: '
-        '<strong class="code">%s</strong></p>'
+        '<p class="ok">The invitation, ready to send.</p>'
+        '<pre class="invitation">%s</pre>'
         '<p class="note">%s It expires at %s.</p></div>'
-        % (html.escape(plain), INVITATION_SHOWN_ONCE,
+        % (html.escape(body), INVITATION_SHOWN_ONCE,
            html.escape(admin_log_time(expires_at))))
 
 
 def render_admin(*, allowed: bool, actor: str = "", accounts=(), codes=(), log=(),
                  error: str = "", field: str = "", notice: str = "",
                  codes_error: str = "", codes_notice: str = "",
-                 issued_code: str = "", issued_expires: str = "",
+                 issued_body: str = "", issued_expires: str = "",
                  values: dict | None = None, usage: dict | None = None) -> str:
     """The console in its two states: the admin's page, or the refusal.
 
@@ -2773,7 +2808,7 @@ def render_admin(*, allowed: bool, actor: str = "", accounts=(), codes=(), log=(
     body = body.replace(codes_slot, "".join(_code_rows_html(codes)))
     body = body.replace(
         issued_slot,
-        _issued_html(issued_code, issued_expires) if issued_code else "")
+        _issued_html(issued_body, issued_expires) if issued_body else "")
     body = body.replace(
         notice_slot,
         '<div role="status"><p class="ok">%s</p></div>' % notice if notice else "")
@@ -4259,8 +4294,10 @@ class Handler(BaseHTTPRequestHandler):
         outside it is a field error and mints nothing. The code is generated,
         hashed and prefixed here, and its plaintext leaves in this one
         response — no column, no log line and no later page carries it. The
-        mint queues no mail: the code is handed to the person by hand, which
-        is why the console only ever prints the prefix afterwards.
+        mint queues no mail: the answer is the whole invitation with the code
+        filled, ready for the operator to copy and send, and the console and
+        the email are one template (`invitation_template()`), so the message
+        the reader gets is the message the operator pasted.
         """
         if not self._same_origin():
             return self._cross_site_refused("admin")
@@ -4275,6 +4312,16 @@ class Handler(BaseHTTPRequestHandler):
         if days is None:
             return self._console(row, 422, error=INVITATION_DAYS_ERROR,
                                  field="days", values={"days": raw.strip()})
+        # Read the template before the mint writes its row: a missing file or
+        # a lost slot refuses the mint, rather than a 500 after the one
+        # response that ever carries the plaintext.
+        try:
+            template = invitation_template()
+        except (OSError, RuntimeError):
+            return self._console(
+                row, 500,
+                codes_error="The invitation could not be prepared."
+                            " Nothing was minted.")
         created = datetime.now(timezone.utc)
         generated_at = iso_stamp(created)
         expires_at = iso_stamp(created + timedelta(days=days))
@@ -4307,7 +4354,8 @@ class Handler(BaseHTTPRequestHandler):
             con.commit()
         finally:
             con.close()
-        return self._console(row, 200, issued_code=plain,
+        return self._console(row, 200,
+                             issued_body=template.replace("{{CODE}}", plain),
                              issued_expires=expires_at,
                              values={"days": str(days)})
 

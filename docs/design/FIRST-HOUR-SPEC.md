@@ -1,9 +1,8 @@
 # The first hour — design spec and comp
 
-**Card:** ODL-1001 (H1) · **Status:** comp for build cards ODL-1002 and ODL-1003,
-re-cut by ODL-1018 · **Comp:** `docs/design/first-hour/` · **Measured:** 4 December
-2026, Chromium 1208 at `device_scale_factor` 1; the three first-visit states
-re-measured 7 December 2026 (ODL-1018) · **Review:** the verifier; `Brand: pass` on
+**Card:** ODL-1001 (H1) · **Status:** comp for build cards ODL-1002 and ODL-1003 ·
+**Comp:** `docs/design/first-hour/` · **Measured:** 4 December 2026, Chromium
+1208 at `device_scale_factor` 1 · **Review:** the verifier; `Brand: pass` on
 the build cards names this pack.
 
 The comp is the build's parent. A builder implements a state by opening its
@@ -22,7 +21,7 @@ machine when it is ready and the account's building state otherwise.
 - **Frames:** every state at 1440×900 and 390×844, `device_scale_factor` 1.
   320×640 is measured for overflow only (the sheet's reflow width).
 - **Probe:** `probe.py` → `probe.json`. Per state and width: `scrollWidth −
-  clientWidth`, the h1's computed size and box, each filled control's box
+  clientWidth`, the h1's computed size and box, the one filled control's box
   and `y`, the record and report-card boxes, every standalone control's target
   size, the h1 count, script count, alerts, and the tab order at 390. Contrast
   is sampled off the render: every glyph is made transparent, the page is shot,
@@ -69,6 +68,14 @@ six paint something before submit (Linear's disabled button, Resend's live
 checklist); four paint nothing. None shows the product. The calm is carried by **what is absent** —
 no plan grid, no logo wall, no region picker — not by a smaller type scale.
 
+**The rule (ODL-1022).** Every invited surface names the two references it was
+checked against before build, and a surface with no named pair is not ready. The
+pair lives in the comp, not in this prose: `build.py` `PAIRS` refuses to write a
+state without one, each state carries its two as `<meta name="reference">` in
+its own head, and `probe.json` `references.<state>` carries the measured pair
+(`summary.reference_missing: []`). §4's last column prints it per state; a new
+state or a new direction page is added to `PAIRS` in the same change.
+
 ## 3. Two directions, and the choice
 
 **Direction A — the letter.** One 560 px column everywhere. The account page
@@ -97,56 +104,64 @@ the same words at 12.5 px inline mono and no artifact — the “poster” failu
 
 The register page is identical in both directions: one thing, one action.
 
+The direction's pair (Vercel, Resend) is the frame. Each surface's own pair is
+§4's last column — a state borrows from the two rows that name its job, not from
+the direction's two.
+
 ## 4. The screens
 
 Thirty-three comps. `probe.json` `states.<name>.<width>` carries each one's
-geometry; the filled control is the only ink-filled object on the screen, with
-one named exception (`first-visit-recovery`, §15 and the invariant below).
+geometry; the filled control is the only ink-filled object on the screen. The
+last column is the pair each state was checked against (§2) — the same two tags
+its own file carries in `<head>`, and the pair `probe.json` `references.<name>`
+records.
 
-| State | File | h1 | One action | 390: action ends / scroll | 1440: action ends / scroll |
-|---|---|---|---|---|---|
-| Register, empty | `register-empty` | Register an account | Create account (filled) | 635 / 792 | 648 / 821 |
-| Register, focus | `register-focus` | Register an account | Create account | 635 / 792 | 648 / 821 |
-| Register, typed invalid | `register-invalid` | Register an account | Create account | 635 / 792 | 648 / 821 |
-| Register, typed valid | `register-valid` | Register an account | Create account | 635 / 792 | 648 / 821 |
-| Register, bad code | `register-error-code` | Register an account | Create account | 672 / 829 | 663 / 836 |
-| Register, bad email | `register-error-email` | Register an account | Create account | 649 / 806 | 663 / 836 |
-| Register, short password | `register-error-password` | Register an account | Create account | 649 / 806 | 663 / 836 |
-| Register, mismatch | `register-error-password2` | Register an account | Create account | 649 / 806 | 663 / 836 |
-| Register, no consent | `register-error-consent` | Register an account | Create account | 672 / 829 | 685 / 858 |
-| Register, rate-limited | `register-refused-rate` | Register an account | Create account | 696 / 853 | 687 / 860 |
-| Check your email | `register-done` | Check your email. | sign in here (quiet) | — / 475 | — / 467 |
-| Confirm, first open lands | `confirm-landing` | Building. | Send the email again (secondary) | 363 / 712 | 397 / 570 |
-| Confirm, already confirmed | `confirm-used` | This email is already confirmed. | Sign in to your account (quiet) | — / 383 | — / 460 |
-| Confirm, already confirmed, ready | `confirm-used-ready` | This email is already confirmed. | Open your machine (quiet) | — / 383 | — / 460 |
-| Confirm, expired (410) | `confirm-expired` | That confirmation link has expired. | Register again (quiet) | — / 383 | — / 460 |
-| Confirm, invalid (404) | `confirm-invalid` | That confirmation link is not valid. | Register again (quiet) | — / 383 | — / 460 |
-| Account, confirm | `account-confirm` | Check your email. | Send the email again (secondary) | 375 / 724 | 447 / 620 |
-| Account, building | `account-building` | Building. | Send the email again (secondary) | 363 / 712 | 397 / 570 |
-| Account, failed | `account-failed` | The machine could not be built. | Try again (filled) | 390 / 573 | 492 / 706 |
-| Account, ready | `account-ready` | Your machine is ready. | Open your machine (filled) | 267 / 2255 | 368 / 1957 |
-| Signed-in 404 | `account-404` | That page is not here. | Go to your account (filled) | 296 / 453 | 301 / 474 |
-| Sign in, empty | `signin-empty` | Open your account. | Sign in (filled) | 419 / 676 | 453 / 726 |
-| Sign in, wrong password | `signin-wrong` | Open your account. | Sign in (filled) | 458 / 715 | 492 / 765 |
-| Forgot, form | `forgot-form` | Reset your account password | Set the password (filled) | 750 / 1110 | 729 / 1054 |
-| Forgot, done | `forgot-done` | Your account password is changed. | Go to your account (quiet) | — / 542 | — / 589 |
-| First visit, sign in | `first-visit-signin` | Sign in | Sign in (filled) | 346 / 450 | 356 / 476 |
-| First visit, wrong password | `first-visit-wrong` | Sign in | Sign in (filled) | 407 / 511 | 394 / 514 |
-| First visit, recovery code + file | `first-visit-recovery` | Save these two things | Download (filled), then Open your workspace (primary, gated on the saved tick) | 628 / 676 | 592 / 656 |
-| `/verify` PASS | `verify-pass` | Verify | Open the first-visit page (quiet) | — / 1869 | — / 1478 |
-| `/verify` FAIL | `verify-fail` | Verify | Write to help@odile.fyi (quiet) | — / 1840 | — / 1449 |
-| Invitation email | `email-invite` | Your Odile machine | the register URL (link) | — / 1277 | — / 1064 |
-| Confirmation email | `email-confirm` | Confirm your email address | the confirm URL (link) | — / 566 | — / 564 |
-| Ready email | `email-ready` | Your machine is waiting. | the first-visit URL (link) | — / 1146 | — / 1064 |
+| State | File | h1 | One action | 390: action ends / scroll | 1440: action ends / scroll | References (§2) |
+|---|---|---|---|---|---|---|
+| Register, empty | `register-empty` | Register an account | Create account (filled) | 635 / 792 | 648 / 821 | Vercel · Resend |
+| Register, focus | `register-focus` | Register an account | Create account | 635 / 792 | 648 / 821 | Vercel · Resend |
+| Register, typed invalid | `register-invalid` | Register an account | Create account | 635 / 792 | 648 / 821 | Vercel · Resend |
+| Register, typed valid | `register-valid` | Register an account | Create account | 635 / 792 | 648 / 821 | Vercel · Resend |
+| Register, bad code | `register-error-code` | Register an account | Create account | 672 / 829 | 663 / 836 | Vercel · Resend |
+| Register, bad email | `register-error-email` | Register an account | Create account | 649 / 806 | 663 / 836 | Vercel · Resend |
+| Register, short password | `register-error-password` | Register an account | Create account | 649 / 806 | 663 / 836 | Vercel · Resend |
+| Register, mismatch | `register-error-password2` | Register an account | Create account | 649 / 806 | 663 / 836 | Vercel · Resend |
+| Register, no consent | `register-error-consent` | Register an account | Create account | 672 / 829 | 685 / 858 | Vercel · Resend |
+| Register, rate-limited | `register-refused-rate` | Register an account | Create account | 696 / 853 | 687 / 860 | Vercel · Resend |
+| Check your email | `register-done` | Check your email. | sign in here (quiet) | — / 475 | — / 467 | Vercel · Linear |
+| Confirm, first open lands | `confirm-landing` | Building. | Send the email again (secondary) | 363 / 712 | 397 / 570 | Basecamp · Resend |
+| Confirm, already confirmed | `confirm-used` | This email is already confirmed. | Sign in to your account (quiet) | — / 383 | — / 460 | Linear · Vercel |
+| Confirm, already confirmed, ready | `confirm-used-ready` | This email is already confirmed. | Open your machine (quiet) | — / 383 | — / 460 | Linear · Vercel |
+| Confirm, expired (410) | `confirm-expired` | That confirmation link has expired. | Register again (quiet) | — / 383 | — / 460 | Linear · Vercel |
+| Confirm, invalid (404) | `confirm-invalid` | That confirmation link is not valid. | Register again (quiet) | — / 383 | — / 460 | Linear · Vercel |
+| Account, confirm | `account-confirm` | Check your email. | Send the email again (secondary) | 375 / 724 | 447 / 620 | Vercel · Linear |
+| Account, building | `account-building` | Building. | Send the email again (secondary) | 363 / 712 | 397 / 570 | Basecamp · Resend |
+| Account, failed | `account-failed` | The machine could not be built. | Try again (filled) | 390 / 573 | 492 / 706 | Vercel · Basecamp |
+| Account, ready | `account-ready` | Your machine is ready. | Open your machine (filled) | 267 / 2255 | 368 / 1957 | Vercel · Basecamp |
+| Signed-in 404 | `account-404` | That page is not here. | Go to your account (filled) | 296 / 453 | 301 / 474 | Vercel · Linear |
+| Sign in, empty | `signin-empty` | Open your account. | Sign in (filled) | 419 / 676 | 453 / 726 | Vercel · Linear |
+| Sign in, wrong password | `signin-wrong` | Open your account. | Sign in (filled) | 458 / 715 | 492 / 765 | Vercel · Linear |
+| Forgot, form | `forgot-form` | Reset your account password | Set the password (filled) | 750 / 1110 | 729 / 1054 | Fastmail · Resend |
+| Forgot, done | `forgot-done` | Your account password is changed. | Go to your account (quiet) | — / 542 | — / 589 | Linear · Vercel |
+| First visit, sign in | `first-visit-signin` | Sign in | Sign in (filled) | 346 / 450 | 356 / 476 | Vercel · Linear |
+| First visit, wrong password | `first-visit-wrong` | Sign in | Sign in (filled) | 407 / 511 | 394 / 514 | Vercel · Linear |
+| First visit, recovery code + file | `first-visit-recovery` | Save these two things | Download (filled), then Open your workspace (primary, gated on the saved tick) | 628 / 676 | 592 / 656 | Resend · Vercel |
+| `/verify` PASS | `verify-pass` | Verify | Open the first-visit page (quiet) | — / 1869 | — / 1478 | Vercel · Basecamp |
+| `/verify` FAIL | `verify-fail` | Verify | Write to help@odile.fyi (quiet) | — / 1840 | — / 1449 | Vercel · Basecamp |
+| Invitation email | `email-invite` | Your Odile machine | the register URL (link) | — / 1330 | — / 1143 | Vercel · Linear |
+| Confirmation email | `email-confirm` | Confirm your email address | the confirm URL (link) | — / 566 | — / 564 | Vercel · Linear |
+| Ready email | `email-ready` | Your machine is waiting. | the first-visit URL (link) | — / 1146 | — / 1064 | Vercel · Linear |
 
 No state overflows at 320, 390 or 1440 (`probe.json` `summary.overflow: []`),
 no standalone control is under 44×44 (`targets_under_44: []`), and no state
 paints more than one **actionable** ink-filled control. `filled_control_over_one`
-names one state at all three widths — `first-visit-recovery`, 2 — because
-D6-A's exit shares the ink fill with the shipped download and sits at
-`.38` until the saved tick: one of the two is disabled at every moment, so
-one is ever actionable. Which of the two is the filled one (the file, or the
-way out) is the Designer's call at the brand gate; this card measured both.
+names one state at all three widths — `first-visit-recovery`, 2 — because the
+probe reads the disabled exit's background as ink even at `opacity:.38`, and it
+renders only the unticked frame. The shipped page paints one dark control per
+frame: before the tick the download holds the fill and the exit is greyed; on
+the tick the exit takes the fill and the download yields it
+(`body:has(#saved:checked) .download`). The filled control is the next action,
+and it switches at the tick (D6-A).
 
 ## 5. The shell
 
@@ -368,24 +383,15 @@ It must be worth landing on:
 
 ## 15. First visit — sign in, then the one showing
 
-Re-cut by ODL-1018 (D2-A, D3-A, D5-A, D6-A; founder walk, 2026-12-07). The
-page says one thing and asks one action: no sign-in name, no pre-warning, no
-sentence about what the product does not do.
-
-- **Sign in:** report shell, h1 `Sign in`, no lede. One password field with the
-  persistent hint `The password you chose when you registered.` 8 px under its
-  label (16 px `--soft`), one filled **Sign in**, and one quiet link under the
-  form — `Forgot it? Use your recovery code.` → `/first-visit/reset`, a `.note`
-  link at the 44 px target (281×44 at 390). No token in the URL. D-1's footer
-  and its `no 2FA in alpha.0` clause are deleted with the setup form's note
-  (D2-A); the deck keeps the row.
-- **No sign-in name:** the form posts the password only. The fixed username
-  stays in the tenant `.env` (`HERMES_DASHBOARD_BASIC_AUTH_USERNAME`) and the
-  page carries no `{{USERNAME}}` slot (D3-A).
+- **Sign in:** report shell, h1 `Sign in`, one password field with the hint
+  “The password you chose when you registered.”, one filled **Sign in**, and
+  the quiet link “Forgot it? Use your recovery code.” to `/first-visit/reset`.
+  No lede, no `Sign-in name` row, no no-2FA note. A wrong password is a
+  form-level line (`id=notice`, `role=alert`) above the button. No token in the
+  URL.
 - **Wrong password:** “That password does not match this machine's sign-in.” as
   a form-level line above the button (`role=alert`, `id=notice`), the button at
-  407 px at 390 — still above the fold. The hint stays under the field; the
-  line is never also a field error.
+  407 px at 390 — still above the fold.
 - **The recovery code and file page:** h1 `Save these two things`; no lede; the
   two artefacts labelled `Your recovery code` and `Your recovery file` in the
   10 px caps oxblood label role; the code in the mono code role
@@ -394,7 +400,8 @@ sentence about what the product does not do.
   filled, full width, ending at 329 px at 390; then D-6's row (“A recovery code
   and a recovery file are the way back…”) verbatim, and it is the page's one
   explanation — “This is the only time the code is shown.” is deleted with the
-  lede.
+  lede. The region is named after both artefacts
+  (`aria-labelledby="recovery recovery-file"`).
 - **The saved tick gates the exit (D6-A).** The control is one primary button,
   visible and disabled, enabled on the tick. There is no JavaScript on the page
   (`§18`), so the attribute cannot be flipped at run time: the one form to `/`
@@ -407,6 +414,10 @@ sentence about what the product does not do.
   button is the same box at opacity 1, `disabled=false`, and a click is a GET to
   `/`. `visibility:hidden` is gone; the quiet link is gone. `.actions-gate`
   puts the control 8 px under the saved row, so the reason is within 8 px.
+  Once the tick is set the download yields its fill
+  (`body:has(#saved:checked) .download`: transparent background, ink text,
+  `--edge` border; hover `rgba(28,24,19,.05)` with an ink border), so the exit
+  is the one dark control in that frame.
 - The checkbox is drawn, not native: an 18×18 `--paper` box with a 1 px
   `--edge` border, a 10×10 ink mark when checked, and a 2 px ink ring on the
   label at 3 px offset when the input is focused. Its text span carries
@@ -418,8 +429,10 @@ sentence about what the product does not do.
   aligned, plain text first. The comp renders the message as the reader meets
   it at 390 and 1440 (soft-wrapped); no HTML card, no image, no pixel.
 - **Invitation:** the register URL is the one action; the body is
-  `templates/emails/invite.txt` verbatim, including “Bring one real thing…”
-  and the alpha footer. From/Subject are the table's.
+  `templates/emails/invite.txt` with the code filled — the six-character code,
+  shown as one block (`ABCDEF`) — including “Bring one real thing…” and the
+  alpha footer. From/Subject are the table's. The code is a printed value, not
+  a second action.
 - **Confirmation:** the one named exception to the footer rule. The body is
   exactly the link and the ignore sentence:
   `Hello,` / `Open this link to confirm your email:` / `{{CONFIRM}}` /
@@ -457,8 +470,7 @@ sentence about what the product does not do.
   shadow; secondary `rgba(28,24,19,.05)` fill and ink border; quiet underline
   goes to ink at 1 px.
 - **Disabled:** opacity .38, `cursor:not-allowed`, a visible reason within
-  8 px; never the only signal. The comp uses it on `first-visit-recovery`'s
-  gated exit only (§15); the demo preview uses it too.
+  8 px; never the only signal. (No comp state uses it; the demo preview does.)
 - **Checkbox:** the drawn box above; the label row is the 44 px target; the
   ring is on the label.
 - **Form-level vs field error:** a field error is `.err` 8 px under its field,
@@ -473,10 +485,7 @@ zero `http(s)` resources, no cookie set by the comp. The only pre-submit
 feedback is CSS (`:user-invalid`, `:user-valid`) plus the persistent hint; the
 server's 422/401/410/404 answers carry the sentences. The form keeps
 `novalidate` so a native bubble never replaces the brand's line. The
-`<details>` element is not used; nothing hides behind a click. The
-`first-visit-recovery` gate is CSS too — two buttons in one form, swapped on
-`#saved:checked` — so the disabled exit becomes an enabled one without a
-script.
+`<details>` element is not used; nothing hides behind a click.
 
 ## 19. Motion
 
@@ -554,9 +563,10 @@ words).
 - **Two new labels:** “Open the first-visit page” and “Write to help@odile.fyi”
   on `/verify`; both are labels, not claims. The `confirm-used-ready` action
   “Open your machine” reuses the shipped account label.
-- **The invitation code** in the comp is illustrative (`ABCD-EF`, a typed value
-  the normaliser accepts); the mechanism call is six characters shown as one
-  block and belongs to ODL-1002's
+- **The invitation code** is illustrative: the invitation comp fills `ABCDEF`
+  (the one block a reader gets) and the register's typed error value is
+  `ABCD-EF`, which the normaliser also accepts; the mechanism call is six
+  characters shown as one block and belongs to ODL-1002's
   code path. Its `code_prefix` must be 2 characters, or the console stores the
   whole code in plaintext.
 - **The confirm GET spends the token**; a mail scanner's prefetch confirms the

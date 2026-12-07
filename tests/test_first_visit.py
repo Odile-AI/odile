@@ -1407,11 +1407,9 @@ class RecoveryDownloadTests(unittest.TestCase):
     def test_the_done_page_offers_the_file_and_the_gated_exit(self):
         # ODL-471 kept the download from skipping: it is the filled control in
         # the section. ODL-1018 (D6-A) adds the exit as a primary button that
-        # is disabled until the saved tick, so the state paints two ink
-        # objects — the download (the file) and the exit (the way out) — and
-        # only one of them is ever actionable. probe.json records the count
-        # (summary.filled_control_over_one); the sheet's one-filled rule is
-        # the Designer's call at the brand gate.
+        # is disabled until the saved tick; once the tick is set the exit takes
+        # the fill and the download yields it (one dark control per frame), so
+        # only one is ever the filled, actionable control.
         harness = self.harness(recovery=recovery_text())
         code, done = self.signed_in(harness)
         status, _, reset_done = harness.call(
@@ -1427,6 +1425,14 @@ class RecoveryDownloadTests(unittest.TestCase):
                 self.assertIn('class="primary gate-go" type="submit"', page)
                 self.assertNotIn('class="quiet" href="/">Open your workspace', page)
                 self.assertLess(page.index('id="code"'), page.index('class="download"'))
+                # D6-A: the download keeps its box and yields the ink fill
+                # once the saved tick is set; the exit is the only dark
+                # control after the tick. CSS only, as §18 requires.
+                self.assertIn("body:has(#saved:checked) .download{background:transparent;"
+                              "color:var(--ink);border-color:var(--edge)}", page)
+                self.assertIn("body:has(#saved:checked) .download::selection{"
+                              "background:var(--ink);color:var(--paper)}", page)
+                self.assertNotIn("visibility:hidden", page)
         # The reset's file-only page keeps the download and shows no code; it
         # carries no save-it checkbox, so it keeps the ungated quiet link.
         self.assertIn('class="download"', reset_done)
@@ -1448,11 +1454,11 @@ class RecoveryDownloadTests(unittest.TestCase):
         _, done = self.signed_in(harness)
         self.assertIn("<h1>%s</h1>" % RECOVERY_HEADING, done)
         self.assertIn('<p class="label" id="recovery">Your recovery code</p>', done)
-        self.assertIn('<p class="label">Your recovery file</p>', done)
+        self.assertIn('<p class="label" id="recovery-file">Your recovery file</p>', done)
         self.assertLess(done.index("Your recovery code</p>"),
                         done.index("Your recovery file</p>"))
-        self.assertLess(done.index("Your recovery file</p>"),
-                        done.index('id="recovery-file"'))
+        # The region is named after both artefacts it holds (Designer, round 1).
+        self.assertIn('<section aria-labelledby="recovery recovery-file">', done)
         self.assertIn(D6_DECIDED, done)
         self.assertEqual(done.count(D6_DECIDED), 1,
                          "the deck's one explanation is printed twice")
@@ -1460,7 +1466,7 @@ class RecoveryDownloadTests(unittest.TestCase):
         self.assertNotIn("This is the only time the code is shown.", done)
         # The block's own prose is the deck row and the service's file note;
         # no third sentence was coined for the re-cut.
-        section = done[done.index('<section aria-labelledby="recovery">'):
+        section = done[done.index('<section aria-labelledby="recovery recovery-file">'):
                        done.index("</section>")]
         self.assertEqual(section.count('<p class="note"'), 2,
                          "the block carries a sentence the card did not name")
@@ -2321,8 +2327,8 @@ class KeyboardContractTests(unittest.TestCase):
         expected = {
             "form": [], "signin": [], "refused": [], "reset-form": [], "recover-form": [],
             "replace-form": [],
-            "done": ["recovery"], "reset-done": ["recovery"],
-            "recovery-done": ["recovery"], "replaced-done": ["recovery"],
+            "done": ["recovery recovery-file"], "reset-done": ["recovery"],
+            "recovery-done": ["recovery"], "replaced-done": ["recovery recovery-file"],
             "refused-unknown": ["what-next"],
         }
         for name, body in self.states().items():

@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "7cc66bff7321c878b23712a29f84f1842664f23191dd1330c1a7df76219648a4",
-      "size": 1810808,
+      "sha256": "32ad8bf55702228b4a7a1a4a52ea7defb118c42ddf587607fc4dacc904371a31",
+      "size": 1811382,
       "url": "odile_install.py"
     },
     "skills": {
@@ -14,14 +14,14 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-04T23:45:00Z",
+  "generated_at": "2026-12-07T13:24:00Z",
   "manifest": {
-    "sha256": "cdb2706b19877e653fbb5242c5fed7f2da7eb5ad945d69b0f9c0450598f92fbc",
+    "sha256": "b21254a6f38186b1cd26430b0b39ac0f99f9199c81e5c0dcd5e6a3493a78a8d6",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "The agent now asks for your email, not your address \u2014 in the first-run questions and the recipes \u2014 and the help skill's one line says email address.\n\nBefore, the fifth first-run question and the recipes dialogue asked for the brief's \"address\", and the help skill's one reply line ended at \"the address\". After, the question and the recipes say \"Which email address?\" and the seed line says \"the seed carries no email\"; the help skill says \"the email address\". The close keeps its guard \u2014 \"in your inbox at the email address you gave, if you gave one\" \u2014 so it stays true when the user declined email. The two {\"to\": \"<address>\"} code payloads are unchanged: the key is `to`, and the placeholder is not spoken copy. Check it: on a machine with no onboarded_at, open a chat and let the ritual reach question 5 \u2014 the agent asks for the email address, and ~/.hermes/brief.json still holds the same payload.\n\nHashes below the fold. Release 2026.12.04-3 is the next free suffix: ODL-1003 took 2026.12.04-1, and this card's pre-review cut 2026.12.04-2 was superseded before any merge by the guard's restoration. Installer 748a582c5ab566240fec3a1c70c316760392063eb3a08dfb0ad43c8c1f5d5e65 (1,810,792 bytes); manifest 7050b05f6c676510f33d04e1d5b8594e6881ebe6d8a4e58764b6ff2e9ab324a6; the three skill tree hashes move to odile-first-run 98b05ddc78bc3c7ba1a06c69761f925e96922c9f2124d52066f72b0b17440225, odile-recipes 738cb640235c50d399ddfd3b67e4537b48f922c5ff550ca25dafa179008a635a, odile-help 0aa49d3cf1e49c25da1ec8561f194557962041aed9d0b2ee85e634255ad458c1. Committed, not deployed.",
+  "notes": "Release 2026.12.07-1 re-embeds the reviewed first-visit page and re-signs the installer. The page says one thing and asks one action: the sign-in state carries no sign-in name, no pre-warning and no note, one hint (`The password you chose when you registered.`) and one quiet link to `/first-visit/reset`; the recovery page is headed `Save these two things`, labels `Your recovery code` and `Your recovery file`, and keeps the deck's \u00a74.2 row as its one explanation; `Open your workspace` is one primary button, visible and disabled until the saved tick, and on the tick the download yields its fill so one dark control is painted per frame. The fixed sign-in name stays in the tenant `.env`; the page renders none. Nothing else in the installer moved: the embedded page (`web/first-visit.html`) is the one source whose bytes changed.\n\nThis is the first cut of 2026-12-07 (no ref carried a 2026.12.07-* id at 13:24Z) and it is taken over 2026.12.04-3. ODL-1020's cut lands after this one and takes 2026.12.07-2. Committed, not deployed.",
   "product": "odile",
-  "release": "2026.12.04-3",
+  "release": "2026.12.07-1",
   "schema": 1
 }

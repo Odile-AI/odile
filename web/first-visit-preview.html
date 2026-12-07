@@ -55,8 +55,6 @@ input[type=text]:focus,input[type=password]:focus{outline:2px solid var(--ink);o
   border-bottom-color:var(--ink)}
 input[aria-invalid=true]{border-bottom-color:var(--error)}
 .error{margin:8px 0 0;font-size:.94rem;font-style:italic;line-height:1.4;color:var(--error)}
-.fixed{margin:0 0 16px;font-family:ui-monospace,"SF Mono","Cascadia Mono","Liberation Mono",Menlo,Consolas,monospace;
-  font-size:1rem;overflow-wrap:anywhere}
 .primary{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 24px;
   background:var(--ink);color:var(--paper);border:1px solid var(--ink);border-radius:0;cursor:pointer;
   font:600 10px/1 var(--text);
@@ -125,18 +123,15 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--serif)}
   <header class="top">{{BRAND}}</header>
   <p class="preview-label">Read-only preview</p>
   <h1>Sign in</h1>
-  <p class="lede">The first sign-in shows your recovery code once and offers your recovery file.</p>
   <p class="preview-note">The screen a machine's owner meets first. Nothing on this page submits.</p>
-  <section aria-labelledby="signin-name">
-    <p class="fixed"><span class="label" id="signin-name">Sign-in name</span>judge</p>
-    <div class="field">
-      <span class="field-label" id="password">Password</span>
-      <p class="value" aria-labelledby="password">••••••••••••••••</p>
-    </div>
-  </section>
+  <div class="field">
+    <span class="field-label" id="password">Password</span>
+    <p class="hint">The password you chose when you registered.</p>
+    <p class="value" aria-labelledby="password">••••••••••••••••</p>
+  </div>
   <button class="primary" type="button" disabled>Sign in</button>
   <p class="disabled-reason">Read-only preview — this button submits nothing.</p>
-  <p class="foot">Your Odile password opens your machine and your account page. You chose it when you registered. It is the only app-layer gate: no 2FA in alpha.0.</p>
+  <p class="note">Forgot it? Use your recovery code.</p>
   <p class="foot"><a href="https://demo.odile.fyi/login">Open the demo <span aria-hidden="true">→</span></a><a href="/ceremony">The first visit, explained</a></p>
 </main>
 </body>

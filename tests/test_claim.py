@@ -658,8 +658,11 @@ class ProvisionTests(ClaimBase):
         self.assertEqual(queued["Subject"], claim.READY_SUBJECT)
         self.assertEqual(queued["From"], claim.READY_SENDER)
         body = queued.get_body(preferencelist=("plain",)).get_content()
-        self.assertIn(f"URL https://{SLUG}.{ZONE}", body)
-        self.assertIn(f"Measurement {MEASUREMENT}", body)
+        # ODL-1017 (D1-A): the mail is the address, the one sign-in line and
+        # the guide — no report link, measurement, PASS or reset line.
+        self.assertIn(f"Your machine is ready: https://{SLUG}.{ZONE}", body)
+        self.assertNotIn(f"https://{SLUG}.{ZONE}/verify", body)
+        self.assertNotIn("Measurement ", body)
         self.assertIn(f"The first-visit guide is at {claim.READY_GUIDE_URL}", body)
         self.assertEqual(
             len(
@@ -683,14 +686,10 @@ class ProvisionTests(ClaimBase):
         self.assertIn(
             f"Sign in: https://{SLUG}.{ZONE}/first-visit — the password you chose "
             "when you registered.", body)
-        # D-7 once, then D-10's line (brand round: the duplicate was the
-        # earlier "Check the report first" sentence, now gone).
-        self.assertEqual(body.count("it says PASS or FAIL"), 1)
-        self.assertIn("Check the report before you sign in; it says PASS or FAIL. "
-                      "That password opens\n"
-                      "your machine too.", body)
-        self.assertIn("That password opens", body)
-        self.assertNotIn("Check the report first", body)
+        # The PASS sentence and D-10's "That password opens" line left with
+        # ODL-1017; the mail no longer explains the report.
+        self.assertEqual(body.count("PASS"), 0)
+        self.assertNotIn("Check the report", body)
         self.assertEqual(body.count("first-visit?t="), 0)
         self.assertEqual(body.count("?t="), 0)
         self.assertNotIn("Set your sign-in", body)
@@ -953,10 +952,19 @@ class ProvisionTests(ClaimBase):
         self.assertIsNotNone(part)
         assert part is not None
         body = part.get_content()
-        self.assertIn("Measurement %s" % measured, body)
+        # ODL-1017: the mail prints no number; the facts sidecar carries the
+        # machine's own value (asserted below) for the /verify page.
+        self.assertNotIn(measured, body)
         self.assertNotIn(MEASUREMENT, body)
+        self.assertIn("Your machine is ready: ", body)
         facts = json.loads(mails[0].with_suffix(".json").read_text(encoding="utf-8"))
         self.assertEqual(facts["measurement"], measured)
+        # The body prints no number; the attached kit still carries the
+        # machine's own value (ODL-1017's DoD: absent from the body, present in
+        # the kit).
+        if answered.kit_path:
+            kit = Path(answered.kit_path).read_text(encoding="utf-8")
+            self.assertRegex(kit, r"(?m)^Measurement:\s+%s$" % measured)
 
         # Ready is the event, so a third run neither orders nor mails again.
         again = self.provision(FixtureProvider(), now=NOW + 600,

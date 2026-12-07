@@ -163,12 +163,14 @@ READY_STATES = ("provisioned", "installed", "active", "waiting_for_owner")
 SETTLED_STATES = ("installed", "active", "waiting_for_owner", "churned")
 
 # The ready email is the one public surface this module writes. The subject is
-# BRAND.md's; the body is `templates/emails/ready.txt`: the machine URL and the
-# measurement the machine reports, printed values, then the one action — the
-# machine's tokenless first-sign-in page (B-once, ODL-925: sign in with the
-# password chosen at registration) — and one navigation link to the guide. The
-# strict bar removed the four terminal commands; the setup token is the
-# machine's seed badge and the rebuild-seal key, and no message or kit prints it.
+# BRAND.md's; the body is `templates/emails/ready.txt`: the machine's address,
+# the one action — its tokenless first-sign-in page (B-once, ODL-925: sign in
+# with the password chosen at registration) — and one navigation link to the
+# guide. ODL-1017 (D1-A) retired the report link, the measurement, the PASS
+# sentence and the reset line; the machine's 96-hex value stays in the facts
+# sidecar. The strict bar removed the four terminal commands; the setup token is
+# the machine's seed badge and the rebuild-seal key, and no message or kit
+# prints it.
 READY_SUBJECT = "Your machine is waiting."
 # The live mail runbook's transactional sender (ODL-102): mail.odile.fyi is
 # what DKIM signs and SPF authorises. BRAND.md's hello@odile.fyi predates that
@@ -996,7 +998,6 @@ def queue_ready_email(
         # because a setup token in a link is what B-once retired.
         body = ready_body(
             url=url,
-            measurement=str(facts.get("measurement") or value),
             guide_url=str(facts.get("guide_url") or guide_url),
         )
         message = EmailMessage()
@@ -1055,21 +1056,20 @@ def expected_measurement(config: Config) -> str:
     return value
 
 
-def ready_body(*, url: str, measurement: str,
-               guide_url: str = READY_GUIDE_URL) -> str:
+def ready_body(*, url: str, guide_url: str = READY_GUIDE_URL) -> str:
     """The ready email's plain-text body from `templates/emails/ready.txt`.
 
-    The machine URL and the measurement the machine reports are printed values.
-    The one action names the machine's tokenless first-visit page (B-once,
-    ODL-925): the user signs in with the password chosen at registration, and no
-    setup token travels in the message. The guide is the one navigation link. No
+    The machine's address, the one tokenless first-visit sign-in line (B-once,
+    ODL-925: the user signs in with the password chosen at registration; no
+    setup token travels in the message) and the guide. ODL-1017 (D1-A) removed
+    the report link, the measurement, the PASS sentence and the reset line; the
+    machine's 96-hex value stays in the facts sidecar, not in the body. No
     command, no key, no passphrase.
     """
     template = READY_TEMPLATE.read_text(encoding="utf-8")
     return (
         template
         .replace("{{URL}}", url)
-        .replace("{{MEASUREMENT}}", measurement)
         .replace("{{GUIDE}}", guide_url)
     )
 
