@@ -7,10 +7,10 @@ the reviewed head.
 
 | File | What it is |
 |---|---|
-| `build.py` | renders every state from one CSS system; the Cormorant subset is copied from `web/register.html`, so each HTML file opens from disk with no request |
+| `build.py` | renders every state from one CSS system; the Cormorant subset is copied from `web/register.html`, so each HTML file opens from disk with no request. `PAIRS` writes each state's two references into its head as `<meta name="reference">`, and a state with no pair is refused |
 | `states/<name>.html` | one file per state — 33 doors and answers, including every failure state in the card |
 | `directions/` | the two directions: A (the letter) and B (the record) for the two anchor screens; B is chosen |
-| `probe.py` → `probe.json` | the measurement record: overflow at 320/390/1440, h1 and action geometry, the one filled control per state, 44 px targets, contrast sampled off the render, tab order at 390, reduced motion, and the copy census |
+| `probe.py` → `probe.json` | the measurement record: overflow at 320/390/1440, h1 and action geometry, the one filled control per state, 44 px targets, contrast sampled off the render, tab order at 390, reduced motion, the copy census, and each state's named reference pair (`references`, `summary.reference_missing`) |
 | `shoot.py` | writes the 1440/390 frames (HQ-only) under `docs/brand/shots/first-hour/` |
 | `vision.py` → `vision/raw.json` | the Private TEE vision pass (Qwen3-VL-30B-A3B-Instruct only); no Frontier model sees a tenant or account surface |
 

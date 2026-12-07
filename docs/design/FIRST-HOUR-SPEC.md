@@ -68,6 +68,14 @@ six paint something before submit (Linear's disabled button, Resend's live
 checklist); four paint nothing. None shows the product. The calm is carried by **what is absent** —
 no plan grid, no logo wall, no region picker — not by a smaller type scale.
 
+**The rule (ODL-1022).** Every invited surface names the two references it was
+checked against before build, and a surface with no named pair is not ready. The
+pair lives in the comp, not in this prose: `build.py` `PAIRS` refuses to write a
+state without one, each state carries its two as `<meta name="reference">` in
+its own head, and `probe.json` `references.<state>` carries the measured pair
+(`summary.reference_missing: []`). §4's last column prints it per state; a new
+state or a new direction page is added to `PAIRS` in the same change.
+
 ## 3. Two directions, and the choice
 
 **Direction A — the letter.** One 560 px column everywhere. The account page
@@ -96,46 +104,53 @@ the same words at 12.5 px inline mono and no artifact — the “poster” failu
 
 The register page is identical in both directions: one thing, one action.
 
+The direction's pair (Vercel, Resend) is the frame. Each surface's own pair is
+§4's last column — a state borrows from the two rows that name its job, not from
+the direction's two.
+
 ## 4. The screens
 
 Thirty-three comps. `probe.json` `states.<name>.<width>` carries each one's
-geometry; the filled control is the only ink-filled object on the screen.
+geometry; the filled control is the only ink-filled object on the screen. The
+last column is the pair each state was checked against (§2) — the same two tags
+its own file carries in `<head>`, and the pair `probe.json` `references.<name>`
+records.
 
-| State | File | h1 | One action | 390: action ends / scroll | 1440: action ends / scroll |
-|---|---|---|---|---|---|
-| Register, empty | `register-empty` | Register an account | Create account (filled) | 635 / 792 | 648 / 821 |
-| Register, focus | `register-focus` | Register an account | Create account | 635 / 792 | 648 / 821 |
-| Register, typed invalid | `register-invalid` | Register an account | Create account | 635 / 792 | 648 / 821 |
-| Register, typed valid | `register-valid` | Register an account | Create account | 635 / 792 | 648 / 821 |
-| Register, bad code | `register-error-code` | Register an account | Create account | 672 / 829 | 663 / 836 |
-| Register, bad email | `register-error-email` | Register an account | Create account | 649 / 806 | 663 / 836 |
-| Register, short password | `register-error-password` | Register an account | Create account | 649 / 806 | 663 / 836 |
-| Register, mismatch | `register-error-password2` | Register an account | Create account | 649 / 806 | 663 / 836 |
-| Register, no consent | `register-error-consent` | Register an account | Create account | 672 / 829 | 685 / 858 |
-| Register, rate-limited | `register-refused-rate` | Register an account | Create account | 696 / 853 | 687 / 860 |
-| Check your email | `register-done` | Check your email. | sign in here (quiet) | — / 475 | — / 467 |
-| Confirm, first open lands | `confirm-landing` | Building. | Send the email again (secondary) | 363 / 712 | 397 / 570 |
-| Confirm, already confirmed | `confirm-used` | This email is already confirmed. | Sign in to your account (quiet) | — / 383 | — / 460 |
-| Confirm, already confirmed, ready | `confirm-used-ready` | This email is already confirmed. | Open your machine (quiet) | — / 383 | — / 460 |
-| Confirm, expired (410) | `confirm-expired` | That confirmation link has expired. | Register again (quiet) | — / 383 | — / 460 |
-| Confirm, invalid (404) | `confirm-invalid` | That confirmation link is not valid. | Register again (quiet) | — / 383 | — / 460 |
-| Account, confirm | `account-confirm` | Check your email. | Send the email again (secondary) | 375 / 724 | 447 / 620 |
-| Account, building | `account-building` | Building. | Send the email again (secondary) | 363 / 712 | 397 / 570 |
-| Account, failed | `account-failed` | The machine could not be built. | Try again (filled) | 390 / 573 | 492 / 706 |
-| Account, ready | `account-ready` | Your machine is ready. | Open your machine (filled) | 267 / 2255 | 368 / 1957 |
-| Signed-in 404 | `account-404` | That page is not here. | Go to your account (filled) | 296 / 453 | 301 / 474 |
-| Sign in, empty | `signin-empty` | Open your account. | Sign in (filled) | 419 / 676 | 453 / 726 |
-| Sign in, wrong password | `signin-wrong` | Open your account. | Sign in (filled) | 458 / 715 | 492 / 765 |
-| Forgot, form | `forgot-form` | Reset your account password | Set the password (filled) | 750 / 1110 | 729 / 1054 |
-| Forgot, done | `forgot-done` | Your account password is changed. | Go to your account (quiet) | — / 542 | — / 589 |
-| First visit, sign in | `first-visit-signin` | Sign in | Sign in (filled) | 450 / 612 | 455 / 608 |
-| First visit, wrong password | `first-visit-wrong` | Sign in | Sign in (filled) | 511 / 673 | 494 / 647 |
-| First visit, recovery code + file | `first-visit-recovery` | You are signed in. | Download your recovery file (filled) | 458 / 821 | 470 / 773 |
-| `/verify` PASS | `verify-pass` | Verify | Open the first-visit page (quiet) | — / 1869 | — / 1478 |
-| `/verify` FAIL | `verify-fail` | Verify | Write to help@odile.fyi (quiet) | — / 1840 | — / 1449 |
-| Invitation email | `email-invite` | Your Odile machine | the register URL (link) | — / 1330 | — / 1143 |
-| Confirmation email | `email-confirm` | Confirm your email address | the confirm URL (link) | — / 566 | — / 564 |
-| Ready email | `email-ready` | Your machine is waiting. | the first-visit URL (link) | — / 1146 | — / 1064 |
+| State | File | h1 | One action | 390: action ends / scroll | 1440: action ends / scroll | References (§2) |
+|---|---|---|---|---|---|---|
+| Register, empty | `register-empty` | Register an account | Create account (filled) | 635 / 792 | 648 / 821 | Vercel · Resend |
+| Register, focus | `register-focus` | Register an account | Create account | 635 / 792 | 648 / 821 | Vercel · Resend |
+| Register, typed invalid | `register-invalid` | Register an account | Create account | 635 / 792 | 648 / 821 | Vercel · Resend |
+| Register, typed valid | `register-valid` | Register an account | Create account | 635 / 792 | 648 / 821 | Vercel · Resend |
+| Register, bad code | `register-error-code` | Register an account | Create account | 672 / 829 | 663 / 836 | Vercel · Resend |
+| Register, bad email | `register-error-email` | Register an account | Create account | 649 / 806 | 663 / 836 | Vercel · Resend |
+| Register, short password | `register-error-password` | Register an account | Create account | 649 / 806 | 663 / 836 | Vercel · Resend |
+| Register, mismatch | `register-error-password2` | Register an account | Create account | 649 / 806 | 663 / 836 | Vercel · Resend |
+| Register, no consent | `register-error-consent` | Register an account | Create account | 672 / 829 | 685 / 858 | Vercel · Resend |
+| Register, rate-limited | `register-refused-rate` | Register an account | Create account | 696 / 853 | 687 / 860 | Vercel · Resend |
+| Check your email | `register-done` | Check your email. | sign in here (quiet) | — / 475 | — / 467 | Vercel · Linear |
+| Confirm, first open lands | `confirm-landing` | Building. | Send the email again (secondary) | 363 / 712 | 397 / 570 | Basecamp · Resend |
+| Confirm, already confirmed | `confirm-used` | This email is already confirmed. | Sign in to your account (quiet) | — / 383 | — / 460 | Linear · Vercel |
+| Confirm, already confirmed, ready | `confirm-used-ready` | This email is already confirmed. | Open your machine (quiet) | — / 383 | — / 460 | Linear · Vercel |
+| Confirm, expired (410) | `confirm-expired` | That confirmation link has expired. | Register again (quiet) | — / 383 | — / 460 | Linear · Vercel |
+| Confirm, invalid (404) | `confirm-invalid` | That confirmation link is not valid. | Register again (quiet) | — / 383 | — / 460 | Linear · Vercel |
+| Account, confirm | `account-confirm` | Check your email. | Send the email again (secondary) | 375 / 724 | 447 / 620 | Vercel · Linear |
+| Account, building | `account-building` | Building. | Send the email again (secondary) | 363 / 712 | 397 / 570 | Basecamp · Resend |
+| Account, failed | `account-failed` | The machine could not be built. | Try again (filled) | 390 / 573 | 492 / 706 | Vercel · Basecamp |
+| Account, ready | `account-ready` | Your machine is ready. | Open your machine (filled) | 267 / 2255 | 368 / 1957 | Vercel · Basecamp |
+| Signed-in 404 | `account-404` | That page is not here. | Go to your account (filled) | 296 / 453 | 301 / 474 | Vercel · Linear |
+| Sign in, empty | `signin-empty` | Open your account. | Sign in (filled) | 419 / 676 | 453 / 726 | Vercel · Linear |
+| Sign in, wrong password | `signin-wrong` | Open your account. | Sign in (filled) | 458 / 715 | 492 / 765 | Vercel · Linear |
+| Forgot, form | `forgot-form` | Reset your account password | Set the password (filled) | 750 / 1110 | 729 / 1054 | Fastmail · Resend |
+| Forgot, done | `forgot-done` | Your account password is changed. | Go to your account (quiet) | — / 542 | — / 589 | Linear · Vercel |
+| First visit, sign in | `first-visit-signin` | Sign in | Sign in (filled) | 450 / 612 | 455 / 608 | Vercel · Linear |
+| First visit, wrong password | `first-visit-wrong` | Sign in | Sign in (filled) | 511 / 673 | 494 / 647 | Vercel · Linear |
+| First visit, recovery code + file | `first-visit-recovery` | You are signed in. | Download your recovery file (filled) | 458 / 821 | 470 / 773 | Resend · Vercel |
+| `/verify` PASS | `verify-pass` | Verify | Open the first-visit page (quiet) | — / 1869 | — / 1478 | Vercel · Basecamp |
+| `/verify` FAIL | `verify-fail` | Verify | Write to help@odile.fyi (quiet) | — / 1840 | — / 1449 | Vercel · Basecamp |
+| Invitation email | `email-invite` | Your Odile machine | the register URL (link) | — / 1330 | — / 1143 | Vercel · Linear |
+| Confirmation email | `email-confirm` | Confirm your email address | the confirm URL (link) | — / 566 | — / 564 | Vercel · Linear |
+| Ready email | `email-ready` | Your machine is waiting. | the first-visit URL (link) | — / 1146 | — / 1064 | Vercel · Linear |
 
 No state overflows at 320, 390 or 1440 (`probe.json` `summary.overflow: []`),
 no standalone control is under 44×44 (`targets_under_44: []`), and no state
