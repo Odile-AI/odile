@@ -6935,7 +6935,7 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     sys.exit(main())
 '''
-FIRST_VISIT_PAGE_SHA256 = "8e9a625001d6257a21742dd1633399e96e11be4ccc7a4586a5f21151e8bf1112"
+FIRST_VISIT_PAGE_SHA256 = "32d558f74da1f0b6c5d70a2a5c9c02050eda500f6b7da76283921e23c7b891f9"
 FIRST_VISIT_PAGE = r'''<!doctype html>
 <html lang="en">
 <head>
@@ -7103,9 +7103,6 @@ section > h2{max-width:48ch}
   text-decoration:none;font:600 10px/1 var(--text);text-transform:uppercase;letter-spacing:.28em}
 .download:hover{background:var(--ink-hover);border-color:var(--ink-hover)}
 .download:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
-.fixed{margin:0 0 16px;font:400 1rem/1.5 var(--mono);overflow-wrap:anywhere}
-.fixed .label{display:block;margin:0 0 8px;font:600 10px/1 var(--text);text-transform:uppercase;
-  letter-spacing:.24em;color:var(--error)}
 .label{display:block;margin:0 0 8px;font:600 10px/1 var(--text);text-transform:uppercase;
   letter-spacing:.24em;color:var(--error)}
 .consent{display:flex;align-items:flex-start;gap:12px;min-height:44px;padding:8px 0;margin:16px 0 0;
@@ -7176,7 +7173,12 @@ input[type=text]:focus,input[type=password]:focus{outline:2px solid var(--ink);o
 .act{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;margin:24px 0 0}
 .recovery-file{margin:0 0 16px}
 .primary::selection,.download::selection{background:var(--paper);color:var(--ink)}
-.consent:not(:has(input:checked)) + .act .quiet{visibility:hidden}
+button.primary[disabled]{opacity:.38;cursor:not-allowed}
+.act form{margin:0}
+.act .gate-go{display:none}
+.consent:has(input:checked) + .act .gate-wait{display:none}
+.consent:has(input:checked) + .act .gate-go{display:inline-flex}
+.act-gate{margin-top:8px}
 .rule{margin:24px 0 0;padding-top:16px;border-top:1px solid var(--line)}
 @media (max-width:560px){
   .act{display:block;margin-top:24px}
@@ -7199,7 +7201,6 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
   <h1>Choose your sign-in</h1>
   <p class="lede">This is the first visit. Choose the password that opens your Odile workspace.</p>
   <form method="post" action="/first-visit">
-    <p class="fixed"><span class="label">Sign-in name</span>{{USERNAME}}</p>
     <div class="field">
       <label for="password">Password</label>
       <p class="hint" id="password-hint">At least 16 characters.</p>
@@ -7216,15 +7217,13 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
     <!--notice-->
     <button class="primary" type="submit">Set it</button>
   </form>
-  <p class="note">Your Odile password opens your machine and your account page. It is the only app-layer gate: no 2FA in alpha.0.</p>
 <!--/form-->
 <!--signin-->
   <h1>Sign in</h1>
-  <p class="lede">The first sign-in shows your recovery code once and offers your recovery file.</p>
   <form method="post" action="/first-visit">
-    <p class="fixed"><span class="label">Sign-in name</span>{{USERNAME}}</p>
     <div class="field">
       <label for="password">Password</label>
+      <p class="hint">The password you chose when you registered.</p>
       <input type="password" id="password" name="password" autocomplete="current-password"
              required{{SIGNIN_PASSWORD_ATTRS}}>
     </div>
@@ -7232,7 +7231,7 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
     <!--notice-->
     <button class="primary" type="submit">Sign in</button>
   </form>
-  <p class="note">Your Odile password opens your machine and your account page. You chose it when you registered. It is the only app-layer gate: no 2FA in alpha.0.</p>
+  <p class="note"><a href="/first-visit/reset">Forgot it? Use your recovery code.</a></p>
 <!--/signin-->
 <!--restore-->
   <h1>Your machine is back.</h1>
@@ -7269,19 +7268,21 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
   </div>
 <!--/signed-in-->
 <!--done-->
-  <h1>{{DONE_HEADING}}</h1>
-  <p class="lede">The workspace is open; the recovery code and the file come first.</p>
+  <h1>Save these two things</h1>
   <section aria-labelledby="recovery">
     <p class="label" id="recovery">Your recovery code</p>
     <p class="code" id="code">{{RECOVERY}}</p>
-    <p>This is the only time the code is shown.</p>
+    <p class="label">Your recovery file</p>
     {{RECOVERY_FILE}}
     <p class="note">A recovery code and a recovery file are the way back: the code resets your sign-in, the file opens your backup. Your first visit gives you both; keep them off the machine. While the machine is still running, the agent can replace the code and show you the new one.</p>
   </section>
   <label class="consent"><input type="checkbox" id="saved"><span class="box" aria-hidden="true"></span>
-  <span class="check-text">I have saved the code and the file</span></label>
-  <div class="act">
-    <a class="quiet" href="/">Open your workspace</a>
+  <span class="check-text" id="saved-label">I have saved the code and the file</span></label>
+  <div class="act act-gate">
+    <form method="get" action="/">
+      <button class="primary gate-wait" type="submit" disabled aria-disabled="true" aria-describedby="saved-label">Open your workspace</button>
+      <button class="primary gate-go" type="submit">Open your workspace</button>
+    </form>
   </div>
 <!--/done-->
 <!--reset-->
@@ -7372,14 +7373,18 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
     <p class="label" id="recovery">Your recovery code</p>
     <p class="code" id="code">{{RECOVERY}}</p>
     <p>This is the only time the new code is shown. The code you had no longer works on this machine.</p>
+    <p class="label">Your recovery file</p>
     {{RECOVERY_FILE}}
     <p class="note">A recovery code and a recovery file are the way back: the code resets your sign-in, the file opens your backup. Your first visit gives you both; keep them off the machine. While the machine is still running, the agent can replace the code and show you the new one.</p>
     <p class="note">Your recovery code works at both places until you replace it; using it does not spend it.</p>
   </section>
   <label class="consent"><input type="checkbox" id="saved"><span class="box" aria-hidden="true"></span>
-  <span class="check-text">I have saved the code and the file</span></label>
-  <div class="act">
-    <a class="quiet" href="/">Open your workspace</a>
+  <span class="check-text" id="saved-label">I have saved the code and the file</span></label>
+  <div class="act act-gate">
+    <form method="get" action="/">
+      <button class="primary gate-wait" type="submit" disabled aria-disabled="true" aria-describedby="saved-label">Open your workspace</button>
+      <button class="primary gate-go" type="submit">Open your workspace</button>
+    </form>
   </div>
 <!--/replaced-done-->
 <!--refused-->

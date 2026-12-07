@@ -161,9 +161,6 @@ section > h2{max-width:48ch}
   text-decoration:none;font:600 10px/1 var(--text);text-transform:uppercase;letter-spacing:.28em}
 .download:hover{background:var(--ink-hover);border-color:var(--ink-hover)}
 .download:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
-.fixed{margin:0 0 16px;font:400 1rem/1.5 var(--mono);overflow-wrap:anywhere}
-.fixed .label{display:block;margin:0 0 8px;font:600 10px/1 var(--text);text-transform:uppercase;
-  letter-spacing:.24em;color:var(--error)}
 .label{display:block;margin:0 0 8px;font:600 10px/1 var(--text);text-transform:uppercase;
   letter-spacing:.24em;color:var(--error)}
 .consent{display:flex;align-items:flex-start;gap:12px;min-height:44px;padding:8px 0;margin:16px 0 0;
@@ -175,7 +172,14 @@ section > h2{max-width:48ch}
 .consent input:checked + .box::after{content:"";display:block;width:10px;height:10px;margin:3px;
   background:var(--ink)}
 .consent:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:3px}
-.consent:not(:has(input:checked)) + .actions .quiet{visibility:hidden}
+/* D6-A (ODL-1018): the exit is one primary, visible and disabled until the
+   saved tick. No JavaScript is allowed on the page, so the attribute cannot
+   be flipped: two buttons share the one form and the tick swaps them. */
+button[disabled]{opacity:.38;cursor:not-allowed}
+.actions .gate-go{display:none}
+.consent:has(input:checked) + .actions .gate-wait{display:none}
+.consent:has(input:checked) + .actions .gate-go{display:inline-flex}
+.actions-gate{margin-top:8px}
 
 /* email, as the reader meets it */
 main.mail{max-width:640px}
@@ -214,18 +218,15 @@ main.mail{max-width:640px}
 <header class="top"><a class="brand" href="/">Odile</a></header>
 <div class="stack">
 <h1>Sign in</h1>
-<p class="lede">The first sign-in shows your recovery code once and offers your recovery
-file.</p>
 <form method="post" action="/first-visit">
-<p class="fixed"><span class="label">Sign-in name</span>odile</p>
 <div class="field">
 <label for="password">Password</label>
+<p class="hint">The password you chose when you registered.</p>
 <input type="password" id="password" name="password" autocomplete="current-password" required>
 </div>
 <button type="submit">Sign in</button>
 </form>
-<p class="note">Your Odile password opens your machine and your account page. You chose it when
-you registered. It is the only app-layer gate: no 2FA in alpha.0.</p>
+<p class="note"><a href="/first-visit/reset">Forgot it? Use your recovery code.</a></p>
 </div>
 </main>
 </body>

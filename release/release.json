@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "748a582c5ab566240fec3a1c70c316760392063eb3a08dfb0ad43c8c1f5d5e65",
-      "size": 1810792,
+      "sha256": "7cc66bff7321c878b23712a29f84f1842664f23191dd1330c1a7df76219648a4",
+      "size": 1810808,
       "url": "odile_install.py"
     },
     "skills": {
@@ -16,7 +16,7 @@
   },
   "generated_at": "2026-12-04T23:45:00Z",
   "manifest": {
-    "sha256": "7050b05f6c676510f33d04e1d5b8594e6881ebe6d8a4e58764b6ff2e9ab324a6",
+    "sha256": "cdb2706b19877e653fbb5242c5fed7f2da7eb5ad945d69b0f9c0450598f92fbc",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },

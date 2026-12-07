@@ -1,8 +1,9 @@
 # The first hour — design spec and comp
 
-**Card:** ODL-1001 (H1) · **Status:** comp for build cards ODL-1002 and ODL-1003 ·
-**Comp:** `docs/design/first-hour/` · **Measured:** 4 December 2026, Chromium
-1208 at `device_scale_factor` 1 · **Review:** the verifier; `Brand: pass` on
+**Card:** ODL-1001 (H1) · **Status:** comp for build cards ODL-1002 and ODL-1003,
+re-cut by ODL-1018 · **Comp:** `docs/design/first-hour/` · **Measured:** 4 December
+2026, Chromium 1208 at `device_scale_factor` 1; the three first-visit states
+re-measured 7 December 2026 (ODL-1018) · **Review:** the verifier; `Brand: pass` on
 the build cards names this pack.
 
 The comp is the build's parent. A builder implements a state by opening its
@@ -21,7 +22,7 @@ machine when it is ready and the account's building state otherwise.
 - **Frames:** every state at 1440×900 and 390×844, `device_scale_factor` 1.
   320×640 is measured for overflow only (the sheet's reflow width).
 - **Probe:** `probe.py` → `probe.json`. Per state and width: `scrollWidth −
-  clientWidth`, the h1's computed size and box, the one filled control's box
+  clientWidth`, the h1's computed size and box, each filled control's box
   and `y`, the record and report-card boxes, every standalone control's target
   size, the h1 count, script count, alerts, and the tab order at 390. Contrast
   is sampled off the render: every glyph is made transparent, the page is shot,
@@ -99,7 +100,8 @@ The register page is identical in both directions: one thing, one action.
 ## 4. The screens
 
 Thirty-three comps. `probe.json` `states.<name>.<width>` carries each one's
-geometry; the filled control is the only ink-filled object on the screen.
+geometry; the filled control is the only ink-filled object on the screen, with
+one named exception (`first-visit-recovery`, §15 and the invariant below).
 
 | State | File | h1 | One action | 390: action ends / scroll | 1440: action ends / scroll |
 |---|---|---|---|---|---|
@@ -128,9 +130,9 @@ geometry; the filled control is the only ink-filled object on the screen.
 | Sign in, wrong password | `signin-wrong` | Open your account. | Sign in (filled) | 458 / 715 | 492 / 765 |
 | Forgot, form | `forgot-form` | Reset your account password | Set the password (filled) | 750 / 1110 | 729 / 1054 |
 | Forgot, done | `forgot-done` | Your account password is changed. | Go to your account (quiet) | — / 542 | — / 589 |
-| First visit, sign in | `first-visit-signin` | Sign in | Sign in (filled) | 450 / 612 | 455 / 608 |
-| First visit, wrong password | `first-visit-wrong` | Sign in | Sign in (filled) | 511 / 673 | 494 / 647 |
-| First visit, recovery code + file | `first-visit-recovery` | You are signed in. | Download your recovery file (filled) | 458 / 821 | 470 / 773 |
+| First visit, sign in | `first-visit-signin` | Sign in | Sign in (filled) | 346 / 450 | 356 / 476 |
+| First visit, wrong password | `first-visit-wrong` | Sign in | Sign in (filled) | 407 / 511 | 394 / 514 |
+| First visit, recovery code + file | `first-visit-recovery` | Save these two things | Download (filled), then Open your workspace (primary, gated on the saved tick) | 628 / 676 | 592 / 656 |
 | `/verify` PASS | `verify-pass` | Verify | Open the first-visit page (quiet) | — / 1869 | — / 1478 |
 | `/verify` FAIL | `verify-fail` | Verify | Write to help@odile.fyi (quiet) | — / 1840 | — / 1449 |
 | Invitation email | `email-invite` | Your Odile machine | the register URL (link) | — / 1277 | — / 1064 |
@@ -139,7 +141,12 @@ geometry; the filled control is the only ink-filled object on the screen.
 
 No state overflows at 320, 390 or 1440 (`probe.json` `summary.overflow: []`),
 no standalone control is under 44×44 (`targets_under_44: []`), and no state
-paints more than one ink-filled control (`filled_control_over_one: []`).
+paints more than one **actionable** ink-filled control. `filled_control_over_one`
+names one state at all three widths — `first-visit-recovery`, 2 — because
+D6-A's exit shares the ink fill with the shipped download and sits at
+`.38` until the saved tick: one of the two is disabled at every moment, so
+one is ever actionable. Which of the two is the filled one (the file, or the
+way out) is the Designer's call at the brand gate; this card measured both.
 
 ## 5. The shell
 
@@ -361,24 +368,49 @@ It must be worth landing on:
 
 ## 15. First visit — sign in, then the one showing
 
-- **Sign in:** report shell, h1 `Sign in`, the lede “The first sign-in shows
-  your recovery code once and offers your recovery file.”, the fixed row
-  `Sign-in name` + `odile` in mono, one password field, one filled **Sign in**,
-  and D-1's clause in the 16 px note below. No token in the URL.
+Re-cut by ODL-1018 (D2-A, D3-A, D5-A, D6-A; founder walk, 2026-12-07). The
+page says one thing and asks one action: no sign-in name, no pre-warning, no
+sentence about what the product does not do.
+
+- **Sign in:** report shell, h1 `Sign in`, no lede. One password field with the
+  persistent hint `The password you chose when you registered.` 8 px under its
+  label (16 px `--soft`), one filled **Sign in**, and one quiet link under the
+  form — `Forgot it? Use your recovery code.` → `/first-visit/reset`, a `.note`
+  link at the 44 px target (281×44 at 390). No token in the URL. D-1's footer
+  and its `no 2FA in alpha.0` clause are deleted with the setup form's note
+  (D2-A); the deck keeps the row.
+- **No sign-in name:** the form posts the password only. The fixed username
+  stays in the tenant `.env` (`HERMES_DASHBOARD_BASIC_AUTH_USERNAME`) and the
+  page carries no `{{USERNAME}}` slot (D3-A).
 - **Wrong password:** “That password does not match this machine's sign-in.” as
   a form-level line above the button (`role=alert`, `id=notice`), the button at
-  511 px at 390 — still above the fold.
-- **The recovery code and file page:** h1 `You are signed in.`; lede “The
-  workspace is open; the recovery code and the file come first.”; the label
-  `Your recovery code` in 10 px caps oxblood; the code in the mono code role
+  407 px at 390 — still above the fold. The hint stays under the field; the
+  line is never also a field error.
+- **The recovery code and file page:** h1 `Save these two things`; no lede; the
+  two artefacts labelled `Your recovery code` and `Your recovery file` in the
+  10 px caps oxblood label role; the code in the mono code role
   (`clamp(1.05rem,4.2vw,1.35rem)`/1.5/.06em on `--panel`, 11.52:1,
-  `user-select:all`, wraps anywhere); “This is the only time the code is
-  shown.”; the **Download your recovery file** — the one filled control, full
-  width — then D-6's note, the “I have saved the code and the file” checkbox,
-  and the quiet **Open your workspace**. At 390 the download ends at 458 px.
+  `user-select:all`, wraps anywhere); the **Download your recovery file** —
+  filled, full width, ending at 329 px at 390; then D-6's row (“A recovery code
+  and a recovery file are the way back…”) verbatim, and it is the page's one
+  explanation — “This is the only time the code is shown.” is deleted with the
+  lede.
+- **The saved tick gates the exit (D6-A).** The control is one primary button,
+  visible and disabled, enabled on the tick. There is no JavaScript on the page
+  (`§18`), so the attribute cannot be flipped at run time: the one form to `/`
+  holds two buttons and CSS swaps them on `#saved:checked`. Before the tick the
+  disabled one is drawn (opacity .38, `cursor:not-allowed`, `disabled`,
+  `aria-disabled="true"`, `aria-describedby="saved-label"`) and the enabled one
+  is `display:none`; on the tick the disabled one goes and the enabled one is
+  `inline-flex`. Measured at 390 and 1440: before, the visible button is
+  354×44 (340×44 at 1440) at opacity .38, `disabled=true`; after, the visible
+  button is the same box at opacity 1, `disabled=false`, and a click is a GET to
+  `/`. `visibility:hidden` is gone; the quiet link is gone. `.actions-gate`
+  puts the control 8 px under the saved row, so the reason is within 8 px.
 - The checkbox is drawn, not native: an 18×18 `--paper` box with a 1 px
   `--edge` border, a 10×10 ink mark when checked, and a 2 px ink ring on the
-  label at 3 px offset when the input is focused.
+  label at 3 px offset when the input is focused. Its text span carries
+  `id="saved-label"` so the disabled exit names its reason.
 
 ## 16. The three emails
 
@@ -425,7 +457,8 @@ It must be worth landing on:
   shadow; secondary `rgba(28,24,19,.05)` fill and ink border; quiet underline
   goes to ink at 1 px.
 - **Disabled:** opacity .38, `cursor:not-allowed`, a visible reason within
-  8 px; never the only signal. (No comp state uses it; the demo preview does.)
+  8 px; never the only signal. The comp uses it on `first-visit-recovery`'s
+  gated exit only (§15); the demo preview uses it too.
 - **Checkbox:** the drawn box above; the label row is the 44 px target; the
   ring is on the label.
 - **Form-level vs field error:** a field error is `.err` 8 px under its field,
@@ -440,7 +473,10 @@ zero `http(s)` resources, no cookie set by the comp. The only pre-submit
 feedback is CSS (`:user-invalid`, `:user-valid`) plus the persistent hint; the
 server's 422/401/410/404 answers carry the sentences. The form keeps
 `novalidate` so a native bubble never replaces the brand's line. The
-`<details>` element is not used; nothing hides behind a click.
+`<details>` element is not used; nothing hides behind a click. The
+`first-visit-recovery` gate is CSS too — two buttons in one form, swapped on
+`#saved:checked` — so the disabled exit becomes an enabled one without a
+script.
 
 ## 19. Motion
 

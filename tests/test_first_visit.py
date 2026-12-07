@@ -144,11 +144,22 @@ RETIRED = (
     "the agent can show it again",
     "using it there rotates it too",
 )
-# D-1 (docs/CLAIMS.md v3.11): the page's footer, verbatim.
+# D-1 (docs/CLAIMS.md v3.11) was the page's footer until ODL-1018. D2-A of
+# the founder walk's follow-up (2026-12-07) deleted the lede and both notes —
+# a product does not highlight what it lacks — so the clause no longer prints
+# here. The deck keeps the row; the kit and the help answer still state it.
 D1_DECIDED = (
     "Your Odile password opens your machine and your account page. You chose it "
     "when you registered. It is the only app-layer gate: no 2FA in alpha.0."
 )
+# D2-A / D5-A / D6-A (ODL-1018): one hint, one quiet failure path, one heading
+# and one gated action. The hint and the link's sentence are D-18's words and
+# the reset route; none of them is coined here.
+SIGNIN_HINT = "The password you chose when you registered."
+RESET_LINK = "Forgot it? Use your recovery code."
+RECOVERY_HEADING = "Save these two things"
+SIGNED_IN_LEDE = ("The workspace is open; the recovery code and the file come "
+                  "first.")
 
 
 def recovery_text(slug: str = "odl-test", fingerprint: str = PLACEHOLDER) -> str:
@@ -771,14 +782,48 @@ class SignInLoginTests(unittest.TestCase):
         self.assertEqual(page.count('type="password"'), 1)
         self.assertNotIn('name="password2"', page)
         self.assertNotIn('name="t"', page)
-        self.assertIn("The first sign-in shows your recovery code once and offers "
-                      "your recovery file.", page)
-        # D-1 verbatim, and neither retiring sentence survives.
-        self.assertIn("Your Odile password opens your machine and your account "
-                      "page. You chose it when you registered. It is the only "
-                      "app-layer gate: no 2FA in alpha.0.", page)
+        # D2-A: the pre-warning lede and the no-2FA note are gone; one hint
+        # carries the registration sentence (D-18's words) and one quiet link
+        # carries the failure path the ready email gave up (D1's adaptation).
+        self.assertIn(SIGNIN_HINT, page)
+        self.assertIn(RESET_LINK, page)
+        self.assertIn('href="/first-visit/reset"', page)
+        self.assertNotIn("The first sign-in shows your recovery code once", page)
+        self.assertNotIn("no 2FA", page)
+        self.assertNotIn(D1_DECIDED, page)
         self.assertNotIn("set on your machine at first visit", page)
         self.assertNotIn("We never see it", page)
+
+    def test_neither_form_prints_the_sign_in_name_or_posts_one(self):
+        """D3-A: the fixed username stays in the tenant .env, not on the page.
+
+        Both forms (the classic setup and the seeded sign-in) carry no name
+        row and no name field; the service reads
+        ``HERMES_DASHBOARD_BASIC_AUTH_USERNAME`` from its own env. The page
+        template carries no ``{{USERNAME}}`` slot at all.
+        """
+        text = PAGE.read_text(encoding="utf-8")
+        self.assertNotIn("{{USERNAME}}", text)
+        self.assertNotIn("Sign-in name", text)
+        self.assertNotIn('name="username"', text)
+        classic_harness = FirstVisitHarness()
+        self.addCleanup(classic_harness.close)
+        classic = classic_harness.call("GET", "/first-visit")[2]
+        status, _, setup = classic_harness.set_signin()
+        self.assertEqual(status, 200)
+        signin = self.harness.call("GET", "/first-visit")[2]
+        for name, page in (("classic", classic), ("signin", signin),
+                           ("done", setup)):
+            with self.subTest(state=name):
+                self.assertNotIn("Sign-in name", page)
+                self.assertNotIn("{{USERNAME}}", page)
+                self.assertEqual(re.findall(r'name="(username|user|tenant)"', page), [])
+                # the fixed username the harness seeded never reaches the page
+                self.assertNotIn(">odile<", page)
+        # The setup form posts the password twice; the sign-in form, once.
+        self.assertEqual(re.findall(r'name="(password2?)"', classic),
+                         ["password", "password2"])
+        self.assertEqual(re.findall(r'name="(password2?)"', signin), ["password"])
 
     def test_the_sign_in_page_offers_no_replace_link_before_a_code_exists(self):
         """Designer round 2: the login must not promise a code that does not exist.
@@ -826,16 +871,22 @@ class SignInLoginTests(unittest.TestCase):
         self.assertIn('action="/first-visit"', body)
 
     def test_the_signin_field_points_at_no_missing_hint(self):
-        # The sign-in block renders no #password-hint, so its one control must
-        # not name one; with an error it points at #notice only (brand round).
+        # The sign-in block renders one hint since D2-A, but not as a named
+        # node: first_visit.py's sign-in branch calls field_attrs without a
+        # hint, so an id here would be a reference nothing associates (and a
+        # second aria-describedby beside the error's). The field names nothing;
+        # the hint reads in DOM order under its label. ODL-1019 owns the
+        # service half (field_attrs("password", error, "password-hint")).
         status, _, page = self.harness.call("GET", "/first-visit")
         self.assertEqual(status, 200)
+        self.assertIn(SIGNIN_HINT, page)
         self.assertNotIn("password-hint", page)
         self.assertNotIn("aria-describedby", page)
         status, _, page = self.harness.signin(PASSWORD + "x")
         self.assertEqual(status, 200)
         self.assertIn('aria-invalid="true" aria-describedby="notice"', page)
         self.assertNotIn("password-hint", page)
+        self.assertEqual(page.count("aria-describedby"), 1)
 
     def test_the_right_password_shows_the_code_and_writes_one_state(self):
         status, headers, page = self.harness.signin()
@@ -1017,7 +1068,8 @@ class SignInTests(unittest.TestCase):
             ["HERMES_DASHBOARD_BASIC_AUTH_USERNAME",
              "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH",
              "HERMES_DASHBOARD_BASIC_AUTH_SECRET"])
-        self.assertIn(D1_DECIDED, PAGE.read_text(encoding="utf-8"))
+        # D2-A (ODL-1018) deleted D-1's no-2FA footer; the deck keeps the row.
+        self.assertNotIn(D1_DECIDED, PAGE.read_text(encoding="utf-8"))
         self.assertTrue(fv.verify_password(PASSWORD, self.harness.stored_hash()))
         self.assertNotIn(PASSWORD, text)
         self.assertNotIn(PASSWORD, self.harness.state.read_text(encoding="utf-8"))
@@ -1262,12 +1314,13 @@ class ResetTests(unittest.TestCase):
 
 
 class DonePageHeadingTests(unittest.TestCase):
-    """The done page's h1 and title name the action the visit completed.
+    """The done page's h1 is one sentence, whatever opened the visit.
 
-    ODL-947 follow-up: on a seeded first boot the sign-in was chosen at
-    registration, so the visit signed in; only a classic setup sets one. The
-    code, the file and the state are the same in both, so only the two
-    sentences may move.
+    ODL-947 named the action the visit completed (`You are signed in.` on a
+    seeded first boot, `Your sign-in is set.` on a classic setup). D5-A
+    (ODL-1018) replaces both with the thing the reader must do — the heading
+    is `Save these two things` on either path; only the <title> still names
+    how the visit arrived, because the browser tab is not the page's voice.
     """
 
     def page(self, *, seeded: bool) -> str:
@@ -1277,33 +1330,31 @@ class DonePageHeadingTests(unittest.TestCase):
         self.assertEqual(status, 200)
         return page
 
-    def test_a_seeded_login_says_it_signed_in(self):
-        page = self.page(seeded=True)
-        self.assertIn("<title>You are signed in \u2014 Odile</title>", page)
-        self.assertIn("<h1>You are signed in.</h1>", page)
-        self.assertNotIn("Your sign-in is set", page)
-        self.assertIn("This is the only time the code is shown.", page)
-        self.assertIsNotNone(CODE_RE.search(page))
+    def test_the_done_page_heading_is_save_these_two_things(self):
+        for seeded in (True, False):
+            with self.subTest(seeded=seeded):
+                page = self.page(seeded=seeded)
+                self.assertIn("<h1>%s</h1>" % RECOVERY_HEADING, page)
+                self.assertNotIn("You are signed in.", page)
+                self.assertNotIn("Your sign-in is set.", page)
+                self.assertIsNotNone(CODE_RE.search(page))
 
-    def test_a_classic_setup_says_it_set_the_sign_in(self):
-        page = self.page(seeded=False)
-        self.assertIn("<title>Your sign-in is set \u2014 Odile</title>", page)
-        self.assertIn("<h1>Your sign-in is set.</h1>", page)
-        self.assertNotIn("You are signed in", page)
-        self.assertIn("This is the only time the code is shown.", page)
-        self.assertIsNotNone(CODE_RE.search(page))
+    def test_the_title_still_says_how_the_visit_arrived(self):
+        self.assertIn("<title>You are signed in \u2014 Odile</title>",
+                      self.page(seeded=True))
+        self.assertIn("<title>Your sign-in is set \u2014 Odile</title>",
+                      self.page(seeded=False))
 
-    def test_the_two_pages_differ_only_in_the_title_and_the_heading(self):
+    def test_the_two_pages_differ_only_in_the_title(self):
         pages = {seeded: self.page(seeded=seeded) for seeded in (True, False)}
 
         def normalise(page: str) -> str:
             page = re.sub(r"<title>[^<]*</title>", "<title>T</title>", page, count=1)
-            page = re.sub(r"<h1>[^<]*</h1>", "<h1>H</h1>", page, count=1)
             page = re.sub(r'id="code">[^<]*</p>', 'id="code">CODE</p>', page, count=1)
             return re.sub(r"\?d=[0-9a-f]{64}", "?d=TOKEN", page)
 
         self.assertEqual(normalise(pages[True]), normalise(pages[False]),
-                         "the two done pages differ outside the title and the h1")
+                         "the two done pages differ outside the title")
 
 
 class RecoveryDownloadTests(unittest.TestCase):
@@ -1353,10 +1404,14 @@ class RecoveryDownloadTests(unittest.TestCase):
         self.assertLess(page.index('id="code"'), page.index('class="download"'))
         self.assertIn(D6_DECIDED, page)
 
-    def test_the_done_page_fills_the_download_not_the_workspace_link(self):
-        # The card's hierarchy finding: the download must not skip, so it is
-        # the one filled control; the workspace link is quiet. Both done
-        # states carry a code and a download, and the warning sits above it.
+    def test_the_done_page_offers_the_file_and_the_gated_exit(self):
+        # ODL-471 kept the download from skipping: it is the filled control in
+        # the section. ODL-1018 (D6-A) adds the exit as a primary button that
+        # is disabled until the saved tick, so the state paints two ink
+        # objects — the download (the file) and the exit (the way out) — and
+        # only one of them is ever actionable. probe.json records the count
+        # (summary.filled_control_over_one); the sheet's one-filled rule is
+        # the Designer's call at the brand gate.
         harness = self.harness(recovery=recovery_text())
         code, done = self.signed_in(harness)
         status, _, reset_done = harness.call(
@@ -1364,21 +1419,52 @@ class RecoveryDownloadTests(unittest.TestCase):
             {"code": code, "password": NEW_PASSWORD, "password2": NEW_PASSWORD})
         self.assertEqual(status, 200)
         replaced = harness.replace(NEW_PASSWORD)[2]
-        for number, (page, warning) in enumerate((
-                (done, "This is the only time the code is shown."),
-                (replaced, "This is the only time the new code is shown."))):
+        for number, page in enumerate((done, replaced)):
             with self.subTest(state=number):
                 self.assertIn('class="download"', page)
-                self.assertNotIn('class="primary"', page,
-                                 "the download is the done page's one filled control")
-                self.assertLess(page.index(warning), page.index('class="download"'),
-                                "the warning sits above the download")
-        # The reset's file-only page keeps the download and shows no code.
+                self.assertIn('class="primary gate-wait" type="submit" disabled '
+                              'aria-disabled="true"', page)
+                self.assertIn('class="primary gate-go" type="submit"', page)
+                self.assertNotIn('class="quiet" href="/">Open your workspace', page)
+                self.assertLess(page.index('id="code"'), page.index('class="download"'))
+        # The reset's file-only page keeps the download and shows no code; it
+        # carries no save-it checkbox, so it keeps the ungated quiet link.
         self.assertIn('class="download"', reset_done)
         self.assertEqual(CODE_RE.search(reset_done), None)
+        self.assertNotIn('class="primary gate-wait"', reset_done)
         refused = harness.call("GET", "/first-visit?t=" + "a" * 64)[2]
         self.assertEqual(refused.count('class="primary"'), 1,
                          "the refused state keeps its one filled link")
+
+    def test_the_recovery_page_names_two_things_and_explains_them_once(self):
+        """D5-A: `Save these two things`, two labels, D-6 and nothing else.
+
+        The lede ("The workspace is open; the recovery code and the file come
+        first.") and the per-artefact warning ("This is the only time the code
+        is shown.") leave; the deck's §4.2 row is the page's one explanation,
+        carried verbatim and not reduced.
+        """
+        harness = self.harness(recovery=recovery_text())
+        _, done = self.signed_in(harness)
+        self.assertIn("<h1>%s</h1>" % RECOVERY_HEADING, done)
+        self.assertIn('<p class="label" id="recovery">Your recovery code</p>', done)
+        self.assertIn('<p class="label">Your recovery file</p>', done)
+        self.assertLess(done.index("Your recovery code</p>"),
+                        done.index("Your recovery file</p>"))
+        self.assertLess(done.index("Your recovery file</p>"),
+                        done.index('id="recovery-file"'))
+        self.assertIn(D6_DECIDED, done)
+        self.assertEqual(done.count(D6_DECIDED), 1,
+                         "the deck's one explanation is printed twice")
+        self.assertNotIn(SIGNED_IN_LEDE, done)
+        self.assertNotIn("This is the only time the code is shown.", done)
+        # The block's own prose is the deck row and the service's file note;
+        # no third sentence was coined for the re-cut.
+        section = done[done.index('<section aria-labelledby="recovery">'):
+                       done.index("</section>")]
+        self.assertEqual(section.count('<p class="note"'), 2,
+                         "the block carries a sentence the card did not name")
+        self.assertIn("A recovery code and a recovery file are the way back", section)
 
     def test_the_download_is_the_recovery_file_text_plain_with_a_filename(self):
         harness = self.harness(recovery=recovery_text())
@@ -1777,17 +1863,22 @@ class PageTests(unittest.TestCase):
         self.assertIn('id="password2" name="password2"', page)
         self.assertIn("At least 16 characters.", page)
         self.assertIn('aria-describedby="password-hint"', page)
-        # A classic install has no registration, so its footer drops D-1's
-        # middle sentence ("You chose it when you registered"); the sign-in
-        # block keeps D-1 verbatim (brand round).
+        # D2-A deletes both notes: the setup state's no-2FA clause and the
+        # sign-in state's pre-warning. A product does not print what it lacks,
+        # and the classic install's lede already says what the password opens.
         self.assertNotIn("You chose it when you registered", page)
-        self.assertIn("Your Odile password opens your machine and your account "
-                      "page. It is the only app-layer gate: no 2FA in alpha.0.", page)
+        self.assertNotIn("no 2FA", page)
+        self.assertNotIn("Your Odile password opens", page)
+        # D3-A: the fixed sign-in name is not a row on the setup form either.
+        self.assertNotIn("Sign-in name", page)
+        self.assertIn("This is the first visit. Choose the password that opens "
+                      "your Odile workspace.", page)
 
     def test_the_recovery_screens_carry_d6_and_no_coined_custody_sentence(self):
         text = PAGE.read_text(encoding="utf-8")
         self.assertIn(D6_DECIDED, text)
-        self.assertIn(D1_DECIDED, text)
+        # D2-A deleted D-1's footer with the no-2FA note; the deck keeps it.
+        self.assertNotIn(D1_DECIDED, text)
         for retired in RETIRED:
             self.assertNotIn(retired, text, f"a retiring wording survives: {retired!r}")
         self.assertNotIn("We hold neither", text)
@@ -1929,15 +2020,16 @@ class PageTests(unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertIn("This link is closed", page)
 
-    def test_the_consent_checkbox_gates_the_workspace_link(self):
-        """The gate is on the label that holds the input, and it hides the link.
+    def test_the_consent_checkbox_gates_the_workspace_button(self):
+        """D6-A: the exit is a visible primary, disabled until the tick.
 
-        Round 1 shipped ``#saved:not(:checked)~.act`` — a rule that cannot
-        match, because the input is a child of the label and ``.act`` is the
-        label's sibling. The designer measured the shipped page: the link stayed
-        visible, clickable and in the tab order. The selector is asserted
-        exactly, the old inert one is banned, and the computed state is proven
-        in the render probe (a stylesheet has no behaviour a suite can read).
+        The page has no JavaScript (CSP ``default-src 'none'``), so the
+        attribute cannot be flipped at run time. The gate is two buttons in
+        one form: the disabled one carries ``disabled`` and
+        ``aria-disabled="true"`` and is what a visitor meets; the enabled one
+        is display:none until the saved box is ticked, and the tick swaps
+        them. ``visibility:hidden`` is gone, so the control is visible while
+        it is disabled. The computed swap is measured in the render probe.
         """
         status, _, done = self.harness.set_signin()
         self.assertEqual(status, 200)
@@ -1946,30 +2038,44 @@ class PageTests(unittest.TestCase):
             "POST", "/first-visit/recovery",
             {"code": CODE_RE.search(replaced).group(1)})[2]
         text = PAGE.read_text(encoding="utf-8")
-        gate = (".consent:not(:has(input:checked)) + .act .quiet"
-                "{visibility:hidden}")
-        self.assertIn(gate, text, "the checkbox does not gate the link")
+        self.assertNotIn("visibility:hidden", text,
+                         "the old hidden gate is back")
         self.assertNotIn("#saved:not(:checked)", text,
                          "the inert round-1 selector is back")
-        self.assertNotIn("opacity:.45", text,
-                         "a dimmed link is still in the tab order")
+        self.assertIn(".act .gate-go{display:none}", text,
+                      "the enabled exit is not hidden until the tick")
+        self.assertIn(".consent:has(input:checked) + .act .gate-wait{display:none}",
+                      text, "the tick does not retire the disabled button")
+        self.assertIn(".consent:has(input:checked) + .act .gate-go{display:inline-flex}",
+                      text, "the tick does not reveal the enabled button")
+        self.assertIn("button.primary[disabled]{opacity:.38;cursor:not-allowed}",
+                      text, "the disabled button does not take the sheet's state")
+        self.assertIn(".act-gate{margin-top:8px}", text,
+                      "the reason (the saved check) is not within 8 px")
         for name, body in (("done", done), ("replaced-done", replaced)):
             with self.subTest(state=name):
                 self.assertIn('class="consent"', body)
-                self.assertIn('<div class="act">', body)
+                self.assertIn('<div class="act act-gate">', body)
                 # the label with the input sits immediately before .act, which
                 # the sibling selector needs
                 consent_at = body.index('<label class="consent">')
-                act_at = body.index('<div class="act">')
+                act_at = body.index('<div class="act act-gate">')
                 between = body[consent_at:act_at]
                 self.assertIn('<input type="checkbox" id="saved">', between,
                               "the input is outside the label")
                 self.assertTrue(between.rstrip().endswith("</label>"),
                                 "something sits between the consent label and .act")
-        # A page that shows no code carries no save-it checkbox.
+                self.assertIn('aria-describedby="saved-label"', body,
+                              "the disabled exit does not name its reason")
+                self.assertIn('<span class="check-text" id="saved-label">'
+                              'I have saved the code and the file</span>', body)
+                self.assertIn('method="get" action="/"', body,
+                              "the enabled exit is not a submit to the workspace")
+        # A page that shows no code carries no save-it checkbox and no gate.
         for name, body in (("recovery-done", recovery),):
             with self.subTest(state=name):
                 self.assertNotIn('class="consent"', body)
+                self.assertNotIn('class="primary gate-wait"', body)
 
     def test_the_consent_control_is_the_sheets_checkbox(self):
         """BRAND.md's checkbox row: 18 px, edge border, paper fill, 10 px mark.

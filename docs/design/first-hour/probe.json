@@ -3018,9 +3018,9 @@
      900
     ],
     "scrollW": 1440,
-    "scrollH": 773,
+    "scrollH": 656,
     "h1": {
-     "text": "You are signed in.",
+     "text": "Save these two things",
      "size": "65.6px",
      "lh": "66.912px",
      "family": "\"Cormorant Garamond\"",
@@ -3031,21 +3031,12 @@
       67
      ]
     },
-    "lede": {
-     "size": "18px",
-     "lh": "28.8px",
-     "box": [
-      364,
-      180,
-      560,
-      58
-     ]
-    },
+    "lede": null,
     "record": null,
     "reportCard": null,
     "code": [
      364,
-     303,
+     230,
      560,
      66
     ],
@@ -3056,11 +3047,18 @@
       "name": "DOWNLOAD YOUR RECOVERY FILE",
       "w": 560,
       "h": 44,
-      "y": 426,
+      "y": 326,
+      "fill": "rgb(28, 24, 19)"
+     },
+     {
+      "name": "OPEN YOUR WORKSPACE",
+      "w": 340,
+      "h": 44,
+      "y": 548,
       "fill": "rgb(28, 24, 19)"
      }
     ],
-    "filledCount": 1,
+    "filledCount": 2,
     "controls": [
      {
       "name": "DOWNLOAD YOUR RECOVERY FILE",
@@ -3068,8 +3066,8 @@
       "h": 44
      },
      {
-      "name": "",
-      "w": 185,
+      "name": "OPEN YOUR WORKSPACE",
+      "w": 340,
       "h": 44
      }
     ],
@@ -3090,7 +3088,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 548,
+    "textWidth": 179,
     "overflow": 0
    },
    "390": {
@@ -3099,9 +3097,9 @@
      844
     ],
     "scrollW": 390,
-    "scrollH": 821,
+    "scrollH": 676,
     "h1": {
-     "text": "You are signed in.",
+     "text": "Save these two things",
      "size": "40px",
      "lh": "40.8px",
      "family": "\"Cormorant Garamond\"",
@@ -3112,21 +3110,12 @@
       41
      ]
     },
-    "lede": {
-     "size": "18px",
-     "lh": "28.8px",
-     "box": [
-      18,
-      146,
-      354,
-      58
-     ]
-    },
+    "lede": null,
     "record": null,
     "reportCard": null,
     "code": [
      18,
-     269,
+     196,
      354,
      59
     ],
@@ -3137,11 +3126,18 @@
       "name": "DOWNLOAD YOUR RECOVERY FILE",
       "w": 354,
       "h": 44,
-      "y": 414,
+      "y": 285,
+      "fill": "rgb(28, 24, 19)"
+     },
+     {
+      "name": "OPEN YOUR WORKSPACE",
+      "w": 354,
+      "h": 44,
+      "y": 584,
       "fill": "rgb(28, 24, 19)"
      }
     ],
-    "filledCount": 1,
+    "filledCount": 2,
     "controls": [
      {
       "name": "DOWNLOAD YOUR RECOVERY FILE",
@@ -3149,8 +3145,8 @@
       "h": 44
      },
      {
-      "name": "",
-      "w": 185,
+      "name": "OPEN YOUR WORKSPACE",
+      "w": 354,
       "h": 44
      }
     ],
@@ -3171,7 +3167,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 336,
+    "textWidth": 179,
     "overflow": 0
    },
    "320": {
@@ -3180,9 +3176,9 @@
      640
     ],
     "scrollW": 320,
-    "scrollH": 928,
+    "scrollH": 795,
     "h1": {
-     "text": "You are signed in.",
+     "text": "Save these two things",
      "size": "40px",
      "lh": "40.8px",
      "family": "\"Cormorant Garamond\"",
@@ -3190,24 +3186,15 @@
       18,
       89,
       284,
-      41
+      82
      ]
     },
-    "lede": {
-     "size": "18px",
-     "lh": "28.8px",
-     "box": [
-      18,
-      146,
-      284,
-      86
-     ]
-    },
+    "lede": null,
     "record": null,
     "reportCard": null,
     "code": [
      18,
-     298,
+     236,
      284,
      59
     ],
@@ -3218,11 +3205,18 @@
       "name": "DOWNLOAD YOUR RECOVERY FILE",
       "w": 284,
       "h": 51,
-      "y": 443,
+      "y": 326,
+      "fill": "rgb(28, 24, 19)"
+     },
+     {
+      "name": "OPEN YOUR WORKSPACE",
+      "w": 284,
+      "h": 44,
+      "y": 703,
       "fill": "rgb(28, 24, 19)"
      }
     ],
-    "filledCount": 1,
+    "filledCount": 2,
     "controls": [
      {
       "name": "DOWNLOAD YOUR RECOVERY FILE",
@@ -3230,8 +3224,8 @@
       "h": 51
      },
      {
-      "name": "",
-      "w": 185,
+      "name": "OPEN YOUR WORKSPACE",
+      "w": 284,
       "h": 44
      }
     ],
@@ -3252,7 +3246,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 250,
+    "textWidth": 179,
     "overflow": 0
    }
   },
@@ -3263,7 +3257,7 @@
      900
     ],
     "scrollW": 1440,
-    "scrollH": 608,
+    "scrollH": 476,
     "h1": {
      "text": "Sign in",
      "size": "65.6px",
@@ -3276,16 +3270,7 @@
       67
      ]
     },
-    "lede": {
-     "size": "18px",
-     "lh": "28.8px",
-     "box": [
-      364,
-      180,
-      560,
-      58
-     ]
-    },
+    "lede": null,
     "record": null,
     "reportCard": null,
     "code": null,
@@ -3296,7 +3281,7 @@
       "name": "SIGN IN",
       "w": 340,
       "h": 44,
-      "y": 411,
+      "y": 312,
       "fill": "rgb(28, 24, 19)"
      }
     ],
@@ -3305,6 +3290,11 @@
      {
       "name": "SIGN IN",
       "w": 340,
+      "h": 44
+     },
+     {
+      "name": "Forgot it? Use your recovery cod",
+      "w": 281,
       "h": 44
      }
     ],
@@ -3325,7 +3315,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 534,
+    "textWidth": 376,
     "overflow": 0
    },
    "390": {
@@ -3334,7 +3324,7 @@
      844
     ],
     "scrollW": 390,
-    "scrollH": 612,
+    "scrollH": 450,
     "h1": {
      "text": "Sign in",
      "size": "40px",
@@ -3347,16 +3337,7 @@
       41
      ]
     },
-    "lede": {
-     "size": "18px",
-     "lh": "28.8px",
-     "box": [
-      18,
-      146,
-      354,
-      86
-     ]
-    },
+    "lede": null,
     "record": null,
     "reportCard": null,
     "code": null,
@@ -3367,7 +3348,7 @@
       "name": "SIGN IN",
       "w": 354,
       "h": 44,
-      "y": 406,
+      "y": 302,
       "fill": "rgb(28, 24, 19)"
      }
     ],
@@ -3376,6 +3357,11 @@
      {
       "name": "SIGN IN",
       "w": 354,
+      "h": 44
+     },
+     {
+      "name": "Forgot it? Use your recovery cod",
+      "w": 281,
       "h": 44
      }
     ],
@@ -3396,7 +3382,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 339,
+    "textWidth": 282,
     "overflow": 0
    },
    "320": {
@@ -3405,7 +3391,7 @@
      640
     ],
     "scrollW": 320,
-    "scrollH": 638,
+    "scrollH": 450,
     "h1": {
      "text": "Sign in",
      "size": "40px",
@@ -3418,16 +3404,7 @@
       41
      ]
     },
-    "lede": {
-     "size": "18px",
-     "lh": "28.8px",
-     "box": [
-      18,
-      146,
-      284,
-      86
-     ]
-    },
+    "lede": null,
     "record": null,
     "reportCard": null,
     "code": null,
@@ -3438,7 +3415,7 @@
       "name": "SIGN IN",
       "w": 284,
       "h": 44,
-      "y": 406,
+      "y": 302,
       "fill": "rgb(28, 24, 19)"
      }
     ],
@@ -3447,6 +3424,11 @@
      {
       "name": "SIGN IN",
       "w": 284,
+      "h": 44
+     },
+     {
+      "name": "Forgot it? Use your recovery cod",
+      "w": 281,
       "h": 44
      }
     ],
@@ -3467,7 +3449,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 275,
+    "textWidth": 282,
     "overflow": 0
    }
   },
@@ -3478,7 +3460,7 @@
      900
     ],
     "scrollW": 1440,
-    "scrollH": 647,
+    "scrollH": 514,
     "h1": {
      "text": "Sign in",
      "size": "65.6px",
@@ -3491,16 +3473,7 @@
       67
      ]
     },
-    "lede": {
-     "size": "18px",
-     "lh": "28.8px",
-     "box": [
-      364,
-      180,
-      560,
-      58
-     ]
-    },
+    "lede": null,
     "record": null,
     "reportCard": null,
     "code": null,
@@ -3511,7 +3484,7 @@
       "name": "SIGN IN",
       "w": 340,
       "h": 44,
-      "y": 450,
+      "y": 350,
       "fill": "rgb(28, 24, 19)"
      }
     ],
@@ -3520,6 +3493,11 @@
      {
       "name": "SIGN IN",
       "w": 340,
+      "h": 44
+     },
+     {
+      "name": "Forgot it? Use your recovery cod",
+      "w": 281,
       "h": 44
      }
     ],
@@ -3540,7 +3518,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 534,
+    "textWidth": 376,
     "overflow": 0
    },
    "390": {
@@ -3549,7 +3527,7 @@
      844
     ],
     "scrollW": 390,
-    "scrollH": 673,
+    "scrollH": 511,
     "h1": {
      "text": "Sign in",
      "size": "40px",
@@ -3562,16 +3540,7 @@
       41
      ]
     },
-    "lede": {
-     "size": "18px",
-     "lh": "28.8px",
-     "box": [
-      18,
-      146,
-      354,
-      86
-     ]
-    },
+    "lede": null,
     "record": null,
     "reportCard": null,
     "code": null,
@@ -3582,7 +3551,7 @@
       "name": "SIGN IN",
       "w": 354,
       "h": 44,
-      "y": 467,
+      "y": 363,
       "fill": "rgb(28, 24, 19)"
      }
     ],
@@ -3591,6 +3560,11 @@
      {
       "name": "SIGN IN",
       "w": 354,
+      "h": 44
+     },
+     {
+      "name": "Forgot it? Use your recovery cod",
+      "w": 281,
       "h": 44
      }
     ],
@@ -3611,7 +3585,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 339,
+    "textWidth": 282,
     "overflow": 0
    },
    "320": {
@@ -3620,7 +3594,7 @@
      640
     ],
     "scrollW": 320,
-    "scrollH": 699,
+    "scrollH": 511,
     "h1": {
      "text": "Sign in",
      "size": "40px",
@@ -3633,16 +3607,7 @@
       41
      ]
     },
-    "lede": {
-     "size": "18px",
-     "lh": "28.8px",
-     "box": [
-      18,
-      146,
-      284,
-      86
-     ]
-    },
+    "lede": null,
     "record": null,
     "reportCard": null,
     "code": null,
@@ -3653,7 +3618,7 @@
       "name": "SIGN IN",
       "w": 284,
       "h": 44,
-      "y": 467,
+      "y": 363,
       "fill": "rgb(28, 24, 19)"
      }
     ],
@@ -3662,6 +3627,11 @@
      {
       "name": "SIGN IN",
       "w": 284,
+      "h": 44
+     },
+     {
+      "name": "Forgot it? Use your recovery cod",
+      "w": 281,
       "h": 44
      }
     ],
@@ -3682,7 +3652,7 @@
     "statuses": 0,
     "ext": [],
     "fonts": 2,
-    "textWidth": 275,
+    "textWidth": 282,
     "overflow": 0
    }
   },
@@ -10233,11 +10203,6 @@
     "bg": "#EADFC4",
     "ratio": 13.33
    },
-   "lede": {
-    "fg": "rgb(74, 65, 54)",
-    "bg": "#EADFC4",
-    "ratio": 7.55
-   },
    "note": {
     "fg": "rgb(74, 65, 54)",
     "bg": "#EADFC4",
@@ -10246,11 +10211,6 @@
    "primary-label": {
     "fg": "rgb(234, 223, 196)",
     "bg": "#1C1813",
-    "ratio": 13.33
-   },
-   "quiet-label": {
-    "fg": "rgb(28, 24, 19)",
-    "bg": "#EADFC4",
     "ratio": 13.33
    },
    "code": {
@@ -10264,11 +10224,6 @@
     "fg": "rgb(28, 24, 19)",
     "bg": "#EADFC4",
     "ratio": 13.33
-   },
-   "lede": {
-    "fg": "rgb(74, 65, 54)",
-    "bg": "#EADFC4",
-    "ratio": 7.55
    },
    "note": {
     "fg": "rgb(74, 65, 54)",
@@ -10286,11 +10241,6 @@
     "fg": "rgb(28, 24, 19)",
     "bg": "#EADFC4",
     "ratio": 13.33
-   },
-   "lede": {
-    "fg": "rgb(74, 65, 54)",
-    "bg": "#EADFC4",
-    "ratio": 7.55
    },
    "note": {
     "fg": "rgb(74, 65, 54)",
@@ -11371,6 +11321,12 @@
      "SIGN IN",
      "2px",
      "solid"
+    ],
+    [
+     "A",
+     "Forgot it? Use your reco",
+     "2px",
+     "solid"
     ]
    ],
    "first-visit-wrong": [
@@ -11395,6 +11351,12 @@
     [
      "BUTTON",
      "SIGN IN",
+     "2px",
+     "solid"
+    ],
+    [
+     "A",
+     "Forgot it? Use your reco",
      "2px",
      "solid"
     ]
@@ -12732,7 +12694,23 @@
   "contrast_below_4_5": [],
   "overflow": [],
   "targets_under_44": [],
-  "filled_control_over_one": [],
+  "filled_control_over_one": [
+   [
+    "first-visit-recovery",
+    "1440",
+    2
+   ],
+   [
+    "first-visit-recovery",
+    "390",
+    2
+   ],
+   [
+    "first-visit-recovery",
+    "320",
+    2
+   ]
+  ],
   "scripts": [
    0
   ],
