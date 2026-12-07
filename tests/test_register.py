@@ -1454,8 +1454,11 @@ class WorkerTests(unittest.TestCase):
         message = email.message_from_bytes(ready_path.read_bytes(),
                                            policy=email.policy.default)
         body = message.get_body(("plain",)).get_content()
-        self.assertIn("Measurement %s" % measured, body)
-        self.assertEqual(re.findall(r"\b[0-9a-f]{96}\b", body), [measured])
+        # ODL-1017 (D1-A): the mail prints no measurement; the facts sidecar
+        # below carries the machine's own value for the /verify page.
+        self.assertNotIn("Measurement ", body)
+        self.assertEqual(re.findall(r"\b[0-9a-f]{96}\b", body), [])
+        self.assertIn("Your machine is ready: ", body)
         facts = json.loads(ready_path.with_suffix(".json").read_text(encoding="utf-8"))
         self.assertEqual(facts["measurement"], measured)
         before = hashlib.sha256(ready_path.read_bytes()).hexdigest()

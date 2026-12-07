@@ -1349,15 +1349,14 @@ on it.
   first-visit link, where the owner signs in, the booking receipt's reply before
   the window (its `Reply-To` is `help@odile.fyi`), and the brief's machine link
   (`Open the machine → <url>`). A printed value
-  is a fact, not a second action: the ready email prints the machine URL, the
-  report URL and the measurement once each, on its own line, as `Label value`.
-  The reset page and the first-visit guide are named addresses in sentences,
-  not second actions. An email address never appears in the body, with one
-  exception: the message to the email an account is leaving names the email
-  address it moves to, in its one sentence — that inbox has to read where the
-  account goes, or its confirmation confirms nothing; the message to the new
-  email names no email address. A token travels only inside its action URL,
-  never as a bare value.
+  is a fact, not a second action: the ready email prints the machine's address
+  once, in its first line. The first-visit guide is a named address in a
+  sentence, not a second action. An email address never appears in the body,
+  with one exception: the message to the email an account is leaving names the
+  email address it moves to, in its one sentence — that inbox has to read
+  where the account goes, or its confirmation confirms nothing; the message to
+  the new email names no email address. A token travels only inside its action
+  URL, never as a bare value.
 - **Subject line:** sentence case; the subject is a plain name for the
   message — a phrase or one sentence — never a headline, a colon-and-preamble,
   an emoji, an exclamation or "Newsletter #3"; it need not be the body's first
@@ -1384,7 +1383,7 @@ on it.
 |---|---|---|---|---|
 | `invite.txt` | Savio, personally, in alpha.0; `Odile <invite@mail.odile.fyi>` from A7, with a six-character invitation code, shown as one block (`ABCDEF`) | `Your Odile machine` | Register at the link, and bring one real task | the alpha footer |
 | `confirm.txt` | `Odile <invite@mail.odile.fyi>`, Reply-To `help@odile.fyi` | `Confirm your email address` | Open the link to confirm | **none** — the one exception (below) |
-| `ready.txt` | `Odile <invite@mail.odile.fyi>`, Reply-To `help@odile.fyi` | `Your machine is waiting.` (the `READY_SUBJECT` constant) | Check the report, then sign in with the password you chose when you registered | the alpha footer |
+| `ready.txt` | `Odile <invite@mail.odile.fyi>`, Reply-To `help@odile.fyi` | `Your machine is waiting.` (the `READY_SUBJECT` constant) | Sign in with the password you chose when you registered | the alpha footer |
 | `upgrade-booked.txt` | `Odile <invite@mail.odile.fyi>`, Reply-To `help@odile.fyi` | `Your upgrade is booked` (the `UPGRADE_SUBJECT` constant) | Reply before the window if it is wrong | the alpha footer |
 
 The invitation is a person's message in alpha.0: the body below is its text, the
@@ -1397,12 +1396,13 @@ action. There is one password, and the invitation and the ready email name it:
 the machine's sign-in is the password chosen at registration (D-1, D-15), and
 the ready email's `Sign in` line is D-18's step. The register page
 (ODL-341) carries D-15 before the password is chosen, and the account page
-(ODL-583) carries D-17 in one line under the form. The ready email's check line
-is D-7's reduction (`Check the report before you sign in; it says PASS or FAIL.`)
-and its reset line is D-4 and D-19's. The which-password pair is gone, so no
-template carries a second credential or a second reduction of one. An email may
-quote published rows only, so every privacy, security or reliability sentence in
-the invitation and the ready email is a deck row or a subset of one.
+(ODL-583) carries D-17 in one line under the form. The ready email carries no
+report, measurement, PASS or reset sentence (ODL-1017, D1-A): the report stays
+at `/verify`, named by the first-visit guide, and the reset page is the
+first-visit sign-in page's one link (ODL-1018). The which-password pair is gone,
+so no template carries a second credential or a second reduction of one. An
+email may quote published rows only, so every privacy, security or reliability
+sentence in the invitation and the ready email is a deck row or a subset of one.
 
 ### Invitation (`invite.txt`)
 
@@ -1474,21 +1474,9 @@ after the click says what the machine is doing.
 ### Ready (`ready.txt`)
 
 ```text
-URL {{URL}}
-Report {{URL}}/verify
-Measurement {{MEASUREMENT}}
-
-PASS means the machine booted the image whose fingerprint is above. The page
-shows the measurement too, if you want to compare.
+Your machine is ready: {{URL}}
 
 Sign in: {{URL}}/first-visit — the password you chose when you registered.
-
-Check the report before you sign in; it says PASS or FAIL. That password opens
-your machine too.
-
-Later, if you forget your sign-in:
-
-{{URL}}/first-visit/reset — your recovery code resets it.
 
 The first-visit guide is at {{GUIDE}}
 
@@ -1497,20 +1485,19 @@ The first-visit guide is at {{GUIDE}}
 Private alpha · Odile pays for the machine and the inference · no price
 ```
 
-The ready email's body never carries a passphrase, a key or the sign-in. It
-carries the machine URL, the report URL, the measurement the machine's own boot
-record reports, the tokenless first-visit page where the owner signs in, the
-reset page and one navigation link to the guide. The template is
-`templates/emails/ready.txt`; `odilectl/claim.py`
-fills its three values (`{{URL}}`, `{{MEASUREMENT}}`, `{{GUIDE}}`) and queues
-one message per tenant. The value is the machine's own 96-hex launch digest —
-the number its `/verify` page prints — not the release pin
-(`odile-verify.pin`), which stays the build-time expectation a rebuild is
-compared with. The report and reset URLs are composed from `{{URL}}`,
-so the filler needs no new value. The guide carries the four steps — open, check
-the report, sign in, start — and no command. The recovery file attached to the
-message is the machine's own document and is re-cut by its own card (it still
-carries the Model A terminal).
+The ready email's body never carries a passphrase, a key, the sign-in or a
+report. It carries the machine's address, the tokenless first-visit page where
+the owner signs in, and one navigation link to the guide. The template is
+`templates/emails/ready.txt`; `odilectl/claim.py` fills its two values
+(`{{URL}}`, `{{GUIDE}}`) and queues one message per tenant. The report stays at
+`/verify`, which prints the machine's own 96-hex launch digest — not the release
+pin (`odile-verify.pin`), which stays the build-time expectation a rebuild is
+compared with — and the first-visit guide names it. The reset page is reached
+from the first-visit sign-in page's one link, which ODL-1018 adds; the email no
+longer carries it. The guide carries the four steps — open, check the report,
+sign in, start — and no command. The recovery file attached to the message is
+the machine's own document and is re-cut by its own card (it still carries the
+Model A terminal).
 
 ### Upgrade booking (`upgrade-booked.txt`)
 
@@ -1556,12 +1543,13 @@ other three do.
 ### Every privacy, security or reliability sentence, and its row
 
 The map is the card's evidence (ODL-581): a sentence added without a row is a
-defect. Every entry is a deck row (`D-*`: a §1 row or a recorded reduction) or a
-subset of one; for the measurement comparison it is the §4.4 evidence sentence
-that row's proof uses. None quotes a held clause from `docs/CLAIMS.md` §1a; the
-invitation carries D-1's first sentence alone, and the two clauses the map's
-cells exclude from both templates stay off them: D-1's app-layer clause,
-published with ODL-925, and D-3's sign-in clause, still held.
+defect, and a row for a sentence the template no longer carries is the same
+defect inverted. Every entry is a deck row (`D-*`: a §1 row or a recorded
+reduction) or a subset of one. None quotes a held clause from
+`docs/CLAIMS.md` §1a; the invitation carries D-1's first sentence alone, and
+the two clauses the map's cells exclude from both templates stay off them:
+D-1's app-layer clause, published with ODL-925, and D-3's sign-in clause, still
+held.
 
 | Template | Sentence | Approved in `docs/CLAIMS.md` |
 |---|---|---|
@@ -1572,12 +1560,7 @@ published with ODL-925, and D-3's sign-in clause, still held.
 | invite | "Nothing to install." | §1 First run, D-18: "Claiming is a form and a confirmation. Then the machine builds itself: you check the report, sign in with the password you chose when you registered, and start." (a subset: there is no install step) |
 | invite | "No key to make, no terminal required." | §1 Access, A2: "The boot key in the command line is a public key with no private half. It is plumbing, not a credential." (a subset: nothing for the user to generate) |
 | confirm | "After you confirm, the machine is built and starts itself." | §1 First run: "A machine is reserved for you. When you claim it, it is built and starts itself." (the clause, with the alpha's trigger) |
-| ready | "PASS means the machine booted the image whose fingerprint is above." | §1 Confidential computing: "The boot is measured: firmware, kernel, initramfs and command line are hashed into a value the CPU signs."; D-7, the PASS/FAIL row |
-| ready | "The page shows the measurement too, if you want to compare." | §4.4: "Compare the measurement to the one in your ready email."; D-7 |
 | ready | "Sign in: {{URL}}/first-visit — the password you chose when you registered." | §1 First run, D-18: "…you check the report, sign in with the password you chose when you registered, and start." (the sign-in clause) |
-| ready | "Check the report before you sign in; it says PASS or FAIL." | §1 Confidential computing, D-7: "Check the machine before you trust it: the verify page shows PASS or FAIL." (the reduction) |
-| ready | "That password opens your machine too." | §1 First run, D-10: "…that password opens your account page and, until you change it, your machine too." (the machine clause) |
-| ready | "Later, if you forget your sign-in: … — your recovery code resets it." | §1 First run, D-4: "One recovery code resets both: your account password at the account page and your machine's sign-in on the machine. There is no emailed reset."; §1 Access, D-6: "…the code resets your sign-in…"; D-19: "A lost Odile sign-in is reset on the machine with your recovery code; HQ cannot reset your machine's sign-in." |
 | upgrade-booked | "It takes about 20 minutes, and then your data comes back from your backup." | §2 Reliability: "Backed up nightly. Rebuildable in under an hour — without a key." (the rebuild and the restore from the backup; the estimate sits inside the hour) |
 | upgrade-booked | "The agent is offline until the restore finishes." | §2 Reliability: the same row, which is the rebuild window — the machine the agent runs on is being replaced |
 | upgrade-booked | "The same address keeps working." | §1 Access: "Your slug is yours for the life of the tenant, so the URL and the recovery file's name stay the same." (the address clause) |
@@ -1937,6 +1920,7 @@ names the `docs/CLAIMS.md` row that moved with it.
 | 2026-12-04 | **The mailbox is “email”.** The vocabulary the Product Lead set on `t_586bb3f5` is applied to §Email's two blocks that name the mailbox: the confirmation opens “to confirm your **email**” (the subject stays *Confirm your email address*, the full term), and the invitation opens “Use the **email address** this invitation reached” — not “the email”, which there would name the message. Unchanged: the machine's URL is still “its address”, the invitation's later “we email you its address”, and §Upgrade booking's “The same address keeps working”. No footer, price, cohort or `docs/CLAIMS.md` row moves; the confirmation's footerless exception is untouched. The two blocks are byte-equal to `templates/emails/{confirm,invite}.txt` at the ODL-1003 cut. | Designer | builder, ODL-1003 |
 | 2026-12-04 | **Email is the account's identifier.** Savio asked (2026-12-04T13:22Z) whether product copy could say “email” rather than “address”, which reads as a physical or wallet address; the Product Lead's call on `t_586bb3f5` is option A — product copy says *email* for the mailbox, *IP address* for the machine's IPv4, *its address* for its URL, *email address* in the legal pages and the full-term compounds — and ODL-1006 applies it to the console, `app.py`'s subjects, titles, bodies, notices and refusals, the home page, the waitlist confirmation, the privacy notice and the terms. The Lexicon gains the rule; §Above the fold's console measurements, §Overflow's waitlist line, §Email's live prose, §Account and machine pages' quoted strings and §Voice's three-sentence rule move with it, while “named addresses” (URLs) and every “machine's address” stay. No palette, type, art or surface rule moved, and three deck-quoted privacy sentences (the waitlist retention line, the mail-log line and the EEA contact) moved to the full legal term with the deck's `v3.12d` row — no claim, store or column changed. | Designer | verifier, ODL-1006 |
 | 2026-12-07 | **Email, the invitation carries its code.** `templates/emails/invite.txt` gains one block between the register link and the address paragraph — `Your invitation code: {{CODE}}` — and §Invitation's block is re-cut byte-equal to the file. The paragraph under §Invitation is corrected in the same row: the template, not a future A7 re-cut, carries the code the register form asks for, and the code is a printed value beside the link, not a second action; “the bench registers openly … carries no code” was false with ODL-967's register gate. The comp renders the filled body at 390 and 1440 (`probe.json` email-invite scrollH 1277→1330 at 390 and 1091→1143 at 1440; 320 1435→1488; no overflow, and no other leaf moved) and `copy_missing` stays `{}`. No palette, typeface, artwork or surface rule moved; no `docs/CLAIMS.md` sentence changed (a printed code is a value, not a claim). | Designer | verifier, ODL-1013 |
+| 2026-12-07 | **Email, the ready email says how to open the machine, and nothing else.** D1-A on `t_98bdc4fb` (Savio, founder walk 2026-12-07T07:42Z): the message he received asked four things — report link, measurement, sign-in, reset — and explained PASS. `templates/emails/ready.txt` is now `Your machine is ready: {{URL}}`, the one `Sign in: {{URL}}/first-visit — the password you chose when you registered.` line (D-18), `The first-visit guide is at {{GUIDE}}`, the sign-off and the unchanged alpha footer; `{{MEASUREMENT}}` leaves the template. The report does not leave the product: `/verify` still answers PASS or FAIL and the first-visit guide names it; the reset page is the first-visit sign-in page's one link (ODL-1018). §Email's one-action rule, the four-template table and the §Ready prose are re-cut to the bytes, the §Ready block is byte-equal to the file, and the five `ready` map rows whose sentences the template no longer carries are removed (the map's rule runs both ways). No palette, face, artwork or surface rule moved, and no `docs/CLAIMS.md` sentence changed. | Designer | verifier, ODL-1017 |
 
 ## Do / Don't
 

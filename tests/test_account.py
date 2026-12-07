@@ -396,7 +396,7 @@ class AccountBase(unittest.TestCase):
             slug=slug,
             recipient=row["email"],
             subject=claim.READY_SUBJECT,
-            body=claim.ready_body(url=url, measurement=measurement),
+            body=claim.ready_body(url=url),
             kit_text=kit_text,
             facts={
                 "kind": "ready",
@@ -868,8 +868,8 @@ class ResendTests(AccountBase):
             seeded, policy=email_policy.default).get_body(("plain",))
         self.assertIsNotNone(seeded_part)
         assert seeded_part is not None
-        self.assertEqual(MEASUREMENT_RE.findall(seeded_part.get_content()), [pin],
-                         "the seeded pre-card mail does not print the release pin")
+        self.assertEqual(MEASUREMENT_RE.findall(seeded_part.get_content()), [],
+                         "the seeded pre-card mail prints the release pin")
 
         original_outbox = app.OUTBOX
         app.OUTBOX = str(self.outbox)
@@ -898,9 +898,11 @@ class ResendTests(AccountBase):
             self.assertIsNotNone(body)
             assert body is not None
             text = body.get_content()
-            self.assertEqual(MEASUREMENT_RE.findall(text), [MACHINE_MEASUREMENT],
-                             "the ready mail does not print exactly the machine's number")
-            self.assertNotIn(pin, text, "the ready mail still prints the release pin")
+            # ODL-1017: the mail prints no number; the sidecar above carries
+            # the machine's own value, which the /verify page prints.
+            self.assertEqual(MEASUREMENT_RE.findall(text), [],
+                             "the re-cut ready mail prints a 96-hex number")
+            self.assertNotIn(pin, text, "the ready mail prints the release pin")
             settled_mail = message_path.read_bytes()
             settled_facts = facts_path.read_bytes()
 
@@ -957,8 +959,9 @@ class ResendTests(AccountBase):
         self.assertIsNotNone(part, "the ready mail has no plain part")
         assert part is not None
         body = part.get_content()
-        self.assertIn("https://%s.test.odile.fyi" % slug, body)
-        self.assertIn("https://%s.test.odile.fyi/verify" % slug, body)
+        self.assertIn("Your machine is ready: https://%s.test.odile.fyi" % slug, body)
+        self.assertNotIn("https://%s.test.odile.fyi/verify" % slug, body,
+                         "the ready email still carries the report link")
         self.assertNotIn("first-visit?t=", body,
                          "the ready email's own link carries a setup token")
         self.assertIsNone(re.search(r"\b[0-9a-f]{64}\b", body),
