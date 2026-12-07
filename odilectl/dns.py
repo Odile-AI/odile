@@ -84,7 +84,7 @@ from .errors import ConfigError, OdileError, ProviderError, UsageError
 
 NAME = "dns"
 HELP = "Create, settle or delete the tenant's DNS A record (DNS-only)."
-EXAMPLE = "odilectl dns create odl-7f3a2c --ip 203.0.113.120 --apply"
+EXAMPLE = "odilectl dns create quiet-otter-42 --ip 203.0.113.120 --apply"
 
 API = "https://api.cloudflare.com/client/v4"
 DEFAULT_ZONE = "odile.fyi"
