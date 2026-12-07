@@ -1286,6 +1286,7 @@ Reserved words, one meaning each:
 | passphrase / unlock | retired: there is no passphrase to type and no unlock step; the disk key is sealed to the measured boot | the sign-in, a password reset |
 | recovery code | the code that resets a lost sign-in on the machine | the backup password, a key |
 | recovery file | the file that holds the backup password and the certificate fingerprint; a copy is downloaded on your first visit | the recovery code, a key |
+| recovery kit | the machine's own document attached to the ready email: its facts and the `Measurement:` line the reader keeps | the recovery file, a key |
 | brief | the job the agent delivers | a chat message |
 
 **Email:** the account's identifier is its *email*. *Address* is the machine's
@@ -1318,7 +1319,8 @@ lint).
 **alpha.0, the current release.** There is no price: Odile pays for the machine
 and the inference, and the price and the paid cohort are alpha.1's (A8). There
 is no support desk with a person on it: the invitation's fallback is a reply to
-Savio's message, the ready email's is the reset page and the guide, the booking
+Savio's message, the ready email's is the guide (and the first-visit sign-in
+page's reset link), the booking
 receipt's is a reply to `help@odile.fyi` before its window, and no template
 promises a desk, a reader or a response time. (`ROADMAP-ALPHA0` §1.)
 The deck's "read by a person" row is a public-page row; no alpha email relies
@@ -1351,12 +1353,13 @@ on it.
   (`Open the machine → <url>`). A printed value
   is a fact, not a second action: the ready email prints the machine's address
   once, in its first line. The first-visit guide is a named address in a
-  sentence, not a second action. An email address never appears in the body,
-  with one exception: the message to the email an account is leaving names the
-  email address it moves to, in its one sentence — that inbox has to read
-  where the account goes, or its confirmation confirms nothing; the message to
-  the new email names no email address. A token travels only inside its action
-  URL, never as a bare value.
+  sentence, not a second action. The measurement is the `Measurement:` line in
+  the recovery kit attached to the message. An email address never appears in
+  the body, with one exception: the message to the email an account is leaving
+  names the email address it moves to, in its one sentence — that inbox has to
+  read where the account goes, or its confirmation confirms nothing; the message
+  to the new email names no email address. A token travels only inside its
+  action URL, never as a bare value.
 - **Subject line:** sentence case; the subject is a plain name for the
   message — a phrase or one sentence — never a headline, a colon-and-preamble,
   an emoji, an exclamation or "Newsletter #3"; it need not be the body's first
@@ -1492,12 +1495,15 @@ the owner signs in, and one navigation link to the guide. The template is
 (`{{URL}}`, `{{GUIDE}}`) and queues one message per tenant. The report stays at
 `/verify`, which prints the machine's own 96-hex launch digest — not the release
 pin (`odile-verify.pin`), which stays the build-time expectation a rebuild is
-compared with — and the first-visit guide names it. The reset page is reached
-from the first-visit sign-in page's one link, which ODL-1018 adds; the email no
-longer carries it. The guide carries the four steps — open, check the report,
-sign in, start — and no command. The recovery file attached to the message is
-the machine's own document and is re-cut by its own card (it still carries the
-Model A terminal).
+compared with — and the first-visit guide names it. The `Measurement:` line in
+the recovery kit attached to the message is the value the reader compares with
+`/verify` before signing in. The reset page is reached from the first-visit
+sign-in page's one link, which ODL-1018 adds; the email no longer carries it.
+The guide carries the four steps — open, check the report, sign in, start — and
+no command. The recovery kit attached to the message is the machine's own
+document and is re-cut by its own card; the recovery file is the download the
+first visit offers, a different file, as `templates/recovery-kit.md`'s own
+note says.
 
 ### Upgrade booking (`upgrade-booked.txt`)
 
@@ -1927,6 +1933,7 @@ names the `docs/CLAIMS.md` row that moved with it.
 | 2026-12-07 | **Email, the invitation carries its code.** `templates/emails/invite.txt` gains one block between the register link and the address paragraph — `Your invitation code: {{CODE}}` — and §Invitation's block is re-cut byte-equal to the file. The paragraph under §Invitation is corrected in the same row: the template, not a future A7 re-cut, carries the code the register form asks for, and the code is a printed value beside the link, not a second action; “the bench registers openly … carries no code” was false with ODL-967's register gate. The comp renders the filled body at 390 and 1440 (`probe.json` email-invite scrollH 1277→1330 at 390 and 1091→1143 at 1440; 320 1435→1488; no overflow, and no other leaf moved) and `copy_missing` stays `{}`. No palette, typeface, artwork or surface rule moved; no `docs/CLAIMS.md` sentence changed (a printed code is a value, not a claim). | Designer | verifier, ODL-1013 |
 | 2026-12-07 | **Email, the ready email says how to open the machine, and nothing else.** D1-A on `t_98bdc4fb` (Savio, founder walk 2026-12-07T07:42Z): the message he received asked four things — report link, measurement, sign-in, reset — and explained PASS. `templates/emails/ready.txt` is now `Your machine is ready: {{URL}}`, the one `Sign in: {{URL}}/first-visit — the password you chose when you registered.` line (D-18), `The first-visit guide is at {{GUIDE}}`, the sign-off and the unchanged alpha footer; `{{MEASUREMENT}}` leaves the template. The report does not leave the product: `/verify` still answers PASS or FAIL and the first-visit guide names it; the reset page is the first-visit sign-in page's one link (ODL-1018). §Email's one-action rule, the four-template table and the §Ready prose are re-cut to the bytes, the §Ready block is byte-equal to the file, and the five `ready` map rows whose sentences the template no longer carries are removed (the map's rule runs both ways). No palette, face, artwork or surface rule moved, and no `docs/CLAIMS.md` sentence changed. | Designer | verifier, ODL-1017 |
 | 2026-12-07 | **The first visit says one thing and asks one action.** §Product surfaces' first-visit paragraph is re-cut to ODL-1018's page: the `Sign-in name` row and the `{{USERNAME}}` slot leave both forms (the service posts its fixed `.env` name and the page renders none), the sign-in state loses the pre-warning lede and the `no 2FA in alpha.0` note and carries one hint and one quiet link to `/first-visit/reset`, the recovery page is headed `Save these two things`, labels both artefacts, and keeps the deck's §4.2 row as its one explanation. **Open your workspace** becomes a primary button, visible and disabled until the saved tick, and the filled control is the next action — the download before the tick, the exit after it. Measured on the comp at 320/390/1440 and on the served page at 390/1440: no overflow, every role ≥4.5:1, one filled control per frame once the tick is set, 0 scripts. No palette, face or artwork change; no `docs/CLAIMS.md` row moved (§4.2 is carried verbatim). The `First-visit preview` row's type cell drops `the sign-in name` beside the row the preview no longer prints. | Designer | verifier, ODL-1018 |
+| 2026-12-07 | **Email, the sheet and the code prose name the recovery kit as the measurement's home.** Round 4 of `t_98bdc4fb` (the contract lens): §Email's one-action rule gains one sentence — “The measurement is the `Measurement:` line in the recovery kit attached to the message.” — and its alpha.0 fallback names the guide and the first-visit sign-in page's reset link where it named the reset page and the guide (ODL-1018 re-cuts the sign-in note to it); §Ready's prose names the kit's `Measurement:` line as the value the reader compares with `/verify` before signing in, calls the attached document the recovery kit, and says the recovery file is the download the first visit offers, a different file (`templates/recovery-kit.md`'s own note); `/verify` stays the page that prints the value. The Lexicon gains a `recovery kit` row beside `recovery file`. The code prose names the kit in `odilectl/claim.py` (the pin comment, `expected_measurement`'s docstring and the `ClaimError` string), `odilectl/health.py` (the guest-ready probe and `machine_measurement`) and `app.py` (`pinned_measurement`), and `docs/architecture/PIN-POLICY.md`'s ODL-398 closure row says the email's body prints neither value and the kit attached to the message prints both: comments, three docstrings, one error string, one lexicon row and one table cell, with no behaviour change. No palette, face, artwork or surface rule moved; no `docs/CLAIMS.md` sentence changed; the §Ready block and `templates/emails/ready.txt` are unchanged and still byte-equal. | Designer | verifier, ODL-1024 |
 
 ## Do / Don't
 
