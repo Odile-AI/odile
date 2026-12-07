@@ -12,6 +12,11 @@ a `--card` panel beside the state at >=980, and the one filled control on each
 screen is the next action. Direction A ("the letter") is the named alternative
 and is built for the two anchor screens only (register empty, account ready):
 no panel, the machine named in the lede, everything in one 560 px column.
+
+Every state carries the two references it was checked against (`REFERENCES`,
+`PAIRS`, ODL-1022) as `<meta name="reference">` in its own head, so the pair is
+read in the comp and measured into `probe.json`, not argued in prose. A state
+with no named pair is not ready, and this script refuses to write it.
 """
 import pathlib
 import re
@@ -807,6 +812,72 @@ STATES = {
 }
 
 
+# The two references each state was checked against before build (ODL-1022).
+# Keys are rows of the spec's §2 table — six registration flows, measured at
+# 1440 and 390 on 4 December 2026 — and each value names the column that row
+# supplied, so a pair cannot drift into taste. PostHog is the sixth row and no
+# state borrows from it: its region decision before any value is the rejected
+# pattern (spec §3).
+REFERENCES = {
+    "vercel": "Vercel /signup (4 Dec 2026) — one field step, one action, invalid on submit",
+    "resend": "Resend /signup (4 Dec 2026) — the checklist as a hint under the field",
+    "linear": "Linear /signup (4 Dec 2026) — the flow names the next step before it takes it",
+    "basecamp": "Basecamp /signup (4 Dec 2026) — the product's own fact on the first screen",
+    "fastmail": "Fastmail /signup (4 Dec 2026) — four fields, a hint under each",
+}
+
+# One pair per state, named. A surface with no pair is not ready.
+PAIRS = {
+    "register-empty": ("vercel", "resend"),
+    "register-focus": ("vercel", "resend"),
+    "register-invalid": ("vercel", "resend"),
+    "register-valid": ("vercel", "resend"),
+    "register-error-code": ("vercel", "resend"),
+    "register-error-email": ("vercel", "resend"),
+    "register-error-password": ("vercel", "resend"),
+    "register-error-password2": ("vercel", "resend"),
+    "register-error-consent": ("vercel", "resend"),
+    "register-refused-rate": ("vercel", "resend"),
+    "register-done": ("vercel", "linear"),
+    "confirm-landing": ("basecamp", "resend"),
+    "confirm-used": ("linear", "vercel"),
+    "confirm-used-ready": ("linear", "vercel"),
+    "confirm-expired": ("linear", "vercel"),
+    "confirm-invalid": ("linear", "vercel"),
+    "account-confirm": ("vercel", "linear"),
+    "account-building": ("basecamp", "resend"),
+    "account-failed": ("vercel", "basecamp"),
+    "account-ready": ("vercel", "basecamp"),
+    "account-404": ("vercel", "linear"),
+    "signin-empty": ("vercel", "linear"),
+    "signin-wrong": ("vercel", "linear"),
+    "forgot-form": ("fastmail", "resend"),
+    "forgot-done": ("linear", "vercel"),
+    "first-visit-signin": ("vercel", "linear"),
+    "first-visit-wrong": ("vercel", "linear"),
+    "first-visit-recovery": ("resend", "vercel"),
+    "verify-pass": ("vercel", "basecamp"),
+    "verify-fail": ("vercel", "basecamp"),
+    "email-invite": ("vercel", "linear"),
+    "email-confirm": ("vercel", "linear"),
+    "email-ready": ("vercel", "linear"),
+}
+
+META_ANCHOR = '<meta name="color-scheme" content="light">'
+
+
+def named(html: str, name: str) -> str:
+    """Write the state's two references into its own bytes; refuse a bare one."""
+    pair = PAIRS.get(name)
+    if not pair or len(pair) != 2 or any(k not in REFERENCES for k in pair):
+        raise SystemExit(f"{name}: no named reference pair — the surface is not ready "
+                         "(ODL-1022; docs/design/FIRST-HOUR-SPEC.md §2)")
+    if META_ANCHOR not in html:
+        raise SystemExit(f"{name}: the shell lost its color-scheme meta")
+    tags = "".join(f'\n<meta name="reference" content="{REFERENCES[k]}">' for k in pair)
+    return html.replace(META_ANCHOR, META_ANCHOR + tags, 1)
+
+
 # Direction A: the named alternative — the letter, no record panel.
 def alt_account_ready() -> str:
     body = f"""<div class="stack">
@@ -847,14 +918,19 @@ def alt_register_empty() -> str:
 
 def main() -> None:
     (HERE / "states").mkdir(exist_ok=True)
-    for name, build in STATES.items():
-        (HERE / "states" / f"{name}.html").write_text(build())
+    pages = {name: named(build(), name) for name, build in STATES.items()}
+    for name, html in pages.items():
+        (HERE / "states" / f"{name}.html").write_text(html)
     (HERE / "directions").mkdir(exist_ok=True)
-    (HERE / "directions" / "a-register-empty.html").write_text(alt_register_empty())
-    (HERE / "directions" / "a-account-ready.html").write_text(alt_account_ready())
-    (HERE / "directions" / "b-register-empty.html").write_text(register("empty"))
-    (HERE / "directions" / "b-account-ready.html").write_text(account("ready"))
-    print(f"wrote {len(STATES)} states and 4 direction pages")
+    (HERE / "directions" / "a-register-empty.html").write_text(
+        named(alt_register_empty(), "register-empty"))
+    (HERE / "directions" / "a-account-ready.html").write_text(
+        named(alt_account_ready(), "account-ready"))
+    (HERE / "directions" / "b-register-empty.html").write_text(
+        named(register("empty"), "register-empty"))
+    (HERE / "directions" / "b-account-ready.html").write_text(
+        named(account("ready"), "account-ready"))
+    print(f"wrote {len(STATES)} states and 4 direction pages, each with its reference pair")
 
 
 if __name__ == "__main__":

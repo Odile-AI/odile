@@ -12726,6 +12726,140 @@
    "labels_not_in_sources": []
   }
  },
+ "references": {
+  "account-404": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Linear /signup (4 Dec 2026) \u2014 the flow names the next step before it takes it"
+  ],
+  "account-building": [
+   "Basecamp /signup (4 Dec 2026) \u2014 the product's own fact on the first screen",
+   "Resend /signup (4 Dec 2026) \u2014 the checklist as a hint under the field"
+  ],
+  "account-confirm": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Linear /signup (4 Dec 2026) \u2014 the flow names the next step before it takes it"
+  ],
+  "account-failed": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Basecamp /signup (4 Dec 2026) \u2014 the product's own fact on the first screen"
+  ],
+  "account-ready": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Basecamp /signup (4 Dec 2026) \u2014 the product's own fact on the first screen"
+  ],
+  "confirm-expired": [
+   "Linear /signup (4 Dec 2026) \u2014 the flow names the next step before it takes it",
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit"
+  ],
+  "confirm-invalid": [
+   "Linear /signup (4 Dec 2026) \u2014 the flow names the next step before it takes it",
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit"
+  ],
+  "confirm-landing": [
+   "Basecamp /signup (4 Dec 2026) \u2014 the product's own fact on the first screen",
+   "Resend /signup (4 Dec 2026) \u2014 the checklist as a hint under the field"
+  ],
+  "confirm-used": [
+   "Linear /signup (4 Dec 2026) \u2014 the flow names the next step before it takes it",
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit"
+  ],
+  "confirm-used-ready": [
+   "Linear /signup (4 Dec 2026) \u2014 the flow names the next step before it takes it",
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit"
+  ],
+  "email-confirm": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Linear /signup (4 Dec 2026) \u2014 the flow names the next step before it takes it"
+  ],
+  "email-invite": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Linear /signup (4 Dec 2026) \u2014 the flow names the next step before it takes it"
+  ],
+  "email-ready": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Linear /signup (4 Dec 2026) \u2014 the flow names the next step before it takes it"
+  ],
+  "first-visit-recovery": [
+   "Resend /signup (4 Dec 2026) \u2014 the checklist as a hint under the field",
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit"
+  ],
+  "first-visit-signin": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Linear /signup (4 Dec 2026) \u2014 the flow names the next step before it takes it"
+  ],
+  "first-visit-wrong": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Linear /signup (4 Dec 2026) \u2014 the flow names the next step before it takes it"
+  ],
+  "forgot-done": [
+   "Linear /signup (4 Dec 2026) \u2014 the flow names the next step before it takes it",
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit"
+  ],
+  "forgot-form": [
+   "Fastmail /signup (4 Dec 2026) \u2014 four fields, a hint under each",
+   "Resend /signup (4 Dec 2026) \u2014 the checklist as a hint under the field"
+  ],
+  "register-done": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Linear /signup (4 Dec 2026) \u2014 the flow names the next step before it takes it"
+  ],
+  "register-empty": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Resend /signup (4 Dec 2026) \u2014 the checklist as a hint under the field"
+  ],
+  "register-error-code": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Resend /signup (4 Dec 2026) \u2014 the checklist as a hint under the field"
+  ],
+  "register-error-consent": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Resend /signup (4 Dec 2026) \u2014 the checklist as a hint under the field"
+  ],
+  "register-error-email": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Resend /signup (4 Dec 2026) \u2014 the checklist as a hint under the field"
+  ],
+  "register-error-password": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Resend /signup (4 Dec 2026) \u2014 the checklist as a hint under the field"
+  ],
+  "register-error-password2": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Resend /signup (4 Dec 2026) \u2014 the checklist as a hint under the field"
+  ],
+  "register-focus": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Resend /signup (4 Dec 2026) \u2014 the checklist as a hint under the field"
+  ],
+  "register-invalid": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Resend /signup (4 Dec 2026) \u2014 the checklist as a hint under the field"
+  ],
+  "register-refused-rate": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Resend /signup (4 Dec 2026) \u2014 the checklist as a hint under the field"
+  ],
+  "register-valid": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Resend /signup (4 Dec 2026) \u2014 the checklist as a hint under the field"
+  ],
+  "signin-empty": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Linear /signup (4 Dec 2026) \u2014 the flow names the next step before it takes it"
+  ],
+  "signin-wrong": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Linear /signup (4 Dec 2026) \u2014 the flow names the next step before it takes it"
+  ],
+  "verify-fail": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Basecamp /signup (4 Dec 2026) \u2014 the product's own fact on the first screen"
+  ],
+  "verify-pass": [
+   "Vercel /signup (4 Dec 2026) \u2014 one field step, one action, invalid on submit",
+   "Basecamp /signup (4 Dec 2026) \u2014 the product's own fact on the first screen"
+  ]
+ },
  "summary": {
   "states": 33,
   "frames": 66,
@@ -12737,6 +12871,7 @@
    0
   ],
   "h1_missing": [],
-  "copy_missing": {}
+  "copy_missing": {},
+  "reference_missing": []
  }
 }

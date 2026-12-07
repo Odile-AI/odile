@@ -7,7 +7,9 @@ Contrast is measured on the render, not read off the token table: every glyph is
 made transparent, the page is shot, and the modal pixel behind each role's own
 box is sampled. The copy census resolves every visible prose string against the
 approved sources (CLAIMS.md, the PR/FAQ, the shipped pages and templates,
-BRAND.md); anything a source does not carry is listed by state.
+BRAND.md); anything a source does not carry is listed by state. Every state's
+two references (ODL-1022) are read from its own `<meta name="reference">` head
+into `references`, so a comp with no named pair is visible in the measurement.
 """
 import asyncio
 import json
@@ -23,6 +25,7 @@ REPO = HERE.parents[2]
 STATES = sorted(p.stem for p in (HERE / "states").glob("*.html"))
 DIRECTIONS = sorted(p.stem for p in (HERE / "directions").glob("*.html"))
 WIDTHS = ((1440, 900), (390, 844), (320, 640))
+REF_META = re.compile(r'<meta name="reference" content="([^"]+)">')
 
 GEOMETRY = """() => {
   const box = (s) => { const e=document.querySelector(s); if(!e) return null;
@@ -237,7 +240,8 @@ def copy_census(prose, labels):
 
 
 async def main() -> None:
-    out = {"states": {}, "directions": {}, "contrast": {}, "checks": {}, "copy": {}}
+    out = {"states": {}, "directions": {}, "contrast": {}, "checks": {}, "copy": {},
+           "references": {}}
     async with async_playwright() as p:
         browser = await p.chromium.launch(
             executable_path=CHROME,
@@ -245,6 +249,8 @@ async def main() -> None:
                   "--font-render-hinting=none"],
         )
         for name in STATES:
+            out["references"][name] = REF_META.findall(
+                (HERE / "states" / f"{name}.html").read_text())
             out["states"][name] = {}
             for width, height in WIDTHS:
                 page = await browser.new_page(viewport={"width": width, "height": height},
@@ -376,6 +382,7 @@ async def main() -> None:
         "h1_missing": [s for s, ws in out["states"].items() if ws["1440"]["h1count"] != 1],
         "copy_missing": {s: v for s, v in out["copy"].items()
                          if v["prose_not_in_sources"] or v["labels_not_in_sources"]},
+        "reference_missing": [s for s, refs in out["references"].items() if len(refs) != 2],
     }
     print(json.dumps(out, indent=1))
 
