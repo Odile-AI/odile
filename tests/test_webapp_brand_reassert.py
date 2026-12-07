@@ -23,6 +23,7 @@ import contextlib
 import importlib.util
 import io
 import os
+import pwd
 import re
 import stat
 import subprocess
@@ -289,6 +290,187 @@ class HelperUnionTests(unittest.TestCase):
                             f"the helper lost {name}; a deploy from this branch "
                             "would revert the tab or the chrome")
         self.assertIn("--icons", HELPER.read_text(encoding="utf-8"))
+
+
+class WorkspaceDefaultsTests(unittest.TestCase):
+    """ODL-1020: a new workspace opens Simple, one sentence, no usage offer.
+
+    Three writes carry the defaults, and each is create-only so an owner's
+    later choice survives a re-assert:
+
+      * the brand script seeds `hermes.desktop.interfaceMode.v1 = simple` once,
+        behind a local marker, before the bundle reads it;
+      * the brand script replaces the empty chat's copy with one sentence
+        (the wordmark line and the vendor sentence are one line now);
+      * the installer writes `telemetry.shared_metrics` off only when the
+        section is absent from the tenant config.
+
+    The brand script is JavaScript, so the three behaviours the bundle can
+    observe are pinned against the shipped bytes; the installer half runs its
+    own merge function against real files.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.script = TEMPLATE.read_text(encoding="utf-8")
+        cls.helper = load_module(HELPER, "odile_webapp_brand_defaults")
+
+    def test_the_brand_seeds_the_interface_mode_once_behind_a_marker(self):
+        # The vendor's key and the quiet answer, in the brand script that the
+        # shell runs parse-blocking before the app's module graph.
+        self.assertIn("const MODE_KEY = 'hermes.desktop.interfaceMode.v1'", self.script)
+        self.assertIn("const MODE_DEFAULT = 'simple'", self.script)
+        self.assertIn("const MODE_MARKER = ", self.script)
+        # The marker is checked before the write, and the write never replaces
+        # a value this browser already has (Advanced is the key's absence).
+        guard = self.script.index("MODE_MARKER")
+        self.assertLess(self.script.index("if (localStorage.getItem(MODE_MARKER))"),
+                        self.script.index("localStorage.setItem(MODE_KEY"))
+        self.assertGreater(self.script.index("localStorage.setItem(MODE_KEY"), guard)
+        self.assertIn("chooseDefaultMode()", self.script)
+
+    def test_the_marker_is_not_a_shared_preference(self):
+        # `hermes.desktop.*` keys sync to the machine store; a marker that
+        # synced would make a second browser think it had already seeded.
+        start = self.script.index("const MODE_MARKER = ")
+        line = self.script[start:self.script.index("\n", start)]
+        self.assertNotIn("hermes.desktop.", line)
+
+    def test_the_empty_chat_carries_one_sentence_and_no_vendor_line(self):
+        self.assertIn(
+            "const INTRO_SENTENCE = 'Ask a question. Give me a task. "
+            "For example, what annoyed you the most yesterday?'", self.script)
+        self.assertIn("const INTRO = '[data-slot=\"aui_intro\"]'", self.script)
+        # One visible line: the intro's wordmark is hidden and the body
+        # paragraph is the sentence.
+        self.assertIn("p.wordmark", self.script)
+        self.assertIn("INTRO + ' p.wordmark'", self.script)
+        self.assertIn("body.textContent = INTRO_SENTENCE", self.script)
+        # ... and the no-flash guard hides the intro until the rewrite lands.
+        self.assertIn("INTRO + '{visibility:hidden !important}'", self.script)
+
+    def test_the_composer_placeholder_rotation_is_untouched(self):
+        for needle in ("const PLACEHOLDER_ATTRS = ['data-placeholder', 'placeholder']",
+                       "function renamePlaceholders()",
+                       "attributeFilter: PLACEHOLDER_ATTRS"):
+            self.assertIn(needle, self.script)
+
+    def test_the_shipped_helper_carries_the_same_bytes(self):
+        self.assertEqual((IMAGE / "webapp-brand.js").read_bytes(), TEMPLATE.read_bytes())
+        self.assertEqual(self.helper.brand_version(TEMPLATE.read_bytes()),
+                         sha256_text(self.script)[:12])
+
+
+def sha256_text(text: str) -> str:
+    import hashlib
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+class TelemetryWriteTests(unittest.TestCase):
+    """The tenant config answers the shared-metrics offer, create-only."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.installer = load_module(INSTALLER, "odile_installer_for_telemetry")
+        cls.user = pwd.getpwuid(os.geteuid()).pw_name
+
+    def layout(self, root: Path):
+        return self.installer.Layout.scratch(root=root, user=self.user, webapp_port=9140,
+                                             public_url="http://odile-sim.test:9140")
+
+    def config(self, root: Path, text: str) -> Path:
+        home = root / "home" / self.user / ".hermes"
+        home.mkdir(parents=True, exist_ok=True)
+        path = home / "config.yaml"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    VENDOR_CONFIG = "model:\n  default: x\n\nagent:\n  reasoning_effort: high\n"
+
+    def test_an_absent_answer_is_written_off_and_settled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.config(Path(tmp), self.VENDOR_CONFIG)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                changed = self.installer.ensure_telemetry(self.layout(Path(tmp)), dry=False)
+            self.assertTrue(changed)
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("telemetry:\n  shared_metrics:\n    enabled: false\n"
+                          "    send: false\n    offer_version: 2", text)
+            self.assertIn("write", out.getvalue())
+            # The managed blocks above it did not move.
+            self.assertTrue(text.startswith("model:\n  default: x\n"))
+
+    def test_a_second_run_is_same_and_touches_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.config(Path(tmp), self.VENDOR_CONFIG)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.installer.ensure_telemetry(self.layout(Path(tmp)), dry=False)
+            before = path.read_bytes()
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                changed = self.installer.ensure_telemetry(self.layout(Path(tmp)), dry=False)
+            self.assertFalse(changed)
+            self.assertIn("same", out.getvalue())
+            self.assertEqual(path.read_bytes(), before)
+
+    def test_an_owner_who_opted_in_keeps_the_opt_in(self):
+        # Settings can still turn the offer on: the installer must never
+        # overwrite an answer the owner gave after the first run.
+        opted_in = (self.VENDOR_CONFIG
+                    + "\ntelemetry:\n  shared_metrics:\n    enabled: true\n"
+                      "    send: true\n    offer_version: 2\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.config(Path(tmp), opted_in)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                changed = self.installer.ensure_telemetry(self.layout(Path(tmp)), dry=False)
+            self.assertFalse(changed)
+            self.assertIn("same", out.getvalue())
+            self.assertEqual(path.read_text(encoding="utf-8"), opted_in)
+
+    def test_an_old_off_answer_without_the_version_is_answered_once(self):
+        # `enabled: false` without `offer_version` is a pre-type-ahead "No
+        # thanks" the vendor asks again; the section is present, so the
+        # installer leaves it to the offer rather than moving the owner's bytes.
+        old = self.VENDOR_CONFIG + "\ntelemetry:\n  shared_metrics:\n    enabled: false\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.config(Path(tmp), old)
+            with contextlib.redirect_stdout(io.StringIO()):
+                changed = self.installer.ensure_telemetry(self.layout(Path(tmp)), dry=False)
+            self.assertFalse(changed)
+            self.assertEqual(path.read_text(encoding="utf-8"), old)
+
+    def test_a_telemetry_block_without_the_section_gains_it_and_keeps_the_rest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.config(Path(tmp), self.VENDOR_CONFIG
+                               + "\ntelemetry:\n  local_only: true\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                changed = self.installer.ensure_telemetry(self.layout(Path(tmp)), dry=False)
+            self.assertTrue(changed)
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("  local_only: true", text)
+            self.assertIn("  shared_metrics:\n    enabled: false\n    send: false\n"
+                          "    offer_version: 2", text)
+            self.assertEqual(text.count("telemetry:"), 1)
+
+    def test_the_dry_run_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.config(Path(tmp), self.VENDOR_CONFIG)
+            before = (path.read_bytes(), path.stat().st_mtime_ns)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                changed = self.installer.ensure_telemetry(self.layout(Path(tmp)), dry=True)
+            self.assertTrue(changed)
+            self.assertIn("would write", out.getvalue())
+            self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), before)
+
+    def test_the_installer_runs_the_write_and_the_plan_names_it(self):
+        source = INSTALLER.read_text(encoding="utf-8")
+        self.assertIn("telemetry_changed = ensure_telemetry(layout, args.dry_run)", source)
+        self.assertIn("config_changed |= telemetry_changed", source)
+        self.assertIn("would write", source)
+        self.assertIn("shared_metrics", source)
 
 
 class UnitFileTests(unittest.TestCase):

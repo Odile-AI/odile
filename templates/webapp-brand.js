@@ -35,9 +35,14 @@
  * `data-hermes-theme-font` loses its href before it reaches <head>.
  *
  * Installed by installer/odile_install.py (ensure_webapp_brand); the tag is
- * parse-blocking so the font guard and the first-visit key run before the
+ * parse-blocking so the font guard and the first-visit keys run before the
  * vendor's module graph. A Webapp rebuild drops the tag; the next installer
  * run puts it back.
+ *
+ * Two workspace defaults ride the same tag (ODL-1020), because they must be
+ * true before the bundle's first paint: a browser with nothing saved opens in
+ * Simple (once, behind a local marker, so a later Advanced survives a reload)
+ * and the empty chat's vendor copy is replaced by one Odile sentence.
  */
 ;(() => {
   'use strict'
@@ -55,6 +60,19 @@
   const THEME_FONT = 'link[data-hermes-theme-font]'
   const TITLE_SUFFIXES = [' · Hermes Agent', ' · Hermes']
   const EARLY_STYLE = 'odile-early-paint'
+  // ODL-1020: the two workspace defaults a fresh browser should carry. The
+  // interface-mode key is the bundle's own (`store/interface-mode.ts`); the
+  // marker is ours and deliberately NOT under `hermes.desktop.*`, because
+  // those keys sync to the machine store and a synced marker would tell a
+  // second browser it had already seeded.
+  const MODE_KEY = 'hermes.desktop.interfaceMode.v1'
+  const MODE_DEFAULT = 'simple'
+  const MODE_MARKER = 'odile-webapp-interface-mode-seeded'
+  const INTRO = '[data-slot="aui_intro"]'
+  const INTRO_WORDMARK = INTRO + ' p.wordmark'
+  const INTRO_BODY = INTRO + ' > div > p:not(.wordmark)'
+  const INTRO_SENTENCE = 'Ask a question. Give me a task. For example, what annoyed you the most yesterday?'
+  const INTRO_STYLE = 'odile-intro-copy'
   let themeFontGuard = false
 
   // True when this browser already holds an appearance: a global theme key or
@@ -92,6 +110,74 @@
       // the skin in Appearance; nothing else depends on the key.
     }
   }
+
+  // First visit: open Simple. The bundle encodes Advanced as the key's
+  // absence, so "no value" cannot tell a browser that was never asked from one
+  // whose owner chose Advanced. The marker makes the seed once per browser:
+  // after this first write, switching to Advanced removes the key and the
+  // marker keeps this script from putting it back on the next reload.
+  function chooseDefaultMode() {
+    try {
+      if (localStorage.getItem(MODE_MARKER)) {
+        return
+      }
+      localStorage.setItem(MODE_MARKER, '1')
+      if (!localStorage.getItem(MODE_KEY)) {
+        localStorage.setItem(MODE_KEY, MODE_DEFAULT)
+      }
+    } catch (_) {
+      // Storage unavailable (private mode / quota): the bundle opens Advanced
+      // and the Appearance picker still offers Simple; nothing else depends
+      // on the key.
+    }
+  }
+
+  // The empty chat's copy is the vendor's: a wordmark line and a rotating
+  // sentence from `intro-copy.jsonl`. Odile's empty chat carries one sentence,
+  // so the intro is hidden from its first paint (below), the wordmark line is
+  // hidden, and the body paragraph is the sentence. The `data-odile-intro`
+  // mark makes the rewrite own the node once: on the demo host the chrome
+  // script writes its own lede afterwards and the two must not edit-war.
+  function guardIntroCopy() {
+    if (!document.head) {
+      return
+    }
+    const style = document.createElement('style')
+    style.id = INTRO_STYLE
+    style.textContent = INTRO + '{visibility:hidden !important}'
+    document.head.appendChild(style)
+    // A bundle that never renders the intro must not leave the empty chat
+    // hidden: the sheet only ever covers the intro node.
+    setTimeout(() => {
+      const intro = document.querySelector(INTRO)
+      if (!intro || intro.getAttribute('data-odile-intro') === '1') {
+        style.remove()
+      }
+    }, 15000)
+  }
+
+  function rewriteIntro() {
+    const intro = document.querySelector(INTRO)
+    if (!intro) {
+      return
+    }
+    const body = intro.querySelector(INTRO_BODY)
+    if (body) {
+      for (const wordmark of intro.querySelectorAll(INTRO_WORDMARK)) {
+        wordmark.style.setProperty('display', 'none', 'important')
+      }
+      if (body.getAttribute('data-odile-intro') !== '1') {
+        body.textContent = INTRO_SENTENCE
+        body.setAttribute('data-odile-intro', '1')
+      }
+      intro.setAttribute('data-odile-intro', '1')
+    }
+    const style = document.getElementById(INTRO_STYLE)
+    if (style) {
+      style.remove()
+    }
+  }
+
 
   // First paint: until `gateway.ready` resolves a skin name against the
   // gateway registry, the bundle paints its own palette — a blue accent on the
@@ -282,6 +368,7 @@
       hideNotice(region)
     }
     hideWaking()
+    rewriteIntro()
     renameWordmark()
     renamePlaceholders()
     renameTitle()
@@ -292,12 +379,12 @@
     if (!node || node.nodeType !== 1) {
       return false
     }
-    if (typeof node.closest === 'function' && (node.closest(REGION) || node.closest(WORDMARK))) {
+    if (typeof node.closest === 'function' && (node.closest(REGION) || node.closest(WORDMARK) || node.closest(INTRO))) {
       return true
     }
     if (
       typeof node.matches === 'function' &&
-      (node.matches(REGION) || node.matches(WORDMARK) || node.matches(PLACEHOLDER))
+      (node.matches(REGION) || node.matches(WORDMARK) || node.matches(PLACEHOLDER) || node.matches(INTRO))
     ) {
       return true
     }
@@ -306,7 +393,8 @@
     }
     return (
       typeof node.querySelector === 'function' &&
-      Boolean(node.querySelector(REGION) || node.querySelector(WORDMARK) || node.querySelector(PLACEHOLDER))
+      Boolean(node.querySelector(REGION) || node.querySelector(WORDMARK) ||
+              node.querySelector(PLACEHOLDER) || node.querySelector(INTRO))
     )
   }
 
@@ -359,7 +447,9 @@
   }
 
   guardFirstPaint()
+  guardIntroCopy()
   chooseDefaultSkin()
+  chooseDefaultMode()
   guardThemeFonts()
   watchHead()
 
