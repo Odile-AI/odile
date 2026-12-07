@@ -1389,12 +1389,13 @@ on it.
 
 The invitation is a person's message in alpha.0: the body below is its text, the
 sign-off stays `— Odile`, and the `From` becomes the transactional sender when
-the invitation is gated by codes (A7). The bench registers openly by design
-(`ROADMAP-ALPHA0` G12), so alpha.0's invitation carries no code and no claim
-token; the register link is the action. There is one password, and the
-invitation and the ready email name it: the machine's sign-in is the password
-chosen at registration (D-1, D-15), and the ready email's `Sign in` line is
-D-18's step. The register page
+A7 mails the invitation. The bench's register door is open by design
+(`ROADMAP-ALPHA0` G12) and its form asks for the invitation code, so the
+invitation carries that code — six characters, shown as one block (`ABCDEF`) —
+as a printed value beside the register link; the register link stays the one
+action. There is one password, and the invitation and the ready email name it:
+the machine's sign-in is the password chosen at registration (D-1, D-15), and
+the ready email's `Sign in` line is D-18's step. The register page
 (ODL-341) carries D-15 before the password is chosen, and the account page
 (ODL-583) carries D-17 in one line under the form. The ready email's check line
 is D-7's reduction (`Check the report before you sign in; it says PASS or FAIL.`)
@@ -1412,6 +1413,8 @@ You asked for a computer that keeps working when you close the tab. A machine
 is reserved for you in the private alpha.
 
 Register here: https://test.odile.fyi/register
+
+Your invitation code: {{CODE}}
 
 Use the email address this invitation reached. Your Odile password opens your
 machine and your account page. No one at Odile holds a key to your machine.
@@ -1433,10 +1436,11 @@ Private alpha · Odile pays for the machine and the inference · no price
 
 The register link is the bench's account host, `https://test.odile.fyi/register`,
 where every alpha.0 tester is. It is written out because the invitation is a
-person's message and must be sendable as it stands. The A7 re-cut makes it a
-transactional template carrying the invitation code the register form asks for:
-six characters, shown as one block (`ABCDEF`; a typed hyphen still normalises),
-a printed value and not a second action. The two-character `code_prefix` is the
+person's message and must be sendable as it stands. The template carries the
+invitation code the register form asks for — six characters, shown as one block
+(`Your invitation code: {{CODE}}` in the file, `Your invitation code: ABCDEF`
+filled) — a printed value and not a second action; A7 only changes the `From`
+to the transactional sender. The two-character `code_prefix` is the
 console's identifier for that code — the first two characters of the six, the
 value the console lists and the event row records — never the value a reader
 redeems; an 8-character prefix would store four. The A9 re-cut names
@@ -1932,6 +1936,7 @@ names the `docs/CLAIMS.md` row that moved with it.
 | 2026-12-04 | **Email, the six-character invitation code is shown as one block.** Savio changed the display only (2026-12-04T13:22Z, relayed on `t_95d40a00`): `ABCDEF`, not `ABCD-EF`. The length stays six (30 bits) and `INVITATION_PREFIX` stays two; `format_invitation_code` returns the normalised code and `INVITATION_GROUP` is retired, while `normalise_invitation_code` still strips a typed hyphen or space, so `ABCD-EF` and every 20-character code already minted still redeem by `code_hash`. This row corrects the three places the first-hour row above left at "shown four and two" (§The four templates' `invite.txt` row, §Invitation's paragraph, and §Account and machine pages), and the prefix sentence now reads "the first two characters of the six". No palette, face, artwork or surface rule moved, and no `docs/CLAIMS.md` sentence changed. | Designer | verifier, ODL-1002 |
 | 2026-12-04 | **The mailbox is “email”.** The vocabulary the Product Lead set on `t_586bb3f5` is applied to §Email's two blocks that name the mailbox: the confirmation opens “to confirm your **email**” (the subject stays *Confirm your email address*, the full term), and the invitation opens “Use the **email address** this invitation reached” — not “the email”, which there would name the message. Unchanged: the machine's URL is still “its address”, the invitation's later “we email you its address”, and §Upgrade booking's “The same address keeps working”. No footer, price, cohort or `docs/CLAIMS.md` row moves; the confirmation's footerless exception is untouched. The two blocks are byte-equal to `templates/emails/{confirm,invite}.txt` at the ODL-1003 cut. | Designer | builder, ODL-1003 |
 | 2026-12-04 | **Email is the account's identifier.** Savio asked (2026-12-04T13:22Z) whether product copy could say “email” rather than “address”, which reads as a physical or wallet address; the Product Lead's call on `t_586bb3f5` is option A — product copy says *email* for the mailbox, *IP address* for the machine's IPv4, *its address* for its URL, *email address* in the legal pages and the full-term compounds — and ODL-1006 applies it to the console, `app.py`'s subjects, titles, bodies, notices and refusals, the home page, the waitlist confirmation, the privacy notice and the terms. The Lexicon gains the rule; §Above the fold's console measurements, §Overflow's waitlist line, §Email's live prose, §Account and machine pages' quoted strings and §Voice's three-sentence rule move with it, while “named addresses” (URLs) and every “machine's address” stay. No palette, type, art or surface rule moved, and three deck-quoted privacy sentences (the waitlist retention line, the mail-log line and the EEA contact) moved to the full legal term with the deck's `v3.12d` row — no claim, store or column changed. | Designer | verifier, ODL-1006 |
+| 2026-12-07 | **Email, the invitation carries its code.** `templates/emails/invite.txt` gains one block between the register link and the address paragraph — `Your invitation code: {{CODE}}` — and §Invitation's block is re-cut byte-equal to the file. The paragraph under §Invitation is corrected in the same row: the template, not a future A7 re-cut, carries the code the register form asks for, and the code is a printed value beside the link, not a second action; “the bench registers openly … carries no code” was false with ODL-967's register gate. The comp renders the filled body at 390 and 1440 (`probe.json` email-invite scrollH 1277→1330 at 390 and 1091→1143 at 1440; 320 1435→1488; no overflow, and no other leaf moved) and `copy_missing` stays `{}`. No palette, typeface, artwork or surface rule moved; no `docs/CLAIMS.md` sentence changed (a printed code is a value, not a claim). | Designer | verifier, ODL-1013 |
 
 ## Do / Don't
 
