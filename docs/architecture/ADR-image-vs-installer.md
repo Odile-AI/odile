@@ -137,7 +137,9 @@ the release id and artifact hashes in the pin and the machine's own
 boot-record measurement in the ready email, then have `odile-verify` recompute
 the expected number from the artifacts and the command line the machine itself
 reports, assert the user's key fingerprint and IP inside that command line, and
-write `known_hosts` only on PASS. *(8 November 2026 — the
+write `known_hosts` only on PASS. *(7 December 2026, ODL-1023 — the ready email
+no longer prints the measurement in its body; the recovery kit attached to it
+carries it. The decision text is unchanged.)* *(8 November 2026 — the
 tool split is corrected in §14.2: the recompute, the key-and-IP assertion and
 the `known_hosts` write belong to `sev-snp-measure` / `blackbox-verify` and
 the ODL-202 wrapper; `odile-verify` compares the signed report's measurement
@@ -216,7 +218,9 @@ ADR recorded the switch; the scope reconciliation is with the Product Lead.)*
    `known_hosts` only on PASS; the ready email carries the machine's own
    boot-record measurement — the release id is recorded on the tenant row and in
    the pin, not printed in the mail (ODL-201, ODL-319; ODL-398). A pin checked
-   after the passphrase is decoration.
+   after the passphrase is decoration. *(7 December 2026, ODL-1023 — the ready
+   email no longer prints the measurement in its body; the recovery kit attached
+   to it carries it. The decision text is unchanged.)*
 
    *(8 November 2026 — the tool split is corrected in §14.2. The recompute is
    `sev-snp-measure` / `blackbox-verify`; `odile-verify` checks the AMD chain
@@ -415,7 +419,7 @@ Two implementations that disagree are a signal; one reimplementation is not.
 | 6 | **Assert the user's key fingerprint and IP inside the cmdline** (`ADR-001` §6 item 3) | **Met** — ODL-202 | Servury's `bb-attest` puts the user's base64 key (`bb.key=`) and the address (`bb.ip4=`) in the measured command line; `blackbox-verify` binds the host key through `REPORT_DATA` and keyscans it. `scripts/verify_and_unlock.sh` (merged `653cf6d`) asserts exactly one `bb.key=` and one `bb.ip4=`, compares the key's SHA256 fingerprint to `--boot-key` and the address to `--host` (`:439`–`:463`), and stops on a mismatch. |
 | 7 | **Write `known_hosts` only on PASS** (`ADR-001` §6 item 3) | **Met** — ODL-202 | `odile-verify` writes no state at all. `scripts/verify_and_unlock.sh` is the only writer: `write_known_hosts` (`:991`) is called after all five checks (`:1084`), and `--self-test` pins "not written on a `bb.key` mismatch" and "not written on a wire-key mismatch". |
 | 8 | **App-layer provenance: a signed manifest and a published hash** (`docs/CLAIMS.md` §3 gap 1; ODL-214) | **Met** for (a) — ODL-399; **gap** ODL-332 for (b) and (c) | The manifest builds, signs, verifies and serves on HQ (ODL-214, done). (a) **closed by ODL-399** (merged `3b9b155`): `HERMES_INSTALL_SHA256` is `abf33860…`; `ensure_install` fetches the bytes, hashes them, and refuses before the temporary file is written or `bash` starts (`verify_install_script` `:6210`, fetch `:6294`, check `:6296`, `bash` `:6304`); a one-byte edit is refused, exit 1, with nothing written. The hash is the gate on the one third-party program that runs before the commit pin; the commit pin and its Webapp-bundle check are unchanged. `--manifest` prints `hermes_install_sha256`, and `scripts/manifest.py build` records it at `hermes.install_script_sha256`, refusing a root whose installer predates the pin (`:478`, `:543`; `docs/runbooks/manifest.md:49,135`; `docs/runbooks/install.md` §4b). At the merge the installer was `ee4bbd41…` (257,577 bytes); at `main` `4280a1e` it is `d8535f2b…` (400,283 bytes), and the install-script pin has not moved — the live script is 66,864 bytes and hashes to it. (b) the tenant copy of the signed manifest and `/manifest` is ODL-332; (c) `manifest.installer_sha256` names `/usr/local/bin/odile-install.sh`, which the installer still does not create — ODL-332. |
-| 9 | **The ready email carries the release id and the recipe** (`docs/MVP-V0.1.md` §6.2 step 4; `ADR-001` §6 item 3) | **Met in part** — ODL-398 records the release; the ready email still does not print it | ODL-398 (merged `1a90f0c`) adds `tenant_state.release` (schema v2), `odilectl provision` records the pin's `provision_release` on the state row and refuses to order when the pin has no `provision_release` (`odilectl/provision.py:242`), and `odilectl health` reports `release_drift`. The ready email (`odilectl/claim.py`, `templates/emails/ready.txt`) prints the machine's own boot-record measurement and the first-visit link but not the release id; the recorded row is the source when a surface adds it. |
+| 9 | **The ready email carries the release id and the recipe** (`docs/MVP-V0.1.md` §6.2 step 4; `ADR-001` §6 item 3) | **Met in part** — ODL-398 records the release; the ready email still does not print it | ODL-398 (merged `1a90f0c`) adds `tenant_state.release` (schema v2), `odilectl provision` records the pin's `provision_release` on the state row and refuses to order when the pin has no `provision_release` (`odilectl/provision.py:242`), and `odilectl health` reports `release_drift`. The ready email (`odilectl/claim.py`, `templates/emails/ready.txt`) prints the machine's own boot-record measurement and the first-visit link but not the release id; the recorded row is the source when a surface adds it. *(7 December 2026, ODL-1023 — the ready email no longer prints the measurement in its body; the recovery kit attached to it carries it. The decision text is unchanged.)* |
 | 10 | **A rotation is explainable** (`ADR-001` §4, "Pin consequence") | **Met** — ODL-395 | The tuple is `odile-verify.pin` schema 2; a tenant run without `--expect` is a usage error, not a chain-only PASS; `--previous` compares `release`, `cmdline_sha256` and `measurement` and prints "<field> moved: X -> Y" (`odile-verify:321`). A rotation is still a reviewed, additive diff (PIN-POLICY §6), not an in-place replace. |
 
 ### 14.4 What this annex does not change

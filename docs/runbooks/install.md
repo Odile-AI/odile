@@ -3039,6 +3039,80 @@ by this one and keeping its id; ODL-1020 landed first with `2026.12.04-4` and
 `2026.12.04-5` (16:58:29Z), its `-5` the newest cut before this one at 14:11Z;
 no other ref carries `2026.12.07-2`.
 
+**The `2026.12.07-3` cut (ODL-1023: the measurement's reference value is the
+`Measurement:` line in the recovery kit attached to the ready email, over
+`2026.12.07-2`).** `installer/embed_first_visit.py` re-embeds
+`installer/first_visit.py` (`6def188a…`, 124,931 bytes) and
+`installer/embed_verify.py` re-embeds `verify/verify.py` (`c0f283c4…`, 63,583
+bytes) and `templates/verify.html` (`24dcb128…`, 81,252 bytes):
+`VERIFY_PASS_SENTENCE`, `PASS_SENTENCE` and the verifier's `pin` row now say
+the fingerprint is the Measurement line in the recovery kit attached to the
+ready email, and the page's three-powers item carries the same referent. The
+re-embed prints `web/first-visit.html` (`d2f3900a…`, 89,794 bytes),
+`scripts/heartbeat.py` and the five icon files byte-identically, so the
+manifest's diff against `2026.12.07-2`'s is `installer_sha256` only: the
+`6d3f7be0…` audit row, the `98e663e8…` backup row, the 48 skill rows and the
+`b9bb5d9a…` `skills_bundle_sha256` stay. The installer is `5fa2b6b6…`
+(1,823,755 bytes) and the manifest `ce66608e…` (49,954 bytes). `--self-test`
+prints `self-test: PASS`; `tools/recut_release.py --check` verifies all four
+signatures. `release/release.json` (`11b9bdd1…`, 2,349 bytes) names
+`2026.12.07-3` at `2026-12-08T01:31:00Z`. It is committed, not deployed. The
+id ledger: `2026.12.07-2` is ODL-1018's cut (`993ce0e6…`, 1,823,527 bytes,
+17:27Z), newest before this one; no other ref carries `2026.12.07-3`.
+
+**The `2026.12.08-1` cut (ODL-1019: one sign-in, over `2026.12.07-2`).**
+`installer/embed_first_visit.py` re-embedded `installer/first_visit.py`
+(`4d3f5460…`, 136,167 bytes): the POST that verifies the password asks the
+tenant gateway for its own session over loopback (`POST /auth/password-login`
+on the Webapp's own port, carrying the browser's `Host` and
+`X-Forwarded-Proto`), relays every `Set-Cookie` the gateway answers and sends
+the browser to `/` with a 303 when the recovery code was issued on an earlier
+visit; `GET /login` answers 302 to `/first-visit`. The page bytes did not move
+(`web/first-visit.html`, `d2f3900a…`, 89,794 bytes), so the manifest's diff
+against `2026.12.07-2`'s `ce66608e…` is `installer_sha256` only: the
+`6d3f7be0…` audit row, the `98e663e8…` backup row, the 48 skill rows and the
+`b9bb5d9a…` `skills_bundle_sha256` stay. The installer is `42a96bef…`
+(1,838,103 bytes) and the manifest `edc8804f…` (49,954 bytes). This row was
+missing when the cut merged (`main` carried the pair without it); it is
+recorded here by the next release-cutting card, ODL-1023.
+`release/release.json` (`eac394a2…`, 2,338 bytes) names `2026.12.08-1` at
+`2026-12-08T02:00:00Z`. It is committed, not deployed. The id ledger:
+`2026.12.07-2` is ODL-1018's cut (`993ce0e6…`, 1,823,527 bytes, 17:27Z),
+newest on `main` before this one; `2026.12.07-3` is ODL-1023's pre-merge cut on
+its own branch, and no other ref carries `2026.12.08-1`.
+
+**The `2026.12.08-2` cut (ODL-1023 on the merged head: the measurement's
+reference value is the `Measurement:` line in the recovery kit attached to the
+ready email, over `2026.12.08-1`).** This tree merges `main`'s `2026.12.08-1`
+(ODL-1019's one-sign-in cut) into ODL-1023's branch. The release conflict was
+resolved by regenerating, never by keeping either side's pair: the installer's
+base is `main`'s file (it carries ODL-1019's source and its
+`FIRST_VISIT_UNIT_TEMPLATE` change — `--webapp-host`/`--webapp-port`;
+`tests.test_first_visit`'s unit assertion fails on the branch's older template,
+so the branch copy is not kept), and both embed tools were then re-run from the
+merged tree: `installer/embed_first_visit.py` re-embeds
+`installer/first_visit.py` (`6e4671bf…`, 136,245 bytes — ODL-1019's relay and
+this card's `VERIFY_PASS_SENTENCE` in one program) and
+`installer/embed_verify.py` re-embeds `verify/verify.py` (`c0f283c4…`, 63,583
+bytes) and `templates/verify.html` (`24dcb128…`, 81,252 bytes): the PASS lede,
+the verifier's `pin` row and the page's three-powers item now say the
+fingerprint is the Measurement line in the recovery kit attached to the ready
+email. `web/first-visit.html` (`d2f3900a…`, 89,794 bytes),
+`scripts/heartbeat.py` and the five icon files are re-embedded
+byte-identically, so the manifest's diff against `2026.12.08-1`'s `edc8804f…`
+is `installer_sha256` only: the `6d3f7be0…` audit row, the `98e663e8…` backup
+row, the 48 skill rows and the `b9bb5d9a…` `skills_bundle_sha256` stay. The
+installer is `696f4655…` (1,838,331 bytes) and the manifest `76ee03db…`
+(49,954 bytes). `--self-test` prints `self-test: PASS` (the shipped-signature
+check is one of its items, so it reads PASS only after the re-sign);
+`tools/recut_release.py --check` verifies all four signatures.
+`release/release.json` (`9686e932…`, 2,208 bytes) names `2026.12.08-2` at
+`2026-12-08T04:45:00Z`. It is committed, not deployed. The id ledger:
+`2026.12.08-1` is ODL-1019's cut (`42a96bef…`, 1,838,103 bytes, 02:00Z),
+landed on `main` first and newest before this one; `2026.12.07-3` was this
+branch's pre-merge cut and is superseded here, keeping its id; no other ref
+carries `2026.12.08-2`.
+
 **The `2026.12.04-1` cut (ODL-1003: the first visit's sign-in and recovery
 code, the machine's `/verify`, and the three first-hour emails, over
 `2026.11.28-3`).** The reviewed pages are re-embedded, not edited here:

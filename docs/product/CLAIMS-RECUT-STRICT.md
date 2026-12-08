@@ -139,23 +139,25 @@ passphrase.
 The `/verify` page shows, per boot: the measurement, the seal policy, zero usable
 user keys, the sign-in hash and no operator key, read from your own machine.
 The raw report at `/attestation` carries the release id and the
-command line that was measured. Compare the measurement to the one in your ready
-email. The certificate fingerprint is in your recovery file (A9), not on
-`/verify`. The optional deeper check is the verifier bundle, from your laptop:
+command line that was measured. Compare the measurement to the Measurement line
+in the recovery kit attached to your ready email. The certificate fingerprint is
+in your recovery file (A9), not on `/verify`. The optional deeper check is the
+verifier bundle, from your laptop:
 
 ```sh
 curl -fsSLO https://odile.fyi/odile-verify.tar.gz
 echo '99395155ae1d08e67f81e3a64096c918300992700d8fe8ccd3f8b16762073bde  odile-verify.tar.gz' | sha256sum -c -
 tar xzf odile-verify.tar.gz
-cd odile-verify && ./odile-verify --expect <measurement from your ready email> https://<slug>.odile.fyi
+cd odile-verify && ./odile-verify --expect <measurement from your recovery kit> https://<slug>.odile.fyi
 ```
 
 It prints PASS or FAIL, and the hash line proves you got the tarball this
 command names. On macOS, `shasum -a 256 -c -` reads the same hash line. A
 tenant's report names another chip than the demo's, so the verifier fetches
 that report's own VCEK from AMD's KDS and checks it against the pinned ARK; the
-machine's release selects its entry in the pin. On PASS, open the URL and set
-your sign-in. The independent rebuild is §4.5 (`sev-snp-measure` + `snpguest`).
+machine's release selects its entry in the pin. On PASS, open the URL and sign
+in with the password you chose when you registered. The independent rebuild is
+§4.5 (`sev-snp-measure` + `snpguest`).
 
 Reason: the page has no certificate fingerprint and no release-id row
 (`/attestation` carries the release in the raw JSON), and the access report it
@@ -211,9 +213,9 @@ the sign-in hash is on the machine."
 - **Gap 3 (three powers):** "…and we control DNS for your slug (pin the
   certificate fingerprint in your recovery file — the one your machine first
   served; a renewal changes it) and we can set a different boot image from the
-  panel (detectable via the measurement — compare it to the one in your ready
-  email before you set your sign-in). A changed image or firmware breaks the
-  seal; the machine is rebuilt." (v3.7: "…and host
+  panel (detectable via the measurement — compare it to the Measurement line in
+  the recovery kit attached to your ready email before you sign in). A changed
+  image or firmware breaks the seal; the machine is rebuilt." (v3.7: "…and host
   key — verify before you type.") The restore clause moves to A9 and §5; it is
   held until ODL-215 (M2) and lands with ODL-474.
 

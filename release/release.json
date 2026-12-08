@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "42a96bef5224dd457fff18ae6d83f1b27ae50a63883b15e357440732d3ea0d21",
-      "size": 1838103,
+      "sha256": "696f4655a719831941fcaa4d1f127e07f57224fa97a447e82a966b8dbdd6d10f",
+      "size": 1838331,
       "url": "odile_install.py"
     },
     "skills": {
@@ -14,14 +14,14 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-08T02:00:00Z",
+  "generated_at": "2026-12-08T04:45:00Z",
   "manifest": {
-    "sha256": "edc8804fbb227b72cbd50837d28d8846420371e05d92fd6781c66f90d546d436",
+    "sha256": "76ee03dbf99c5244e158aa651902e5212e2d519223deff3daea3706a8590156f",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.08-1 re-embeds the first-visit service and re-signs the installer (ODL-1019, decision D4-A: one sign-in). The POST that verifies the password now asks the tenant gateway for its own session over loopback (`POST /auth/password-login` on the Webapp's own port, carrying the browser's `Host` and `X-Forwarded-Proto`) and relays every `Set-Cookie` header the gateway answers (four cookies, `__Host-` names over HTTPS), then sends the browser to `/` with a 303 when the recovery code was issued on an earlier visit; the first sign-in still shows the code once, with the session beside it, so the page's one action \u2014 Open your workspace \u2014 opens a 200. `GET /login`, the vendor's page, is routed to this service and answers 302 to `/first-visit`, so the invited flow never renders a second form asking for a \"tenant\". The tenant unit passes `--webapp-port <the Webapp's port>` and the Caddy site block carries `handle /login` beside `handle /first-visit*`. The page bytes did not move (`web/first-visit.html`, 89,794 bytes, sha256 d2f3900a\u2026), so the brand pin is unchanged.\n\n2026.12.07-2 is ODL-1018's cut (installer 993ce0e666dd60a6fd62b4f774bb96b03a5c7257b02e0af0cf74eef8aaea1e94, 1,823,527 bytes). This cut is that installer plus the re-embedded service (`installer/first_visit.py`, sha256 4d3f5460\u2026), so the manifest's diff against 2026.12.07-2's is `installer_sha256` only: the audit row, the backup row, the 48 skill rows and the skills bundle stay. No ref carried a 2026.12.08-* id at cut time, so this is the next free suffix, later than every cut before it by generated_at. Committed, not deployed.",
+  "notes": "Release 2026.12.08-2 is the first merge of the one sign-in and the measurement's reference value: it is 2026.12.08-1 (ODL-1019, the first-visit service that relays the gateway session) with ODL-1023's re-embedded surfaces on top, re-signed. The machine's /verify PASS lede, the verifier's pin row and every copy of the three-powers item now name the Measurement line in the recovery kit attached to the ready email; the ready email's body is unchanged. Embedded: installer/first_visit.py (136,245 bytes, sha256 6e4671bfecc7ace353aaa7af373f2d30f1d841c37353b6f93ab4bbe4e396b216, carrying ODL-1019's relay and this card's VERIFY_PASS_SENTENCE), verify/verify.py (63,583 bytes, sha256 c0f283c4cc989ab906c68dcef2fcedec82165b3c5dd3d10702e1cb6870aafa7b) and templates/verify.html (81,252 bytes, sha256 24dcb128837d478ce67d5dba784321cfff56458193b79235b78edaff8116fe23); web/first-visit.html (89,794 bytes, d2f3900a...), heartbeat.py and the five icon files are re-embedded byte-identically. 2026.12.08-1 is ODL-1019's cut (installer 42a96bef5224dd457fff18ae6d83f1b27ae50a63883b15e357440732d3ea0d21, 1,838,103 bytes, 2026-12-08T02:00:00Z), landed on main first; the manifest's diff against it is installer_sha256 only: the audit row (6d3f7be0...), the backup row (98e663e8...), the 48 skill rows and the b9bb5d9a... skills bundle stay. 2026.12.07-3 was this branch's pre-merge cut over 2026.12.07-2, superseded by this one and keeping its id. No other ref carries a 2026.12.08-2 id at cut time. Committed, not deployed.",
   "product": "odile",
-  "release": "2026.12.08-1",
+  "release": "2026.12.08-2",
   "schema": 1
 }

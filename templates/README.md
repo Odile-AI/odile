@@ -12,7 +12,7 @@
 | [`cron/morning-brief.json`](cron/morning-brief.json) | the morning-brief job template | a cron job on the machine |
 | [`cron/watchdog.json`](cron/watchdog.json) | the silent-watchdog job template | a cron job on the machine |
 | [`cron/watch.py`](cron/watch.py) | the watchdog script: no-agent, silent unless the value changes | `$HERMES_HOME/scripts/watch-<slug>.py` |
-| [`emails/ready.txt`](emails/ready.txt) | the ready email: URL, measurement, first-visit link | the invite mail |
+| [`emails/ready.txt`](emails/ready.txt) | the ready email: URL, first-visit link, and the recovery kit attached to it | the invite mail |
 | [`emails/support.md`](emails/support.md) | the support reply bodies and structure rules | a reply from `help@` |
 
 ## The verify page

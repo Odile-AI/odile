@@ -349,14 +349,14 @@ The demo's report names the HQ chip and a tenant's names another, so every live
 run fetches that report's own VCEK from AMD's KDS and checks it against the ARK
 pinned in `tools/snp_report.py`; the run prints a `vcek` row for the fetch. The
 tenant release (`2026.11.2`, from the served document) selects its entry in
-`odile-verify.pin`, and `--expect` is the number in the ready email
-(`templates/emails/ready.txt`). The commands are:
+`odile-verify.pin`, and `--expect` is the Measurement line in the recovery kit
+attached to the ready email (`templates/recovery-kit.md`). The commands are:
 
 ```sh
 curl -fsSLO https://odile.fyi/odile-verify.tar.gz
 echo '99395155ae1d08e67f81e3a64096c918300992700d8fe8ccd3f8b16762073bde  odile-verify.tar.gz' | sha256sum -c -
 tar xzf odile-verify.tar.gz
-cd odile-verify && ./odile-verify --expect <measurement from your ready email> https://<slug>.odile.fyi
+cd odile-verify && ./odile-verify --expect <measurement from your recovery kit> https://<slug>.odile.fyi
 ```
 
 On macOS, `shasum -a 256 -c -` reads the same hash line.
@@ -364,7 +364,8 @@ On macOS, `shasum -a 256 -c -` reads the same hash line.
 `sha256sum -c` prints `odile-verify.tar.gz: OK`; the tarball hash moves only
 with the reviewed files inside it (the verifier, `tools/snp_report.py`, the pin
 and AMD's ASK and ARK), never with the second the service built it. The number is
-the one the machine's page and the ready email print; it is per machine,
+the one the machine's page prints and the Measurement line in the recovery kit
+carries; it is per machine,
 because the measured command line carries the machine's own key, hostname and
 address.
 
