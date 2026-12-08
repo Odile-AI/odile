@@ -292,7 +292,8 @@ class GuestAnswerTests(unittest.TestCase):
         # A page that prints the measurement inside the sentence it makes.
         return ("<html><body><h1>Report</h1><p>Rebuild the measurement from "
                 "the published UKI; it must equal the measurement below and "
-                "the one in your ready email.</p><code>%s</code>"
+                "the Measurement line in the recovery kit attached to your "
+                "ready email.</p><code>%s</code>"
                 % measurement).encode("utf-8") * 12
 
     def test_the_page_and_the_report_must_be_the_same_machine(self):

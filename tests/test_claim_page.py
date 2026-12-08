@@ -472,8 +472,8 @@ class ClaimPageTests(unittest.TestCase):
         self.assertIn("The first visit", page)
         self.assertIn("Check the report", page)
         self.assertIn("Sign in", page)
-        self.assertIn("Compare the measurement to the one in your ready email.",
-                      page)
+        self.assertIn("Compare the measurement to the Measurement line in the "
+                      "recovery kit attached to your ready email.", page)
         # The claims are the decided v3.11 rows, verbatim; the old
         # key/passphrase/ceremony sentences are gone.
         for row in (ROW_PASS_FAIL, ROW_SIGN_IN, ROW_BOOT_KEY,

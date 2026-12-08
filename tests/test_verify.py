@@ -2769,7 +2769,8 @@ print(json.dumps({"checks": checks}))
     # -- the card ----------------------------------------------------------
 
     PASS_SENTENCE = ("PASS means the machine booted the image whose fingerprint "
-                     "is in the ready email. Check the report before you sign in; "
+                     "is the Measurement line in the recovery kit attached to "
+                     "your ready email. Check the report before you sign in; "
                      "it says PASS or FAIL.")
     FAIL_SENTENCE = ("Do not sign in. Write to help@odile.fyi with the "
                      "measurement; the machine is rebuilt before the first visit.")
@@ -2794,6 +2795,23 @@ print(json.dumps({"checks": checks}))
         self.assertNotIn('class="primary"', body)
         self.assertNotIn("<button", body)
         self.assertNotIn("<form", body)
+
+    def test_the_pin_row_names_the_recovery_kit(self) -> None:
+        """The verifier's pin row says where the reference measurement lives.
+
+        ODL-1023: the ready email's body no longer prints it, so the pin row
+        names the `Measurement:` line in the recovery kit attached to that
+        message. The row is read from the program's own JSON, the document a
+        script consumes, not from its source.
+        """
+        document = self.page_json()
+        rows = [row for group in document["groups"] for row in group["rows"]]
+        pins = [row for row in rows if row["name"] == "pin"]
+        self.assertEqual(len(pins), 1, rows)
+        self.assertIn("it must equal the measurement below and the Measurement "
+                      "line in the recovery kit attached to your ready email.",
+                      pins[0]["value"])
+        self.assertNotIn("one in your ready email", json.dumps(document))
 
     def test_a_failing_access_report_is_the_fail_card(self) -> None:
         body = self.page(report="FAIL")
@@ -2948,8 +2966,9 @@ print(json.dumps({"checks": checks}))
                       "certificate fingerprint in your recovery file — the one your "
                       "machine first served; a renewal changes it) and we can set a "
                       "different boot image from the panel (detectable via the "
-                      "measurement — compare it to the one in your ready email before "
-                      "you sign in). A changed image or firmware breaks the seal; the "
+                      "measurement — compare it to the Measurement line in the "
+                      "recovery kit attached to your ready email before you sign "
+                      "in). A changed image or firmware breaks the seal; the "
                       "machine is rebuilt.", body)
         self.assertNotIn("set your sign-in", body)
 

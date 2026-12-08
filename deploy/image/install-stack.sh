@@ -1118,6 +1118,7 @@ PY
     sed -e "s|__TENANT_USER__|$TENANT_USER|g" \
         -e "s|__TENANT_HOME__|$TENANT_HOME|g" \
         -e "s|__FIRST_VISIT_PORT__|$FIRST_VISIT_PORT|g" \
+        -e "s|__WEBAPP_PORT__|$WEBAPP_PORT|g" \
         -e "s|__UNIT__|$SERVICE_NAME|g" \
         "$HERE/odile-first-visit.service" > "$unit_tmp"
     if cmp -s "$unit_tmp" /etc/systemd/system/odile-first-visit.service; then

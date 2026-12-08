@@ -70,11 +70,12 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 @media (prefers-reduced-motion:reduce){button{transition:none}}
 .err{margin:-8px 0 0;font-size:16px;line-height:1.5;font-style:italic;color:var(--error)}
 .check-text .err{margin:8px 0 0}
-.notice{margin:24px 0 0;border-left:2px solid var(--edge);padding-left:16px;font-size:16px;line-height:1.6;color:var(--soft);max-width:66ch}
+.notice{margin:8px 0 0;border-left:2px solid var(--edge);padding-left:16px;font-size:16px;line-height:1.6;color:var(--soft);max-width:66ch}
 .notice strong{color:var(--ink)}
 .ok{margin:0 0 12px;font-size:19.52px;line-height:1.4;font-style:italic;font-weight:400}
 .steps{margin:0;padding-left:24px;color:var(--soft)}
 .steps li{margin:0 0 12px;max-width:62ch}
+.steps li:last-child{margin-bottom:0}
 .steps strong{color:var(--ink)}
 .foot{margin:32px 0 0;padding-top:16px;border-top:1px solid var(--line);font-size:16px;color:var(--soft)}
 .foot a{display:inline-flex;align-items:center;min-height:44px;margin-right:12px;vertical-align:middle}
@@ -126,7 +127,7 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--serif)}
 
   <section aria-labelledby="next">
     <h2 id="next">What happens next</h2>
-    <p class="note">The ready email carries the URL, the measurement the machine reports and a link to the first-visit guide.</p>
+    <p class="note">The ready email carries the URL and a link to the first-visit guide; the recovery kit attached to it carries the measurement the machine reports.</p>
   </section>
 
   <p class="notice"><strong>Nothing to pay.</strong> Odile pays for the machine and the inference.</p>
@@ -137,14 +138,14 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--serif)}
   <h1>Your machine is claimed.</h1>
   <div role="status">
     <p class="ok">We will email you when the machine is ready.</p>
-    <p class="note">The ready email carries the URL, the measurement the machine reports and a link to the first-visit guide.</p>
+    <p class="note">The ready email carries the URL and a link to the first-visit guide; the recovery kit attached to it carries the measurement the machine reports.</p>
   </div>
   <p class="invite">Claimed for <strong>{{EMAIL}}</strong></p>
   <section aria-labelledby="next">
     <h2 id="next">What happens next</h2>
     <ol class="steps">
       <li><strong>We build the machine.</strong> It starts itself when it is ready.</li>
-      <li><strong>We email you the URL and the measurement the machine reports.</strong></li>
+      <li><strong>We email you the URL and a recovery kit that carries the measurement the machine reports.</strong></li>
       <li><strong>You check the report, sign in with the password you chose when you registered, and start.</strong></li>
     </ol>
   </section>

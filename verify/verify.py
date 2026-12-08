@@ -128,8 +128,8 @@ VERIFY_BLOCK_RE = re.compile(
 #: (templates/verify.html), so the tree's release page carries it as bytes a
 #: stranger can grep; the slot above it carries the state's own sentence.
 SIGNIN_SENTENCE = "Check the report before you sign in; it says PASS or FAIL."
-PASS_SENTENCE = ("PASS means the machine booted the image whose fingerprint is in the "
-                 "ready email.")
+PASS_SENTENCE = ("PASS means the machine booted the image whose fingerprint is the "
+                 "Measurement line in the recovery kit attached to your ready email.")
 FAIL_SENTENCE = ("Do not sign in. Write to help@odile.fyi with the measurement; the "
                  "machine is rebuilt before the first visit.")
 PASS_ACTION = '<a class="quiet" href="/first-visit">Open the first-visit page</a>'
@@ -884,7 +884,8 @@ def collect(machine: Machine) -> Machine:
         Row("pin", "CHECK",
             "Rebuild the measurement from the published UKI, the firmware, the vCPU "
             "count and the command line (sev-snp-measure); it must equal the "
-            "measurement below and the one in your ready email.", "laptop",
+            "measurement below and the Measurement line in the recovery kit "
+            "attached to your ready email.", "laptop",
             mono=("sev-snp-measure",)),
     ]
 

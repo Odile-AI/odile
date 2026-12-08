@@ -146,8 +146,8 @@ records.
 | First visit, sign in | `first-visit-signin` | Sign in | Sign in (filled) | 346 / 450 | 356 / 476 | Vercel · Linear |
 | First visit, wrong password | `first-visit-wrong` | Sign in | Sign in (filled) | 407 / 511 | 394 / 514 | Vercel · Linear |
 | First visit, recovery code + file | `first-visit-recovery` | Save these two things | Download (filled), then Open your workspace (primary, gated on the saved tick) | 628 / 676 | 592 / 656 | Resend · Vercel |
-| `/verify` PASS | `verify-pass` | Verify | Open the first-visit page (quiet) | — / 1869 | — / 1478 | Vercel · Basecamp |
-| `/verify` FAIL | `verify-fail` | Verify | Write to help@odile.fyi (quiet) | — / 1840 | — / 1449 | Vercel · Basecamp |
+| `/verify` PASS | `verify-pass` | Verify | Open the first-visit page (quiet) | — / 2551 | — / 1785 | Vercel · Basecamp |
+| `/verify` FAIL | `verify-fail` | Verify | Write to help@odile.fyi (quiet) | — / 2464 | — / 1756 | Vercel · Basecamp |
 | Invitation email | `email-invite` | Your Odile machine | the register URL (link) | — / 1330 | — / 1143 | Vercel · Linear |
 | Confirmation email | `email-confirm` | Confirm your email address | the confirm URL (link) | — / 566 | — / 564 | Vercel · Linear |
 | Ready email | `email-ready` | Your machine is waiting. | the first-visit URL (link) | — / 1146 | — / 1064 | Vercel · Linear |
@@ -367,8 +367,9 @@ It must be worth landing on:
   (11.52:1), FAIL is `--error` (6.76:1); the word is always present, so colour
   is never the only signal.
 - PASS carries: “PASS means the machine booted the image whose fingerprint is
-  in the ready email. Check the report before you sign in; it says PASS or
-  FAIL.” and the one quiet action **Open the first-visit page**. FAIL carries:
+  the Measurement line in the recovery kit attached to your ready email. Check
+  the report before you sign in; it says PASS or FAIL.” and the one quiet action
+  **Open the first-visit page**. FAIL carries:
   “Do not sign in. Write to help@odile.fyi with the measurement; the machine is
   rebuilt before the first visit.” and the one quiet action **Write to
   help@odile.fyi**. No filled control on either: `/verify` is a check, not a

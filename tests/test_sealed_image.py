@@ -3378,6 +3378,14 @@ class FirstbootScriptTests(unittest.TestCase):
         self.assertIn("--env-file __TENANT_HOME__/.hermes/.env", unit)
         self.assertIn("--reload-command 'systemctl restart __UNIT__'", unit)
         self.assertIn("ReadWritePaths=__TENANT_HOME__ /etc/odile", unit)
+        # ODL-1019: the page relays the gateway's session, so the image's own
+        # unit names the Webapp's port too — the same __WEBAPP_PORT__ the
+        # gateway's unit and config.yaml carry.
+        self.assertIn("--webapp-port __WEBAPP_PORT__", unit)
+        stack = (IMAGE / "install-stack.sh").read_text(encoding="utf-8")
+        self.assertIn('s|__WEBAPP_PORT__|$WEBAPP_PORT|g" \\\n'
+                      "        -e \"s|__UNIT__|$SERVICE_NAME|g\" \\\n"
+                      '        "$HERE/odile-first-visit.service"', stack)
 
     def test_install_stack_names_the_seed_and_token_flags(self) -> None:
         result = subprocess.run(
