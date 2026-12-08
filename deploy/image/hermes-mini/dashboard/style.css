@@ -1,0 +1,3207 @@
+:root {
+  color-scheme: light dark;
+  /* Motion: things arrive on --ease-out (fast start, soft landing) and leave on --ease-exit (quick, out of the way);
+     --ease-spring adds a small overshoot for little pops. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --bg: #f5f5f7;
+  --fg: #15161a;
+  --muted: #6b6e78;
+  --line: #dcdde3;
+  --surface: #ffffff;
+  --user-bg: #3b2f9e;
+  --user-fg: #ffffff;
+  --assistant-bg: #ffffff;
+  --assistant-fg: #15161a;
+  --accent: #3b2f9e;
+  --danger: #c62828;
+  --code-bg: #eceef3;
+  --radius: 18px;
+  --col: 820px; /* reading column on wide screens: header, log and composer are centred at this width */
+  --line-strong: #c4c7d0;
+  --zebra: rgba(20, 22, 30, 0.035);
+  --panel: #e6e7ec; /* the chats panel: a shade off the page, so it reads as its own column with no divider */
+  --hl-kw: #7b3fe4;
+  --hl-str: #0f7a4a;
+  --hl-num: #b35400;
+  --hl-fn: #1d5fd1;
+  --hl-type: #0b7285;
+  --hl-attr: #a4411b;
+  --hl-com: #6b6e78;
+  --hl-del: #b42318;
+  --hl-add-bg: rgba(46, 160, 67, 0.16);
+  --hl-del-bg: rgba(248, 81, 73, 0.16);
+  --scrim: rgba(12, 13, 18, 0.36); /* dims the page behind the chats drawer and the row menu */
+  --raised: #ffffff; /* the pressed row's highlight and the row menu card: lighter than the drawer */
+  --sb-thumb: #c4c7d0; /* slim scrollbar thumb: a little darker than the surface */
+  --sb-thumb-hover: #a9adb8;
+  --user-gradient: linear-gradient(135deg, #5648e8 0%, #3b2f9e 100%);
+  --user-shadow: 0 6px 20px -4px rgba(59, 47, 158, 0.34);
+  --glass-bg: color-mix(in srgb, var(--surface) 82%, transparent);
+  --elev-shadow: 0 8px 28px -4px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --elev-shadow-hover: 0 12px 34px -4px rgba(15, 23, 42, 0.18), 0 4px 10px rgba(15, 23, 42, 0.08);
+  /* Drawing order. Every z-index of 4 or more in this file and in computer/screen.css is one of these names,
+     listed here from the bottom up, so two elements' order is read by name instead of by comparing numbers.
+     Menus, popup windows and toasts never use z-index: they are drawn in the browser's top layer
+     (popover="manual" + showPopover()), which sits above every layer here whatever stacking contexts lie
+     in between. They stack by open order, so a menu opened from a panel or dialog is drawn above it. */
+  --z-composer: 6;              /* the floating composer (centred on an empty chat) */
+  --z-header: 10;               /* the floating header: photo, name pill, round buttons */
+  --z-composer-above: 11;       /* the composer while its "+" menu is open (no-Popover fallback only) */
+  --z-drawer-scrim: 40;         /* the dim behind the chats drawer */
+  --z-drawer: 41;               /* the chats drawer */
+  --z-panel-scrim: 63;          /* the dim behind the To-do, Scheduled, Bookmarks and Search cards */
+  --z-panel: 64;                /* the To-do, Scheduled, Bookmarks and Search cards */
+  --z-inbox-scrim: 65;          /* the dim behind the Inbox card */
+  --z-inbox: 66;                /* the Inbox card */
+  --z-header-over-panel: 67;    /* the photo and name, above the open Inbox */
+  --z-computer: 70;             /* the full-screen / docked computer */
+  --z-header-beside-computer: 71; /* the header while the computer is docked: its round buttons sit over the pane */
+  --z-computer-chrome: 72;      /* the drawer scrim and the resize seam over the docked computer */
+  --z-viewer: 73;               /* the full-screen picture viewer */
+  --z-drawer-over-computer: 73; /* the chats drawer opened over the docked computer */
+  --z-panel-over-computer: 74;  /* To-do, Inbox, Scheduled, Bookmarks and Search cards opened while the computer is docked */
+  --z-header-over-computer: 75; /* ... with the photo and name still above them */
+  --z-bookmark-flight: 76;     /* the bookmark flying from a reply to the header */
+}
+/* No Android tap flash on tapped elements; keyboard focus rings only (not after a tap). */
+* { -webkit-tap-highlight-color: transparent; }
+:focus:not(:focus-visible) { outline: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111214;
+    --fg: #ececf1;
+    --muted: #8e919c;
+    --line: #2a2c33;
+    --surface: #1b1d22;
+    --user-bg: #4b3fc4;
+    --user-fg: #ffffff;
+    --assistant-bg: #1b1d22;
+    --assistant-fg: #ececf1;
+    --accent: #8a7cff;
+    --danger: #ff6b6b;
+    --code-bg: #0c0d10;
+    --line-strong: #3b3e48;
+    --zebra: rgba(255, 255, 255, 0.035);
+    --panel: #17181c;
+    --hl-kw: #b197fc;
+    --hl-str: #8ce99a;
+    --hl-num: #ffb36b;
+    --hl-fn: #74c0fc;
+    --hl-type: #66d9e8;
+    --hl-attr: #ffa8a8;
+    --hl-com: #8e919c;
+    --hl-del: #ff8787;
+    --hl-add-bg: rgba(46, 160, 67, 0.24);
+    --hl-del-bg: rgba(248, 81, 73, 0.24);
+    --scrim: rgba(0, 0, 0, 0.55);
+    --raised: #2a2c32;
+    --sb-thumb: #3b3e48; /* slim scrollbar thumb: a little lighter than the surface */
+    --sb-thumb-hover: #4f5360;
+    --user-gradient: linear-gradient(135deg, #6254f0 0%, #4436b8 100%);
+    --user-shadow: 0 8px 24px -4px rgba(14, 10, 48, 0.56);
+    --glass-bg: color-mix(in srgb, var(--surface) 78%, transparent);
+    --elev-shadow: 0 10px 30px -4px rgba(0, 0, 0, 0.52), 0 2px 6px rgba(0, 0, 0, 0.28);
+    --elev-shadow-hover: 0 14px 38px -4px rgba(0, 0, 0, 0.62), 0 4px 12px rgba(0, 0, 0, 0.34);
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111214;
+  --fg: #ececf1;
+  --muted: #8e919c;
+  --line: #2a2c33;
+  --surface: #1b1d22;
+  --user-bg: #4b3fc4;
+  --user-fg: #ffffff;
+  --assistant-bg: #1b1d22;
+  --assistant-fg: #ececf1;
+  --accent: #8a7cff;
+  --danger: #ff6b6b;
+  --code-bg: #0c0d10;
+  --line-strong: #3b3e48;
+  --zebra: rgba(255, 255, 255, 0.035);
+  --panel: #17181c;
+  --hl-kw: #b197fc;
+  --hl-str: #8ce99a;
+  --hl-num: #ffb36b;
+  --hl-fn: #74c0fc;
+  --hl-type: #66d9e8;
+  --hl-attr: #ffa8a8;
+  --hl-com: #8e919c;
+  --hl-del: #ff8787;
+  --hl-add-bg: rgba(46, 160, 67, 0.24);
+  --hl-del-bg: rgba(248, 81, 73, 0.24);
+  --scrim: rgba(0, 0, 0, 0.55);
+  --raised: #2a2c32;
+  --sb-thumb: #3b3e48;
+  --sb-thumb-hover: #4f5360;
+  --user-gradient: linear-gradient(135deg, #6254f0 0%, #4436b8 100%);
+  --user-shadow: 0 8px 24px -4px rgba(14, 10, 48, 0.56);
+  --glass-bg: color-mix(in srgb, var(--surface) 78%, transparent);
+  --elev-shadow: 0 10px 30px -4px rgba(0, 0, 0, 0.52), 0 2px 6px rgba(0, 0, 0, 0.28);
+  --elev-shadow-hover: 0 14px 38px -4px rgba(0, 0, 0, 0.62), 0 4px 12px rgba(0, 0, 0, 0.34);
+}
+
+* { box-sizing: border-box; }
+/* Menus, popup windows and toasts are top-layer popovers (index.html popover="manual", shown from JS). The
+   browser's own popover styles (a centred fixed box with a Canvas background and a border) are cleared here,
+   before any class rule, so each element keeps exactly its old look and its own position. */
+[popover] {
+  margin: 0; padding: 0; border: 0; background: none; color: inherit;
+  position: fixed; inset: auto; width: auto; height: auto; overflow: visible;
+}
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); touch-action: pan-x pan-y; }
+body { font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+button { font: inherit; cursor: pointer; }
+input, textarea, select { font-family: inherit; }
+
+/* Slim scrollbars (PC Chrome) on every scrollable area: the chat log, the drawer list, the to-do list, the Inbox list, the search results, the Scheduled list, code blocks, wide tables and the
+   attachment tray. A 10px lane with a transparent track and no arrows; the thumb is a 6px pill, because its 2px
+   transparent border is kept out of the paint by background-clip, so it floats inside the lane. Do not set
+   scrollbar-width or scrollbar-color on these: Chrome 121+ uses those instead of ::-webkit-scrollbar. The composer
+   textarea keeps its scrollbar hidden (it is an auto-growing pill). The thumb is hidden until the pointer is over its area. Mouse devices only; touch screens get the scroll-only bar below. */
+@media (hover: hover) and (pointer: fine) {
+.log::-webkit-scrollbar, .drawer-list::-webkit-scrollbar, .bubble pre::-webkit-scrollbar, .card pre::-webkit-scrollbar,
+.bubble .table-wrap::-webkit-scrollbar, .tray::-webkit-scrollbar, .todo-list::-webkit-scrollbar, .inbox-list::-webkit-scrollbar, .sched-list::-webkit-scrollbar, .search-results::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+.log::-webkit-scrollbar-track, .drawer-list::-webkit-scrollbar-track, .bubble pre::-webkit-scrollbar-track,
+.card pre::-webkit-scrollbar-track, .bubble .table-wrap::-webkit-scrollbar-track, .tray::-webkit-scrollbar-track, .todo-list::-webkit-scrollbar-track, .inbox-list::-webkit-scrollbar-track, .sched-list::-webkit-scrollbar-track, .search-results::-webkit-scrollbar-track { background: transparent; }
+.log::-webkit-scrollbar-thumb, .drawer-list::-webkit-scrollbar-thumb, .bubble pre::-webkit-scrollbar-thumb,
+.card pre::-webkit-scrollbar-thumb, .bubble .table-wrap::-webkit-scrollbar-thumb, .tray::-webkit-scrollbar-thumb, .todo-list::-webkit-scrollbar-thumb, .inbox-list::-webkit-scrollbar-thumb, .sched-list::-webkit-scrollbar-thumb, .search-results::-webkit-scrollbar-thumb {
+  background: transparent; background-clip: padding-box; border: 2px solid transparent; border-radius: 999px;
+}
+/* Hidden until the pointer is over that scrolling area. app.js sets .sb-on on the areas under the mouse: Chrome does
+   not reliably repaint a scrollbar for a :hover change, but a class change always restyles it. */
+.log.sb-on::-webkit-scrollbar-thumb,
+.drawer-list.sb-on::-webkit-scrollbar-thumb,
+.bubble pre.sb-on::-webkit-scrollbar-thumb,
+.card pre.sb-on::-webkit-scrollbar-thumb,
+.bubble .table-wrap.sb-on::-webkit-scrollbar-thumb,
+.tray.sb-on::-webkit-scrollbar-thumb,
+.todo-list.sb-on::-webkit-scrollbar-thumb,
+.inbox-list.sb-on::-webkit-scrollbar-thumb,
+.sched-list.sb-on::-webkit-scrollbar-thumb,
+.search-results.sb-on::-webkit-scrollbar-thumb {
+  background: var(--sb-thumb); background-clip: padding-box;
+}
+
+.log::-webkit-scrollbar-thumb:hover, .drawer-list::-webkit-scrollbar-thumb:hover, .bubble pre::-webkit-scrollbar-thumb:hover,
+.card pre::-webkit-scrollbar-thumb:hover, .bubble .table-wrap::-webkit-scrollbar-thumb:hover, .tray::-webkit-scrollbar-thumb:hover, .todo-list::-webkit-scrollbar-thumb:hover, .inbox-list::-webkit-scrollbar-thumb:hover, .sched-list::-webkit-scrollbar-thumb:hover, .search-results::-webkit-scrollbar-thumb:hover {
+  background: var(--sb-thumb-hover); background-clip: padding-box;
+}
+.log::-webkit-scrollbar-corner, .drawer-list::-webkit-scrollbar-corner, .bubble pre::-webkit-scrollbar-corner,
+.card pre::-webkit-scrollbar-corner, .bubble .table-wrap::-webkit-scrollbar-corner, .tray::-webkit-scrollbar-corner, .todo-list::-webkit-scrollbar-corner, .inbox-list::-webkit-scrollbar-corner, .sched-list::-webkit-scrollbar-corner, .search-results::-webkit-scrollbar-corner { background: transparent; }
+.log::-webkit-scrollbar-button, .drawer-list::-webkit-scrollbar-button, .bubble pre::-webkit-scrollbar-button,
+.card pre::-webkit-scrollbar-button, .bubble .table-wrap::-webkit-scrollbar-button, .tray::-webkit-scrollbar-button, .todo-list::-webkit-scrollbar-button, .inbox-list::-webkit-scrollbar-button, .sched-list::-webkit-scrollbar-button, .search-results::-webkit-scrollbar-button { display: none; }
+}
+/* Touch screens: Chrome's own overlay bar appears with a scrolling area and only starts fading after the first scroll,
+   and it ignores ::-webkit-scrollbar styling. So it is switched off, and back on only while app.js marks the area
+   .sb-on (while it scrolls, and 900 ms after): the usual "only while scrolling" phone behaviour. */
+@media not ((hover: hover) and (pointer: fine)) {
+  .log, .drawer-list, .bubble pre, .card pre, .bubble .table-wrap, .tray, .todo-list, .inbox-list, .sched-list, .search-results { scrollbar-width: none; }
+  .log.sb-on, .drawer-list.sb-on, .bubble pre.sb-on, .card pre.sb-on, .bubble .table-wrap.sb-on, .tray.sb-on, .todo-list.sb-on, .inbox-list.sb-on, .sched-list.sb-on, .search-results.sb-on { scrollbar-width: auto; }
+}
+
+.app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; height: var(--app-h, 100dvh); }
+
+/* Side padding is the phone gutter, or the space that centres a --col wide column on larger screens. */
+/* Floating header: overlays the top of the chat (messages scroll underneath and fade out behind it).
+   Centre: round photo with the name in a pill overlapping its bottom edge; right: round Tools button. */
+.app { position: relative; --head-h: calc(env(safe-area-inset-top) + 107px); /* floating header bottom (topbar height, safe area included): the greeting centres between it and the composer */ }
+.topbar {
+  position: absolute; top: 0; left: 0; right: 0; z-index: var(--z-header); pointer-events: none;
+  transition: z-index 0s linear 200ms;
+  display: flex; justify-content: center;
+  padding-top: calc(env(safe-area-inset-top) + 10px);
+  padding-bottom: 18px;
+  padding-left: max(calc(env(safe-area-inset-left) + 16px), calc((100% - var(--col)) / 2));
+  padding-right: max(calc(env(safe-area-inset-right) + 16px), calc((100% - var(--col)) / 2));
+  background: transparent; /* messages stay fully visible behind the floating photo and button */
+}
+.topbar > * { pointer-events: auto; }
+/* Thin fade at the very top edge only (status-bar area + a little): messages dissolve into the border
+   instead of being cut off; everything lower stays fully visible behind the photo and button. */
+.topbar::before {
+  content: ""; position: absolute; top: 0; left: 0; right: 0; z-index: -1; pointer-events: none;
+  height: calc(env(safe-area-inset-top) + 36px);
+  background: linear-gradient(to bottom, var(--bg) 0%, var(--bg) calc(env(safe-area-inset-top) + 4px), transparent 100%);
+}
+.identity { display: flex; flex-direction: column; align-items: center; transform-origin: 50% 50%; }
+.identity.centred { transform: translate(var(--id-dx, 0px), var(--id-dy, 0px)); pointer-events: none; }
+.identity.centred .avatar { transform: scale(1.5); }
+.identity.centred .name { transform: translateY(9px); }
+.identity.flying { transition: transform 650ms cubic-bezier(0.22, 1, 0.36, 1); will-change: transform; pointer-events: none; }
+.identity.flying .avatar, .identity.flying .name { transition: transform 650ms cubic-bezier(0.22, 1, 0.36, 1); }
+.identity.lowering { transition: transform 450ms cubic-bezier(0.22, 1, 0.36, 1); will-change: transform; pointer-events: none; }
+.identity.lowering .avatar, .identity.lowering .name { transition: transform 450ms cubic-bezier(0.22, 1, 0.36, 1); }
+.avatar.loading { visibility: hidden; }
+.avatar {
+  width: 64px; height: 64px; border-radius: 50%; object-fit: cover; display: block;
+  border: 0;
+  box-shadow:
+    0 6px 20px color-mix(in srgb, var(--accent) 18%, rgba(0, 0, 0, 0.18)),
+    0 0 0 2px color-mix(in srgb, var(--surface) 88%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--fg) 10%, transparent);
+  background: var(--surface);
+  transition: transform 220ms var(--ease-spring), box-shadow 220ms var(--ease-out);
+}
+.identity:not(.flying):not(.lowering) .avatar {
+  animation: avatar-halo 4.2s ease-in-out infinite;
+}
+@keyframes avatar-halo {
+  0%, 100% {
+    box-shadow:
+      0 8px 24px color-mix(in srgb, var(--accent) 20%, rgba(0, 0, 0, 0.20)),
+      0 0 0 2px color-mix(in srgb, var(--surface) 90%, transparent),
+      0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 12px 32px color-mix(in srgb, var(--accent) 32%, rgba(0, 0, 0, 0.24)),
+      0 0 0 2px color-mix(in srgb, var(--surface) 95%, transparent),
+      0 0 0 7px color-mix(in srgb, var(--accent) 24%, transparent);
+  }
+}
+:where(:root[data-input="mouse"]) .identity:not(.centred):not(.flying):not(.lowering) .identity-btn:hover:not(:active) .avatar {
+  transform: scale(1.04);
+  box-shadow:
+    0 8px 24px color-mix(in srgb, var(--accent) 26%, rgba(0, 0, 0, 0.22)),
+    0 0 0 2px color-mix(in srgb, var(--surface) 92%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--accent) 34%, transparent);
+}
+/* Home icon after the name on the main chat: same glyph, size and accent colour as the drawer's main-chat row. */
+.topbar .name { display: inline-flex; align-items: center; gap: 6px; }
+.name-home { width: 14px; height: 14px; flex: none; color: var(--accent); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.topbar .name {
+  margin: -14px 0 0; position: relative; font-size: 16px; font-weight: 600; letter-spacing: 0.01em; line-height: 1;
+  padding: 7px 16px; border-radius: 999px; color: var(--fg); white-space: nowrap;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6);
+  border: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
+  box-shadow: var(--elev-shadow);
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+:where(:root[data-input="mouse"]) .identity:not(.centred):not(.flying):not(.lowering) .identity-btn:hover ~ .name,
+:where(:root[data-input="mouse"]) .identity:not(.centred):not(.flying):not(.lowering) .name:hover {
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+}
+.status { display: block; font-size: 13px; color: var(--muted); min-height: 1em; margin-top: 4px; text-align: center; }
+.status:empty { min-height: 0; margin: 0; }
+.fab {
+  /* 19px = 10px topbar padding + (64px avatar - 46px button) / 2, so the button centres on the avatar.
+     The extra 6px is the composer pill's inset, so the button's right edge lines up with the send button. */
+  position: absolute; top: calc(env(safe-area-inset-top) + 19px);
+  right: calc(env(safe-area-inset-right) + 22px);
+  width: 46px; height: 46px; border-radius: 50%; padding: 0; display: flex; align-items: center; justify-content: center;
+  color: var(--fg);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6);
+  border: 0;
+  box-shadow: var(--elev-shadow);
+}
+:where(:root[data-input="mouse"]) .fab:hover {
+  transform: translateY(-1.5px);
+  box-shadow: var(--elev-shadow-hover);
+}
+.fab:active { transform: scale(0.92); }
+.fab svg { width: 20px; height: 20px; }
+/* Chats menu: the mirror of Tools on the left, same size and surface, no border. */
+.fab.fab-menu {
+  right: auto;
+  left: calc(max(calc(env(safe-area-inset-left) + 16px), calc((100% - var(--col)) / 2)) + 6px);
+}
+/* Right column, top to bottom: Tools (level with the photo), then its tray - Edit profile, Computer, Bookmarks, To-do -
+   one slot (46px button + 10px gap) each, same right edge. With the computer unavailable (its button hidden), the
+   others move up. */
+.fab.fab-tray { top: calc(env(safe-area-inset-top) + 19px + var(--slot) * 56px); }
+#profileBtn { --slot: 1; }
+#screenBtn { --slot: 2; }
+#bookmarkBtn { --slot: 3; }
+#todoBtn { --slot: 4; }
+#screenBtn[hidden] + #bookmarkBtn { --slot: 2; }
+#screenBtn[hidden] ~ #todoBtn { --slot: 3; }
+/* Number of open to-dos on the button's top-right corner; hidden when there are none (todo.js sets both). */
+.fab-count {
+  position: absolute; top: -2px; right: -2px; box-sizing: border-box; min-width: 18px; height: 18px;
+  padding: 0 5px; border-radius: 999px;
+  background: var(--user-gradient); color: #fff;
+  border: 0;
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--accent) 42%, transparent);
+  font-size: 11.5px; font-weight: 600; line-height: 18px; text-align: center;
+}
+.fab-count[hidden] { display: none; }
+/* Names the chat on screen when it is not the home thread: one muted, truncated line under the name pill. */
+/* A soft pill like the name pill, so messages scrolling underneath never show through the caption. */
+.caption {
+  margin: 4px 0 0; max-width: min(56vw, 260px); padding: 2px 10px; border-radius: 999px;
+  font-size: 13px; line-height: 1.4; color: var(--muted);
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center;
+}
+.caption[hidden] { display: none; }
+.app.has-caption .log { padding-top: calc(env(safe-area-inset-top) + 150px); }
+.ghost { background: color-mix(in srgb, var(--fg) 7%, var(--surface)); border: 0; color: var(--fg); border-radius: 999px; padding: 6px 12px; font-size: 15px; }
+
+.log {
+  flex: 1; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px;
+  position: relative;
+  padding-top: calc(env(safe-area-inset-top) + 132px); /* clears the floating header, including the "Connecting…" line under the name (header is 130px then) */
+  padding-bottom: 16px;
+  padding-left: max(calc(env(safe-area-inset-left) + 16px), calc((100% - var(--col)) / 2));
+  padding-right: max(calc(env(safe-area-inset-right) + 16px), calc((100% - var(--col)) / 2));
+}
+.msg { display: flex; }
+.msg[hidden] { display: none; }
+/* A user row stacks its bubble over the action row, right-aligned. */
+.msg.user { flex-direction: column; align-items: flex-end; }
+/* Assistant rows stack the reply over its action row, which sits under the reply. */
+.msg.assistant { flex-direction: column; align-items: stretch; }
+.msg.system { justify-content: center; }
+.bubble { max-width: 85%; padding: 10px 14px; border-radius: var(--radius); overflow-wrap: anywhere; }
+.msg.user .bubble {
+  background: var(--user-bg);
+  color: var(--user-fg);
+  white-space: pre-wrap;
+  border-radius: 20px 20px 6px 20px;
+  box-shadow: var(--user-shadow);
+  transition: box-shadow 200ms var(--ease-out);
+}
+/* Assistant replies are not bubbles: plain text across the full column width, like typical AI chat apps.
+   The .bubble class stays as the content container so the markdown styles keep applying. */
+.msg.assistant .bubble { max-width: 100%; padding: 2px 0; border-radius: 0; background: none; border: 0; color: var(--fg); line-height: 1.55; }
+.msg.user + .msg.assistant, .msg.assistant + .msg.user { margin-top: 8px; }
+/* A notification tap or an Inbox row opened on this message (openTarget in app.js): a highlighter band behind the
+   whole message that fades, like jumping to a message in Telegram or Slack. Background plus a same-colour spread
+   shadow, so the band reaches a little past the text without moving anything. */
+:root { --msg-highlight: rgba(255, 200, 40, 0.30); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --msg-highlight: rgba(255, 200, 40, 0.16); } }
+:root[data-theme="dark"] { --msg-highlight: rgba(255, 200, 40, 0.16); }
+.msg.flash { border-radius: 8px; animation: msg-flash 1600ms ease-out; }
+@keyframes msg-flash {
+  0%, 45% { background-color: var(--msg-highlight); box-shadow: 0 0 0 8px var(--msg-highlight); }
+  100% { background-color: transparent; box-shadow: 0 0 0 8px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No fade: the band simply stays for the 1.6 s the class is on. */
+  .msg.flash { animation: none; background-color: var(--msg-highlight); box-shadow: 0 0 0 8px var(--msg-highlight); }
+}
+/* the person's own pictures sit above the purple bubble, right-aligned, as the same .media block replies use. */
+.msg.user > .media { align-self: flex-end; margin: 0 0 6px; }
+.msg.user > .media:last-child { margin-bottom: 0; }
+
+/* ---------- chat markdown (md.js) ---------- */
+.bubble > :first-child { margin-top: 0; }
+.bubble > :last-child { margin-bottom: 0; }
+.bubble p { margin: 0 0 0.6em; }
+.bubble p:last-child { margin-bottom: 0; }
+.bubble h1, .bubble h2, .bubble h3, .bubble h4, .bubble h5, .bubble h6 { line-height: 1.3; font-weight: 650; margin: 0.9em 0 0.35em; }
+.bubble h1 { font-size: 1.25em; }
+.bubble h2 { font-size: 1.15em; }
+.bubble h3 { font-size: 1.07em; }
+.bubble h4 { font-size: 1em; }
+.bubble h5 { font-size: 0.97em; }
+.bubble h6 { font-size: 0.95em; color: var(--muted); }
+.bubble blockquote {
+  margin: 0.55em 0; padding: 6px 12px;
+  border-left: 3px solid color-mix(in srgb, var(--accent) 62%, var(--line-strong));
+  border-radius: 0 10px 10px 0;
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+  color: var(--muted);
+}
+.bubble blockquote > :last-child { margin-bottom: 0; }
+.bubble hr { border: 0; border-top: 1px solid var(--line); margin: 0.9em 0; }
+.bubble ul, .bubble ol { margin: 0.4em 0; padding-left: 1.4em; }
+.bubble li { margin: 0.15em 0; }
+.bubble li > ul, .bubble li > ol { margin: 0.15em 0; }
+.bubble li > p { margin: 0 0 0.3em; }
+.bubble li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.2em; }
+.bubble input[type="checkbox"] { margin: 0 0.45em 0 0; vertical-align: -0.12em; accent-color: var(--accent); }
+.bubble a { color: var(--accent); text-decoration: none; } /* accent colour marks links; no underline */
+.bubble del { color: var(--muted); }
+.bubble mark { background: rgba(255, 200, 0, 0.28); color: inherit; border-radius: 3px; padding: 0 2px; }
+.bubble kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 4px; background: var(--surface); }
+.bubble img.md-img { display: block; max-width: 100%; max-height: 320px; height: auto; border-radius: 10px; margin: 0.4em 0; cursor: zoom-in; }
+/* A local Markdown picture before its data arrives (md.js leaves the slot, app.js fills it): the alt text stays
+   quiet instead of reading like body text. */
+.bubble .md-media-slot { color: var(--muted); font-style: italic; }
+.bubble code, .bubble pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14.5px; }
+.bubble code { background: var(--code-bg); padding: 1px 5px; border-radius: 6px; overflow-wrap: anywhere; }
+.bubble pre { background: var(--code-bg); padding: 10px; border-radius: 10px; overflow-x: auto; white-space: pre; }
+.bubble pre code { background: none; padding: 0; border-radius: 0; overflow-wrap: normal; }
+
+/* Fenced code: a header with the language and a Copy button (added by enhance() in md.js). */
+.bubble .code-block {
+  margin: 0.6em 0; border: 0; border-radius: 14px;
+  background: var(--code-bg); overflow: hidden;
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.06);
+}
+.bubble .code-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 3px 6px 3px 12px; min-height: 32px;
+  border-bottom: 0;
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  font: 600 11.5px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  letter-spacing: 0.02em; color: var(--muted);
+}
+.bubble .code-lang { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Icon-only copy buttons (makeCopyButton in md.js): 32px hit area around a 16px icon, muted like the old text.
+   The negative vertical margins keep the code header and reply action row at their previous heights. */
+.bubble .code-copy { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; height: 32px; margin: -5px 0; padding: 0; color: var(--muted); background: none; border: 0; border-radius: 8px; cursor: pointer; }
+.bubble .code-copy:hover, .bubble .code-copy:focus-visible { color: var(--fg); background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.bubble .code-copy:active { background: color-mix(in srgb, var(--fg) 14%, transparent); transform: scale(0.9); }
+.bubble .code-block pre { margin: 0; padding: 10px 12px; border-radius: 0; background: none; }
+
+/* Tables: scroll sideways inside .table-wrap; numeric columns are right-aligned (align attribute set in md.js). */
+.bubble .table-wrap {
+  display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+  margin: 0.6em 0; border: 0; border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 75%, transparent);
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.05);
+}
+.bubble table { width: 100%; border-collapse: collapse; font-size: 14.5px; line-height: 1.35; }
+.bubble th, .bubble td { padding: 6px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: break-word; }
+.bubble th { font-weight: 600; border-bottom-color: var(--line-strong); }
+.bubble tbody tr:last-child > * { border-bottom: 0; }
+.bubble tbody tr:nth-child(even) > * { background: var(--zebra); }
+:where(:root[data-input="mouse"]) .bubble tbody tr:hover > * { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.bubble th[align="right"], .bubble td[align="right"] { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bubble th[align="center"], .bubble td[align="center"] { text-align: center; }
+.bubble th:first-child, .bubble td:first-child { padding-left: 12px; }
+.bubble th:last-child, .bubble td:last-child { padding-right: 12px; }
+
+/* Syntax colours for highlight.js tokens, both themes through the variables above. */
+.bubble .hljs-comment, .bubble .hljs-quote { color: var(--hl-com); font-style: italic; }
+.bubble .hljs-keyword, .bubble .hljs-selector-tag, .bubble .hljs-literal { color: var(--hl-kw); }
+.bubble .hljs-string, .bubble .hljs-regexp, .bubble .hljs-doctag { color: var(--hl-str); }
+.bubble .hljs-number, .bubble .hljs-symbol, .bubble .hljs-bullet { color: var(--hl-num); }
+.bubble .hljs-title, .bubble .hljs-section, .bubble .hljs-name { color: var(--hl-fn); }
+.bubble .hljs-title.class_, .bubble .hljs-type, .bubble .hljs-built_in { color: var(--hl-type); }
+.bubble .hljs-attr, .bubble .hljs-attribute, .bubble .hljs-property, .bubble .hljs-variable, .bubble .hljs-template-variable, .bubble .hljs-params { color: var(--hl-attr); }
+.bubble .hljs-meta, .bubble .hljs-meta .hljs-keyword { color: var(--hl-com); }
+.bubble .hljs-addition { color: var(--hl-str); background: var(--hl-add-bg); }
+.bubble .hljs-deletion { color: var(--hl-del); background: var(--hl-del-bg); }
+.bubble .hljs-emphasis { font-style: italic; }
+.bubble .hljs-strong { font-weight: 700; }
+.bubble .hljs-link { color: var(--hl-fn); text-decoration: underline; }
+
+/* Action row under a message: icon buttons (Copy, Edit or Branch, Mark unread, and Bookmark) and the time. Both layouts always keep the
+   row's 28px height and 2px gap, so nothing moves when the icons appear. The time is always visible; on a mouse layout
+   the icons fade in on hover or keyboard focus, and on a touch layout a tap on the message reveals them (app.js). */
+.msg-actions { display: flex; align-items: center; gap: 2px; min-height: 28px; margin-top: 2px; }
+.msg.user .msg-actions { justify-content: flex-end; }
+.msg.assistant .msg-actions { justify-content: flex-start; margin-left: -6px; }
+.msg-act { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; margin: 0; padding: 0; color: var(--muted); background: none; border: 0; border-radius: 8px; cursor: pointer; }
+.msg-act:hover, .msg-act:focus-visible { color: var(--fg); background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.msg-act:active { background: color-mix(in srgb, var(--fg) 14%, transparent); transform: scale(0.9); }
+.msg-act:disabled { opacity: 0.35; cursor: default; background: none; color: var(--muted); }
+.msg-act svg, .code-copy svg { width: 16px; height: 16px; }
+/* A bookmarked reply's bookmark button stays accent-coloured, so the kept state reads at a glance. */
+.msg-act[data-action="bookmark"][data-state="bookmarked"] { color: var(--accent); }
+.msg-act[data-action="bookmark"][data-state="bookmarked"] svg, .msg-act[data-action="bookmark"][data-state="bookmarked"] svg path { fill: currentColor; }
+.msg-time { margin: 0 6px; font-size: 13px; line-height: 1; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* was @media (hover: hover): follows the last input (data-input, index.html) */
+  /* Hidden icons keep their slots (opacity, not display), so the time does not move when they fade in. An invisible
+     button takes no pointer click; tabbing to one still reveals it for keyboard use. */
+  :where(:root[data-input="mouse"]) .msg-act { opacity: 0; pointer-events: none; transition: opacity 0.15s ease; }
+  :where(:root[data-input="mouse"]) .msg:hover .msg-act:not(:disabled), :where(:root[data-input="mouse"]) .msg-act:focus-visible, :where(:root[data-input="mouse"]) .msg-actions:focus-within .msg-act:not(:disabled) { opacity: 1; pointer-events: auto; }
+  :where(:root[data-input="mouse"]) .msg-act:disabled { opacity: 0; }
+  /* While a reply streams, Edit is disabled; on a mouse layout keep it in the row as a faded icon when the actions
+     show, instead of leaving an empty slot beside Copy. It stays unclickable (disabled, and pointer-events none). */
+  :where(:root[data-input="mouse"]) .log.busy .msg:hover .msg-act[data-action="edit"]:disabled,
+  :where(:root[data-input="mouse"]) .log.busy .msg-actions:focus-within .msg-act[data-action="edit"]:disabled { opacity: 0.35; }
+
+/* Touch: no hover, so the icons show only after a tap on the message (app.js). They keep their slots in the
+   28px row while hidden (visibility, not display), so the time never moves when they appear; hidden buttons take
+   no pointer or keyboard focus. */
+/* was @media (hover: none): follows the last input (data-input, index.html) */
+  :where(:root[data-input="touch"]) .msg-act { visibility: hidden; }
+  :where(:root[data-input="touch"]) .msg.time-open .msg-act { visibility: visible; }
+  :where(:root[data-input="touch"]) .msg.assistant .msg-actions { margin-left: 0; }
+  :where(:root[data-input="touch"]) .msg-time { margin: 0 2px; }
+  /* Long press opens the message menu, so the native menu and selection are suppressed by default. A message in
+     select mode restores them (see .selecting below). */
+  :where(:root[data-input="touch"]) .msg { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  :where(:root[data-input="touch"]) .msg.selecting { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+/* Edit mode: the message being edited is ringed, and a bar above the composer names it. */
+.msg.user.editing .bubble { box-shadow: 0 0 0 2.5px var(--accent), 0 8px 24px color-mix(in srgb, var(--accent) 28%, transparent); }
+.edit-bar {
+  display: flex; align-items: center; gap: 8px; margin: 0 4px 8px; padding: 4px 4px 4px 14px; border-radius: 16px;
+  background: var(--surface); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14); font-size: 14px; color: var(--muted);
+}
+.edit-bar[hidden] { display: none; }
+.edit-label { flex: 1; min-width: 0; color: var(--fg); font-weight: 600; }
+.edit-cancel {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: var(--muted); font: inherit; font-size: 18px; line-height: 1; cursor: pointer;
+}
+.edit-cancel:hover, .edit-cancel:focus-visible { color: var(--fg); background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.note { color: var(--danger); font-size: 14px; text-align: center; }
+.empty-state {
+  margin: 0; /* the <p> default margin would shift the centred greeting down by one em */
+  position: absolute; left: 50%; top: calc(50% + var(--head-h) / 2);
+  transform: translateX(-50%); width: min(calc(100% - 32px), var(--col));
+  pointer-events: none;
+  font-size: 26px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.3; text-align: center;
+  color: var(--fg);
+  background: linear-gradient(135deg, var(--fg) 30%, var(--accent) 100%);
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  text-wrap: balance; animation: empty-in 440ms var(--ease-out) both;
+}
+@media (min-width: 600px) { .empty-state { font-size: 30px; } }
+@keyframes empty-in { from { opacity: 0; transform: translate(-50%, 10px) scale(0.98); filter: blur(4px); } }
+.empty-state.leaving { animation: empty-out 250ms ease-out both; }
+@keyframes empty-out { to { opacity: 0; transform: translate(-50%, 12px); } }
+.msg.first-in { animation: first-in 400ms ease-out both; }
+.notice { margin: 10px 0; text-align: center; }
+.notice-toggle { display: inline-block; max-width: 100%; padding: 4px 12px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--fg) 4%, transparent); font: inherit; font-size: 13px; line-height: 1.4; color: var(--muted); cursor: pointer; transition: background-color 140ms ease, color 140ms ease; }
+:where(:root[data-input="mouse"]) .notice-toggle:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+.notice-toggle:focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; }
+.notice-body { margin: 6px auto 0; max-width: min(calc(100% - 32px), var(--col)); font-size: 13px; line-height: 1.45; color: var(--muted); text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+.notice-body[hidden] { display: none; }
+@keyframes first-in { from { opacity: 0; } to { opacity: 1; } }
+
+.turn-status { display: flex; align-items: center; min-width: 0; }
+.turn-content:not(:empty) + .turn-status { margin-top: 6px; }
+.turn-status[hidden], .narration[hidden] { display: none; }
+.typing[hidden],
+.activity-typing[hidden] {
+  display: none;
+}
+.typing { display: inline-flex; gap: 5px; padding: 6px 2px; vertical-align: middle; }
+.activity-typing {
+  flex: none;
+  gap: 4px;
+  padding: 0 2px 0 0;
+}
+.activity-typing i {
+  width: 6px;
+  height: 6px;
+}
+.typing i {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 60%, var(--muted));
+  animation: blink 1.2s infinite ease-in-out;
+}
+.typing i:nth-child(2) { animation-delay: 0.2s; }
+.typing i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes blink {
+  0%, 80%, 100% { opacity: 0.28; transform: translateY(0) scale(0.92); }
+  40% { opacity: 1; transform: translateY(-3px) scale(1.06); }
+}
+.narration {
+  --narration-base: color-mix(in srgb, var(--fg) 75%, var(--muted));
+  --narration-shine: #ffffff;
+  display: inline-block; margin-left: 8px; max-width: calc(100% - 44px);
+  font-size: 14.5px; line-height: 1.4; color: var(--muted); vertical-align: middle;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: linear-gradient(
+    105deg,
+    var(--narration-base) 0%,
+    var(--narration-base) 38%,
+    var(--narration-shine) 50%,
+    var(--narration-base) 62%,
+    var(--narration-base) 100%
+  );
+  background-size: 220% 100%;
+  background-position: 100% 50%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: narration-shimmer 1.8s infinite linear;
+  transition: opacity 0.1s linear;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .narration {
+    --narration-base: color-mix(in srgb, var(--muted) 70%, transparent);
+    --narration-shine: color-mix(in srgb, var(--fg) 88%, var(--accent));
+  }
+}
+:root[data-theme="dark"] .narration {
+  --narration-base: color-mix(in srgb, var(--muted) 70%, transparent);
+  --narration-shine: color-mix(in srgb, var(--fg) 88%, var(--accent));
+}
+@keyframes narration-shimmer {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+.narration.fading { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .narration {
+    transition: none;
+    animation: none;
+    background: none;
+    -webkit-text-fill-color: currentColor;
+  }
+}
+/* Phones: let narration wrap onto as many lines as it needs instead of clipping it with an ellipsis. */
+@media (max-width: 600px) {
+  /* The dots centre on the whole wrapped line, however many lines it takes. */
+  .turn-status { align-items: center; }
+  .narration {
+    white-space: normal; overflow: visible; text-overflow: clip;
+    overflow-wrap: anywhere; vertical-align: middle;
+  }
+}
+
+.card {
+  align-self: center; width: min(100%, 560px);
+  border: 0; border-radius: 18px;
+  background: var(--surface); padding: 16px;
+  box-shadow: var(--elev-shadow);
+}
+.card:not(.resolved) {
+  animation: card-in 280ms var(--ease-out) backwards;
+}
+@keyframes card-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+.card h2 { font-size: 17px; font-weight: 650; margin: 0 0 6px; }
+.card p { margin: 0 0 8px; font-size: 16px; }
+.card pre { margin: 0 0 8px; background: var(--code-bg); padding: 10px 12px; border-radius: 10px; overflow-x: auto; white-space: pre-wrap; font: 13px ui-monospace, Menlo, monospace; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.btn { border: 0; background: color-mix(in srgb, var(--fg) 7%, var(--surface)); color: var(--fg); border-radius: 999px; padding: 8px 15px; font-size: 15px; font-weight: 500; }
+:where(:root[data-input="mouse"]) .btn:hover:not(:disabled) { transform: translateY(-1px); background: color-mix(in srgb, var(--fg) 12%, var(--surface)); }
+.btn.primary {
+  background: var(--user-gradient); color: #fff;
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+:where(:root[data-input="mouse"]) .btn.primary:hover:not(:disabled) {
+  background: var(--user-gradient); filter: brightness(1.06);
+  box-shadow: 0 5px 14px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.btn:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
+.btn.danger { background: color-mix(in srgb, var(--danger) 10%, var(--surface)); color: var(--danger); }
+:where(:root[data-input="mouse"]) .btn.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 16%, var(--surface));
+}
+.answer-row { display: flex; gap: 8px; margin-top: 10px; }
+/* The answer box is one field (app.js clarifyAnswerField): the text box, and when dictation is available the mic inside
+   at its right end. While it records, the text steps aside for the composer's recording strip (bars, countdown, x). */
+.answer-field {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; min-height: 40px; padding-right: 4px;
+  background: color-mix(in srgb, var(--fg) 6%, var(--bg)); border-radius: 12px;
+  transition: background-color 160ms ease;
+}
+.answer-field:focus-within { background: color-mix(in srgb, var(--fg) 9%, var(--bg)); }
+.answer-row .answer-field input {
+  flex: 1; min-width: 0; font: inherit; color: var(--fg);
+  background: transparent; border: 0; border-radius: 12px; padding: 8px 12px;
+}
+.answer-row .answer-field input:focus { outline: none; box-shadow: none; }
+.answer-field.dictating input { display: none; }
+.answer-field .clarify-hud { height: 36px; padding: 0 0 0 10px; }
+.clarify-mic {
+  flex: none; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: transparent; color: var(--fg); cursor: pointer;
+  transition: background 150ms ease, color 150ms ease, transform 150ms ease;
+}
+:where(:root[data-input="mouse"]) .clarify-mic:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.clarify-mic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.clarify-mic .clarify-mic-stop { display: none; fill: currentColor; stroke: none; }
+.clarify-mic.recording .clarify-mic-icon { display: none; }
+.clarify-mic.recording .clarify-mic-stop { display: block; }
+.clarify-mic.recording {
+  color: var(--danger, #ef4444);
+  background: color-mix(in srgb, var(--danger, #ef4444) 16%, transparent);
+  animation: pulse-mic 1.2s ease-in-out infinite;
+}
+.clarify-mic.transcribing { opacity: 0.55; pointer-events: none; animation: pulse-transcribing 0.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .clarify-mic.recording, .clarify-mic.transcribing { animation: none; } }
+/* An answered card stays as a compact record: muted surface, no controls, no hover. */
+.card.resolved {
+  background: color-mix(in srgb, var(--surface) 55%, var(--bg));
+  box-shadow: none;
+  cursor: default;
+}
+.card.resolved h2 { font-size: 15px; margin-bottom: 4px; }
+.resolved-question { margin: 0 0 2px; font-size: 14.5px; }
+.resolved-answer { display: flex; flex-wrap: wrap; gap: 0 6px; margin: 0 0 8px; font-size: 14.5px; line-height: 1.4; }
+.resolved-answer:last-child { margin-bottom: 0; }
+.resolved-label { color: var(--muted); }
+.resolved-value, .resolved-outcome { color: var(--fg); }
+.resolved-note { color: var(--muted); }
+.card.resolved .resolved-outcome { margin: 0; font-size: 14.5px; line-height: 1.4; }
+/* A question reopened by Back or Change marks the choice given before. */
+.card.clarify .btn.chosen {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+/* The "connect an app" card: one row per app, its state, and Open / Allow / Skip. */
+.conn-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; }
+.conn-row + .conn-row { border-top: 1px solid var(--line); }
+.conn-text { display: flex; flex-direction: column; min-width: 0; }
+.conn-name { font-size: 15px; font-weight: 600; }
+.conn-state { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.conn-buttons { display: flex; gap: 6px; flex-shrink: 0; }
+.card .conn-note { color: var(--muted); font-size: 14px; margin: 8px 0 0; }
+/* A password, secret or vault prompt card: what was asked, a masked field with Show, and Submit / Skip. */
+.prompt-subtitle { color: var(--muted); font-size: 14px; margin: -2px 0 6px; overflow-wrap: anywhere; }
+.prompt-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.prompt-badge {
+  display: inline-block; padding: 2px 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--accent); font: 600 12px ui-monospace, Menlo, monospace;
+  overflow-wrap: anywhere;
+}
+.card .prompt-help { color: var(--muted); font-size: 14px; margin: 0 0 8px; overflow-wrap: anywhere; }
+.prompt-help a { color: var(--accent); }
+.card .prompt-error { color: var(--danger); font-size: 14px; margin: 8px 0 0; }
+.card .prompt-error[hidden] { display: none; }
+.prompt-fields { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+.prompt-field { display: flex; flex-direction: column; gap: 4px; }
+.prompt-field label { font-size: 14px; font-weight: 550; color: var(--muted); }
+.prompt-input-wrap { display: flex; align-items: center; gap: 8px; }
+.prompt-input-wrap input {
+  flex: 1; min-width: 0; font: inherit; color: var(--fg);
+  background: color-mix(in srgb, var(--fg) 6%, var(--bg));
+  border: 0; border-radius: 12px; padding: 8px 12px;
+  transition: background-color 160ms ease;
+}
+.prompt-input-wrap input:focus {
+  outline: none;
+  background: color-mix(in srgb, var(--fg) 9%, var(--bg));
+  box-shadow: none;
+}
+.prompt-eye { flex: 0 0 auto; padding: 6px 12px; font-size: 14px; }
+/* A multi-select question says so above its choices. */
+.card .clarify-hint { color: var(--muted); font-size: 14px; margin: -2px 0 6px; }
+/* The review step before Submit: each answer with a Change link. */
+.review-answer { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; font-size: 14.5px; line-height: 1.4; }
+.review-answer .resolved-value { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.review-change {
+  border: 0; background: none; padding: 2px 0; font: inherit; font-weight: 550;
+  color: var(--accent); cursor: pointer;
+}
+:where(:root[data-input="mouse"]) .review-change:hover { text-decoration: underline; }
+
+.composer {
+  border-top: 1px solid var(--line); background: var(--bg);
+  padding-top: 8px;
+  padding-bottom: calc(env(safe-area-inset-bottom) + 10px);
+  padding-left: max(calc(env(safe-area-inset-left) + 16px), calc((100% - 800px) / 2));
+  padding-right: max(calc(env(safe-area-inset-right) + 16px), calc((100% - 800px) / 2));
+}
+.tray { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; }
+.tray[hidden] { display: none; }
+/* Drop target while files are dragged over the chat or composer: a tint, no border line. */
+.app.drop-target .log { box-shadow: inset 0 0 0 9999px color-mix(in srgb, var(--accent) 7%, transparent); }
+.app.drop-target .composer .row { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+.tray .item {
+  position: relative; flex: 0 0 auto; width: 56px; height: 56px; border-radius: 12px; overflow: hidden;
+  border: 0; background: var(--surface);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  display: flex; align-items: center; justify-content: center; font-size: 12px; padding: 2px; text-align: center; word-break: break-all;
+  animation: badge-pop 240ms var(--ease-spring) backwards;
+}
+.tray .item img { width: 100%; height: 100%; object-fit: cover; }
+/* The picture is a native button so tapping/keyboard opens the same full-size viewer as a sent image. Reset so the
+   tray keeps its 56px footprint; the × stays a separate sibling above it. */
+.tray .item-view { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; appearance: none; -webkit-appearance: none; cursor: zoom-in; }
+.tray .item-view:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tray .x { position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 14px; line-height: 20px; padding: 0; }
+.row { display: flex; align-items: flex-end; gap: 8px; }
+/* "+" attach menu: a small popover above the button with Take a photo, Photos and Files. It is drawn in the top layer, so it
+   is fixed-positioned and placed by app.js from the "+" button's box on screen (14px above it, left edges together). */
+.attach-wrap { position: relative; flex: 0 0 auto; }
+.icon-btn.plus svg { transition: transform 0.26s var(--ease-spring); }
+.icon-btn.plus.open svg { transform: rotate(45deg); }
+.attach-menu {
+  position: fixed; left: 0; top: 0; min-width: 172px;
+  display: flex; flex-direction: column; padding: 6px; gap: 2px;
+  background: color-mix(in srgb, var(--raised) 88%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
+  border: 0; border-radius: 18px;
+  box-shadow: var(--elev-shadow-hover); transform-origin: bottom left; animation: menu-in 0.24s var(--ease-spring);
+}
+.attach-menu[hidden] { display: none; }
+@keyframes menu-in { from { opacity: 0; transform: scale(0.9) translateY(6px); } to { opacity: 1; transform: none; } }
+.menu-item {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--fg); font: inherit; font-size: 16px; text-align: left; cursor: pointer;
+}
+.menu-item:hover, .menu-item:active { background: var(--code-bg); }
+.menu-icon {
+  width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: var(--user-gradient); color: #fff; flex: 0 0 auto;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 30%, transparent);
+  transition: transform 180ms var(--ease-spring);
+}
+:where(:root[data-input="mouse"]) .menu-item:hover .menu-icon { transform: scale(1.07); }
+.menu-icon svg { width: 18px; height: 18px; }
+textarea {
+  flex: 1; min-width: 0; resize: none; font: inherit; color: var(--fg); background: var(--surface);
+  border: 0; border-radius: 21px; padding: 10px 16px; line-height: 22px;
+  height: 42px; min-height: 42px; max-height: 174px; /* 1 line .. 7 lines */
+  outline: none; overflow-y: hidden; scrollbar-width: none; display: block;
+}
+textarea::-webkit-scrollbar { display: none; }
+
+/* Floating composer: "+", the input and send share one rounded container that floats above the bottom edge
+   (no divider line). The textarea loses its own border/background and grows inside the pill (42px → 162px). */
+.composer { border-top: 0; background: transparent; padding-top: 4px; position: relative; }
+.composer.centred { transform: translateY(var(--comp-dy, 0px)); z-index: var(--z-composer); }
+/* Fallback only: without the Popover API the "+" menu is still lifted over the header by raising the whole
+   composer. In a browser with the top layer the menu is above everything regardless. */
+.composer.menu-open { z-index: var(--z-composer-above); }
+.composer.centred::before { display: none; }
+.composer.flying { transition: transform 650ms cubic-bezier(0.22, 1, 0.36, 1); will-change: transform; }
+.composer.lowering { transition: transform 450ms cubic-bezier(0.22, 1, 0.36, 1); will-change: transform; }
+.composer::before {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 16px; pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--bg));
+}
+/* Down-arrow that jumps to the latest message: centred just above the composer, below the drawers/computer layers.
+   It fades in over ~170ms with a 4px lift; the exit keeps it in the DOM so the fade can play, but pointer-events and
+   the tab order are off throughout the exit. */
+.jump-latest {
+  position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%) translateY(8px) scale(0.9);
+  width: 42px; height: 42px; padding: 0; border: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--fg);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6);
+  box-shadow: var(--elev-shadow); cursor: pointer; z-index: 2;
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity 170ms ease, transform 170ms ease, visibility 0s linear 170ms;
+}
+.jump-latest.shown {
+  opacity: 1; visibility: visible; transform: translateX(-50%);
+  pointer-events: auto;
+  transition: opacity 160ms ease-out, transform 260ms var(--ease-out), box-shadow 180ms ease, visibility 0s linear 0s;
+}
+:where(:root[data-input="mouse"]) .jump-latest.shown:hover {
+  transform: translateX(-50%) translateY(-2px);
+  box-shadow: var(--elev-shadow-hover);
+}
+.jump-latest[hidden] { display: none; }
+.jump-latest:active { transform: translateX(-50%) scale(0.94); }
+.jump-latest:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.jump-latest svg { width: 20px; height: 20px; }
+@media (prefers-reduced-motion: reduce) {
+  .jump-latest, .jump-latest.shown { transition: none; }
+}
+.composer .row {
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+  padding: 6px 8px; border-radius: 24px;
+  background: var(--surface); border: 0;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+.composer-main {
+  display: flex; align-items: flex-end; gap: 4px;
+}
+.composer-bar {
+  display: flex; align-items: center; gap: 6px; padding: 0 4px; min-height: 30px;
+}
+.composer-bar:not(:has(> :not([hidden]))) { display: none; }
+/* The chat-title caption under the name pill is switched off by request. */
+#caption { display: none !important; }
+.composer .icon-btn, .composer .send { width: 38px; height: 38px; }
+.composer .icon-btn svg, .composer .send svg { width: 19px; height: 19px; }
+.composer .icon-btn { border: 0; background: transparent; }
+.composer .icon-btn:hover:not(:disabled), .composer .icon-btn.open { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+/* A disabled composer button reads as disabled: "+" while dictating or transcribing, the mic while the recording is
+   transcribed. Their explicit colour overrides the browser's own grey-out, so dim them here. */
+.composer .icon-btn:disabled { opacity: 0.4; cursor: default; }
+/* Top-row input beside "+", mic and Send; scroll-padding keeps the caret clear of the top fade mask. */
+.composer textarea, .composer textarea:focus {
+  flex: 1 1 auto; min-width: 0; box-sizing: border-box;
+  border: 0; background: transparent; border-radius: 0;
+  padding: 8px 6px; scroll-padding-block: 8px;
+  line-height: 22px; height: 38px; min-height: 38px; max-height: 170px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 8px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 8px);
+}
+/* iPhone and iPad Safari zoom the page into any text field whose text is under 16px when it is focused (phones use
+   14px here). The message box takes 16px on Apple touch devices only (-webkit-touch-callout exists only there), so
+   tapping it no longer zooms; the 20px line height, and with it the box's height, stays the same. */
+@supports (-webkit-touch-callout: none) {
+  .composer textarea, .composer textarea:focus { font-size: 16px; }
+}
+/* A prompt card's fields are tapped too: 16px on Apple touch devices keeps Safari from zooming into them. */
+@supports (-webkit-touch-callout: none) {
+  .card input, .card input:focus { font-size: 16px; }
+}
+.composer .send { border: 0; }
+/* Voice dictation: recording UI for the configured speech-to-text provider. */
+.composer .mic-btn {
+  flex: 0 0 auto; width: 38px; height: 38px; border-radius: 50%;
+  border: 0; background: transparent; color: var(--fg);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; padding: 0;
+  transition: background 150ms ease, color 150ms ease, transform 150ms ease;
+}
+.composer .mic-btn:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.composer .mic-btn.recording {
+  color: var(--danger, #ef4444);
+  background: color-mix(in srgb, var(--danger, #ef4444) 16%, transparent);
+  animation: pulse-mic 1.2s ease-in-out infinite;
+}
+.composer .mic-btn.transcribing {
+  opacity: 0.55; pointer-events: none;
+  animation: pulse-transcribing 0.8s ease-in-out infinite;
+}
+.composer .row.dictating textarea {
+  pointer-events: none; user-select: none; opacity: 0.55;
+}
+.composer .row.dictating textarea:placeholder-shown {
+  flex: 0 0 0; width: 0; min-width: 0; padding: 0; opacity: 0; overflow: hidden;
+}
+.composer .row.dictating:has(textarea:not(:placeholder-shown)) .composer-main {
+  display: grid; grid-template-columns: auto 1fr auto auto;
+  grid-template-areas: "input input input input" "attach hud mic send";
+  row-gap: 4px; align-items: center;
+}
+.composer .row.dictating:has(textarea:not(:placeholder-shown)) .composer-main > .attach-wrap { grid-area: attach; }
+.composer .row.dictating:has(textarea:not(:placeholder-shown)) .composer-main > textarea { grid-area: input; padding-left: 10px; padding-right: 10px; }
+.composer .row.dictating:has(textarea:not(:placeholder-shown)) .composer-main > .dictate-hud { grid-area: hud; }
+.composer .row.dictating:has(textarea:not(:placeholder-shown)) .composer-main > .mic-btn { grid-area: mic; }
+.composer .row.dictating:has(textarea:not(:placeholder-shown)) .composer-main > .send { grid-area: send; }
+.dictate-hud {
+  display: flex; align-items: center; gap: 10px;
+  flex: 1 1 auto; min-width: 0; height: 38px;
+  padding: 0 2px 0 6px;
+}
+.dictate-hud[hidden] { display: none !important; }
+.dictate-cancel {
+  display: flex; align-items: center; justify-content: center; flex: none;
+  width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%;
+  background: none; color: var(--muted); cursor: pointer;
+}
+.dictate-cancel svg { width: 18px; height: 18px; }
+:where(:root[data-input="mouse"]) .dictate-cancel:hover {
+  background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg);
+}
+.dictate-viz {
+  display: flex; align-items: center; justify-content: center; gap: 3px;
+  flex: 1 1 auto; height: 24px;
+}
+.dictate-viz .vbar {
+  display: block; width: 3.5px; height: 4px; border-radius: 2px;
+  background: var(--accent, #3b82f6);
+  transition: height 55ms linear;
+}
+.dictate-hud.transcribing .dictate-viz .vbar {
+  animation: pulse-transcribing 0.7s ease-in-out infinite;
+  height: 10px !important;
+}
+.dictate-timer {
+  flex: 0 0 auto; min-width: 34px; text-align: right;
+  font: 600 13px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  transition: color 150ms ease;
+}
+.dictate-timer.warn { color: #f59e0b; }
+.dictate-timer.crit {
+  color: var(--danger, #ef4444);
+  animation: dictate-crit 0.6s ease-in-out infinite;
+}
+@keyframes pulse-mic {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+}
+@keyframes pulse-transcribing {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.9; }
+}
+@keyframes dictate-crit {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.65; transform: scale(1.06); }
+}
+.media { margin-top: 8px; }
+/* Pictures past the per-message limit (app.js showMediaLimit): say so instead of dropping them silently. */
+.media-more { margin-top: 6px; font-size: 13px; color: var(--muted); }
+.media-img {
+  display: block; max-width: 100%; max-height: 320px; border-radius: 12px; object-fit: contain; cursor: zoom-in;
+  border: 0;
+  transition: transform 200ms var(--ease-out), box-shadow 200ms ease;
+}
+:where(:root[data-input="mouse"]) .media-img:hover { transform: scale(1.02); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14); }
+/* Every inline picture is a small square thumbnail by default, even a single one: the same size as
+   a cell of the 2-up grid; tap opens the full-screen viewer. */
+.media:not(.grid) .media-img { width: 130px; height: 130px; max-width: 100%; max-height: none; object-fit: cover; border-radius: 8px; }
+/* 2+ images: square thumbnail grid (3 columns from 3 images up), tap to open the swipeable viewer. */
+.media.grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; width: min(100%, 264px); }
+.media.grid.three { grid-template-columns: repeat(3, 1fr); width: min(100%, 420px); }
+.media.grid .media-img { width: 100%; height: auto; aspect-ratio: 1; max-height: none; object-fit: cover; border-radius: 8px; }
+.viewer .count { position: absolute; top: calc(env(safe-area-inset-top) + 12px); left: 0; right: 0; text-align: center; color: #fff; font-size: 14px; opacity: 0.8; }
+.viewer { position: fixed; inset: 0; z-index: var(--z-viewer); /* above the computer pane, below a top-layer popup */ background: rgba(0, 0, 0, 0.92); display: flex; align-items: center; justify-content: center; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+.viewer { touch-action: none; overscroll-behavior: contain; }
+.viewer img { max-width: 100%; max-height: 100%; object-fit: contain; }
+/* Pinch / double-tap zoom (app.js openViewer) moves the picture with an inline transform; .easing is on only for the
+   double-tap and snap-back moves, never while fingers drag it. */
+.viewer img { transform-origin: 50% 50%; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.viewer img.easing { transition: transform 260ms var(--ease-out); }
+.viewer.zoomed img { will-change: transform; }
+/* The outgoing picture during a slide (app.js openViewer): a fixed copy that moves off the edge, then is removed. */
+.viewer img.viewer-ghost { position: fixed; max-width: none; max-height: none; object-fit: contain; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .viewer img.easing { transition: none; } }
+.viewer-arrow {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 2;
+  width: 44px; height: 44px; border: 0; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.15); color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; padding: 0;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  transition: background 150ms ease, transform 150ms ease;
+}
+.viewer-arrow:hover { background: rgba(255, 255, 255, 0.28); }
+/* Download: top-right, same glass circle as the arrows; dims while the picture is being fetched. */
+.viewer-save {
+  position: absolute; top: calc(env(safe-area-inset-top) + 8px); right: 12px; z-index: 2;
+  width: 40px; height: 40px; border: 0; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.15); color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; padding: 0;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  transition: background 150ms ease, transform 150ms ease, opacity 150ms ease;
+}
+.viewer-save:hover { background: rgba(255, 255, 255, 0.28); }
+.viewer-save:active { transform: scale(0.92); }
+.viewer-save.busy { opacity: 0.5; pointer-events: none; }
+/* Back: the same glass circle at top-left; closes the viewer like the system Back button. */
+.viewer-back { right: auto; left: 12px; }
+.viewer-save svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+.viewer-arrow:active { transform: translateY(-50%) scale(0.92); }
+.viewer-arrow.prev { left: 16px; }
+.viewer-arrow.next { right: 16px; }
+.viewer-arrow svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 640px) {
+  .viewer-arrow { width: 38px; height: 38px; }
+  .viewer-arrow.prev { left: 8px; }
+  .viewer-arrow.next { right: 8px; }
+  .viewer-arrow svg { width: 20px; height: 20px; }
+}
+textarea::placeholder { color: var(--muted); }
+.icon-btn, .send { flex: 0 0 auto; width: 42px; height: 42px; border-radius: 50%; border: 0; background: var(--surface); color: var(--fg); display: flex; align-items: center; justify-content: center; padding: 0; }
+.send {
+  background: var(--user-gradient); color: #fff;
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 36%, transparent);
+}
+:where(:root[data-input="mouse"]) .send:hover:not(:disabled) {
+  transform: scale(1.06);
+  box-shadow: 0 5px 15px color-mix(in srgb, var(--accent) 46%, transparent);
+}
+/* Stop while the agent works: red with a white square. */
+.send.stop {
+  background: linear-gradient(135deg, #e53935 0%, var(--danger) 100%);
+  border-color: transparent;
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--danger) 36%, transparent);
+}
+/* Stop keeps the normal purple send look; only the icon changes to a square. */
+.send:disabled { opacity: 0.42; box-shadow: none; cursor: default; }
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- read-only chat: a slim muted bar in place of the composer ---------- */
+.readonly-bar {
+  display: none; align-items: center; justify-content: center; min-height: 42px; padding: 0 16px;
+  border-radius: 21px; background: var(--surface); color: var(--muted); font-size: 14px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+.app.read-only .readonly-bar { display: flex; }
+.app.read-only .composer .row, .app.read-only .tray { display: none; }
+
+/* ---------- chats drawer (drawer.js) ---------- */
+.scrim {
+  position: fixed; inset: 0; z-index: var(--z-drawer-scrim); background: var(--scrim); touch-action: none;
+  opacity: 0; visibility: hidden; transition: opacity 200ms ease-in, visibility 0s linear 200ms;
+}
+.scrim:not(.row-menu-scrim):not(.msg-menu-scrim):not(.sched-menu-scrim) {
+  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+}
+.scrim.open { opacity: 1; visibility: visible; transition: opacity 260ms ease-out, visibility 0s; }
+.drawer {
+  position: fixed; top: 0; bottom: 0; left: 0; z-index: var(--z-drawer); width: min(86vw, 340px);
+  display: flex; flex-direction: column; background: var(--panel); color: var(--fg);
+  padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left);
+  box-shadow: 10px 0 36px rgba(0, 0, 0, 0.28);
+  transform: translateX(-102%); visibility: hidden; outline: none;
+  transition: transform 220ms var(--ease-exit), visibility 0s linear 220ms;
+  touch-action: pan-y; overscroll-behavior: contain;
+}
+.drawer.open { transform: none; visibility: visible; transition: transform 340ms var(--ease-out), visibility 0s; }
+.drawer.dragging { transition: none; }
+/* One horizontal system. The gutter (8px) is the list's padding and the outer edge of every row, New chat and the row
+   menu. Inside each, content starts 12px in (x=20): the New chat label, the row titles and the group headers all share
+   that line. There is no visible drawer title (the dialog is named by aria-label); --drawer-gap is
+   the small inset above the list. New chat sits inside the padded list, so it shares the rows' right edge. */
+.drawer { --drawer-gap: 10px; --drawer-sb: 0px; }
+/* New chat is a plain row in the list, just below the home row with the Scheduled row between them (drawer.js moves the
+   element there on every render). It looks like the other rows: transparent, same 14px radius, same hover tint and press tint,
+   with a neutral pencil instead of the old accent pill. Its 8px list gutter plus 12px row padding put the content at
+   x = 20. */
+.drawer-new {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin: 0; padding: 8px 12px;
+  border: 0; border-radius: 14px; background: transparent; color: var(--fg); font: inherit; font-size: 16px;
+  font-weight: 500; text-align: left;
+}
+/* The pencil icon, plain (no circle), at the end of the row. */
+.drawer-new { justify-content: space-between; }
+/* Home row, Scheduled and New chat: tighter vertically, with a gap between them. */
+.home-row-wrap .chat-row { min-height: 44px; padding-top: 5px; padding-bottom: 5px; }
+/* New chat matches the session rows: 14px title, 32px row, 14px icon centred where the pin and
+   the ⋮ sit (20px from the row edge). */
+.drawer-new { min-height: 32px; padding-top: 3px; padding-bottom: 3px; padding-right: 13px; margin-top: 6px; font-size: 15px; }
+.drawer-new-icon { display: flex; align-items: center; justify-content: center; color: var(--muted); flex: none; }
+.drawer-new:hover .drawer-new-icon { color: var(--fg); }
+.drawer-new-icon svg { width: 14px; height: 14px; }
+/* Search sits directly under New chat and reads as its pair: the same row, only 2px below it. */
+.drawer-search { margin-top: 2px; }
+/* The Scheduled row, directly under the main chat: icon and word sized like New chat. */
+/* .chat-row (below) sets the session rows' 56px and 8px padding; the doubled class keeps these sizes ahead of it. */
+.chat-row.drawer-inbox { min-height: 32px; margin-top: 6px; padding-top: 3px; padding-bottom: 3px; padding-right: 9px; gap: 6px; }
+.drawer-inbox .chat-title { flex: 1; font-size: 15px; }
+/* The Scheduled row's plain clock icon in the text colour, not an envelope or a tray. */
+.drawer-inbox-icon { display: flex; flex: none; color: var(--fg); }
+.drawer-inbox-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.drawer-inbox.has-unread .chat-title { font-weight: 650; }
+.drawer-inbox[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.drawer-list {
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  margin-top: var(--drawer-gap); padding: 0 8px 8px; /* the appearance footer below takes the safe area */
+}
+.group-head {
+  position: sticky; top: 0; z-index: 1; margin: 0; padding: 14px 12px 6px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent); /* the panel's own shade, not the page's */
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  font-size: 13px; font-weight: 650; letter-spacing: 0.01em; color: var(--muted);
+}
+.home-slot { padding-top: 0; }
+/* Non-home rows are wrapped so the ⋮ menu button can sit beside the row button (buttons cannot nest). */
+.chat-row-wrap { position: relative; }
+.chat-row-wrap .chat-row { padding-right: 36px; }
+/* Session titles (not the agent name or New chat) at 14px, and no empty meta column stealing width. */
+.chat-row-wrap:not(.home-row-wrap) .chat-title { font-size: 15px; }
+/* Session rows sit tighter than the 56px home row. */
+.chat-row-wrap:not(.home-row-wrap) .chat-row { min-height: 32px; padding-top: 3px; padding-bottom: 3px; }
+.chat-meta:empty { display: none; }
+:where(:root[data-input="touch"]) .chat-row-wrap:not(.home-row-wrap) .chat-row { padding-right: 12px; }
+.chat-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; margin: 0; padding: 8px 12px;
+  border: 0; border-radius: 14px; background: transparent; color: var(--fg); font: inherit; text-align: left;
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+}
+.chat-row:active { background: var(--zebra); }
+.drawer-new:active { background: var(--zebra); }
+/* The ⋮ options button at the right end of a chat row. Sibling of the row button, absolutely placed inside the row's
+   right padding. Touch layouts keep the long press, so it is hidden there. */
+.chat-dots {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+  width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: 999px;
+  background: transparent; color: var(--muted); cursor: pointer; -webkit-appearance: none; appearance: none;
+}
+.chat-dots svg { width: 16px; height: 16px; display: block; fill: currentColor; stroke: none; }
+.chat-dots:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.chat-dots:focus-visible { outline: none; color: var(--fg); background: color-mix(in srgb, var(--fg) 10%, transparent); }
+/* was @media (hover: hover): follows the last input (data-input, index.html) */
+  :where(:root[data-input="mouse"]) .chat-dots { opacity: 0; transition: opacity 120ms ease-out; }
+  :where(:root[data-input="mouse"]) .chat-row-wrap:hover .chat-dots,
+:where(:root[data-input="mouse"]) .chat-row-wrap.menu-open .chat-dots,
+:where(:root[data-input="mouse"]) .chat-dots:focus-visible { opacity: 1; }
+  /* A soft tint on the row under the mouse, the same for the wrapped rows and for New chat. :not(:active) leaves the
+     pressed state above untouched. No border. */
+  :where(:root[data-input="mouse"]) .chat-row, :where(:root[data-input="mouse"]) .drawer-new { transition: background-color 120ms ease; }
+  :where(:root[data-input="mouse"]) .chat-row:hover:not(:active),
+:where(:root[data-input="mouse"]) .chat-row-wrap:hover > .chat-row:not(:active),
+:where(:root[data-input="mouse"]) .drawer-new:hover:not(:active) { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+
+/* was @media (hover: none): follows the last input (data-input, index.html) */
+  :where(:root[data-input="touch"]) .chat-dots { display: none; }
+
+/* The main chat's reset button: hidden on mouse until the row is hovered, and hidden on touch (where the long press row
+   menu carries Reset). A sibling of the row button (never nested). Grey circular arrow; a 32px target for a mouse
+   (the 44px touch sizing below stays unused while hidden on touch). In the main chat's long-press menu, Reset replaces
+   Pin/Rename/Delete while Mark unread/read stays, and Mute shows when push notifications are enabled. */
+.home-row-wrap .chat-row { padding-right: 36px; }
+.chat-reset {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+  width: 32px; height: 32px; margin: 0; padding: 0; border: 0; border-radius: 999px;
+  background: transparent; color: var(--muted); cursor: pointer; -webkit-appearance: none; appearance: none;
+}
+.chat-reset svg { width: 18px; height: 18px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.chat-reset:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.chat-reset:focus-visible { outline: none; color: var(--fg); background: color-mix(in srgb, var(--fg) 10%, transparent); }
+/* On a computer the reset arrow shows only while the home row is hovered, like the ⋮ buttons. */
+/* was @media (hover: hover): follows the last input (data-input, index.html) */
+  :where(:root[data-input="mouse"]) .chat-reset { opacity: 0; transition: opacity 120ms ease-out; }
+  :where(:root[data-input="mouse"]) .home-row-wrap:hover .chat-reset,
+:where(:root[data-input="mouse"]) .chat-reset:focus-visible { opacity: 1; }
+
+/* Mobile: no reset button on the row; long press opens the row menu, where Reset replaces Pin/Rename/Delete while
+   Mark unread/read stays, and Mute shows when push notifications are enabled. */
+/* was @media (hover: none): follows the last input (data-input, index.html) */
+  :where(:root[data-input="touch"]) .home-row-wrap .chat-reset { display: none; }
+  :where(:root[data-input="touch"]) .home-row-wrap .chat-row { padding-right: 12px; }
+  /* Centre the 44px target 21px from the row edge, the same line as the New chat pencil and the Computer icon. */
+  :where(:root[data-input="touch"]) .chat-reset { width: 44px; height: 44px; right: -1px; }
+
+.chat-row.current {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.chat-row.current .chat-title { color: var(--accent); }
+/* The current chat keeps its accent tint under the mouse, only a touch stronger than at rest. */
+/* was @media (hover: hover): follows the last input (data-input, index.html) */
+  :where(:root[data-input="mouse"]) .chat-row.current:hover:not(:active) { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+
+/* The row whose menu is open keeps its normal look: only the press highlight above shows. */
+.chat-main { flex: 1; min-width: 0; }
+.chat-title-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.chat-title-line svg { width: 18px; height: 18px; flex: none; color: var(--accent); } /* 18px fits inside the 44px row without growing it */
+.chat-title {
+  min-width: 0; font-size: 16px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* Unread chat: an accent dot inside the row, before the title, which shifts right to make room.
+   Unread titles are bold. */
+.chat-unread {
+  flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); pointer-events: none;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 62%, transparent);
+}
+.chat-row.unread .chat-title { font-weight: 700; }
+/* A chat the agent is working in: its title breathes until the turn ends. */
+.chat-row.working .chat-title { animation: chat-working 1.4s ease-in-out infinite; }
+@keyframes chat-working { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .chat-row.working .chat-title { animation: none; opacity: 0.6; }
+}
+/* Title only in the chats drawer: no preview line, so rows are shorter. */
+.chat-preview { display: none !important; }
+.chat-row { min-height: 44px; }
+.chat-preview-unused {
+  margin-top: 2px; font-size: 14px; line-height: 1.35; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.chat-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; max-width: 42%; }
+.chat-stamp { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; }
+.chat-pin { width: 12px; height: 12px; flex: none; color: var(--muted); }
+/* The pin mark on a pinned row: at the row end where the ⋮ sits, not clickable. On a computer, hovering the row (or
+   its open menu) swaps it for the ⋮. Touch has no ⋮, so the mark stays. */
+.chat-pinmark {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  display: flex; align-items: center; justify-content: center; width: 28px; height: 28px;
+  color: var(--muted); pointer-events: none; transition: opacity 120ms ease-out;
+}
+.chat-pinmark svg { width: 14px; height: 14px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* was @media (hover: hover): follows the last input (data-input, index.html) */
+  :where(:root[data-input="mouse"]) .chat-row-wrap.has-pin:hover .chat-pinmark,
+:where(:root[data-input="mouse"]) .chat-row-wrap.has-pin.menu-open .chat-pinmark,
+:where(:root[data-input="mouse"]) .chat-row-wrap.has-pin:has(.chat-dots:focus-visible) .chat-pinmark { opacity: 0; }
+
+/* was @media (hover: none): follows the last input (data-input, index.html) */
+  :where(:root[data-input="touch"]) .chat-pinmark { right: 6px; }
+  :where(:root[data-input="touch"]) .chat-row-wrap.has-pin:not(.home-row-wrap) .chat-row { padding-right: 40px; }
+
+/* Pinned Sort mode: Sort/Done in the group header, a grip on each pinned row. */
+.pinned-head { display: flex; align-items: center; justify-content: space-between; }
+.group-action {
+  margin: -4px -6px -4px 0; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.group-action:hover, .group-action:focus-visible { outline: none; color: var(--fg); background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.group-action[aria-pressed="true"] { color: var(--accent, var(--fg)); }
+.group-action.icon { margin: -5px -5px -5px 0; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border-radius: 999px; }
+.group-action.icon svg { width: 13px; height: 13px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* On a computer the sort arrows show only while the Pinned heading or a pinned chat is hovered, or on keyboard focus;
+   Done (sort mode) always shows. Touch keeps them visible: no hover there. */
+/* was @media (hover: hover): follows the last input (data-input, index.html) */
+  :where(:root[data-input="mouse"]) .group-action.icon { opacity: 0; transition: opacity 120ms ease-out; }
+  :where(:root[data-input="mouse"]) section.pinned:hover .group-action.icon,
+:where(:root[data-input="mouse"]) .group-action.icon:focus-visible { opacity: 1; }
+
+.chat-row-wrap.sorting .chat-row { padding-right: 40px; cursor: default; }
+.chat-grip {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  display: flex; align-items: center; justify-content: center; width: 32px; height: 32px;
+  color: var(--muted); cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none;
+}
+.chat-grip svg { width: 18px; height: 18px; }
+.chat-row-wrap.dragging { position: relative; z-index: 2; }
+.chat-row-wrap.dragging .chat-row { background: var(--zebra); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
+.chat-row-wrap.dragging .chat-grip { cursor: grabbing; color: var(--fg); }
+.chat-badge {
+  max-width: 100%; padding: 1px 6px; border-radius: 6px; background: var(--code-bg); color: var(--muted);
+  font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.chat-time { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.other-chats { margin-top: 6px; }
+.other-chats-head { padding: 0; }
+.other-chats-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; padding: 14px 12px 6px; border: 0; border-radius: 10px;
+  background: transparent; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: pointer;
+}
+.other-chats-toggle:hover, .other-chats-toggle:focus-visible { outline: none; color: var(--fg); }
+.other-chats-chevron { flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform 150ms ease; }
+.other-chats-toggle[aria-expanded="true"] .other-chats-chevron { transform: rotate(90deg); }
+.foreign-row { min-height: 32px; padding-top: 5px; padding-bottom: 5px; flex-wrap: nowrap; }
+.foreign-row .chat-main { min-width: 0; flex: 1; }
+.foreign-row .chat-title-line { min-width: 0; }
+.foreign-row .chat-title { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.foreign-row .chat-meta { flex: none; white-space: nowrap; }
+.foreign-row .chat-badge { white-space: nowrap; }
+.other-chats-more {
+  display: block; width: 100%; margin-top: 2px; padding: 8px 12px; border: 0; border-radius: 12px;
+  background: transparent; color: var(--muted); font: inherit; font-size: 13.5px; font-weight: 500;
+  text-align: center; cursor: pointer;
+}
+.other-chats-more:hover:not(:disabled), .other-chats-more:focus-visible:not(:disabled) {
+  outline: none; color: var(--fg); background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+.other-chats-more:disabled { opacity: 0.6; cursor: default; }
+/* Rename dialog (drawer.js startRename) and the shared confirm dialog (confirm.js): a centred card over a scrim.
+   Both are top-layer popovers (the scrim is shown first, so it sits directly under its own card), so they are
+   always above the drawer, the panels and the computer; a later one (the confirm, opened from the rename) is
+   above an earlier one. The rename card is centred in JS in the visual viewport, so the on-screen keyboard does
+   not cover it; the confirm card is centred by CSS because it has no text field. */
+.rename-dialog, .confirm-dialog {
+  position: fixed; left: 50%; top: 50%; box-sizing: border-box;
+  width: min(calc(100vw - 32px), 480px); padding: 24px; border: 0; border-radius: 28px;
+  background: var(--surface); color: var(--fg);
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.32);
+  transform: translate(-50%, -50%) scale(0.94); opacity: 0; visibility: hidden;
+  transition: transform 160ms var(--ease-exit), opacity 160ms ease-in, visibility 0s linear 160ms;
+}
+.confirm-dialog {
+  width: min(calc(100vw - 32px), 400px);
+  max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto;
+}
+.rename-dialog.open, .confirm-dialog.open {
+  transform: translate(-50%, -50%) scale(1); opacity: 1; visibility: visible;
+  transition: transform 280ms var(--ease-out), opacity 160ms ease-out, visibility 0s;
+}
+.rename-title, .confirm-title { margin: 0 0 20px; font-size: 22px; font-weight: 500; line-height: 1.3; color: var(--fg); }
+.confirm-title { margin-bottom: 8px; }
+.confirm-message { margin: 0; font-size: 16px; line-height: 1.5; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
+.rename-input {
+  display: block; box-sizing: border-box; width: 100%; height: 48px; margin: 0; padding: 0 14px;
+  border: 0; border-radius: 12px; background: color-mix(in srgb, var(--fg) 6%, var(--bg)); color: var(--fg);
+  font: inherit; font-size: 16px; font-weight: 400; line-height: 1.2; caret-color: var(--accent);
+  outline: none; -webkit-appearance: none; appearance: none;
+  transition: background-color 160ms ease;
+}
+.rename-input:focus { background: color-mix(in srgb, var(--fg) 9%, var(--bg)); box-shadow: none; }
+.rename-input[aria-invalid="true"] { background: color-mix(in srgb, var(--danger) 10%, var(--bg)); }
+.rename-input::selection { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+.rename-error { margin: 8px 2px 0; font-size: 14px; line-height: 1.35; color: var(--danger); overflow-wrap: anywhere; }
+.rename-actions, .confirm-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.confirm-actions { margin-top: 24px; }
+.rename-cancel, .confirm-cancel {
+  height: 40px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--fg);
+  font: inherit; font-size: 16px; font-weight: 500;
+}
+.rename-cancel:hover, .rename-cancel:focus-visible,
+.confirm-cancel:hover, .confirm-cancel:focus-visible { background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.rename-submit, .confirm-submit {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 96px; height: 40px;
+  padding: 0 20px; border: 0; border-radius: 999px; background: var(--user-gradient); color: #fff;
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 30%, transparent);
+  font: inherit; font-size: 16px; font-weight: 600;
+}
+.confirm-submit.danger { background: var(--danger); color: #fff; }
+.rename-submit:disabled, .confirm-submit:disabled { background: color-mix(in srgb, var(--fg) 12%, transparent); color: var(--muted); box-shadow: none; cursor: default; }
+.rename-label { display: inline-block; }
+.rename-spin {
+  display: none; position: absolute; box-sizing: border-box; width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent; animation: rename-spin 0.8s linear infinite;
+}
+.rename-dialog.busy .rename-label { visibility: hidden; }
+.rename-dialog.busy .rename-spin { display: block; }
+@keyframes rename-spin { to { transform: rotate(360deg); } }
+/* To-do panel (todo.js): the rename card's surface, radius and shadow, with a fixed header and only the rows scrolling
+   below it. A side panel, so it keeps the ladder: above the rename dialog's old layer, below the confirm dialog. */
+.todo-scrim { z-index: var(--z-panel-scrim); }
+.todo-dialog {
+  position: fixed; left: 50%; top: 50%; z-index: var(--z-panel); box-sizing: border-box;
+  display: flex; flex-direction: column;
+  width: min(calc(100vw - 32px), 440px); max-height: min(80vh, 640px); padding: 20px;
+  border-radius: 28px; background: var(--surface); color: var(--fg); box-shadow: 0 20px 54px rgba(0, 0, 0, 0.32);
+  transform: translate(-50%, -50%) scale(0.94); opacity: 0; visibility: hidden;
+  transition: transform 160ms var(--ease-exit), opacity 160ms ease-in, visibility 0s linear 160ms;
+}
+.todo-dialog.open {
+  transform: translate(-50%, -50%) scale(1); opacity: 1; visibility: visible;
+  transition: transform 280ms var(--ease-out), opacity 160ms ease-out, visibility 0s;
+}
+/* Title centred, close at the right; the empty left column balances it. */
+.todo-head { flex: none; display: grid; grid-template-columns: 30px minmax(0, 1fr) 30px; align-items: center; gap: 8px; margin: 0 0 14px; }
+.todo-head .todo-title { grid-column: 2; grid-row: 1; justify-content: center; }
+.todo-head .todo-close { grid-column: 3; grid-row: 1; margin: 0; }
+/* Title in the computer's style (screen.css .bs-title): 16px/650 with the button's icon after it, 15px on narrow
+   phones. Item text is the chat's 16px. */
+.todo-title { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; font-size: 18px; font-weight: 650; line-height: 1.3; }
+.todo-title span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.todo-title .todo-head-count {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  box-sizing: border-box; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px;
+  background: var(--user-gradient); color: #fff;
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--accent) 42%, transparent);
+  font-size: 12.5px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+.todo-title .todo-head-count.zero {
+  background: var(--code-bg); color: var(--muted); box-shadow: none;
+}
+.todo-head .todo-back { display: none; } /* beats screen.css .bs-back, which loads later */
+.todo-close {
+  display: flex; align-items: center; justify-content: center; flex: none; width: 30px; height: 30px;
+  margin: -4px -4px -4px 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer;
+}
+.todo-close svg { width: 18px; height: 18px; }
+:where(:root[data-input="mouse"]) .todo-close:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+/* "+ Add item": a new row is typed in the list itself, Keep-style, so this sits on the item rows'
+   grid - an empty grip slot, then the + in the checkbox's slot - directly after the last open item. */
+.todo-additem {
+  display: flex; align-items: flex-start; gap: 7px; width: 100%; margin: 0; padding: 9px 0;
+  border: 0; background: none; color: var(--muted); font: inherit; font-size: 16px; line-height: 1.4;
+  text-align: left; cursor: pointer;
+}
+.todo-additem-icon {
+  display: flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px;
+  margin: 3px 2px 0; /* the checkbox's slot, so the + lines up with the boxes */
+  color: var(--muted);
+}
+.todo-additem-icon svg { width: 16px; height: 16px; }
+.todo-additem-label { flex: 1 1 auto; min-width: 0; }
+:where(:root[data-input="mouse"]) .todo-additem:hover,
+:where(:root[data-input="mouse"]) .todo-additem:hover .todo-additem-icon { color: var(--fg); }
+.todo-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -4px 0 -18px; padding: 0 4px 0 18px; }
+.todo-row { display: flex; align-items: flex-start; gap: 7px; padding: 9px 0; } /* tighter grip-box-text spacing */
+/* One level of nesting: an open child shifts right by one checkbox column and the row gap, so its
+   box sits under the parent's text. The grip moves with the row. Done rows (and the Done section) never show it. */
+.todo-row.indent { padding-left: 27px; }
+.todo-check {
+  display: flex; align-items: center; justify-content: center; flex: none;
+  width: 16px; height: 16px; margin: 3px 2px 0; padding: 0; border: 2px solid var(--muted); border-radius: 4px; /* a box, not a circle */
+  background: none; color: #fff; cursor: pointer;
+}
+.todo-check svg { display: none; width: 10px; height: 10px; stroke: #fff; stroke-width: 3; }
+.todo-check.checked {
+  background: var(--user-gradient); border-color: transparent;
+  animation: check-pop 260ms var(--ease-spring);
+}
+@keyframes check-pop {
+  0% { transform: scale(0.82); }
+  55% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+.todo-check.checked svg { display: block; }
+.todo-text { flex: 1 1 auto; min-width: 0; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; min-height: 1.4em; }
+/* A blank entry is allowed: an empty text span still takes one line's height and a little width,
+   so the row keeps its full height and the blank can be tapped to edit it. */
+.todo-text:empty { min-width: 1ch; }
+.todo-row.done .todo-text { color: var(--muted); text-decoration: line-through; transition: color 180ms ease; }
+/* Delete is quiet on a computer until the row is hovered or the button focused; always visible on touch. */
+.todo-del {
+  display: flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px;
+  margin: -3px -4px -3px 0; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer;
+  transition: opacity 120ms ease-out;
+}
+.todo-del svg { width: 15px; height: 15px; }
+:where(:root[data-input="mouse"]) .todo-del { opacity: 0; }
+:where(:root[data-input="mouse"]) .todo-row:hover .todo-del,
+:where(:root[data-input="mouse"]) .todo-del:focus-visible { opacity: 1; }
+:where(:root[data-input="mouse"]) .todo-del:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+/* Track/untrack eye button on active parent rows: quiet on a computer when tracked until hovered/focused;
+   untracked stays visibly shown (dimmed slashed eye) so it is obvious at a glance; always visible on touch. */
+.todo-track {
+  display: flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px;
+  margin: -3px -4px -3px 0; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer;
+  transition: opacity 120ms ease-out;
+}
+.todo-track svg { width: 15px; height: 15px; }
+.todo-track.untracked { opacity: 0.55; }
+:where(:root[data-input="mouse"]) .todo-track { opacity: 0; }
+:where(:root[data-input="mouse"]) .todo-track.untracked { opacity: 0.55; }
+:where(:root[data-input="mouse"]) .todo-row:hover .todo-track,
+:where(:root[data-input="mouse"]) .todo-track:focus-visible { opacity: 1; }
+:where(:root[data-input="mouse"]) .todo-track:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+.todo-row.draft .todo-track, .todo-row.indent .todo-track { display: none; }
+.todo-done { margin-top: 12px; padding-top: 8px; }
+.todo-done-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0 0; }
+.todo-done-label { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.todo-clear {
+  height: 28px; padding: 0 8px; border: 0; border-radius: 999px; background: none; color: var(--muted);
+  font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer;
+}
+:where(:root[data-input="mouse"]) .todo-clear:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+/* Inline editing (todo.js startEdit): the text itself turns editable, so it never moves; just the caret shows. An empty
+   draft keeps the line's height, so its caret is visible. */
+.todo-text.editing { outline: none; caret-color: var(--accent); cursor: text; -webkit-user-select: text; user-select: text; min-height: 1.4em; }
+.todo-row.draft .todo-grip { cursor: default; } /* a draft is not a to-do yet: no drag, no tick */
+/* ...but it looks like any other row, empty or not: no dimmed circle. */
+.todo-row.draft .todo-check:disabled { opacity: 1; }
+.todo-check:disabled { cursor: default; opacity: 0.45; }
+/* Drag to sort (todo.js beginDrag): the open rows only. The dragged row follows the pointer with no highlight; the
+   neighbours slide with inline transforms. The grip left of the circle is the only drag handle, mouse and touch. */
+.todo-row { position: relative; }
+/* Inside the row, before the box; done rows keep an empty slot so the boxes stay aligned.
+   Always shown, on every device. A transparent 40x44 hit layer sits over it with touch-action none, so a
+   finger can press beside the dots as well as on them. On a touch screen it is wider (below). */
+.todo-grip {
+  display: flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 34px; margin: -6px -8px -6px -4px;
+  color: var(--muted); cursor: grab; touch-action: none; position: relative;
+}
+.todo-grip.slot { visibility: hidden; cursor: default; }
+.todo-grip-hit {
+  position: absolute; top: 50%; left: -18px; width: 40px; height: 44px; transform: translateY(-50%);
+  touch-action: none; pointer-events: auto;
+}
+/* Touch screens: the press area runs from the list's left edge right up to the checkbox, so a finger anywhere left of
+   the box starts the drag (the person, 15 Nov 2026). A mouse keeps the 40px area above; nothing moves either way. */
+@media (pointer: coarse) {
+  .todo-grip-hit { left: -30px; width: 53px; }
+  /* The box of an open row is a drag handle on touch too (todo.js armDrag), so a finger on it must not scroll. */
+  .todo-list > .todo-row:not(.draft) .todo-check { touch-action: none; }
+}
+.todo-row.grip-armed .todo-grip { color: var(--fg); }
+.todo-grip svg { width: 16px; height: 16px; stroke-width: 3; }
+:where(:root[data-input="mouse"]) .todo-text { cursor: text; }
+.todo-row.dragging {
+  z-index: 3; touch-action: none; user-select: none; cursor: grabbing;
+  /* No card, shadow or tint while it moves: the row itself just follows the finger (the person, 15 Nov 2026). */
+}
+.todo-row.dragging .todo-text, .todo-row.dragging .todo-grip { cursor: grabbing; }
+body.todo-dragging .todo-dialog, body.todo-dragging .todo-row { user-select: none; }
+@media (prefers-reduced-motion: reduce) { .todo-dialog, .todo-dialog.open { transition: none; } }
+.drawer-empty { margin: 36px 20px; text-align: center; font-size: 15px; color: var(--muted); }
+.list-more { padding: 12px; text-align: center; font-size: 13px; color: var(--muted); }
+.list-sentinel { height: 1px; }
+.skel {
+  height: 56px; margin: 6px 0; border-radius: 14px;
+  background: linear-gradient(90deg, var(--zebra) 25%, color-mix(in srgb, var(--fg) 8%, transparent) 37%, var(--zebra) 63%);
+  background-size: 400% 100%; animation: shimmer 1.3s linear infinite;
+}
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+/* Row menu (long press or right click on a chat row): a small card anchored under the row, left edge on the row's
+   left edge, flipped above it near the bottom of the screen (drawer.js placeRowMenu). It and its transparent scrim
+   are top-layer popovers, so it is fixed-positioned and placed from the row's box on screen. No border; the
+   elevation is the shadow. */
+.row-menu-scrim { background: transparent; }
+.row-menu {
+  position: fixed; left: 0; top: 0; box-sizing: border-box; width: auto; min-width: 172px; margin: 0; padding: 0;
+  border: 0; border-radius: 18px;
+  background: color-mix(in srgb, var(--raised) 88%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
+  color: var(--fg);
+  box-shadow: var(--elev-shadow-hover); transform-origin: top left;
+  opacity: 0; visibility: hidden; transform: scale(0.9);
+  transition: opacity 110ms ease-in, transform 110ms var(--ease-exit), visibility 0s linear 110ms;
+  overflow: hidden;
+}
+.row-menu.open {
+  opacity: 1; visibility: visible; transform: none;
+  transition: opacity 120ms ease-out, transform 220ms var(--ease-out), visibility 0s;
+}
+.row-menu-item {
+  display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; height: 48px;
+  margin: 0; padding: 0 16px; border: 0; border-radius: 0; background: transparent; color: var(--fg);
+  font: inherit; font-size: 16px; font-weight: 500; text-align: left; white-space: nowrap;
+}
+.row-menu-item[hidden] { display: none; }
+.row-menu-item:first-child { border-radius: 16px 16px 0 0; }
+.row-menu-item:last-child { border-radius: 0 0 16px 16px; }
+#rowMenuReset { border-radius: 16px; } /* Reset keeps its own rounded card corners when shown */
+#rowMenuMute[data-muted="true"] .bell-unmuted { display: none; }
+#rowMenuMute[data-muted="false"] .bell-muted { display: none; }
+#rowMenuMute:not([data-muted]) .bell-muted { display: none; }
+#rowMenuUnread[data-unread="true"] .mail-unread { display: none; }
+#rowMenuUnread[data-unread="false"] .mail-read { display: none; }
+#rowMenuUnread:not([data-unread]) .mail-read { display: none; }
+.row-menu-item:hover, .row-menu-item:focus-visible { background: var(--zebra); outline: none; }
+.row-menu-item svg { width: 18px; height: 18px; flex: none; order: -1; }
+.row-menu-item.danger { color: var(--danger); }
+
+/* Message menu (long press on a message, app.js openMsgMenu): the drawer's row-menu card, anchored at the press
+   point, drawn in the top layer like it. Icon on the left, then the name. */
+.msg-menu-scrim { background: transparent; }
+.msg-menu { width: auto; min-width: 168px; }
+.msg-menu .row-menu-item { justify-content: flex-start; gap: 12px; }
+.msg-menu .row-menu-item svg { width: 18px; height: 18px; }
+/* No tint on the pressed message while its menu is open. */
+
+@media (prefers-reduced-motion: reduce) {
+  .scrim, .scrim.open, .drawer, .drawer.open, .row-menu, .row-menu.open { transition: none; }
+  .rename-dialog, .rename-dialog.open, .confirm-dialog, .confirm-dialog.open { transition: none; }
+  .skel { animation: none; }
+  .empty-state { animation: none; }
+  .topbar { transition: none; }
+  .identity, .identity.flying, .identity.lowering, .identity.flying .avatar, .identity.flying .name, .identity.lowering .avatar, .identity.lowering .name { transition: none; }
+  .composer, .composer.flying, .composer.lowering { transition: none; }
+  .empty-state.leaving, .msg.first-in { animation: none; }
+}
+@media (min-width: 1024px) {
+  .drawer { width: min(86vw, 340px); }
+}
+
+/* A failed-turn notice from history: a small muted line, not a red error and not a agent bubble. */
+.fail-line .note { color: var(--muted); font-size: 13px; }
+/* Attached files on a user message: chips above the bubble, right-aligned like the picture thumbnails. */
+.file-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-bottom: 4px; }
+.file-chip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 240px; padding: 6px 10px; border-radius: 12px;
+  background: var(--surface); color: var(--fg); font-size: 14px;
+  border: 0; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+.file-chip svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.file-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A file delivered with MEDIA: (app.js): a compact download card. Tap fetches and saves it; nothing is
+   downloaded until then. */
+.file-attach {
+  display: inline-flex; align-items: center; gap: 8px; max-width: min(100%, 300px);
+  margin: 4px 0; padding: 9px 12px; border: 0; border-radius: 12px;
+  background: var(--surface); color: var(--fg); font: inherit; font-size: 14px; text-align: left;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05); cursor: pointer;
+  transition: transform 160ms var(--ease-out), background-color 140ms ease, box-shadow 160ms ease;
+}
+:where(:root[data-input="mouse"]) .file-attach:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  transform: translateY(-1px);
+  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.08);
+}
+.file-attach:disabled { opacity: 0.6; cursor: default; }
+.file-attach > svg { width: 18px; height: 18px; flex: none; color: var(--muted); }
+.file-attach-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-attach .file-attach-down { width: 16px; height: 16px; margin-left: auto; color: var(--muted); }
+
+/* Audio delivered with MEDIA: (app.js audioCard): a voice-note pill. Play/pause, a waveform to tap or drag,
+   the time, then download. Bars past the playhead are dimmed. */
+.audio-card {
+  display: flex; align-items: center; gap: 10px; width: min(100%, 360px);
+  margin: 6px 0; padding: 8px 10px 8px 8px; border-radius: 26px;
+  background: var(--user-bg); color: #fff; user-select: none; -webkit-user-select: none;
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--user-bg) 28%, transparent);
+}
+.audio-play, .audio-down {
+  flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: #fff; cursor: pointer;
+  transition: background-color 140ms ease, transform 120ms var(--ease-out);
+}
+.audio-play { width: 36px; height: 36px; background: rgba(255, 255, 255, 0.16); }
+.audio-play svg { width: 18px; height: 18px; fill: currentColor; }
+.audio-down { width: 32px; height: 32px; }
+.audio-down svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round; }
+:where(:root[data-input="mouse"]) .audio-play:hover:not(:disabled) { background: rgba(255, 255, 255, 0.26); }
+:where(:root[data-input="mouse"]) .audio-down:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
+.audio-play:active:not(:disabled), .audio-down:active:not(:disabled) { transform: scale(0.92); }
+.audio-down:disabled { opacity: 0.6; cursor: default; }
+.audio-card.loading .audio-play svg { visibility: hidden; }
+.audio-card.loading .audio-play::after {
+  content: ""; position: absolute; width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35); border-top-color: #fff; animation: audio-spin 800ms linear infinite;
+}
+.audio-play { position: relative; }
+@keyframes audio-spin { to { transform: rotate(360deg); } }
+.audio-wave {
+  flex: 1; min-width: 0; height: 34px; display: flex; align-items: center; justify-content: space-between;
+  gap: 2px; cursor: pointer; touch-action: none; outline: none; border-radius: 6px;
+}
+.audio-wave:focus-visible { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.6); }
+.audio-bar {
+  flex: 0 1 3px; width: 3px; min-width: 2px; border-radius: 2px; background: rgba(255, 255, 255, 0.42);
+  height: calc(var(--h, 0.18) * 100%); min-height: 3px;
+  transition: height 320ms var(--ease-out), background-color 120ms ease;
+}
+.audio-bar.on { background: #fff; }
+.audio-card.loading-meta .audio-bar { animation: audio-pulse 1.1s ease-in-out infinite alternate; }
+@keyframes audio-pulse { from { opacity: 0.45; } to { opacity: 1; } }
+.audio-card.scrubbing .audio-bar { transition: height 320ms var(--ease-out); }
+.audio-time { flex: none; min-width: 38px; text-align: right; font-size: 13.5px; font-weight: 600;
+  font-variant-numeric: tabular-nums; }
+
+/* ---------- docked layout (wide window with a mouse; app.js toggles body.docked) ---------- */
+/* Chats become a permanent left column instead of an off-canvas drawer: no scrim, no hamburger, no slide. */
+body.docked .drawer {
+  transform: none;
+  visibility: visible;
+  width: 300px;
+  box-shadow: none;
+  transition: transform 340ms var(--ease-out), visibility 0s;
+  border-right: 0; /* no divider */
+}
+/* Computer open: the chats panel tucks away to the left and the chat column slides over to the edge, so the computer
+   gets the room. Closing the computer brings the panel back. */
+body.docked.computer-docked .drawer {
+  transform: translateX(-102%); visibility: hidden;
+  transition: transform 220ms var(--ease-exit), visibility 0s linear 220ms;
+}
+body.docked .app { transition: margin-left 320ms var(--ease-out); }
+body.docked.computer-docked .app { margin-left: 0; }
+@media (prefers-reduced-motion: reduce) {
+  body.docked .drawer, body.docked .app { transition: none; }
+}
+body.docked #scrim { display: none; }
+body.docked #menuBtn { display: none; }
+/* The chat column starts right of the sidebar and is 300px narrower, so the --col maths, the floating header buttons
+   and the composer still centre on the chat itself. */
+body.docked .app { margin-left: 300px; }
+/* Computer pane open: the chat narrows to a readable 440px column and the computer takes the rest. The chat
+   keeps the 820px reading column: below that width it uses the full pane, above it the text centres with equal
+   margins. */
+body.docked.computer-docked .app { width: var(--chat-w, 440px); flex: none; }
+/* A docked pane must not lock the page behind it: the chat keeps scrolling as usual. */
+body.docked.bot-screen-open { overflow: auto; overscroll-behavior: auto; }
+/* The Computer button looks pressed while the computer is open: a light accent tint. */
+body.bot-screen-open #screenBtn {
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  /* The icon keeps its normal colour (white in dark mode); only the button's fill changes. */
+}
+/* The to-do button looks pressed the same way while its panel is open. */
+body.todo-open #todoBtn { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); }
+/* ...and so does the Bookmarks button. */
+body.bm-open #bookmarkBtn { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); }
+/* ...and Edit profile while its card is open. */
+#profileBtn[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); }
+
+/* Scheduled panel (schedules.js): the to-do card (todo-dialog). Each row is the job's name, then one muted line with
+   when it runs and when it runs next (or "Running now" and "Paused"), a failure note when the last run failed, and the
+   row's ⋮ menu. */
+/* The slim scrollbar (10px) sits in the card's right padding, so the rows end in line with the title and the close
+   button: the list reaches 14px into the padding and keeps 4px of it, the bar takes the other 10px (reserved even when
+   the list is short, so the rows line up either way). Touch screens overlay
+   their own scrollbars, so there the list keeps the card's edges. */
+.sched-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+@media (hover: hover) and (pointer: fine) and (min-width: 641px) {
+  .sched-list { scrollbar-gutter: stable; margin: 0 -14px 0 0; padding: 0 4px 0 0; }
+}
+.sched-row { display: flex; align-items: center; gap: 8px; padding: 11px 0; border-top: 1px solid color-mix(in srgb, var(--fg) 8%, transparent); }
+.sched-text { flex: 1 1 auto; min-width: 0; }
+/* A long press opens the ⋮ menu (as on a chat row), so it must not start a text selection or the system callout. */
+.sched-row { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+/* ⋮ on each row, the chat list's (.chat-dots) look: shown on hover with a mouse, always on touch. */
+.sched-dots {
+  flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin: 0;
+  padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer;
+}
+.sched-dots svg { width: 16px; height: 16px; fill: currentColor; stroke: none; }
+.sched-dots:hover, .sched-dots:focus-visible, .sched-row.menu-open .sched-dots {
+  outline: none; color: var(--fg); background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+:where(:root[data-input="mouse"]) .sched-dots { opacity: 0; transition: opacity 120ms ease-out; }
+:where(:root[data-input="mouse"]) .sched-row:hover .sched-dots,
+:where(:root[data-input="mouse"]) .sched-row.menu-open .sched-dots,
+:where(:root[data-input="mouse"]) .sched-dots:focus-visible { opacity: 1; }
+/* Its menu: the chat list's row-menu card, in the top layer so it is always above the Scheduled panel. */
+.sched-menu-scrim { background: transparent; }
+.sched-menu { min-width: 190px; transform-origin: top right; }
+.sched-menu .row-menu-item svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sched-row.busy { opacity: 0.55; }
+.sched-row.busy .sched-dots { pointer-events: none; }
+.sched-row:first-child { border-top: 0; }
+.sched-name { font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+.sched-meta { display: flex; flex-wrap: wrap; column-gap: 10px; margin-top: 2px; font-size: 14px; line-height: 1.4; color: var(--muted); }
+.sched-row.running .sched-status { color: var(--accent); font-weight: 600; }
+.sched-row.running .sched-status::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 6px 1px 0; border-radius: 50%;
+  background: var(--accent); animation: sched-pulse 1.4s ease-in-out infinite;
+}
+@keyframes sched-pulse { 50% { opacity: 0.35; } }
+.sched-row.paused .sched-name { color: var(--muted); }
+.sched-failed { margin-top: 2px; font-size: 14px; color: var(--danger); }
+/* "Nothing scheduled" (and "Loading…") sits in the middle of the card: on a phone the panel is full height, and the
+   empty list would otherwise take that height and push the message to the bottom. */
+.sched-list:empty { flex: 0 0 auto; }
+.sched-empty {
+  flex: 1 1 auto; display: flex; align-items: center; justify-content: center;
+  margin: 24px 0; text-align: center; color: var(--muted); font-size: 15px;
+}
+.sched-empty[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .sched-row.running .sched-status::before { animation: none; } }
+
+/* ---------- Bookmarks panel ---------- */
+/* The to-do card (todo-dialog), a little wider on a computer; on a phone the to-do card's own full-page rules take over.
+   Each row is the reply's chat and time, then a three-line preview, with the filled bookmark at the right to remove it. */
+.bm-dialog { width: min(calc(100vw - 32px), 560px); height: min(80vh, 680px); max-height: min(80vh, 680px); }
+.bm-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.bm-list:empty { flex: 0 0 auto; } /* the empty state keeps the card's height, not half of it */
+@media (hover: hover) and (pointer: fine) and (min-width: 641px) {
+  .bm-list { scrollbar-gutter: stable; margin: 0 -14px 0 0; padding: 0 4px 0 0; }
+}
+.bm-row { display: flex; align-items: center; gap: 4px; border-top: 1px solid color-mix(in srgb, var(--fg) 8%, transparent); }
+.bm-row:first-child { border-top: 0; }
+.bm-row-main {
+  flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 10px 0;
+  border: 0; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer;
+}
+.bm-row-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.bm-row-title { font-size: 15px; font-weight: 600; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bm-row-time { flex: none; margin-left: auto; font-size: 13px; line-height: 1.35; color: var(--muted); white-space: nowrap; }
+.bm-row-preview {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  font-size: 15px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere;
+}
+:where(:root[data-input="mouse"]) .bm-row-main:hover .bm-row-title { color: var(--accent); }
+.bm-remove {
+  flex: none; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin: 0 -4px 0 0;
+  padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--accent); cursor: pointer;
+}
+.bm-remove svg { width: 16px; height: 16px; fill: currentColor; stroke: none; }
+.bm-remove:hover, .bm-remove:focus-visible { outline: none; background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.bm-remove:disabled { opacity: 0.45; cursor: default; }
+/* Nothing kept yet: the same quiet centre as the Scheduled empty state. */
+.bm-empty {
+  flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  margin: 24px 0; text-align: center; color: var(--muted); font-size: 15px;
+}
+.bm-empty[hidden] { display: none; }
+.bm-empty-title { font-weight: 600; color: var(--fg); }
+.bm-empty-hint { max-width: 34ch; }
+/* Loading and error. */
+.bm-state {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  min-height: 180px; margin: 24px 0; text-align: center; color: var(--muted); font-size: 15px;
+}
+.bm-state-text { margin: 0; max-width: 34ch; }
+.bm-retry {
+  height: 34px; padding: 0 16px; border: 0; border-radius: 999px; color: var(--fg);
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface)); font: inherit; font-size: 15px; font-weight: 600;
+  cursor: pointer;
+}
+:where(:root[data-input="mouse"]) .bm-retry:hover { background: color-mix(in srgb, var(--accent) 26%, var(--surface)); }
+
+/* ---------- Search panel ---------- */
+/* The to-do card (todo-dialog), the Bookmarks width on a computer; on a phone the to-do card's own full-page rules take
+   over. The field sits under the header and the results scroll below it: a group heading, then one row per chat or
+   message. */
+.search-dialog { width: min(560px, calc(100vw - 32px)); }
+.search-bar {
+  flex: none; display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 0 12px;
+  height: 44px; border-radius: 14px;
+  background: color-mix(in srgb, var(--fg) 6%, var(--bg));
+}
+.search-bar-icon { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.search-input {
+  flex: 1 1 auto; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; background: transparent;
+  color: var(--fg); font: inherit; font-size: 16px; font-weight: 400; line-height: 1.2; caret-color: var(--accent);
+  outline: none; -webkit-appearance: none; appearance: none;
+}
+.search-input::placeholder { color: var(--muted); }
+.search-input::selection { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+/* The field has its own clear button, so the native one stays out of the way. */
+input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
+input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; }
+.search-clear {
+  flex: none; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: 0; padding: 0;
+  border: 0; border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer;
+}
+.search-clear svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.search-clear:hover, .search-clear:focus-visible { outline: none; color: var(--fg); background: color-mix(in srgb, var(--fg) 10%, transparent); }
+/* iPhone and iPad Safari zoom into a focused field under 16px: 16px on Apple touch devices only, as the composer does. */
+@supports (-webkit-touch-callout: none) {
+  .search-input, .search-input:focus { font-size: 16px; }
+}
+.search-results { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.search-results:empty { flex: 0 0 auto; } /* the empty state keeps the card's height, not half of it */
+@media (hover: hover) and (pointer: fine) and (min-width: 641px) {
+  .search-results { scrollbar-gutter: stable; margin: 0 -14px 0 0; padding: 0 4px 0 0; }
+}
+.search-group-head {
+  margin: 0; padding: 8px 8px 4px; font-size: 13px; font-weight: 650; letter-spacing: 0.01em; color: var(--muted);
+}
+.search-group + .search-group { margin-top: 6px; }
+.search-row {
+  display: flex; flex-direction: column; gap: 3px; width: 100%; margin: 0; padding: 10px 8px;
+  border: 0; border-top: 1px solid color-mix(in srgb, var(--fg) 8%, transparent); border-radius: 10px;
+  background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer;
+}
+.search-row:active { background: var(--zebra); }
+:where(:root[data-input="mouse"]) .search-row { transition: background-color 120ms ease; }
+:where(:root[data-input="mouse"]) .search-row:hover:not(:active) { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+.search-group-head + .search-row { border-top: 0; }
+.search-row-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.search-row-title { min-width: 0; font-size: 15px; font-weight: 600; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-home { flex: none; width: 16px; height: 16px; align-self: center; margin-right: -2px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.search-row-time { flex: none; margin-left: auto; font-size: 13px; line-height: 1.35; color: var(--muted); white-space: nowrap; }
+.search-row-preview {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  font-size: 15px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere;
+}
+.search-who { color: var(--muted); font-weight: 500; }
+.search-hit {
+  background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit;
+  border-radius: 3px; padding: 0 2px;
+}
+:where(:root[data-input="mouse"]) .search-row:hover .search-row-title { color: var(--accent); }
+.search-empty[hidden] { display: none; }
+/* The Search row in the chats panel looks pressed while its panel is open. */
+.drawer-search[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+@media (prefers-reduced-motion: reduce) { .search-row, .search-clear { transition: none; } }
+
+/* Appearance switch at the bottom of the chats panel: System / Light / Dark as one small segmented pill. */
+.drawer-foot {
+  flex: none; display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 16px calc(env(safe-area-inset-bottom) + 12px);
+}
+.theme-switch {
+  display: inline-flex; gap: 2px; padding: 3px; border: 0; border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+.theme-switch button {
+  display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 30px; margin: 0; padding: 0;
+  border: 0; border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer;
+}
+.theme-switch button svg { width: 16px; height: 16px; }
+.theme-switch button:hover { color: var(--fg); }
+.theme-switch button[aria-checked="true"] {
+  background: color-mix(in srgb, var(--accent) 20%, var(--surface));
+  color: var(--accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+/* Notification bell at the right of the appearance switch: the same pill and 30px height, quiet while off and
+   accent-tinted while on. app.js toggles aria-pressed and hides the button without Web Push. */
+.push-btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 30px; margin: 0; padding: 0;
+  border: 0; border-radius: 999px; background: var(--surface); color: var(--muted);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06); cursor: pointer;
+}
+.push-btn:active { transform: scale(0.93); }
+.push-btn svg { width: 16px; height: 16px; }
+.foot-actions { display: inline-flex; align-items: center; gap: 6px; }
+.restart-btn.busy svg { animation: restart-pulse 1.2s ease-in-out infinite; }
+@keyframes restart-pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .restart-btn.busy svg { animation: none; } }
+.push-btn:hover { color: var(--fg); }
+.push-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); color: var(--fg); }
+.push-btn[aria-pressed="true"] .bell-off { display: none; }
+.push-btn[aria-pressed="false"] .bell-on { display: none; }
+
+/* Computer open on a wide window: the hamburger is back and opens the chats panel over the chat, with the scrim, the
+   same as on a phone. Both sit above the computer pane so a tap anywhere outside closes the panel. */
+body.docked.computer-docked #menuBtn { display: flex; }
+body.docked.computer-docked #scrim { display: block; z-index: var(--z-computer-chrome); }
+body.docked.computer-docked .drawer.open {
+  transform: none; visibility: visible; z-index: var(--z-drawer-over-computer); box-shadow: 10px 0 36px rgba(0, 0, 0, 0.28);
+  transition: transform 340ms var(--ease-out), visibility 0s;
+}
+/* The panel's own pop-ups (the row menu, the rename card) and the model sheet are top-layer popovers, so they are
+   above the raised panel and the computer pane with no extra rule. */
+/* The to-do panel rises above the computer pane too: opened while the computer is docked it was drawn behind it, so
+   the right half of every row and the ends of long rows sat under the pane. The card comes later in the page than
+   its scrim, so it paints on top. */
+body.docked.computer-docked .todo-scrim, body.docked.computer-docked .todo-dialog { z-index: var(--z-panel-over-computer); }
+/* The Inbox card rises above the computer pane as well: with the computer docked it was drawn behind it, so its
+   right side sat under the pane. Its scrim stays where it is (the pane is not dimmed or blocked); only the card is
+   lifted. The Inbox's photo and name rise above it as they do undocked. */
+body.docked.computer-docked .inbox-dialog { z-index: var(--z-panel-over-computer); }
+body.docked.computer-docked.inbox-open .topbar { z-index: var(--z-header-over-computer); }
+/* With the computer docked, the right-hand round buttons (Tools and its tray) leave the chat column for the window's
+   top-right corner, over the computer pane's empty top edge, where they sit on a phone or an undocked window (the
+   person, 15 Nov 2026). Same top/right offsets, measured from the window instead of the chat column; the header rises
+   above the pane so they show. The chats-menu button stays on the left of the chat. */
+body.docked.computer-docked .topbar { z-index: var(--z-header-beside-computer); }
+body.docked.computer-docked .topbar > .fab:not(.fab-menu) { position: fixed; }
+
+/* Resizable seam between the chat and the docked computer. Invisible until hovered or dragged,
+   then a thin grey line. --chat-w is the chat column's width (app.js, remembered per device). */
+.pane-split { display: none; }
+body.docked.computer-docked .pane-split {
+  display: block; position: fixed; top: 0; bottom: 0; left: calc(var(--chat-w, 440px) - 5px); width: 10px;
+  z-index: var(--z-computer-chrome); cursor: col-resize; touch-action: none; /* above the computer pane */
+}
+body.docked.computer-docked .pane-split::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; background: var(--muted); /* grey, not purple */
+  opacity: 0; transition: opacity 120ms ease-out;
+}
+body.docked.computer-docked .pane-split:hover::after,
+body.pane-resizing .pane-split::after { opacity: 0.55; }
+/* While dragging: no easing on the chat, and the computer does not take the pointer. */
+body.pane-resizing { cursor: col-resize; user-select: none; -webkit-user-select: none; }
+body.pane-resizing .app { transition: none; }
+body.pane-resizing .bot-screen { pointer-events: none; }
+
+/* Three-pane state: app.js adds body.computer-three-pane when the 300px chats column, a 600px chat and the
+   420px computer minimum all fit. Dragging the computer wider past the chat minimum removes the class, so the
+   panel tucks away and its 300px goes to the computer. */
+body.docked.computer-docked.computer-three-pane .drawer {
+  transform: none; visibility: visible;
+  transition: transform 340ms var(--ease-out), visibility 0s;
+  box-shadow: none;
+}
+body.docked.computer-docked.computer-three-pane .drawer.open { transform: none; visibility: visible; box-shadow: none; }
+body.docked.computer-docked.computer-three-pane .app { margin-left: 300px; }
+body.docked.computer-docked.computer-three-pane .bot-screen { left: calc(300px + var(--chat-w, 440px)); }
+body.docked.computer-docked.computer-three-pane .pane-split { left: calc(300px + var(--chat-w, 440px) - 5px); }
+body.docked.computer-docked.computer-three-pane #menuBtn { display: none; }
+body.docked.computer-docked.computer-three-pane #scrim { display: none; }
+
+/* Long messages of yours fold to FOLD_LINES lines (app.js fitLongBubble) with a chevron at the bottom right. Folded, the
+   last line fades out towards the chevron; unfolded, the bubble keeps a strip at the bottom for it. */
+.bubble-text { display: block; }
+.msg.user .bubble.long { position: relative; }
+.msg.user .bubble.long.collapsed .bubble-text {
+  max-height: var(--fold-h, 7.25em); overflow: hidden;
+  -webkit-mask: linear-gradient(#000, #000) top / 100% calc(100% - 1.45em) no-repeat,
+    linear-gradient(to right, #000 55%, transparent 88%) bottom / 100% 1.45em no-repeat;
+  mask: linear-gradient(#000, #000) top / 100% calc(100% - 1.45em) no-repeat,
+    linear-gradient(to right, #000 55%, transparent 88%) bottom / 100% 1.45em no-repeat;
+}
+.msg.user .bubble.long:not(.collapsed) { padding-bottom: 40px; }
+.bubble-toggle {
+  position: absolute; right: 8px; bottom: 7px; width: 28px; height: 28px; margin: 0; padding: 0;
+  display: flex; align-items: center; justify-content: center; border: 0; border-radius: 50%;
+  background: color-mix(in srgb, var(--user-fg) 16%, transparent); color: var(--user-fg); cursor: pointer;
+}
+.bubble-toggle:hover { background: color-mix(in srgb, var(--user-fg) 24%, transparent); }
+.bubble-toggle svg { width: 16px; height: 16px; transition: transform 240ms var(--ease-out); }
+.bubble.long:not(.collapsed) .bubble-toggle svg { transform: rotate(180deg); }
+
+
+/* A scheduled job's result in the main chat (the bridge, the person 6 Nov 2026): drawn as an ordinary agent bubble,
+   with no label; the row keeps a "job" class. */
+
+/* Take a photo is a phone/tablet item: with a mouse it would only reopen the photo picker. */
+:where(:root[data-input="mouse"]) #takePhoto { display: none; }
+/* A to-do still being saved: shown at once, its buttons wait for the server's id (todo.js postNew). */
+.todo-row.pending { opacity: 0.6; }
+.todo-row.pending button { pointer-events: none; }
+
+/* Phones: the to-do list takes the whole screen like the computer (screen.css .bot-screen): page background,
+   no card, slides in from the right, the to-do checklist icon in the back slot + centred title bar. */
+@media (max-width: 640px) {
+  .todo-dialog, .todo-dialog.open {
+    left: 0 !important; top: var(--todo-vt, 0px) !important; width: 100%; height: var(--todo-vh, 100%); max-height: none;
+    padding: env(safe-area-inset-top) 16px calc(env(safe-area-inset-bottom) + 8px);
+    border-radius: 0; background: var(--bg); box-shadow: -10px 0 28px rgba(0, 0, 0, 0.35);
+  }
+  /* Keep the drag grips clear of the phone's back-gesture edge. */
+  .todo-list { padding-left: calc(38px + env(safe-area-inset-left)); }
+  .todo-dialog { transform: translateX(100%); }
+  .todo-dialog.open { transform: none; }
+  /* Same bar as the full-screen computer (screen.css body:not(.docked) .bs-bar / #bsBack). */
+  .todo-head {
+    display: grid; grid-template-columns: 46px minmax(0, 1fr) 46px; gap: 2px; min-height: 84px;
+    margin: 0 -16px 8px; padding: 0 calc(env(safe-area-inset-right) + 22px) 0 calc(env(safe-area-inset-left) + 22px);
+  }
+  .todo-head .todo-back {
+    display: flex; align-items: center; justify-content: center; grid-column: 1; grid-row: 1;
+    width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+    background: color-mix(in srgb, var(--accent) 22%, var(--surface)); color: var(--fg);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
+  }
+  .todo-head .todo-back svg { width: 20px; height: 20px; }
+  .todo-head .todo-back:active { transform: scale(0.96); }
+  .todo-title { grid-column: 2; grid-row: 1; }
+  .todo-title { justify-content: center; }
+  .todo-close { display: none; }
+}
+@media (max-width: 420px) {
+  .todo-title { font-size: 17px; }
+}
+.todo-dialog:focus { outline: none; } /* focused on open only to hold keyboard focus; no ring (todo.js) */
+
+/* ---------- Inbox ---------- */
+/* the agent's photo and name open the Inbox: the unread count sits on the photo's top-right like the
+   other buttons' counts, and the whole identity reads as tappable. Hidden while the identity sits centred over an
+   empty chat, where the photo is scaled and the count is repositioned, and only the flying/lowering moves are
+   untappable. */
+.identity-btn { position: relative; display: block; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.identity-btn:focus { outline: none; }
+.identity-btn:focus-visible .avatar { outline: 2px solid var(--accent); outline-offset: 3px; }
+.identity-btn:active .avatar { transform: scale(0.92); }
+.identity.centred .identity-btn:active .avatar { transform: scale(1.38); }
+.identity .name { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.avatar-count { top: -2px; right: auto; left: calc(50% + 17px); }
+/* Centred over an empty chat the photo is scaled 1.5x (64px to 96px around its centre): the count follows it there.
+   It still opens the Inbox; only the moves themselves (flying, lowering) are untappable. */
+.identity.centred:not(.flying):not(.lowering) .identity-btn,
+.identity.centred:not(.flying):not(.lowering) .name { pointer-events: auto; }
+.identity.centred .avatar-count { top: -18px; left: calc(50% + 26px); }
+.identity.flying .avatar-count, .identity.lowering .avatar-count { display: none; }
+/* While the Inbox is open, only the photo and name stay above the dimmed page; the other round buttons step back. */
+body.inbox-open .topbar { z-index: var(--z-header-over-panel); transition: z-index 0s; }
+body.inbox-open .topbar > .fab { opacity: 0; pointer-events: none; }
+body.inbox-open .identity .avatar { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 55%, transparent), 0 4px 16px rgba(0, 0, 0, 0.28); }
+
+/* The Inbox card (a side panel): its surface, radius and shadow, one step above the To-do card; above the rename
+   dialog's old layer, below the confirm dialog. */
+.inbox-scrim { z-index: var(--z-inbox-scrim); }
+/* A card hanging from the agent's photo (inbox.js place() sets left/top/width/height and --caret-x): fades and drops in
+   a few pixels; the pointer is a small rotated square on the top edge under the photo. */
+.inbox-dialog {
+  --tab-strip: color-mix(in srgb, var(--bg) 55%, var(--surface));
+  position: fixed; left: 0; top: 0; z-index: var(--z-inbox); box-sizing: border-box;
+  display: flex; flex-direction: column; padding: 16px 16px 12px;
+  border-radius: 22px; background: var(--surface); color: var(--fg); box-shadow: 0 20px 54px rgba(0, 0, 0, 0.32);
+  transform: translateY(-8px) scale(0.96); transform-origin: var(--caret-x, 50%) 0; opacity: 0; visibility: hidden;
+  transition: transform 150ms var(--ease-exit), opacity 150ms ease-in, visibility 0s linear 150ms;
+}
+.inbox-dialog::before {
+  content: ""; position: absolute; top: -7px; left: calc(var(--caret-x, 50%) - 8px); width: 16px; height: 16px;
+  background: var(--tab-strip); /* the frame's colour, like the title row it sits on */ border-radius: 3px; transform: rotate(45deg); pointer-events: none;
+}
+.inbox-dialog.open {
+  transform: none; opacity: 1; visibility: visible;
+  transition: transform 280ms var(--ease-out), opacity 160ms ease-out, visibility 0s;
+}
+.inbox-dialog:focus { outline: none; } /* focused on open only to hold keyboard focus; no ring (inbox.js) */
+/* Chrome's frame: the title row and the tab strip are
+   one darker block across the top of the card, the active tab and the list below share the lighter page colour. */
+.inbox-head {
+  flex: none; display: grid; grid-template-columns: 30px minmax(0, 1fr) 30px; align-items: center; gap: 8px;
+  margin: -16px -16px 0; padding: 14px 16px 2px; background: var(--tab-strip); border-radius: inherit;
+  border-bottom-left-radius: 0; border-bottom-right-radius: 0;
+}
+.inbox-head .inbox-title { grid-column: 2; grid-row: 1; justify-content: center; }
+.inbox-head .inbox-close { grid-column: 3; grid-row: 1; margin: 0; }
+.inbox-back { display: none; } /* phones only (below) */
+.inbox-title { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; font-size: 18px; font-weight: 650; line-height: 1.3; }
+.inbox-title span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-close {
+  display: flex; align-items: center; justify-content: center; flex: none; width: 30px; height: 30px;
+  margin: -4px -4px -4px 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer;
+}
+.inbox-close svg { width: 18px; height: 18px; }
+:where(:root[data-input="mouse"]) .inbox-close:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+/* The tab strip: Chrome-like. A darker strip across the card; the active tab is the list's own
+   colour, joined to it, with rounded top corners and Chrome's outward curves where it meets the list (the ::before /
+   ::after radial gradients). Mark all as read sits on the strip's right. */
+.inbox-tools {
+  flex: none; display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;
+  margin: 0 -16px 8px; padding: 6px 12px 0 18px; background: var(--tab-strip);
+}
+.inbox-tabs { display: flex; align-items: flex-end; gap: 2px; }
+.inbox-tab {
+  position: relative; height: 32px; padding: 0 16px; border: 0; border-radius: 10px 10px 0 0;
+  background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+:where(:root[data-input="mouse"]) .inbox-tab:not(.active):hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 6%, transparent); }
+.inbox-tab.active { background: var(--surface); color: var(--fg); }
+.inbox-tab.active::before, .inbox-tab.active::after {
+  content: ""; position: absolute; bottom: 0; width: 10px; height: 10px; pointer-events: none;
+}
+.inbox-tab.active::before { left: -10px; background: radial-gradient(circle at 0 0, transparent 9.5px, var(--surface) 10px); }
+.inbox-tab.active::after { right: -10px; background: radial-gradient(circle at 100% 0, transparent 9.5px, var(--surface) 10px); }
+.inbox-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.inbox-tools .inbox-markall { margin-bottom: 1px; }
+.inbox-markall {
+  height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--accent);
+  font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+:where(:root[data-input="mouse"]) .inbox-markall:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.inbox-markall:disabled { color: var(--muted); background: none; cursor: default; }
+.inbox-body { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+/* Rows run edge to edge across the card, so an unread row's tint fills the whole width; the text
+   keeps the card's 16px margins through --inbox-gutter (wider on a phone with side safe areas). */
+.inbox-list { --inbox-gutter: 16px; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -16px; padding: 0; }
+.inbox-list[hidden] { display: none; }
+/* Today / Yesterday / "Mon 3 Nov". */
+.inbox-date { padding: 14px var(--inbox-gutter) 6px; font-size: 13.5px; font-weight: 600; color: var(--muted); letter-spacing: 0.02em; }
+.inbox-date:first-child { padding-top: 2px; }
+/* One row: the home icon on the main chat, the thread name, then the chat's own timestamp, then the message, clamped to
+   two lines. */
+.inbox-row {
+  display: block; width: 100%; margin: 0; padding: 11px var(--inbox-gutter); border: 0; /* no dividers between rows */
+  border-radius: 0; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer;
+}
+:where(:root[data-input="mouse"]) .inbox-item:hover .inbox-row { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+.inbox-row:last-of-type { border-bottom: 0; }
+/* One message (inbox.js rowNode): the row, the strip a right swipe uncovers, and the hover toggle. */
+.inbox-item { position: relative; overflow: hidden; }
+.inbox-item .inbox-row { position: relative; touch-action: pan-y; transform: translateX(var(--swipe, 0px)); }
+.inbox-item .inbox-row { transition: background-color 120ms ease, color 120ms ease; }
+.inbox-item:not(.swiping) .inbox-row { transition: background-color 120ms ease, color 120ms ease, transform 0.2s var(--ease-out); }
+/* The swipe strip grows with the finger from the left edge and names the action. Each action has its own colour,
+   so the two never look alike mid-swipe: "Mark read" (an unread row) red, "Mark unread" (a read row) blue. Faint
+   until letting go would act, then the full colour with white words, faded in rather than snapped on. */
+.inbox-item.unread { --swipe-tone: var(--danger); }
+.inbox-item.read { --swipe-tone: #2563eb; }
+.inbox-swipe {
+  position: absolute; inset: 0 auto 0 0; width: var(--swipe, 0px); overflow: hidden;
+  display: flex; align-items: center; gap: 8px; padding-left: var(--inbox-gutter); white-space: nowrap;
+  background: color-mix(in srgb, var(--swipe-tone, var(--accent)) 16%, transparent); color: var(--muted);
+  font-size: 15px; font-weight: 600; pointer-events: none;
+  transition: background-color 220ms ease, color 220ms ease;
+}
+.inbox-item:not(.swiping):not(.settling) .inbox-swipe { visibility: hidden; }
+/* After letting go the strip closes with the row as it slides back, keeping its colour and words. */
+.inbox-item.settling .inbox-swipe { transition: width 0.2s var(--ease-out), background-color 220ms ease, color 220ms ease; }
+.inbox-swipe svg { width: 18px; height: 18px; flex: none; }
+.inbox-item.armed .inbox-swipe { background: var(--swipe-tone, var(--accent)); color: #fff; }
+/* Mouse only: one icon at the row's right edge on hover (or keyboard focus), naming the action in its tooltip. */
+.inbox-toggle {
+  position: absolute; right: var(--inbox-gutter); bottom: 10px; z-index: 1;
+  width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--surface); color: var(--fg); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  cursor: pointer; opacity: 0; pointer-events: none;
+}
+.inbox-toggle svg { width: 16px; height: 16px; }
+:where(:root[data-input="mouse"]) .inbox-item:hover .inbox-toggle, .inbox-toggle:focus-visible { opacity: 1; pointer-events: auto; }
+:where(:root[data-input="mouse"]) .inbox-toggle:hover { color: var(--accent); transform: scale(1.06); }
+.inbox-row-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+/* The main chat's home icon (inbox.js homeIcon), as in the chat list; nudged down to sit on the name's baseline. */
+.inbox-row-top .inbox-home { width: 16px; height: 16px; flex: none; color: var(--accent); align-self: center; margin-right: -2px; }
+.inbox-thread {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 15px; font-weight: 650; line-height: 1.3;
+}
+.inbox-time { margin-left: auto; flex: none; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.inbox-text {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+  margin-top: 2px; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere;
+}
+/* Unread: stronger text on a soft accent tint, so it reads at a glance. Read: muted, no tint. Still no badges or dots (the spec keeps those to the drawer). */
+.inbox-row.unread {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+:where(:root[data-input="mouse"]) .inbox-item:hover .inbox-row.unread { background: color-mix(in srgb, var(--accent) 17%, transparent); }
+.inbox-row.unread .inbox-text { color: var(--fg); font-weight: 500; }
+/* The Inbox panel's back button: open tray when all is read, closed envelope while anything is unread. */
+.inbox-icon-unread { display: none; }
+.has-unread .inbox-icon-read { display: none; }
+.has-unread .inbox-icon-unread { display: block; }
+.inbox-row.read .inbox-text { color: var(--muted); }
+.inbox-empty { margin: 6px 0; color: var(--muted); font-size: 16px; }
+.inbox-empty[hidden] { display: none; }
+/* New items arrived while scrolled away from the top: jump back instead of moving the list under the finger. */
+.inbox-new {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 2;
+  height: 30px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--user-gradient); color: #fff;
+  font: inherit; font-size: 14px; font-weight: 600;
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 42%, transparent); cursor: pointer;
+  animation: inbox-pill-in 260ms var(--ease-spring);
+}
+@keyframes inbox-pill-in {
+  from { opacity: 0; transform: translateX(-50%) translateY(-6px) scale(0.9); }
+}
+.inbox-new[hidden] { display: none; }
+.inbox-sentinel { height: 1px; }
+@media (prefers-reduced-motion: reduce) {
+  .inbox-dialog, .inbox-dialog.open { transition: none; }
+}
+
+/* Phones: a full page like the To-do and Scheduled pages (inbox.js place() fills the visible viewport): no card, slides
+   in from the right, a Back button and a centred title in the same 84px bar, the tabs on the strip under it. */
+@media (max-width: 640px) {
+  .inbox-dialog {
+    border-radius: 0; box-shadow: -10px 0 28px rgba(0, 0, 0, 0.35);
+    padding: 0 calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + 8px) calc(env(safe-area-inset-left) + 16px);
+    transform: translateX(100%);
+  }
+  .inbox-dialog.open { transform: none; }
+  /* The page covers the header, so the photo and name stay under it rather than above it as they do over the card. */
+  body.inbox-open .topbar { z-index: var(--z-header); }
+  .inbox-head {
+    grid-template-columns: 46px minmax(0, 1fr) 46px; gap: 2px; min-height: 84px; margin-top: 0;
+    padding-top: env(safe-area-inset-top); padding-bottom: 0;
+  }
+  .inbox-head .inbox-back {
+    display: flex; align-items: center; justify-content: center; grid-column: 1; grid-row: 1;
+    width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+    background: color-mix(in srgb, var(--accent) 22%, var(--surface)); color: var(--fg);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
+  }
+  .inbox-back svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .inbox-head .inbox-back:active { transform: scale(0.96); }
+  .inbox-head .inbox-close { display: none; }
+  .inbox-tools { margin-left: calc(-16px - env(safe-area-inset-left)); margin-right: calc(-16px - env(safe-area-inset-right)); }
+  .inbox-list { margin-left: calc(-16px - env(safe-area-inset-left)); margin-right: calc(-16px - env(safe-area-inset-right)); --inbox-gutter: calc(16px + max(env(safe-area-inset-left), env(safe-area-inset-right))); }
+  .inbox-head { margin-left: calc(-16px - env(safe-area-inset-left)); margin-right: calc(-16px - env(safe-area-inset-right)); padding-left: calc(22px + env(safe-area-inset-left)); padding-right: calc(22px + env(safe-area-inset-right)); }
+}
+@media (max-width: 420px) {
+  .inbox-title { font-size: 17px; }
+}
+
+/* ---------- motion polish ---------- */
+/* Round and pill buttons: a quick, soft press and smooth colour changes (Send turning into Stop, a button tinting
+   while its panel is open, the header buttons stepping back for the Inbox). */
+.fab, .icon-btn, .send, .btn, .ghost, .rename-submit, .confirm-submit, .rename-cancel, .confirm-cancel, .todo-head .todo-back, .push-btn {
+  transition: transform 160ms var(--ease-spring), background-color 160ms ease, border-color 160ms ease, color 160ms ease, opacity 180ms ease, box-shadow 180ms ease, filter 160ms ease;
+}
+.icon-btn:active, .send:active:not(:disabled) { transform: scale(0.92); }
+/* Tools tray: while folded (no body.tools-open), each tray button is pulled up into the Tools button - shrunk, faded and
+   out of reach - and slides back down to its slot when Tools opens. Uses the separate translate/scale properties, so
+   the buttons' own hover lift and press (transform) keep working. Opening staggers top to bottom, folding bottom to top. */
+.fab.fab-tools { z-index: 2; }
+.fab.fab-tray {
+  z-index: 1;
+  transition: transform 160ms var(--ease-spring), background-color 160ms ease, box-shadow 180ms ease,
+    translate 380ms var(--ease-out) calc(var(--slot) * 35ms), scale 380ms var(--ease-out) calc(var(--slot) * 35ms),
+    opacity 240ms ease calc(var(--slot) * 35ms), visibility 0s linear 0s;
+}
+body:not(.tools-open) .fab.fab-tray {
+  translate: 0 calc(var(--slot) * -56px); scale: 0.5; opacity: 0; visibility: hidden; pointer-events: none;
+  transition: transform 160ms var(--ease-spring), background-color 160ms ease, box-shadow 180ms ease,
+    translate 300ms var(--ease-exit) calc((4 - var(--slot)) * 30ms), scale 300ms var(--ease-exit) calc((4 - var(--slot)) * 30ms),
+    opacity 200ms ease-in calc((4 - var(--slot)) * 30ms + 80ms), visibility 0s linear 400ms;
+}
+/* On a computer with the computer view open, the Computer button stays out while the tray is folded: it sits in the
+   first slot under Tools (one slot up from its own), so the open view always has its button (the person, 15 Nov 2026). */
+body.computer-docked:not(.tools-open) #screenBtn {
+  translate: 0 -56px; scale: 1; opacity: 1; visibility: visible; pointer-events: auto;
+  transition: transform 160ms var(--ease-spring), background-color 160ms ease, box-shadow 180ms ease,
+    translate 300ms var(--ease-out), scale 300ms var(--ease-out), opacity 200ms ease, visibility 0s;
+}
+/* Tools looks pressed while its tray is out, the way Computer does while the computer is open. */
+body.tools-open #toolsBtn { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); }
+/* A solid hammer-and-screwdriver glyph in the icon colour; drawn at 24px so it reads as large as the 20px line icons. */
+#toolsBtn .tools-icon { width: 24px; height: 24px; transition: rotate 380ms var(--ease-out), transform 200ms var(--ease-spring), opacity 180ms ease; }
+body.tools-open #toolsBtn .tools-icon { rotate: -90deg; }
+@media (prefers-reduced-motion: reduce) {
+  .fab.fab-tray, body:not(.tools-open) .fab.fab-tray { transition: opacity 120ms ease, visibility 0s linear 120ms; translate: none; scale: none; }
+  body.tools-open .fab.fab-tray { transition: opacity 120ms ease; }
+  #toolsBtn .tools-icon, body.tools-open #toolsBtn .tools-icon, #toolsBtn .tools-bm-icon { transition: none; rotate: none; }
+}
+.btn:active, .rename-cancel:active, .confirm-cancel:active,
+.rename-submit:active:not(:disabled), .confirm-submit:active:not(:disabled) { transform: scale(0.97); }
+/* Quiet icon buttons and menu rows: the hover and press tints ease in instead of snapping. Opacity is listed because
+   some of these also fade in on row hover. */
+.msg-act, .bubble .code-copy, .chat-dots, .chat-reset, .group-action, .todo-close, .todo-track, .todo-del, .todo-clear, .todo-additem,
+.inbox-close, .inbox-markall, .inbox-row, .inbox-toggle, .edit-cancel, .dictate-cancel, .menu-item, .row-menu-item,
+.theme-switch button, .push-btn, .bubble-toggle, .drawer-new-icon {
+  transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease-out, border-color 140ms ease, transform 150ms var(--ease-spring);
+}
+.todo-check { transition: background-color 140ms ease, border-color 140ms ease, transform 140ms var(--ease-out); }
+.todo-check:active:not(:disabled) { transform: scale(0.86); }
+.composer .row { transition: background-color 160ms ease; }
+/* A message you just sent rises into place from the composer's side; a reply that starts fades up. History rows
+   never carry .msg-in (app.js adds it only to live rows), so opening a chat stays instant. */
+.msg.msg-in { animation: msg-in 280ms var(--ease-out) backwards; }
+.msg.user.msg-in { transform-origin: 100% 100%; animation-name: msg-in-user; }
+@keyframes msg-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes msg-in-user { from { opacity: 0; transform: translateY(12px) scale(0.97); } }
+/* Things that appear by losing [hidden]: the edit bar and the attachment tray rise in, a count badge pops, the
+   picture viewer fades in. */
+.edit-bar, .tray { animation: rise-in 220ms var(--ease-out) backwards; }
+@keyframes rise-in { from { opacity: 0; transform: translateY(6px); } }
+.fab-count { animation: badge-pop 280ms var(--ease-spring) backwards; }
+@keyframes badge-pop { from { opacity: 0; transform: scale(0.5); } }
+.viewer { animation: viewer-in 180ms ease-out backwards; }
+@keyframes viewer-in { from { opacity: 0; } }
+/* Phones: the to-do list and the Inbox are full pages that slide, so they get the drawer's timing, not the small card's. */
+@media (max-width: 640px) {
+  .todo-dialog, .inbox-dialog { transition: transform 220ms var(--ease-exit), opacity 220ms ease-in, visibility 0s linear 220ms; }
+  .todo-dialog.open, .inbox-dialog.open { transition: transform 340ms var(--ease-out), opacity 120ms ease-out, visibility 0s; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .msg.msg-in, .edit-bar, .tray, .fab-count, .viewer, .attach-menu { animation: none; }
+  .todo-dialog, .todo-dialog.open, .inbox-dialog, .inbox-dialog.open { transition: none; }
+  .fab, .icon-btn, .send, .btn, .ghost, .rename-submit, .confirm-submit, .rename-cancel, .confirm-cancel, .todo-head .todo-back, .todo-check { transition: none; }
+  .fab:active, .icon-btn:active, .send:active:not(:disabled), .btn:active, .rename-cancel:active, .confirm-cancel:active,
+  .rename-submit:active:not(:disabled), .confirm-submit:active:not(:disabled), .todo-check:active:not(:disabled) { transform: none; }
+}
+
+/* The restart pill's "..." (app.js showRestartNotice): each dot fades up in turn, on a loop. Reduced motion keeps them still. */
+.restart-dots span { animation: restart-dot 1.2s ease-in-out infinite; opacity: 0.25; }
+.restart-dots span:nth-child(2) { animation-delay: 0.2s; }
+.restart-dots span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes restart-dot { 0%, 60%, 100% { opacity: 0.25; } 30% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .restart-dots span { animation: none; opacity: 1; } }
+
+/* ---------- Model chip and sheet (model.js) ----------
+   Same language as the drawer and dialogs: flat rows with a 14px radius and a tint on press, 12px muted group heads,
+   the dialog's outlined field and pill button, one shadowed surface. No cards, badges or tinted selections. */
+/* Frosted input container drawn on ::after so .mention-layer stays layered behind the textarea text. */
+.composer .row { position: relative; z-index: 1; background: transparent; box-shadow: none; }
+.app.drop-target .composer .row { background: transparent; }
+.composer .row::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; border-radius: inherit;
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.7); backdrop-filter: blur(20px) saturate(1.7);
+  border: 0;
+  box-shadow: var(--elev-shadow);
+  transition: background-color 160ms ease, box-shadow 220ms var(--ease-out);
+}
+.composer .row:focus-within::after {
+  box-shadow: var(--elev-shadow-hover), 0 6px 26px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.app.drop-target .composer .row::after { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+.log { padding-bottom: 16px; }
+/* Bottom row inside the composer card: "Approvals" + icon on the left, model selector aligned right. */
+.model-tab {
+  position: relative; flex: 0 1 auto; min-width: 0; max-width: 260px; height: 30px;
+  display: inline-flex; align-items: center; gap: 4px; margin: 0 0 0 auto; padding: 0 10px;
+  border: 0; border-radius: 999px;
+  background: transparent; color: var(--muted);
+  font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+  transition: transform 160ms var(--ease-spring), color 150ms ease, background-color 150ms ease;
+}
+.model-tab:active, .approval-tab:active { transform: scale(0.96); }
+.approval-tab {
+  position: relative; flex: 0 0 auto; margin: 0; height: 30px;
+  display: inline-flex; align-items: center; gap: 5px; padding: 0 10px;
+  border: 0; border-radius: 999px;
+  background: transparent; color: var(--muted);
+  font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+  transition: transform 160ms var(--ease-spring), color 150ms ease, background-color 150ms ease;
+}
+.approval-tab[hidden] { display: none; }
+.approval-tab-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.approval-tab-icon svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.approval-tab-prefix { white-space: nowrap; color: var(--muted); transition: color 150ms ease; }
+.approval-tab.is-off { color: var(--danger); }
+:where(:root[data-input="mouse"]) .approval-tab:hover,
+:where(:root[data-input="mouse"]) .model-tab:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 10%, transparent); }
+:where(:root[data-input="mouse"]) .approval-tab:hover .approval-tab-prefix,
+.approval-tab[aria-expanded="true"] .approval-tab-prefix { color: var(--fg); }
+:where(:root[data-input="mouse"]) .approval-tab.is-off:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.approval-tab[aria-expanded="true"],
+.model-tab[aria-expanded="true"] { color: var(--fg); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.approval-tab.is-off[aria-expanded="true"] { color: var(--danger); background: color-mix(in srgb, var(--danger) 18%, transparent); }
+.model-tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-tab-meta { flex: 0 0 auto; white-space: nowrap; }
+.model-tab-meta::before { content: "·"; margin-right: 4px; }
+.model-tab[hidden], .model-tab-meta[hidden] { display: none; }
+@media (max-width: 420px) {
+  .composer-bar { gap: 4px; }
+  .model-tab, .approval-tab { padding: 0 9px; font-size: 12.5px; }
+}
+
+.approval-sheet { max-height: min(70vh, 420px); }
+.approval-list { display: flex; flex-direction: column; gap: 6px; padding: 0 4px 6px; overflow-y: auto; }
+.approval-option {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px;
+  border: 0; border-radius: 16px; background: color-mix(in srgb, var(--fg) 4%, transparent);
+  color: var(--fg); font: inherit; text-align: left; cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+:where(:root[data-input="mouse"]) .approval-option:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.approval-option.selected { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.approval-option.danger.selected { background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.approval-option:disabled { opacity: 0.6; cursor: default; }
+.approval-option-copy { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.approval-option-title { font-size: 16px; font-weight: 600; line-height: 1.3; }
+.approval-option.danger .approval-option-title { color: var(--danger); }
+.approval-option-desc { font-size: 14px; line-height: 1.35; color: var(--muted); }
+.approval-option-check { flex: 0 0 auto; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; color: var(--accent); }
+.approval-option.danger .approval-option-check { color: var(--danger); }
+.approval-option-check svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.5; }
+
+/* Compact feedback stays a pill. Longer messages use the available width and a readable card. */
+.toast {
+  position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 96px);
+  width: max-content; max-width: min(calc(100% - 32px), 380px);
+  transform: translate(-50%, 10px) scale(0.96); padding: 9px 18px; border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 84%, var(--bg)); color: var(--bg);
+  -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.26);
+  font-size: 15px; font-weight: 500; line-height: 1.5; text-align: center; pointer-events: none;
+  opacity: 0; transition: opacity 180ms var(--ease-out), transform 260ms var(--ease-spring);
+}
+.toast-text { display: block; overflow-wrap: anywhere; }
+.toast-wrapped { border-radius: 14px; text-align: left; }
+.toast-wrapped .toast-text {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+.toast.success { background: linear-gradient(135deg, #2e7d32 0%, #1b5e20 100%); color: #fff; }
+.toast.error { background: linear-gradient(135deg, #d32f2f 0%, #b71c1c 100%); color: #fff; }
+.toast.restart-toast { bottom: calc(env(safe-area-inset-bottom) + 148px); }
+body:has(.toast-wrapped.show) .toast.restart-toast { bottom: calc(env(safe-area-inset-bottom) + 190px); }
+@media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+
+.inline-notice {
+  min-width: 0; margin: 4px 6px 8px; padding: 9px 12px; border-radius: 12px;
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  color: var(--fg); font-size: 14px; line-height: 1.4; overflow-wrap: anywhere;
+}
+.inline-notice > p { color: var(--danger); }
+.inline-notice p { margin: 0; }
+.inline-notice details { margin-top: 4px; }
+.inline-notice summary { width: fit-content; cursor: pointer; }
+.inline-notice details p { max-height: 7em; overflow: auto; white-space: pre-wrap; margin-top: 4px; }
+.model-sheet > .inline-notice { flex: none; max-height: 42vh; overflow: auto; }
+
+.toast-persistent {
+  display: grid; grid-template-columns: minmax(0, 1fr) 36px; column-gap: 8px; align-items: center;
+  padding: 6px 8px 6px 14px; border-radius: 14px;
+  background: var(--raised); color: var(--fg); text-align: left; overflow-wrap: anywhere;
+  border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent);
+}
+.toast-persistent[data-tone="error"] { border-color: color-mix(in srgb, var(--danger) 48%, transparent); }
+.toast-dismiss {
+  width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px;
+  color: inherit; background: transparent; font-size: 22px; line-height: 1; pointer-events: auto;
+}
+.toast-dismiss:hover, .toast-dismiss:active { background: var(--zebra); }
+.toast-persistent details {
+  grid-column: 1 / -1; font-size: 13px; pointer-events: auto; color: var(--muted);
+}
+.toast-persistent details summary { width: fit-content; cursor: pointer; }
+.toast-persistent details p { margin: 4px 0; max-height: 7em; overflow: auto; white-space: pre-wrap; }
+body:has(.toast-persistent.show) .toast:not(.toast-persistent) { bottom: calc(env(safe-area-inset-bottom) + 190px); }
+body:has(.toast-persistent.show) .toast.restart-toast { bottom: calc(env(safe-area-inset-bottom) + 280px); }
+
+.model-sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; margin: 0 auto; width: min(100%, 560px);
+  max-height: min(82vh, 720px); display: flex; flex-direction: column; box-sizing: border-box;
+  background: var(--surface); color: var(--fg); border: 0; border-radius: 28px 28px 0 0;
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.28);
+  padding: 10px 12px calc(env(safe-area-inset-bottom) + 12px);
+  transform: translateY(100%); visibility: hidden; transition: transform 220ms var(--ease-exit), visibility 0s linear 220ms;
+}
+.model-sheet:focus { outline: none; }
+.model-sheet::before {
+  content: ""; display: block; width: 38px; height: 4px; border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 18%, transparent);
+  margin: 0 auto 10px; flex: none;
+}
+.model-sheet.open { transform: none; visibility: visible; transition: transform 340ms var(--ease-out), visibility 0s; }
+.model-head { display: flex; align-items: flex-start; gap: 4px; padding: 0 0 12px 12px; }
+.model-title-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.model-title { flex: 0 0 auto; }
+.model-title { margin: 0; font-size: 22px; font-weight: 500; line-height: 1.3; }
+.model-current { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 14px; }
+.model-current[hidden] { display: none; }
+.model-back, .model-refresh, .model-close {
+  width: 36px; height: 36px; border: 0; border-radius: 999px; background: transparent; color: var(--muted);
+  font: inherit; font-size: 22px; line-height: 1; cursor: pointer; display: flex; align-items: center; justify-content: center;
+}
+.model-back:active, .model-refresh:active, .model-close:active { background: var(--zebra); color: var(--fg); }
+:where(:root[data-input="mouse"]) :is(.model-back, .model-refresh, .model-close):hover { background: var(--zebra); color: var(--fg); }
+.model-back[hidden], .model-refresh[hidden] { display: none; }
+.model-refresh svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.model-refresh.spin svg { animation: model-spin 0.8s linear infinite; }
+@keyframes model-spin { to { transform: rotate(360deg); } }
+.model-pane { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 0 4px; }
+.model-pane[hidden] { display: none; }
+/* Children of a scrolling flex column must not shrink, or they squash to slivers. */
+.model-pane > *, .model-list > * { flex-shrink: 0; }
+.model-search {
+  display: block; box-sizing: border-box; width: calc(100% - 12px); height: 36px; margin: 0 6px 6px; padding: 0 12px;
+  border: 0; border-radius: 10px; background: color-mix(in srgb, var(--fg) 6%, var(--bg)); color: var(--fg);
+  font: inherit; font-size: 16px; caret-color: var(--accent); outline: none; -webkit-appearance: none; appearance: none;
+  transition: background-color 160ms ease;
+}
+.model-search:focus { background: color-mix(in srgb, var(--fg) 9%, var(--bg)); box-shadow: none; }
+.model-list { display: flex; flex-direction: column; }
+.model-empty { margin: 8px 12px; color: var(--muted); font-size: 15px; }
+.model-group { display: flex; flex-direction: column; }
+.model-provider {
+  display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; padding: 14px 12px 6px; border: 0; background: transparent;
+  color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+.model-provider::after {
+  content: ""; width: 6px; height: 6px; margin: 0 4px 2px auto; flex: 0 0 auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg); transition: transform 160ms var(--ease-out);
+}
+.model-group.open > .model-provider::after { transform: rotate(-135deg) translate(-1px, -1px); }
+.model-provider-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.provider-connected { font-weight: 400; }
+.model-options, .provider-body { display: none; flex-direction: column; }
+.model-group.open .model-options, .model-group.open .provider-body { display: flex; }
+.model-option, .model-add {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin: 0; padding: 8px 12px;
+  border: 0; border-radius: 14px; background: transparent; color: var(--fg); font: inherit; font-size: 16px; text-align: left; cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, transform 140ms var(--ease-out);
+}
+.model-option:active, .model-add:active { background: var(--zebra); }
+:where(:root[data-input="mouse"]) .model-option:hover:not(:active):not(:disabled) { background: var(--zebra); }
+:where(:root[data-input="mouse"]) .model-add:hover { background: color-mix(in srgb, var(--fg) 12%, transparent); }
+.model-option:disabled { opacity: 0.45; cursor: default; }
+.model-option-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.model-option-price { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.model-option.on {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  font-weight: 500;
+}
+.model-option.on::after {
+  content: ""; width: 5px; height: 10px; flex: 0 0 auto; margin: 0 4px 3px 2px; border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+/* "Providers +": a small pill button, right-aligned under the list, resting on a faint fill so it reads as a button. */
+.model-add {
+  align-self: flex-end; width: auto; min-height: 0; height: 34px; margin: 8px 6px 2px 0; padding: 0 12px 0 14px; gap: 6px;
+  border-radius: 999px; background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg); font-size: 15px; font-weight: 500;
+}
+.model-add svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.model-add:active { background: color-mix(in srgb, var(--fg) 12%, transparent); }
+.model-controls[hidden] { display: none; }
+.model-controls { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; padding: 8px 12px 0; }
+.model-row.model-effort { gap: 10px; padding: 0 12px 8px; }
+.model-effort .model-row-label { flex: 0 0 auto; }
+.model-effort-value { margin-left: auto; color: var(--muted); font-size: 14px; font-weight: 500; white-space: nowrap; }
+.model-effort[hidden] { display: none; }
+.model-row { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 16px; }
+.model-row[hidden] { display: none; }
+.model-row-label { flex: 1; }
+/* Reasoning level meter: five bars rising left to right, lit in the accent up to the level. The whole 36px-tall box is
+   the touch target; the bars sit on its baseline. */
+.model-meter {
+  display: flex; align-items: flex-end; justify-content: flex-end; gap: 9px; height: 40px; margin-left: 0; padding: 8px 4px 8px 16px;
+  box-sizing: border-box; cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; outline: none;
+}
+.model-meter:focus-visible { border-radius: 8px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+.model-meter-bar {
+  flex: 0 0 auto; width: 6px; border-radius: 3px; background: color-mix(in srgb, var(--fg) 15%, transparent);
+  transform-origin: bottom;
+  transition: background-color 160ms ease, transform 180ms var(--ease-spring);
+}
+.model-meter-bar:nth-child(1) { height: 8px; }
+.model-meter-bar:nth-child(2) { height: 12px; }
+.model-meter-bar:nth-child(3) { height: 16px; }
+.model-meter-bar:nth-child(4) { height: 20px; }
+.model-meter-bar:nth-child(5) { height: 24px; }
+.model-meter-bar.on {
+  background: var(--accent);
+  transform: scaleY(1.06);
+}
+@media (prefers-reduced-motion: reduce) { .model-meter-bar { transition: none; } }
+.model-switch { width: 20px; height: 20px; accent-color: var(--accent); cursor: pointer; }
+/* Key form at the provider names' scale (12px): small label, a 32px field and a 32px pill. */
+.provider-form { display: flex; align-items: flex-end; gap: 8px; padding: 0 12px 10px; }
+.provider-label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.provider-key {
+  display: block; box-sizing: border-box; width: 100%; height: 32px; margin: 0; padding: 0 10px; border: 0;
+  border-radius: 8px; background: color-mix(in srgb, var(--fg) 6%, var(--bg)); color: var(--fg); font: inherit; font-size: 15px; caret-color: var(--accent);
+  outline: none; -webkit-appearance: none; appearance: none;
+  transition: background-color 160ms ease;
+}
+.provider-key:focus { background: color-mix(in srgb, var(--fg) 9%, var(--bg)); box-shadow: none; }
+.provider-save {
+  height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--user-gradient); color: #fff;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 30%, transparent);
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.provider-save:active:not(:disabled) { transform: scale(0.97); }
+.provider-save:disabled { background: color-mix(in srgb, var(--fg) 12%, transparent); color: var(--muted); box-shadow: none; cursor: default; }
+.provider-note { margin: 0 12px 10px; color: var(--muted); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.provider-note p { margin: 0; }
+.provider-note-title { color: var(--fg); font-weight: 600; margin-bottom: 2px !important; }
+.provider-command {
+  font: 600 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--fg); cursor: copy;
+  padding: 1px 7px; border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent); border-radius: 6px;
+  background: color-mix(in srgb, var(--fg) 6%, transparent); vertical-align: baseline;
+}
+.provider-command:active { transform: scale(0.97); }
+@media (prefers-reduced-motion: reduce) {
+  .model-sheet, .model-sheet.open, .model-provider::after, .approval-tab, .approval-tab-prefix, .model-tab, .model-option, .approval-option, .model-add { transition: none; }
+  .model-refresh.spin svg, .identity:not(.flying):not(.lowering) .avatar, .card:not(.resolved), .todo-check.checked, .inbox-new, .tray .item { animation: none; }
+  .audio-bar, .audio-play, .audio-down { transition: none; }
+  .audio-card.loading-meta .audio-bar { animation: none; }
+  .avatar, .media-img, .file-attach, .menu-icon, .jump-latest, .push-btn, .theme-switch button { transition: none; }
+  .fab:hover, .btn:hover:not(:disabled), .send:hover:not(:disabled), .approval-tab:active, .model-tab:active, .media-img:hover, .file-attach:hover:not(:disabled), .menu-item:hover .menu-icon, .push-btn:active, .model-meter-bar.on { transform: none; }
+}
+
+/* Schedule mentions in the draft (app.js syncMentions): a layer behind the (transparent) textarea with the same box and
+   text, the text invisible, painting a pill and a clock under each mention, so the typed name stays the text colour. It
+   never takes a tap. */
+.composer .row { position: relative; }
+.composer .row textarea { position: relative; z-index: 1; } /* the text above the mention layer */
+.mention-layer {
+  position: absolute; z-index: 0; margin: 0; overflow: hidden; pointer-events: none; color: transparent;
+  white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; border-style: solid; border-color: transparent;
+  background: transparent;
+}
+.mention-layer[hidden] { display: none; }
+.mention-layer .mention {
+  color: transparent; border-radius: 8px;
+  /* Solid (tint mixed into the box colour) so the edge and the fill never stack into darker bands. */
+  background: color-mix(in srgb, var(--accent) 26%, var(--surface));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 26%, var(--surface));
+}
+/* The clock sits over the mention's em space (one em wide), the way the sent pill shows it. */
+.mention-layer .mention-icon-space { position: relative; }
+.mention-layer .mention-icon {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 1em; display: flex; align-items: center; justify-content: center;
+  color: var(--fg);
+}
+.mention-layer .mention-icon svg {
+  width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
+}
+/* The same schedule in a sent bubble: an inline pill with a clock and the name. */
+.sched-pill {
+  display: inline; padding: 2px 7px 2px 5px; margin: 0 1px; border-radius: 8px; white-space: nowrap;
+  background: rgba(255, 255, 255, 0.2); -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.sched-pill svg {
+  width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px;
+  fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
+}
+/* A skill in the draft or a sent bubble is the same pill (app.js skillPill); only the icon differs, a bolt. */
+
+/* The "/" picker (slash.js): skills and schedules above the message box. A top-layer popover like the "+" menu, so it
+   carries no z-index; slash.js places it from the input row's box (its width, 10px above it). */
+.slash-menu {
+  position: fixed; inset: auto; left: 0; top: 0; margin: 0; box-sizing: border-box; overflow-y: auto;
+  overscroll-behavior: contain; display: flex; flex-direction: column; padding: 6px; gap: 2px; color: var(--fg);
+  background: color-mix(in srgb, var(--raised) 88%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
+  border: 0; border-radius: 18px; box-shadow: var(--elev-shadow-hover);
+  transform-origin: bottom left; animation: menu-in 0.24s var(--ease-spring); scrollbar-width: none;
+}
+.slash-menu::-webkit-scrollbar { display: none; }
+.slash-menu[hidden] { display: none; }
+.slash-group { padding: 8px 10px 3px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.slash-group:first-child { padding-top: 4px; }
+.slash-item { gap: 10px; padding: 6px 8px; flex: 0 0 auto; }
+/* The row Enter would pick: shown with a mouse or keyboard only; on touch it would read as pressed. */
+:where(:root:not([data-input="touch"])) .slash-item.active { background: var(--code-bg); }
+/* The plain line icon, as in the pills: no disc, no gradient. */
+.slash-item .menu-icon { width: 24px; height: 30px; background: none; box-shadow: none; color: var(--fg); }
+.slash-item .menu-icon svg { width: 18px; height: 18px; stroke-width: 2; }
+.slash-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.slash-name, .slash-desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slash-name { font-size: 16px; line-height: 22px; }
+.slash-desc { font-size: 13.5px; line-height: 18px; color: var(--muted); }
+.slash-desc:empty { display: none; }
+.slash-empty { padding: 10px 12px; font-size: 15px; color: var(--muted); }
+
+/* ---------- name and picture (identity-edit.js) ----------
+   The rename card, with the picture large and centred above the name. */
+.identity-dialog { width: min(calc(100vw - 32px), 400px); padding-top: 20px; padding-bottom: 20px; text-align: center; }
+.identity-title { margin-bottom: 12px; }
+.identity-dialog .rename-actions { margin-top: 16px; }
+.identity-pick {
+  position: relative; display: block; width: 112px; height: 112px; margin: 0 auto 14px; padding: 0; border: 0;
+  border-radius: 50%; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: transform 160ms var(--ease-out);
+}
+.identity-pick:active { transform: scale(0.95); }
+.identity-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.identity-preview {
+  display: block; width: 112px; height: 112px; border-radius: 50%; object-fit: cover;
+  background: color-mix(in srgb, var(--fg) 6%, var(--bg)); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+.identity-pick-badge {
+  position: absolute; right: 2px; bottom: 2px; display: flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border-radius: 50%; background: var(--user-gradient); color: #fff;
+  box-shadow: 0 0 0 3px var(--surface), 0 3px 10px color-mix(in srgb, var(--accent) 36%, transparent);
+}
+.identity-pick-badge svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+:where(:root[data-input="mouse"]) .identity-pick:hover .identity-preview { filter: brightness(0.92); }
+.identity-pick.fresh .identity-preview { animation: identity-pop 420ms var(--ease-out); }
+.identity-label { display: block; margin: 0 0 4px; font-size: 14px; font-weight: 600; color: var(--muted); text-align: center; }
+.identity-name { text-align: center; font-weight: 500; }
+.identity-dialog .rename-error { text-align: center; }
+.identity-dialog.busy .identity-pick { pointer-events: none; opacity: 0.7; }
+/* After a save, the header picture gives a small pop so the change is noticed. */
+.identity.just-saved .avatar { animation: identity-pop 520ms var(--ease-out); }
+@keyframes identity-pop { 0% { transform: scale(0.86); } 55% { transform: scale(1.06); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .identity-pick, .identity-pick.fresh .identity-preview, .identity.just-saved .avatar { transition: none; animation: none; }
+}
+
+/* Collapsible per-subject activity trees above assistant replies */
+.activity-tree {
+  align-self: flex-start;
+  width: min(100%, var(--col));
+  margin: 4px 0 8px;
+  font-size: 14.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.activity-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.activity-tree[data-status="running"] .activity-head {
+  color: color-mix(in srgb, var(--fg) 84%, var(--muted));
+}
+.activity-head:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.activity-head-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.activity-head-text.narration,
+.activity-step.narration {
+  display: block;
+  margin-left: 0;
+  max-width: none;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  vertical-align: baseline;
+}
+.activity-chevron {
+  flex: none;
+  color: var(--muted);
+  transition: transform 160ms var(--ease-out);
+}
+.activity-head[aria-expanded="true"] .activity-chevron {
+  transform: rotate(90deg);
+}
+.activity-head.no-toggle {
+  cursor: default;
+}
+.activity-head.no-toggle .activity-chevron {
+  display: none;
+}
+.activity-body {
+  margin-top: 6px;
+  margin-left: 7px;
+  padding-left: 16px;
+  border-left: 1.5px solid var(--line);
+}
+.activity-body.is-preview {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.28) 0%, #000 22%, #000 100%);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.28) 0%, #000 22%, #000 100%);
+}
+.activity-steps.is-rolling {
+  animation: activity-roll-up 340ms cubic-bezier(0.22, 0.72, 0.28, 1) both;
+}
+@keyframes activity-roll-up {
+  from { transform: translateY(var(--roll-shift, 28px)); }
+  to { transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .activity-steps.is-rolling { animation: none; }
+}
+.activity-body[hidden],
+.activity-stopped[hidden],
+.activity-stopped-note[hidden] {
+  display: none;
+}
+.activity-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.activity-step-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.activity-urls {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.activity-url {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.4;
+  text-decoration: none;
+  border-radius: 4px;
+  transition: color 140ms ease;
+}
+.activity-url-icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  opacity: 0.78;
+}
+.activity-url-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:where(:root[data-input="mouse"]) .activity-url:hover {
+  color: color-mix(in srgb, var(--fg) 84%, var(--muted));
+}
+:where(:root[data-input="mouse"]) .activity-url:hover .activity-url-text {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.activity-url:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 2px;
+}
+.activity-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.activity-thumbs[hidden] { display: none; }
+.activity-thumb {
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface);
+  width: 56px;
+  height: 56px;
+  cursor: pointer;
+  flex: none;
+  transition: transform 140ms var(--ease-out), border-color 140ms ease;
+}
+:where(:root[data-input="mouse"]) .activity-thumb:hover {
+  transform: scale(1.03);
+  border-color: var(--line-strong);
+}
+.activity-thumb:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 2px;
+}
+.activity-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.activity-step {
+  position: relative;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.activity-step::before,
+.activity-stopped::before {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: 0.72em;
+  width: 10px;
+  height: 1.5px;
+  background: var(--line);
+  border-radius: 1px;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+}
+.activity-step.is-active {
+  color: color-mix(in srgb, var(--fg) 82%, var(--muted));
+}
+.activity-stopped {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 14.5px;
+}
+.activity-steps:empty + .activity-stopped {
+  margin-top: 0;
+}
+.activity-stopped-icon {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+  flex: none;
+  opacity: 0.9;
+}
+.activity-stopped-note {
+  margin-top: 10px;
+  text-align: right;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.activity-stopped-label {
+  font-style: italic;
+}
+.activity-stopped-time {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  margin-left: 2px;
+}
+.activity-inline-screen-wrap[hidden] {
+  display: none;
+}
+.activity-inline-screen {
+  margin: 8px 0 0 0;
+  width: min(100%, calc(var(--inline-screen-height, 210px) * var(--inline-screen-ratio, 1.6)));
+  max-width: 100%;
+  border: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface);
+  touch-action: pan-y;
+}
+.activity-inline-screen-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  line-height: 1.2;
+  color: var(--muted);
+  background: var(--surface);
+  border-bottom: 0;
+}
+.activity-inline-screen-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #22c55e;
+  flex: none;
+}
+.activity-inline-screen-title {
+  color: var(--fg);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.activity-inline-screen-hint {
+  margin-left: auto;
+  flex: none;
+  font-size: 11px;
+  opacity: 0.85;
+}
+.activity-inline-screen-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: var(--inline-screen-ratio, 1.6);
+  max-height: var(--inline-screen-height, 210px);
+  overflow: hidden;
+  background: var(--bg);
+  touch-action: pan-y;
+}
+.activity-inline-screen-host {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.activity-inline-screen-host canvas {
+  pointer-events: none !important;
+}
+.activity-inline-screen-tap {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+  z-index: 2;
+}
+.activity-inline-screen-tap:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .activity-chevron { transition: none; }
+}
+
+/* ---------- bookmark lift animation ---------- */
+#toolsBtn .tools-bm-icon {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 20px;
+  height: 20px;
+  opacity: 0;
+  transform: scale(0.55);
+  pointer-events: none;
+  transition: transform 200ms var(--ease-spring), opacity 220ms ease;
+}
+#toolsBtn.bm-flash .tools-icon {
+  transition: none;
+  opacity: 0;
+  transform: scale(0.55);
+}
+#toolsBtn.bm-flash .tools-bm-icon {
+  transition: none;
+  opacity: 1;
+  transform: scale(1);
+  color: var(--accent);
+}
+#toolsBtn.bm-flash .tools-bm-icon path {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+.fab.fab-bookmark svg,
+.fab.fab-bookmark svg path {
+  transition: fill 300ms ease, stroke 300ms ease, color 300ms ease;
+}
+.fab.fab-bookmark.bm-flash svg,
+.fab.fab-bookmark.bm-flash svg path {
+  transition: none;
+}
+.fab.fab-bookmark.bm-flash svg {
+  color: var(--accent);
+}
+.fab.fab-bookmark.bm-flash svg path {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+.fab.bm-pop {
+  animation: bm-catch-pop 280ms var(--ease-spring);
+}
+@keyframes bm-catch-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.16); }
+  100% { transform: scale(1); }
+}
+.bm-fly {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 20px;
+  height: 20px;
+  margin-left: -10px;
+  margin-top: -10px;
+  display: grid;
+  place-items: center;
+  color: var(--accent, #7c6cf6);
+  pointer-events: none;
+  z-index: var(--z-bookmark-flight);
+  will-change: transform, opacity;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.32));
+}
+.bm-fly svg,
+.bm-fly svg path {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+.activity-step-item.is-entering {
+  animation: activity-step-in 260ms var(--ease-out, ease-out) both;
+}
+@keyframes activity-step-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .activity-step-item.is-entering { animation: none; }
+}
+
+/* Soft fade-in for each revealed word (and atomic block) of a buffered final reply. */
+.reveal-word {
+  animation: reveal-word-fade 220ms ease-out both;
+}
+@keyframes reveal-word-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.reveal-chunk-in {
+  animation: reveal-chunk-fade 280ms cubic-bezier(0.22, 0.72, 0.28, 1) both;
+}
+@keyframes reveal-chunk-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reveal-word,
+  .reveal-chunk-in { animation: none; }
+}
+
+/* Odile: the gateway restart button and the appearance switch are not part of the Odile Mobile shell (the
+   gateway is hosted by the image, and the app is always paper). Hidden unconditionally, so a cached
+   index.html cannot show either one. */
+#restartBtn,
+.theme-switch {
+  display: none !important;
+}

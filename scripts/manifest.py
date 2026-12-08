@@ -59,6 +59,11 @@ SCHEMA = 1
 # exact version in the manifest: an unpinned apt install is a moving target.
 RUNTIME_PACKAGES = ("caddy", "curl", "git", "nodejs", "npm", "openssl", "python3", "restic", "tmux")
 
+# The one plugin the tenant image/installer ships (ODL-1029). It is vendored
+# and pinned by commit, never installed from the catalog; `plugins` below is
+# its tree hash, read from the installed tree.
+PLUGIN_NAME = "hermes-mini"
+
 # Probe paths for a scratch root: the simulation uses the host's toolchain, and
 # an absolute path is stable where PATH is not.
 PROBES = {
@@ -266,6 +271,36 @@ def hash_tree(directory: Path, *, canonicalize=None) -> str:
             data = canonicalize(relative, data)
         digest.update(relative.encode("utf-8") + b"\0" + sha256(data).encode("ascii") + b"\n")
     return digest.hexdigest()
+
+
+def plugin_tree_digest(directory: Path) -> str:
+    """ADR-010 §3's plugin tree hash, byte-identical to the installer's.
+
+    sha256 over the newline-joined `<sha256>  <relpath>` lines, sorted by
+    relative path; UPSTREAM is the tree's own manifest and is excluded (it
+    cannot name its own hash). A user compares the result with
+    `manifest.json`'s `plugins.hermes-mini` after a `sha256sum -r`.
+    """
+    lines: list[str] = []
+    for path in sorted(directory.rglob("*")):
+        if not path.is_file() or path.name == "UPSTREAM" or "__pycache__" in path.parts:
+            continue
+        lines.append(f"{sha256(path.read_bytes())}  {path.relative_to(directory).as_posix()}")
+    return sha256("\n".join(lines).encode("utf-8"))
+
+
+def collect_plugins(layout: dict, installer_record: dict) -> tuple[dict, dict]:
+    """The additive pin record the signed manifest carries (ODL-1029).
+
+    The tree hash is read from the installed tree, never copied from the
+    installer, so a drifted or half-written plugin is visible here. The
+    upstream commit/version/license come from the installer's own manifest
+    because they are not facts a directory can prove.
+    """
+    directory = layout["hermes_home"] / "plugins" / PLUGIN_NAME
+    plugins = {PLUGIN_NAME: plugin_tree_digest(directory)} if directory.is_dir() else {}
+    upstream = installer_record.get("mobile_plugin_upstream")
+    return plugins, ({PLUGIN_NAME: upstream} if isinstance(upstream, dict) else {})
 
 
 def collect_skills(skills_root: Path, *, canonicalize=None) -> dict:
@@ -621,6 +656,7 @@ def build_manifest(root: str | Path, *, installer: str | Path | None = None,
 
     bundle = layout["skills_root"] / ".bundled_manifest"
     node_lock = read_node_lockfile(layout["install_dir"])
+    plugins, plugins_upstream = collect_plugins(layout, installer_record)
     return {
         "schema": SCHEMA,
         "generated_at": normalize_now(now),
@@ -629,6 +665,10 @@ def build_manifest(root: str | Path, *, installer: str | Path | None = None,
         "installer_sha256": hash_file(installer_path),
         "backup_sha256": collect_backup_hash(layout, installer_record),
         "audit_sha256": hash_file(audit_path) if audit_path else None,
+        # Additive (ADR-010 §3): an old reader ignores both keys. A machine
+        # without the plugin records an empty mapping rather than a lie.
+        "plugins": plugins,
+        "plugins_upstream": plugins_upstream,
         "hermes": {
             "commit": commit,
             "commit_source": "git" if head else "build-metadata",

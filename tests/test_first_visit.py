@@ -2505,7 +2505,8 @@ class InstallerIntegrationTests(unittest.TestCase):
             begin="odile-odl-test", fqdn="odl-test.odile.fyi", user="odile",
             webapp_port=9120, var=Path("/var/lib/odile"),
             first_visit_handle=(self.installer.CADDY_FIRST_VISIT_HANDLE.format(port=8091)
-                                + self.installer.CADDY_ICON_HANDLE.format(port=8091)))
+                                + self.installer.CADDY_ICON_HANDLE.format(port=8091)),
+            mobile_span=self.installer.MOBILE_SPAN_OFF)
         self.assertIn("handle /first-visit* {", block)
         self.assertIn("reverse_proxy 127.0.0.1:8091", block)
         self.assertLess(block.index("handle /first-visit*"),

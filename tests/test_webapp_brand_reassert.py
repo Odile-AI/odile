@@ -100,6 +100,8 @@ function compound(el, part) {
     if (el.classList.contains(not[1])) return false
   }
   rest = rest.replace(/:not\([^)]*\)/g, '')
+  const isLastChild = rest.includes(':last-child')
+  rest = rest.replace(/:last-child/g, '')
   for (const cls of rest.matchAll(/\.([\w-]+)/g)) {
     if (!el.classList.contains(cls[1])) return false
   }
@@ -113,6 +115,11 @@ function compound(el, part) {
     if (attr[2] !== undefined && el.getAttribute(attr[1]) !== attr[2]) return false
   }
   rest = rest.replace(/\[[^\]]*\]/g, '')
+  if (isLastChild) {
+    const parent = el.parentNode
+    const siblings = parent && parent.nodeType === 1 ? parent.children : []
+    if (!siblings.length || siblings[siblings.length - 1] !== el) return false
+  }
   if (rest.trim() !== '') throw new Error('unparsed selector tail: ' + rest + ' of ' + part)
   return true
 }
@@ -301,7 +308,8 @@ const VENDOR_1440 = 'Search the repo, edit files, run tests, open PRs. Tell me t
 const VENDOR_390 = 'Ask a question, paste an error, or point me at a repo. I can read code, run tools, and help you ship.'
 const SENTENCE = 'Ask a question. Give me a task. For example, what annoyed you the most yesterday?'
 
-function build(hostname) {
+function build(hostname, options) {
+  const opts = options || {}
   DOC = new Document()
   const root = DOC.createElement('div')
   root.setAttribute('id', 'root')
@@ -319,11 +327,37 @@ function build(hostname) {
   body.setAttribute('class', 'text-muted-foreground tracking-tight')
   body.textContent = VENDOR_1440
   wrap.appendChild(body)
+  // The desktop chrome the handoff mounts into (MOBILE.md §9.7): a fixed
+  // header and a sidebar whose footer column ends in the account row. Built
+  // only for the handoff legs, so the older legs keep their intro-only DOM.
+  let header = null
+  let footer = null
+  let account = null
+  if (opts.chrome) {
+    header = DOC.createElement('header')
+    DOC.body.appendChild(header)
+    const aside = DOC.createElement('aside')
+    DOC.body.appendChild(aside)
+    footer = DOC.createElement('div')
+    aside.appendChild(footer)
+    const row = DOC.createElement('div')
+    footer.appendChild(row)
+    // Last child on purpose: the script inserts the handoff before it.
+    account = DOC.createElement('div')
+    account.setAttribute('id', 'account')
+    footer.appendChild(account)
+  }
   const storage = new LocalStorage()
   const timers = []
+  const width = opts.width || 1440
   const sandbox = {
     document: DOC,
-    location: { hostname },
+    location: { hostname, pathname: opts.pathname || '/' },
+    window: {
+      innerWidth: width,
+      matchMedia: (query) => ({ matches: width >= 1024, media: query }),
+      addEventListener() {},
+    },
     localStorage: storage,
     MutationObserver,
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length },
@@ -334,7 +368,7 @@ function build(hostname) {
   }
   vm.createContext(sandbox)
   vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), sandbox)
-  return { doc: DOC, intro, wordmark, body, storage, sandbox }
+  return { doc: DOC, intro, wordmark, body, storage, sandbox, header, footer, account }
 }
 
 function bodyObserver(doc) {
@@ -424,6 +458,46 @@ check('demo: the chrome copy is untouched', demoState.text === VENDOR_1440, demo
 check('demo: the wordmark stays visible', demoState.wordmarkDisplay === '', demoState.wordmarkDisplay)
 check('demo: no intro hide sheet', demoState.hideSheet === false, demoState.hideSheet)
 check('demo: no tenant sentence rewrite', demoState.bodyMark === null, demoState.bodyMark)
+
+// 7. Phone handoff: one quiet anchor, in the header at 390 and in the
+//    sidebar footer above the account row at 1024; never on /m/.
+const phone = build('tenant.example.test', { chrome: true, width: 390 })
+const phoneLinks = phone.doc.querySelectorAll('#odile-phone-handoff')
+const phoneLink = phoneLinks[0]
+check('handoff 390: exactly one link', phoneLinks.length === 1, phoneLinks.length)
+check('handoff 390: mounted in the header',
+  Boolean(phoneLink) && phoneLink.parentNode === phone.header,
+  phoneLink && phoneLink.parentNode && phoneLink.parentNode.tagName)
+check('handoff: a quiet anchor with the phone href',
+  Boolean(phoneLink) && phoneLink.tagName === 'A' &&
+  phoneLink.getAttribute('href') === '/?view=mobile' &&
+  phoneLink.textContent.indexOf('Odile on your phone') === 0,
+  phoneLink && phoneLink.textContent)
+check('handoff: the 44 px box and 16 px ink',
+  Boolean(phoneLink) && phoneLink.style.getPropertyValue('min-height') === '44px' &&
+  phoneLink.style.getPropertyValue('min-width') === '44px' &&
+  phoneLink.style.getPropertyValue('font-size') === '16px' &&
+  phoneLink.style.getPropertyValue('color') === '#1C1813' &&
+  phoneLink.style.getPropertyValue('background') === 'none' &&
+  phoneLink.style.getPropertyValue('border') === 'none', phoneLink && phoneLink.textContent)
+
+const widePhone = build('tenant.example.test', { chrome: true, width: 1024 })
+const wideLinks = widePhone.doc.querySelectorAll('#odile-phone-handoff')
+const wideLink = wideLinks[0]
+const footerKids = widePhone.footer.children
+const linkIndex = footerKids.indexOf(wideLink)
+check('handoff 1024: exactly one link', wideLinks.length === 1, wideLinks.length)
+check('handoff 1024: sidebar footer, above the account row',
+  Boolean(wideLink) && wideLink.parentNode === widePhone.footer &&
+  linkIndex === footerKids.length - 2 &&
+  footerKids[footerKids.length - 1] === widePhone.account,
+  { index: linkIndex, kids: footerKids.length })
+check('handoff 1024: not duplicated in the header',
+  widePhone.header.children.length === 0, widePhone.header.children.length)
+
+const mobilePhone = build('tenant.example.test', { chrome: true, width: 390, pathname: '/m/index.html' })
+const mobileLinks = mobilePhone.doc.querySelectorAll('#odile-phone-handoff')
+check('handoff /m/: no link on the phone surface', mobileLinks.length === 0, mobileLinks.length)
 
 const failures = results.filter((result) => !result.ok)
 for (const result of results) {
@@ -837,6 +911,105 @@ class WorkspaceDefaultsTests(unittest.TestCase):
 def sha256_text(text: str) -> str:
     import hashlib
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+class HandoffLinkTests(unittest.TestCase):
+    """MOBILE.md §9.7: the desktop's quiet handoff to the phone surface.
+
+    One plain anchor: in the fixed header at <=1023, in the sidebar's footer
+    column directly above the account row at >=1024, absent on /m/, and never
+    a filled button, a cookie or a redirect this script performs. The source
+    pins carry the shape; the node leg runs the shipped bytes against a
+    minimal DOM at both widths and on /m/.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.script = TEMPLATE.read_text(encoding="utf-8")
+        cls.shipped = (IMAGE / "webapp-brand.js").read_text(encoding="utf-8")
+        start = cls.script.index("function addPhoneHandoff()")
+        cls.handoff = cls.script[start:cls.script.index("\n  }\n", start)]
+
+    def test_both_files_are_identical_and_carry_the_handoff(self):
+        self.assertEqual((IMAGE / "webapp-brand.js").read_bytes(), TEMPLATE.read_bytes(),
+                         "deploy/image/webapp-brand.js must stay byte-identical "
+                         "to templates/webapp-brand.js")
+        self.assertEqual(self.shipped, self.script)
+        for needle in ("const HANDOFF_TEXT = 'Odile on your phone'",
+                       "const HANDOFF_ARROW = '→'",
+                       "const HANDOFF_HREF = '/?view=mobile'",
+                       "function addPhoneHandoff()",
+                       "addPhoneHandoff()"):
+            self.assertIn(needle, self.script)
+            self.assertIn(needle, self.shipped)
+
+    def test_the_m_guard_precedes_the_first_dom_write(self):
+        # /m/ is the phone itself; the function must return before creating,
+        # moving or removing any node there.
+        guard = self.handoff.index("path === '/m'")
+        for write in ("document.createElement", "mount.insertBefore",
+                      "mount.appendChild", ".appendChild(document.createTextNode"):
+            self.assertIn(write, self.handoff)
+            self.assertLess(guard, self.handoff.index(write),
+                            "the /m/ guard must run before " + write)
+        self.assertLess(guard, self.handoff.index("const mount = document.querySelector"))
+
+    def test_the_handoff_is_a_quiet_link_not_a_button(self):
+        self.assertIn("document.createElement('a')", self.handoff)
+        self.assertIn("link.id = HANDOFF_ID", self.handoff)
+        self.assertIn("link.className = HANDOFF_CLASS", self.handoff)
+        self.assertIn("link.setAttribute('href', HANDOFF_HREF)", self.handoff)
+        self.assertIn("link.textContent = HANDOFF_TEXT", self.handoff)
+        self.assertIn("document.createElement('span')", self.handoff)
+        self.assertIn("arrow.textContent = HANDOFF_ARROW", self.handoff)
+        for declaration in ("'min-height', '44px'",
+                            "'min-width', '44px'",
+                            "'display', 'inline-flex'",
+                            "'align-items', 'center'",
+                            "'font-size', '16px'",
+                            "'color', '#1C1813'",
+                            "'background', 'none'",
+                            "'border', 'none'"):
+            self.assertIn(declaration, self.handoff)
+        self.assertNotIn("createElement('button')", self.handoff)
+
+    def test_the_handoff_needs_no_restart_redirect_or_cookie(self):
+        # It is an anchor: the browser follows href. No JS navigation, no
+        # session write, nothing to restart.
+        for forbidden in ("location.assign", "location.replace",
+                          "location.reload", "location.href =",
+                          "window.location", "document.cookie"):
+            self.assertNotIn(forbidden, self.handoff)
+
+    def test_one_instance_and_a_width_re_evaluation(self):
+        self.assertIn("document.getElementById(HANDOFF_ID)", self.handoff)
+        self.assertIn("mount.insertBefore(link, last)", self.handoff)
+        self.assertIn("mount.appendChild(link)", self.handoff)
+        self.assertIn("window.addEventListener('resize', addPhoneHandoff)",
+                      self.script)
+        scan = self.script[self.script.index("function scan()"):
+                           self.script.index("function touchesChrome", self.script.index("function scan()"))]
+        self.assertIn("addPhoneHandoff()", scan)
+
+    @unittest.skipUnless(NODE,
+                         "node is not installed: the brand script's JS leg is source-pinned only")
+    def test_the_link_mounts_by_width_in_a_dom(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            harness = Path(tmp) / "brand_dom_harness.js"
+            harness.write_text(BRAND_DOM_HARNESS, encoding="utf-8")
+            result = subprocess.run([NODE, str(harness), str(TEMPLATE)],
+                                    capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 0,
+                         "the brand script did not place the handoff:\n"
+                         + result.stdout + result.stderr)
+        for line in ("ok   handoff 390: exactly one link",
+                     "ok   handoff 390: mounted in the header",
+                     "ok   handoff: a quiet anchor with the phone href",
+                     "ok   handoff 1024: exactly one link",
+                     "ok   handoff 1024: sidebar footer, above the account row",
+                     "ok   handoff 1024: not duplicated in the header",
+                     "ok   handoff /m/: no link on the phone surface"):
+            self.assertIn(line, result.stdout)
 
 
 class TelemetryWriteTests(unittest.TestCase):

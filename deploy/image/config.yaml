@@ -1,6 +1,6 @@
 # Odile image bench — the tenant profile served on the Webapp port.
 #
-# The same seven managed blocks as the release installer's tenant template
+# The same eight managed blocks as the release installer's tenant template
 # (installer/odile_install.py, TENANT_CONFIG_TEMPLATE), with two bench-only
 # changes:
 #   * public_url is a non-loopback name so the Hermes basic-auth gate engages
@@ -44,6 +44,8 @@ webapp:
   host: __WEBAPP_HOST__
   port: __WEBAPP_PORT__
   public_url: "http://tenant.odile.test:__WEBAPP_PORT__"
+  mobile:
+    enabled: false
 
 # Hermes's own Desktop first-run chat is off, exactly as on a tenant (ODL-387).
 # The bench serves the same first screen a tenant gets; without this block the
@@ -60,3 +62,15 @@ onboarding:
 auxiliary:
   vision:
     model: "Qwen/Qwen3-VL-30B-A3B-Instruct"
+  hermes_mini_narration:
+    provider: "custom"
+    model: "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated"
+    base_url: "https://cloud-api.near.ai/v1"
+
+# The plugin manager never applies or checks by itself; Odile Mobile is
+# installed from the signed payload and the deny-list is the flag's switch
+# (ODL-1029). The bench keeps the default: off.
+plugins:
+  auto_apply: false
+  auto_update_check_hours: 0
+  disabled: [hermes-mini]

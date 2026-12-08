@@ -6,7 +6,7 @@
 # answer.
 # `--self-test` fails if the embedded copy and this file differ.
 #
-# Seven managed blocks. Everything else in the written file belongs to Hermes
+# Eight managed blocks. Everything else in the written file belongs to Hermes
 # and survives a re-run: the installer merges these blocks in place.
 #   * model            — provider "custom" needs base_url to resolve.
 #   * agent            — this model rejects Hermes's default reasoning effort.
@@ -27,7 +27,14 @@
 #                        pin the lane rides model.default (the text model) and
 #                        returns an empty description, and a Frontier-tier
 #                        model would take the image out of the enclave
-#                        (ODL-341-F1).
+#                        (ODL-341-F1). The app's own narration task is pinned
+#                        to the same route, so a later Hermes default cannot
+#                        move it to another provider (ODL-1027 C12).
+#   * plugins          — the plugin manager never applies a catalog entry and
+#                        never checks for updates. Odile Mobile is installed
+#                        from the signed payload; `disabled` is its switch,
+#                        and webapp.mobile.enabled (default off) is the flag
+#                        the installer reads to write it (ODL-1029).
 #
 # The display block is not managed the same way: it carries the Odile skin
 # (ODL-240), whose file the installer writes beside this config at
@@ -63,6 +70,8 @@ webapp:
   host: 127.0.0.1
   port: {webapp_port}
   public_url: "{public_url}"
+  mobile:
+    enabled: {mobile_enabled}
 
 onboarding:
   run: false
@@ -71,6 +80,15 @@ onboarding:
 auxiliary:
   vision:
     model: "{vision_model}"
+  hermes_mini_narration:
+    provider: "custom"
+    model: "{model}"
+    base_url: "https://cloud-api.near.ai/v1"
+
+plugins:
+  auto_apply: false
+  auto_update_check_hours: 0
+  disabled: {plugins_disabled}
 
 display:
   skin: odile
