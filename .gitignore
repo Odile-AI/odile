@@ -55,3 +55,7 @@ node_modules/
 .trunk/
 .worktrees/
 .fresh-clone/
+
+# Designer comp frames: the leak scanner reads PNG bytes as text; the card's
+# rendered record lives at docs/brand/shots/ (HQ-only).
+docs/design/mobile/shots/

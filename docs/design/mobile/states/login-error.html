@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>Sign in — Odile</title>
+<meta name="reference" content="Hermes Agent /login at 390 (measured, before) + Odile demo sign-in (deploy/demo-host/login.html)">
+<!-- Icon: Lucas Cranach the Elder, Saints Christina and Ottilia (Katharinenaltar,
+     Dresden). Public domain. Source: Wikimedia Commons. -->
+<link rel="stylesheet" href="../font.css">
+<link rel="stylesheet" href="../comp.css">
+<style>
+/* The comp's own state rules, after the sheet. */
+.visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
+</style>
+</head>
+<body class="page">
+<main class="login">
+  <div class="column">
+    <p class="wordmark">Odile</p>
+    <h1>Sign in</h1>
+    <p class="lede">Your own computer, with an agent inside it.</p>
+    <p class="boundary">The disk key is sealed to the measured boot, and no one at Odile holds it.</p>
+    <form method="post" action="/auth/password-login" data-provider="basic">
+      <div class="pair">
+        <label for="username">Username</label>
+        <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required aria-invalid="true" aria-describedby="form-error">
+      </div>
+      <div class="pair">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required aria-invalid="true" aria-describedby="form-error">
+      </div>
+      <p class="error" id="form-error" role="alert">That username or password did not match.</p>
+      <button class="button" type="submit">Sign in</button>
+    </form>
+    <a class="proof" href="/verify">Check the boot report <span class="arrow" aria-hidden="true">&#8594;</span></a>
+  </div>
+</main>
+</body>
+</html>
