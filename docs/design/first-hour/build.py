@@ -499,8 +499,8 @@ backup are unchanged.</p>
 </section>
 <section aria-labelledby="account-delete">
 <h2 id="account-delete">Delete your account</h2>
-<p class="note">When your account is deleted, the encrypted backup is kept 30 days, then
-deleted. Odile can delete it, not read it.</p>
+<p class="note">When your account is deleted, the encrypted backup, if there is one, is kept 30
+days, then deleted. Odile can delete it, not read it.</p>
 <p class="note">The machine goes back to the recycle pool instead of being destroyed, and its
 address and your NEAR AI key go with the account. This cannot be undone.</p>
 <form method="post" action="/account/delete" novalidate>

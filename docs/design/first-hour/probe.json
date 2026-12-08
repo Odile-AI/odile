@@ -1242,7 +1242,7 @@
      844
     ],
     "scrollW": 390,
-    "scrollH": 2255,
+    "scrollH": 2281,
     "h1": {
      "text": "Your machine is ready.",
      "size": "40px",
@@ -1283,7 +1283,7 @@
      18,
      715,
      354,
-     1384
+     1409
     ],
     "buttons": [
      {
@@ -1318,7 +1318,7 @@
       "name": "DELETE THE ACCOUNT",
       "w": 238,
       "h": 44,
-      "y": 2054,
+      "y": 2080,
       "fill": "rgba(0, 0, 0, 0)"
      }
     ],
@@ -9426,7 +9426,7 @@
      844
     ],
     "scrollW": 390,
-    "scrollH": 2255,
+    "scrollH": 2281,
     "h1": {
      "text": "Your machine is ready.",
      "size": "40px",
@@ -9467,7 +9467,7 @@
      18,
      715,
      354,
-     1384
+     1409
     ],
     "buttons": [
      {
@@ -9502,7 +9502,7 @@
       "name": "DELETE THE ACCOUNT",
       "w": 238,
       "h": 44,
-      "y": 2054,
+      "y": 2080,
       "fill": "rgba(0, 0, 0, 0)"
      }
     ],

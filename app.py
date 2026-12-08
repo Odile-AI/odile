@@ -2103,10 +2103,10 @@ ADMIN_ERRORS = {
 # page run the same `odilectl destroy` a human runs, as root, because the
 # provider, Cloudflare and NEAR AI credentials are 0600 root under /root/.odile
 # and odile.service is uid odile. The sudoers rule is one program and one verb
-# (deploy/console/odile-delete.sudoers). The backup is always kept 30 days and
-# the daily timer deletes it; the machine is released to the recycle pool, never
-# terminated. The page's own slot names are here so the render and the handler
-# cannot drift from the template.
+# (deploy/console/odile-delete.sudoers). A backup the survey records is kept
+# 30 days, then the daily timer deletes it; the machine is released to the
+# recycle pool, never terminated. The page's own slot names are here so the
+# render and the handler cannot drift from the template.
 DELETE_ACTION = "delete"
 DELETE_FIELDS = ("delete_email",)
 DELETE_CHOICES = ("keep30",)
@@ -2125,10 +2125,13 @@ DELETE_NO_BACKUP_NOTICE = (
     "and there is nothing to restore."
 )
 # The sentence the account page and the console carry (Savio's 2026-12-01
-# answer; docs/CLAIMS.md v3.11g). One string, so the two surfaces cannot drift.
+# answer, v3.11g; qualified 2026-12-08 by ODL-1036 and the deck's v3.13a row).
+# The measured `no_backup` delete (odl-69f886) can happen at hour 2, before a
+# machine ever had a backup, so the row says "if there is one". One string, so
+# the surfaces cannot drift.
 BACKUP_RETENTION_SENTENCE = (
-    "When your account is deleted, the encrypted backup is kept 30 days, then "
-    "deleted. Odile can delete it, not read it."
+    "When your account is deleted, the encrypted backup, if there is one, is "
+    "kept 30 days, then deleted. Odile can delete it, not read it."
 )
 # The one root verb, as argv: no shell, so no argument the console builds can
 # become a second command. `ODILE_DESTROY_CMD` is the operator's seam (and the

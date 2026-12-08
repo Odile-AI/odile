@@ -1285,6 +1285,18 @@ timer's and the manual `odilectl purge <slug>` path's `keep_until`.
 `docs/CLAIMS.md` §1 *Money and place* carries the re-cut row, and §1 item 4's
 "before the 30 days" and §4.5 item 3's "30-day exit" are read with this note.
 
+**8 December 2026 (v3.13a, ODL-1036):** the retention row quoted above is
+qualified where it is published — "When your account is deleted, the encrypted
+backup, if there is one, is kept 30 days, then deleted. Odile can delete it,
+not read it." — because ODL-1035's measured `no_backup` delete (`odl-69f886`,
+card `t_7cdab417`: installed 2026-12-07T05:52Z, deleted 2026-12-08T08:30Z,
+`last_backup_at: null`) reaches the delete at hour 2 with no backup ever
+recorded. The quote in the table above stays as the date's record; the deck's
+v3.13a row (card `t_d0813734`) carries the qualifier in §1 and §5, and the
+account page, `web/privacy.html`, `web/faq.html` and `templates/recovery-kit.md`
+carry the qualified row. `web/terms.html`'s two clauses are the General
+Counsel follow-up card `t_2abed10a`.
+
 Nothing here adds an operator key, an escrow or a recovery account, and the
 disk and the prompts are untouched. **Three properties get weaker in fact and
 must not be published as stronger:** "the bytes are in the same country as the

@@ -614,9 +614,13 @@ class PrivacyTests(unittest.TestCase):
         # list is the row's home; the FAQ's place answer carries it beside
         # the Montreal sentence, so a reader asking "where is the machine?"
         # is told what happens to the copy when the account is deleted.
+        # ODL-1036: the row is qualified — a machine deleted at hour 2 may
+        # never have had a backup, so the sentence says "if there is one".
+        # The row replacement keeps Savio's 2026-12-01 answer (v3.11g) and
+        # weakens it only enough to be true in the measured no_backup state.
         row = (
-            "When your account is deleted, the encrypted backup is kept 30 "
-            "days, then deleted. Odile can delete it, not read it."
+            "When your account is deleted, the encrypted backup, if there is "
+            "one, is kept 30 days, then deleted. Odile can delete it, not read it."
         )
         privacy = self.PAGE.read_text(encoding="utf-8")
         faq = FAQ.read_text(encoding="utf-8")
