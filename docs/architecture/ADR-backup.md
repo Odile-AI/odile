@@ -38,7 +38,7 @@ restored by rebuilding the image and having the user **paste the recovery code
 into one page on the new machine** — or paste the recovery file, which carries
 the same key as a rescue copy — with one **sign-in with the password chosen at
 registration** (B-once, ODL-925 — the first visit is a login, not a setup), no
-no CLI, no operator key, and nothing HQ **stores** can decrypt the repository
+CLI, no operator key, and nothing HQ **stores** can decrypt the repository
 (the one path that can is a code an operator keeps from `/forgot`, §5).
 
 ### Change log
@@ -60,7 +60,7 @@ no CLI, no operator key, and nothing HQ **stores** can decrypt the repository
 | 26 November 2026 | v3.8 | **Tense and attribution only, no decision moved — ODL-933 landed.** §4.3's `SFTP_HOST_RE` note records the shipped refusal (the colon form refuses a port **by name**, in the program's `sftp_target` and in the installer's `validate_backup_seed`); §7.4's cap paragraph, the "nightly timer fires before the user pastes" row and the destination-failure row are re-cut from "added by ODL-933's re-cut" to the shipped behaviour — `BACKUP_TENANT_CAP_BYTES`, the start-of-run and after-prune `restic stats`, `status: over_cap`, `ConditionPathExists=/etc/odile/recovery.txt` and `ensure_recovery`'s skip; §8's row 3 says landed | Card `t_fda54dd4` merges with the code, and the "at this head" labels it leaves behind would read as future at the tree that lands — the same rule v3.6 applied to ODL-935's row |
 | 27 November 2026 | v3.9 | **Tense and date labels only, no decision moved.** §2's "The timer" and "The transport credential" rows are labelled with their measurement dates (2026-11-13; 2026-11-12/13) and their "Where" pointers moved to the shipped renderers (`backup_timer_start(slug)`, `ensure_pin_files`) and `backup.md` §1–§2; §4.3's "Today every tenant fires at 03:00" becomes the pre-decision state in the past tense; §11's appendix bullet names `BACKUP_TIMER_TEMPLATE`'s `{start}`/`backup_timer_start(slug)` shape with `RandomizedDelaySec=0` instead of the retired 03:00 constant and its 300 s delay | ODL-933 (26 November) landed the per-slug minute and the seed-written key, so the §2 rows read as present fact at this head and the appendix named a constant whose value had moved |
 | 28 November 2026 | v3.10 | **The place row landed, and the ADR's hold on it is over.** §1 item 5, §4.4's hand-off, §8's stale row, §9's off-site row and §12's first bullet now say "Backups are off-site" was published on 28 November 2026 (`t_66fcaa02`) after ODL-938's drill, and name the measured destination: the demo tenant's own `tenants/<slug>` repository on the BX11 (id 709870, `hel1`, Helsinki, FI), restored into a rebuilt machine with `state.db` and `cron/jobs.json` equal to the T-0 dump. No decision moved — the destination, the pair and the drill are v3's | The hold this ADR wrote in v3 is over: a real tenant repository was written to the box and restored from it, and Product landed the sentence on `web/faq.html` and §4.4's destination cell on `web/privacy.html` |
-| 8 December 2026 | v3.12 | **The recovery code becomes the repository key.** Savio's product model of 8 December 2026 ("one code opens both", card `t_91c0456f`) makes the code the one secret the owner keeps: the repository password is `P = base32(HMAC-SHA256("odile-recovery-v1", normalise(code)))`, derived by the machine at the first sign-in, at a replace and at a rebuild; the first visit rekeys the repository from the install-time random password to `P`, a replace rekeys `P`→`P'`, and a rebuild derives `P` from the pasted code and needs no file. The recovery file keeps `P` and the directions as the **rescue copy**; it stops being a second key. §1 items 3 and 4, §2's password and "HQ cannot read" rows, §5, §7.2 steps 3–6, §7.4's wrong-password and lost-file rows, §8, §9's retention and recovery-file rows, §10 and §11 are re-cut; the derivation is pinned (`7HLHLTO…`, §5) with an OpenSSL reproduction and drilled on the BX11 (`docs/evidence/one-recovery-code-rekey.md`) | The split was history, not design: the repository is initialised at install, before any code exists, so the password had to be minted there. Savio's 8 December decision removes the second thing a user must keep; the mechanism is this ADR's and the only new power is an operator who keeps a code seen at `/forgot` (§5, §9). The copy census is the Product Lead's card |
+| 8 December 2026 | v3.12 | **The recovery code becomes the repository key.** Savio's product model of 8 December 2026 ("one code opens both", card `t_91c0456f`) makes the code the one secret the owner keeps: the repository password is `P = base32(HMAC-SHA256("odile-recovery-v1", normalise(code)))`, derived by the machine at the first sign-in, at a replace and at a rebuild; the first visit rekeys the repository from the install-time random password to `P`, a replace rekeys `P`→`P'`, and a rebuild derives `P` from the pasted code and needs no file. The recovery file keeps `P` and the directions as the **rescue copy**; it stops being a second key. §1 items 3 and 4, §2's password and "HQ cannot read" rows (both minter paths named: `installer/odile_install.py` and the image's `deploy/image/recovery-seed.py`), §5 (every writer of the file's grammar, not "three programs"), §7.2 steps 3–6, §7.4's wrong-password and lost-file rows, §8, §9's retention, recovery-file and `docs/MVP-V0.1.md` §6.7 rows, §10 and §11 are re-cut; the derivation is pinned (`7HLHLTO…`, §5) with an OpenSSL reproduction and drilled on the BX11 (`docs/evidence/one-recovery-code-rekey.md`) | The split was history, not design: the repository is initialised at install, before any code exists, so the password had to be minted there. Savio's 8 December decision removes the second thing a user must keep; the mechanism is this ADR's and the only new power is an operator who keeps a code seen at `/forgot` (§5, §9). The copy census is the Product Lead's card |
 
 **Related:** `docs/MVP-V0.1.md` §6.1, §6.7, §8, §12 (D19); `docs/CLAIMS.md` §1
 (Access: the recovery-code and recovery-file rows; Money and place: the
@@ -189,8 +189,8 @@ line is a measurement with a date and a source.
 | File restore (Drill 1) | canary deleted → checksum-verified: **0.931 s** | `backup.md` §4 |
 | Whole-machine restore (Drill 2) | 550 files / 3.630 MiB into a rebuilt guest: **0.861 s**; timed rebuild-and-restore **38m03s**; end-to-end **84m13s**; of the 38m03s, **14m24s** is the machine's own work (build 7m48s, boot to first-visit 6m29s, restore 0.861 s, transfer and checksum 6 s) | `backup.md` §5.5 |
 | HQ cannot read the repository | no password in `/root/.odile`, `/etc/odile`, `/opt/odile` (`rc=1`); HQ holds only the code's scrypt hash, which does not derive `P`; `restic` with a wrong password — and with the key derived from a wrong code — exits 12; a data pack carries no plaintext name. **Re-measured 2026-12-08** (`docs/evidence/one-recovery-code-rekey.md`) | `backup.md` §1, 2026-11-12T23:24Z; §5; the v3.12 drill |
-| The repository password | **Since v3.12** `P = base32(HMAC-SHA256("odile-recovery-v1", normalise(code)))` (52 characters, §5): derived on the machine from the code, written to `/etc/odile/recovery.txt` (0600) and to the user's downloaded file as the **rescue copy**; it replaces the install-time 32-character random password at the first sign-in. Nobody at HQ holds it | §5; `scripts/recovery_key.py`; `docs/evidence/one-recovery-code-rekey.md` |
-| The repository password, before v3.12 | 32 random characters minted at install, in `/etc/odile/recovery.txt` (0600) on the guest and in the user's downloaded recovery file; nobody at HQ. Still the key of a tenant that has not been rekeyed yet (§8's migration) | `backup.md` §1 |
+| The repository password | **Since v3.12** `P = base32(HMAC-SHA256("odile-recovery-v1", normalise(code)))` (52 characters, §5): derived on the machine by `scripts/recovery_key.py` (`derive_repo_password`), written to `/etc/odile/recovery.txt` (0600) and to the user's downloaded file as the **rescue copy**; it replaces the install-time 32-character random password at the first sign-in. Nobody at HQ holds it | §5; `scripts/recovery_key.py`; `docs/evidence/one-recovery-code-rekey.md` |
+| The repository password, before v3.12 | 32 random characters minted at install by **one of two writers** — `installer/odile_install.py`'s `generate_password` on the release-installer path, or `deploy/image/recovery-seed.py`'s own `generate_password` in the first-visit unit's `ExecStartPre` on an image-built tenant (the installer adopts the password that file holds) — in `/etc/odile/recovery.txt` (0600) on the guest and in the user's downloaded recovery file; nobody at HQ. Still the key of a tenant that has not been rekeyed yet (§8's migration) | `backup.md` §1; `deploy/image/recovery-seed.py` (`generate_password`, `render`); `installer/odile_install.py` (`generate_password`) |
 | The transport credential (measured 2026-11-12/13) | an ed25519 key **generated on the guest**, public half registered on the box; the box's host key pinned in `known_hosts`; since ODL-924/933 the installer writes both files from the seed and the machine generates no key of its own | `backup.md` §1–§2 (the trust-boundary row and "the seed's half"), `installer/odile_install.py` (`ensure_pin_files`) |
 | The destination | `sftp:odile-backup@backup.odile.fyi:/tenants/<slug>` — **a name that does not resolve**; the drill used `sftp://***@203.0.113.139:2222/tenants/<slug>` | `backup.md` §3, §9 |
 | The include set | `--home` (which the installer sets to the tenant layout's home), minus `.hermes/hermes-agent`, `.hermes/tools`, `.hermes/installs`, `.hermes/cache`, `.hermes/logs`, `.hermes/audio_cache`, `.hermes/image_cache`, `.cache`, `.npm`, `.local/share/uv`, `node_modules`, `__pycache__` | `installer/odile_install.py` (`DEFAULT_EXCLUDES`) |
@@ -761,12 +761,20 @@ this file carries a rescue copy of the backup key: keep either one and you can
 restore. ...
 ```
 
-The `Backup password:` line keeps its name because it is the grammar three
-programs already share — `render_recovery`, `parse_recovery` and
-`scripts/backup.py`'s `read_recovery_password` — and because an older file (a
-32-character random password) must keep parsing. **There is no directions-only
-variant:** the file always carries `P`, so a file-only rescue still works and
-the paste page can accept either the code or the file.
+The `Backup password:` line keeps its name because it is the grammar every
+writer and reader already shares — `render_recovery` in the installer and
+`compose_recovery` in the first-visit service (the two templates that
+`tests/test_first_visit.py` pins byte-equal), `deploy/image/recovery-seed.py`'s
+`render` — the image path's `ExecStartPre` writer, which
+`tests/test_sealed_image.py` pins to `render_recovery`'s bytes — the installer's
+embedded copy of `first_visit.py` (pinned by `FIRST_VISIT_SHA256`),
+`parse_recovery`, the page's `parse_paste` and `scripts/backup.py`'s
+`read_recovery_password` — and because an older file (a 32-character random
+password) must keep parsing. **There is no directions-only variant:** the file
+always carries `P`, so a file-only rescue still works and the paste page can
+accept either the code or the file. The card's "optional rescue copy" is read in
+that sense: what is optional is whether the owner keeps the file at all, never
+whether the file carries the key.
 
 **The `Repository:` line is the read-only account's own URL** — the same
 repository, reached with its own user and hostname; the guest's
@@ -1016,15 +1024,40 @@ pinned by `tests/test_recovery_key.py` and reproduced by OpenSSL in
 
 ### 8.1 The build spec (files, tests, migration, drills)
 
-**Files.** One derivation module, three callers, one copy census.
+**Files.** One derivation module, the programs that call it, one copy census.
 
 | Path | Change |
 |---|---|
 | `scripts/recovery_key.py` | **landed with this card**: `KDF_LABEL`, `CODE_ALPHABET`/`CODE_RE`, `normalise_code`, `looks_like_code`, `derive_repo_password`. Pure stdlib, no I/O. The single source of the derivation |
 | `scripts/backup.py` | `rekey --recovery <file> --code-file <path>` (or the code on stdin, **never argv**): derive, `key passwd` from the file's password, prove with `snapshots`, `key list` must be one key; `read_recovery_password` already accepts a 52-character line |
 | `installer/first_visit.py` | first visit, replace, reset and rebuild call the module (§7.2's three moments); the state gains `repo_key` and `pending_repo_key` (never the code); `parse_paste` accepts a code or a file; `compose_recovery` keeps `P` in `Backup password:`; the migration rekey on reset is idempotent |
-| `installer/odile_install.py` | embeds and pins the module beside `first_visit.py`/`backup.py` (`ensure_recovery_key_source`, a SHA pin, `--self-test`), and `render_recovery` is unchanged in shape |
+| `installer/odile_install.py` | embeds and pins the module the way it already carries `first_visit.py` and `backup.py`: `installer/embed_first_visit.py` writes a new pinned `RECOVERY_KEY_SOURCE`/`RECOVERY_KEY_SHA256` region (the shape of its `FIRST_VISIT_SHA256` block and `embed_backup.py`'s `BACKUP_SHA256`), an ensure call modelled on `ensure_backup_source` writes it 0755 beside them, and `--self-test` checks the pin. `render_recovery` keeps its shape. **Release:** `tools/recut_release.py` re-cuts and re-signs the installer, `release/odile_install.py`, `release/manifest.json` and `release/release.json` |
+| `deploy/image/recovery-seed.py` | the image path's writer, run as the first-visit unit's `ExecStartPre` (`deploy/image/odile-first-visit.service`): `generate_password` mints the 32-character install password **the first-visit rekey consumes as its old key**, and `render` writes `/etc/odile/recovery.txt` before the page starts — the bytes the first-visit download serves unchanged, so on an image-built tenant this literal's prose is what the owner reads until the first visit rewrites the file. Its bytes are pinned equal to `render_recovery`'s by `tests/test_sealed_image.py`, and it carries the dying sentence — the re-cut lands here too (see the copy paragraph after this table) |
 | `templates/recovery-kit.md`, `web/first-visit.html`, `web/faq.html`, `web/terms.html`, `web/account.html`, `web/forgot.html`, `docs/CLAIMS.md` | **the Product Lead's card** (`t_2ba7816a`), not the builder's: the copy that calls the file a second thing, "the only copy of the backup password" and "save these two things" dies; the file becomes the directions plus a rescue copy, and the replace page must say the new file replaces the old one's key |
+
+**The copy is Product's, and three of its carriers are code.** `render_recovery`
+(`installer/odile_install.py`), `compose_recovery` (`installer/first_visit.py`,
+and its embedded copy inside the installer) and `recovery-seed.py`'s `render`
+each carry the sentence the census kills — "This file is the only copy of the
+backup password. … Lose it and the encrypted backup cannot be opened; Odile
+holds no copy." Product (`t_2ba7816a`) owns the replacement words; **the
+carrier is the builder's** — `deploy/image/recovery-seed.py` is in the file
+list above and the sentence is landed there in the builder's release cut — and
+the builder lands the words in the other two literals and re-runs the embedder;
+the two pins (`tests/test_first_visit.py`, `tests/test_sealed_image.py`) go
+green only when all three agree. On an image-built tenant it is the seed's
+literal that is on the machine until the first visit rewrites the file, so the
+census must list it and the builder must edit it in the same release cut.
+
+**Handover line to `t_2ba7816a`.** The file is the directions plus a **rescue
+copy** — one clause, never "a second thing to keep"; **a replace gives a new
+file** (the old file's `Backup password:` line stops opening the repository, so
+the replace page must offer the new one); the dying sentence lives in **three
+code literals** (`render_recovery`, `compose_recovery`, and
+`deploy/image/recovery-seed.py`'s `render`) and Product's words must reach all
+three, with the builder landing them in the same release cut; and **`/forgot`
+posts the code to HQ**, so "Odile can delete it, not read it" carries that
+caveat (§5, §9).
 
 **Tests.** `tests/test_recovery_key.py` (landed) pins the vector, the
 normalisation and the page's own code grammar. The builder's tests, in the
@@ -1040,7 +1073,9 @@ cheap):
    proves, a file paste reads the line, a wrong code shows one sentence and
    leaves `/etc/odile/recovery.txt` untouched; a code rebuild writes `hash(C)` so
    the reset accepts the same code, and a file rebuild mints a new code and
-   rekeys after the restore (the only mint on a rebuild).
+   rekeys after the restore (the only mint on a rebuild). The existing
+   `ComposeAndParseTests.test_the_installer_and_the_service_render_the_same_bytes`
+   stays the pin that the installer's and the service's templates are one text.
 2. `tests/test_backup.py`: `rekey` with a stub restic records `key passwd
    --new-password-file`, proves with `snapshots`, and refuses a code on argv;
    `read_recovery_password` accepts 52 characters and still accepts 32.
@@ -1048,6 +1083,12 @@ cheap):
    installer signature verifies (the release cut recomputes it).
 4. `tests/test_recovery_kit.py`: the kit's sentences are deck rows (Product's
    card re-pins it).
+5. `tests/test_sealed_image.py`: `test_the_seed_is_the_installers_own_recovery_file`
+   re-pins the image path's writer to `render_recovery`'s bytes, so the changed
+   sentence and any shape change land in `deploy/image/recovery-seed.py` too;
+   the seed's `generate_password` output is the old key the first-visit rekey
+   consumes, and the file's own test class already pins the 0600 mode and the
+   no-replace rules.
 
 **Migration.** No HQ task, because HQ never holds the code (above). The bench
 tenant `odl-69f886` migrates on its next reset/replace/file-only rebuild.
@@ -1073,7 +1114,7 @@ than smuggled in:**
 | `docs/CLAIMS.md` §1 *Access* and *Money and place* | D-6 ("the code resets your sign-in, the file opens your backup"), the recovery-file row ("the recovery file holds the backup password"), the retention row ("Odile can delete it, not read it") and the lost-code row. The code now opens both doors, the file is the directions plus a rescue copy, and "not read it" gains the `/forgot` caveat (§5, §9) | Product lead (`t_2ba7816a`) |
 | `docs/product/DECISION-one-recovery-code.md` §2.2, §2.4, §4 | the code's power inventory and D-6/D-20 read as "the code and the file" — the file's job changes and the code gains the backup | Product lead (`t_2ba7816a`) |
 | `AGENTS.md`'s defining-property paragraph | "no Webapp password at HQ" and "the user is the only keyholder" — true of stored credentials; the code's new data power and the `/forgot` plaintext are worth one clause | an attended session (HQ-local, write-protected for workers) |
-| `docs/MVP-V0.1.md` §6.7 | "the destination is A3's decision … a bucket at a third provider (Toronto)" — Toronto was B2; the destination is a Hetzner box in the EU | Product lead |
+| `docs/MVP-V0.1.md` §6.7 | two sentences: "the destination is A3's decision … a bucket at a third provider (Toronto)" — Toronto was B2, the destination is a Hetzner box in the EU — and "The **recovery code** resets the sign-in; the **recovery file** opens the backup — two artifacts … A restore needs the recovery file and one paste of its password in the browser", the model v3.12 replaces with one code that opens both (§9) | Product lead (`t_2ba7816a`) |
 | `docs/MVP-V0.1.md` §8 | the $0.60 backup line still covers the box at six or more tenants ($3.60 ≥ €3.20 ≈ $3.58); below six the box's €3.20 is a fixed cost the alpha absorbs, and at fifty the share is $0.07 | Finance / Product lead |
 | `docs/runbooks/backup.md` §1, §3.1, §8, §9 | the R2 interim rows, the bucket token and the 9 GB cap are history; §3's SFTP material is live again with a different host and a sub-account instead of a main account | the `backup.py` card |
 | `docs/architecture/ADR-factory-backup.md` §4.2, §4.4 | the Hetzner row says "rejected by decision C"; §4.4 says the tenant copies share Cloudflare's account and migrate to B2 | this card, a dated correction in that ADR only |
@@ -1088,7 +1129,7 @@ than smuggled in:**
 | "A recovery code and a recovery file are the way back: … the file opens your backup." (§1 "Access") | true through the agent | **the code opens both (v3.12)**: it resets the sign-in at HQ and on the machine, and it derives the repository key, so a code-only rebuild restores the data. The file opens the backup as a rescue copy and carries the directions. **This is a stronger sentence than today's** — Product lands the wording, Savio approved the model on 8 December 2026 (§8) |
 | "The recovery file holds the backup password and the certificate fingerprint." (§1 "Access") | true | **re-cut (v3.12):** the `Backup password:` line is the derived key `P` (52 characters), and the file is the directions — repository, box host-key fingerprint, read-only key, certificate pin — plus that rescue copy. The sentence needs the extra clause and the "only copy" tail dies (§8) |
 | "Backed up nightly. Rebuildable in under an hour — without a key." (§1 "Reliability") | measured at 38m03s against a repository on the same host | **re-measured on the real box, 2026-11-28 (ODL-938, `docs/evidence/a3-bx11-drill.md`) — and it holds.** The drill destroyed and rebuilt a machine from the signed image seeded with the demo tenant's own pair, pasted the user's recovery file on the page, and restored the real `tenants/odl-7971a8` repository through `u728180-sub3` over SFTP/22 from Helsinki: the machine's own work is **6m08s** (build-to-first-visit 368 s at the boot, paste-to-restored under a minute) and the transfer of the real repository (2,808,994 bytes) is seconds; a modelled 1.017 GB moves at the measured **16.3 MB/s / 15.9 MB/s** (1.0 GiB, 65.91 s up, 67.32 s down), i.e. ~65 s each way. The sentence stays; the number that replaces 38m03s is 6m08s for the machine's own work, and the caveats are the bench guest in place of the Servury VM, the real repository being 2.8 MB (not 1.017 GB — see §2's note) and one restic error on the first restore attempt that the retry converged |
-| `docs/MVP-V0.1.md` §6.7 "A restore needs the recovery file and one paste of its password in the browser" | already true at this head | unchanged by this ADR; it is the path §7.2–§7.3 describe, and under v3 the paste carries the key the user's own copy needs |
+| `docs/MVP-V0.1.md` §6.7 "A restore needs the recovery file and one paste of its password in the browser" | true at this head — the file is the only artifact that carries the key | **superseded by v3.12:** the restore needs the **code** (or the file as the rescue copy), and the one paste is a code or the file's text; the same paragraph's "two artifacts" and "the recovery file opens the backup" are the model this cut replaces. Product re-cuts §6.7 (`t_2ba7816a`); the destination sentence in the same section is the separate row in §8 |
 
 **30 November 2026 (v3.11f):** the retention row above is re-cut to A6's two
 choices (ODL-964, `7dee0ac`): the console delete deletes the encrypted backup
