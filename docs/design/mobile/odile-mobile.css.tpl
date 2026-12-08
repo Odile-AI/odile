@@ -24,7 +24,7 @@
   font-family: "Cormorant Garamond";
   font-style: normal;
   font-weight: 300 700;
-  font-display: optional;
+  font-display: swap;
   src: url("data:font/woff2;base64,__FONT__") format("woff2");
 }
 

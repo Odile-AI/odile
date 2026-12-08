@@ -13,13 +13,16 @@ Nothing here reaches a network, a real tenant or a paid service.
 import contextlib
 import dataclasses
 import functools
+import http.client
 import http.server
 import importlib.util
 import io
 import json
+import mimetypes
 import os
 import re
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -99,6 +102,68 @@ def built_surface_server() -> BuiltSurfaceServer:
 
     server = BuiltSurfaceServer(
         ("127.0.0.1", 0), functools.partial(Handler, directory=str(DASH)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+PHONE_UA = ("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/145.0." "0.0 Mobile Safari/537.36")
+
+RENDERED_FACE_MEASURE = """() => {
+  const wm = document.querySelector('.wordmark');
+  const h = document.querySelector('h1');
+  return {
+    faces: [...document.fonts].map(f => [f.family, f.display, f.status]),
+    check: document.fonts.check('24px "Cormorant Garamond"'),
+    wordmark: wm ? +wm.getBoundingClientRect().width.toFixed(2) : null,
+    h1: h ? +h.getBoundingClientRect().width.toFixed(2) : null,
+    h1text: h ? h.textContent.trim().slice(0, 24) : null,
+  };
+}"""
+
+
+def free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+class FaceStub(http.server.ThreadingHTTPServer):
+    """The gateway's two shapes at the proxy's upstream: the tree and JSON."""
+
+    daemon_threads = True
+
+
+def face_stub_server(dash: Path) -> FaceStub:
+    prefix = "/dashboard-plugins/hermes-mini/"
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args) -> None:  # noqa: A002
+            pass
+
+        def _send(self, status: int, body: bytes, ctype: str) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self) -> None:  # noqa: N802 - stdlib name
+            path = self.path.split("?", 1)[0]
+            if path.startswith(prefix):
+                target = (dash / (path[len(prefix):] or "index.html")).resolve()
+                if str(target).startswith(str(dash.resolve())) and target.is_file():
+                    ctype = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
+                    return self._send(200, target.read_bytes(), ctype)
+                return self._send(404, b"not found", "text/plain")
+            if path == "/api/sessions":
+                return self._send(200, json.dumps(BUILT_SESSION_ROWS).encode("utf-8"),
+                                  "application/json")
+            if path.startswith("/api/") or path == "/status":
+                return self._send(200, b"{}", "application/json")
+            return self._send(200, b"desktop", "text/html")
+
+    server = FaceStub(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
@@ -1004,6 +1069,136 @@ class BuiltSurfaceTests(unittest.TestCase):
 
     def test_the_built_surface_at_320_is_the_comp(self) -> None:
         self.assert_built_width("320")
+
+
+class RenderedFaceTests(InstallerModule):
+    """ODL-1030 §9.2: the built shell renders the certified Cormorant face.
+
+    Source-text tests cannot see this failure. `default-src 'self'` rejects the
+    overlay's `data:` font, and `font-display: optional` loses the load race even
+    once the header allows it, so the shell silently falls back to DejaVu Serif.
+    This class serves the shipped dashboard behind the installer's own rendered
+    Caddy span and asks Chromium which face it actually used, at both widths.
+    """
+
+    def test_the_rendered_csp_allows_the_embedded_data_font(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            layout = self.layout(Path(tmp) / "root")
+            layout.hermes_home.mkdir(parents=True)
+            (layout.hermes_home / "config.yaml").write_text(
+                self.installer.render_tenant_config(layout, {"model": "x/y"}),
+                encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.installer.set_mobile_flag(layout, True, False)
+            span = self.installer.mobile_span(layout, "odl-test")
+        # Additive: the overlay's only font is a base64 woff2 `data:` URL.
+        self.assertIn("font-src 'self' data:", span)
+        self.assertIn("default-src 'self'", span)
+        self.assertIn("frame-ancestors 'none'", span)
+        css = (DASH / "odile-mobile.css").read_text(encoding="utf-8")
+        self.assertIn('src: url("data:font/woff2;base64,', css)
+        self.assertIn("font-display: swap;", css)
+
+    @unittest.skipUnless(CADDY and browser_available(),
+                         "needs caddy, playwright and the Chromium binary")
+    def test_the_built_shell_renders_cormorant_through_the_span(self) -> None:
+        from playwright.sync_api import sync_playwright
+
+        root = Path(tempfile.mkdtemp(prefix="odile-mobile-face-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        stub = face_stub_server(DASH)
+        self.addCleanup(stub.server_close)
+        self.addCleanup(stub.shutdown)
+        upstream_port, public_port = stub.server_address[1], free_port()
+        layout = self.installer.Layout.scratch(
+            root=root / "tenant", user="odiletest", webapp_port=upstream_port,
+            public_url=f"http://127.0.0.1:{public_port}")
+        layout.hermes_home.mkdir(parents=True)
+        (layout.hermes_home / "config.yaml").write_text(
+            self.installer.render_tenant_config(layout, {"model": "x/y"}),
+            encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.installer.ensure_mobile_plugin(layout, False)
+            self.installer.set_mobile_flag(layout, True, False)
+            self.installer.ensure_caddy_site(layout, "odl-test", False)
+        text = layout.caddyfile.read_text(encoding="utf-8")
+        self.assertIn("127.0.0.1 {", text)
+        layout.caddyfile.write_text(
+            text.replace("127.0.0.1 {", f"http://127.0.0.1:{public_port} {{", 1),
+            encoding="utf-8")
+
+        caddy = subprocess.Popen(
+            [CADDY, "run", "--config", str(layout.caddyfile), "--adapter", "caddyfile"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: (caddy.terminate(), caddy.wait(timeout=10),
+                                 caddy.stderr and caddy.stderr.close()))
+        for _ in range(150):
+            try:
+                conn = http.client.HTTPConnection("127.0.0.1", public_port, timeout=2)
+                conn.request("GET", "/m/index.html")
+                response = conn.getresponse()
+                body = response.read()
+                headers = dict(response.getheaders())
+                conn.close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            self.fail(caddy.stderr.read() if caddy.stderr else "caddy did not start")
+
+        # The header the browser will honour, on the response Caddy rendered.
+        csp = headers.get("Content-Security-Policy", "")
+        self.assertIn("font-src 'self' data:", csp)
+        self.assertIn("script-src 'self' 'sha256-", csp)
+        self.assertIn(b"odile-mobile.css", body)
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=str(CHROME),
+                                        args=["--no-sandbox", "--disable-dev-shm-usage"])
+            try:
+                for width, height in ((390, 844), (320, 640)):
+                    context = browser.new_context(
+                        viewport={"width": width, "height": height}, device_scale_factor=1,
+                        is_mobile=True, has_touch=True, user_agent=PHONE_UA)
+                    context.add_cookies([{"name": "odile_session", "value": "1",
+                                          "domain": "127.0.0.1", "path": "/"}])
+                    page = context.new_page()
+                    cdp = context.new_cdp_session(page)
+                    cdp.send("DOM.enable")
+                    cdp.send("CSS.enable")
+                    page.goto(f"http://127.0.0.1:{public_port}/m/index.html",
+                              wait_until="load")
+                    page.wait_for_function(
+                        "() => [...document.fonts].every(f => f.status !== 'loading')",
+                        timeout=10000)
+                    state = page.evaluate(RENDERED_FACE_MEASURE)
+                    self.assertEqual(state["faces"], [["Cormorant Garamond", "swap", "loaded"]],
+                                     f"{width}: the face did not load through the CSP")
+                    self.assertTrue(state["check"], f"{width}: document.fonts.check false")
+                    document = cdp.send("DOM.getDocument", {"depth": -1})
+                    for selector in (".wordmark", "h1"):
+                        node = cdp.send("DOM.querySelector",
+                                        {"nodeId": document["root"]["nodeId"],
+                                         "selector": selector})
+                        self.assertNotEqual(node["nodeId"], 0, f"{width}: no {selector}")
+                        fonts = cdp.send("CSS.getPlatformFontsForNode",
+                                         {"nodeId": node["nodeId"]})["fonts"]
+                        self.assertTrue(fonts and all(f["isCustomFont"] for f in fonts),
+                                        f"{width}: {selector} fell back: {fonts}")
+                        self.assertIn("Cormorant", fonts[0]["familyName"])
+                    if width == 390:
+                        # The measured pair in ODL-1030 §9.2: 61/94.45 was DejaVu.
+                        self.assertAlmostEqual(state["wordmark"], 49.63, delta=1.0,
+                                               msg=f"wordmark {state['wordmark']} px")
+                        self.assertAlmostEqual(state["h1"], 71.95, delta=1.0,
+                                               msg=f"h1 {state['h1']} px")
+                    else:
+                        self.assertLess(state["wordmark"], 55,
+                                        f"320: wordmark {state['wordmark']} px is the fallback")
+                        self.assertLess(state["h1"], 80, f"320: h1 {state['h1']} px")
+                    context.close()
+            finally:
+                browser.close()
 
 
 class SecurityConditionTests(unittest.TestCase):
