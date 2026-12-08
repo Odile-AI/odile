@@ -26,6 +26,13 @@ This script makes a second one — the bench — out of the same tree, not a for
     The seed key /root/.odile/seed-signing.pem is
     referenced by LoadCredential, never copied: a test tenant's installer
     verifies the bench seed against the same certified key as production;
+  * the console's one root verb, as production has it from `scripts/deploy.sh`
+    (ODL-964): `odile-bench.service.d/delete-verb.conf` moves the three sandbox
+    knobs a setuid `sudo` needs and pins `ODILE_DESTROY_CMD` to the bench's own
+    control plane (`--config /root/.odile/config.test.yaml`), and
+    `/etc/sudoers.d/odile-delete-bench` admits exactly that argv (0440, parsed
+    by `visudo -cf` before it lands). A redeploy keeps both; before this the
+    bench console's delete answered sudo's "no new privileges" sentence;
   * test.odile.fyi A <this box's IPv4>, DNS-only, created through Cloudflare
     with the token at /root/.odile/cloudflare_dns_token. The address is
     discovered at run time — the committed stand-in is 203.0.113.139 — so a
@@ -161,6 +168,19 @@ TIMER_ROADMAP_NAME = "odile-bench-roadmap"
 #: The units an apply starts and restarts; the probe and the roadmap are
 #: timer-driven, so neither is in the list.
 UNIT_NAMES = (UNIT_SITE_NAME, UNIT_SEED_NAME, UNIT_HEARTBEAT_NAME)
+
+#: The bench site's drop-in directory, and the one drop-in the console's delete
+#: verb needs. ODL-964 gave production `deploy/console/odile-service-delete.conf`
+#: installed by `scripts/deploy.sh`; the bench runs the same app.py (and so the
+#: same /admin delete form) and needs the same three sandbox knobs moved.
+UNIT_SITE_DROPINS = UNIT_DIR / f"{UNIT_SITE_NAME}.service.d"
+UNIT_DROPIN_DELETE = UNIT_SITE_DROPINS / "delete-verb.conf"
+#: The bench's own sudoers rule, separate from production's
+#: `/etc/sudoers.d/odile-delete`: the bench argv names its control plane, so
+#: the rule pins `/root/.odile/config.test.yaml` and admits nothing else.
+SUDOERS_FILE = Path("/etc/sudoers.d/odile-delete-bench")
+DELETE_DROPIN_TEMPLATE = HERE / "odile-bench-delete.conf"
+DELETE_SUDOERS_TEMPLATE = HERE / "odile-delete-bench.sudoers"
 
 CONFIG_FILE = Path("/root/.odile/seed-config.test.json")
 #: The bench's own control-plane config (provider, DNS, outbox, trial keys).
@@ -926,6 +946,42 @@ def ensure_env(dry: bool) -> bool:
     return True
 
 
+def install_validated_sudoers(rule: bytes, target: Path) -> None:
+    """Write `rule` to `target` only after `visudo -cf` parses the bytes.
+
+    The candidate is written to a 0440 temp file beside the target and renamed
+    into place only when visudo answers 0, so a malformed file never sits in
+    `/etc/sudoers.d` — a directory sudo parses on every invocation, where a bad
+    file can leave a host that cannot sudo at all. On a parse failure the
+    candidate is removed and the apply stops; an already-installed rule that
+    parsed when it landed is left alone (the shape `scripts/deploy.sh` uses for
+    production: a malformed file is removed again and the deploy stops).
+    """
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
+    candidate = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(rule)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(candidate, 0o440)
+        parsed = run(["visudo", "-cf", str(candidate)])
+        if parsed.returncode != 0:
+            detail = (parsed.stderr or parsed.stdout).strip()
+            print(f"error: {target} did not parse; the candidate was removed",
+                  file=sys.stderr)
+            if detail:
+                print(detail, file=sys.stderr)
+            raise SystemExit(1)
+        os.replace(candidate, target)
+    finally:
+        try:
+            candidate.unlink()
+        except FileNotFoundError:
+            pass
+
+
 def ensure_units(dry: bool) -> bool:
     changed = False
     for template, target, label in (
@@ -962,6 +1018,60 @@ def ensure_units(dry: bool) -> bool:
             shutil.copy2(target, backup)
             print(f"backup       {backup}")
         write_atomic(target, desired, 0o644)
+        changed = True
+    return changed
+
+
+def ensure_delete_verb(dry: bool) -> bool:
+    """Install the bench console's one root verb: the drop-in and its rule.
+
+    The bench runs the same app.py as production, so it renders the same
+    /admin delete form, but `odile-bench.service` predates ODL-964's delete
+    verb and carries the original sandbox (NoNewPrivileges=yes, ProtectHome=yes,
+    CAP_NET_BIND_SERVICE alone). A setuid `sudo` cannot run under that, so on
+    2026-12-08 the bench console answered sudo's "no new privileges" sentence.
+    Production's copy is installed by `scripts/deploy.sh`; this deployer never
+    installed one, and a redeploy would have removed the hand-placed fix.
+
+    The bench needs its own rule as well as its own drop-in: `app.py`'s default
+    argv runs odilectl with no config, whose default is production's
+    `/root/.odile/config.yaml` — a bench destroy would search production's
+    database, find no tenant and still answer ok. The drop-in therefore pins
+    `--config /root/.odile/config.test.yaml`, and the rule admits that exact
+    argv and nothing else (uid odile cannot point the root child at a config
+    it wrote: the file is root-owned 0600).
+
+    Idempotent: a converged host prints `same` for both files.
+    """
+    changed = False
+    dropin = DELETE_DROPIN_TEMPLATE.read_bytes()
+    current = UNIT_DROPIN_DELETE.read_bytes() if UNIT_DROPIN_DELETE.is_file() else None
+    label = (f"{UNIT_DROPIN_DELETE} (NoNewPrivileges=no, ProtectHome=read-only, "
+             f"ODILE_DESTROY_CMD on {WORKER_CONFIG})")
+    if current == dropin:
+        print(f"same         {label}")
+    else:
+        print(f"{'would write' if dry else 'write':<12} {label} (0644 root:root)")
+        if not dry:
+            UNIT_DROPIN_DELETE.parent.mkdir(parents=True, exist_ok=True)
+            if current is not None:
+                backup = UNIT_DROPIN_DELETE.with_name(
+                    f"{UNIT_DROPIN_DELETE.name}.bak-{utc_stamp()}")
+                shutil.copy2(UNIT_DROPIN_DELETE, backup)
+                print(f"backup       {backup}")
+            write_atomic(UNIT_DROPIN_DELETE, dropin, 0o644)
+        changed = True
+
+    rule = DELETE_SUDOERS_TEMPLATE.read_bytes()
+    mode = SUDOERS_FILE.stat().st_mode & 0o777 if SUDOERS_FILE.is_file() else None
+    current = SUDOERS_FILE.read_bytes() if mode is not None else None
+    label = f"{SUDOERS_FILE} (0440 root:root, one program and one verb, visudo -cf)"
+    if current == rule and mode == 0o440:
+        print(f"same         {label}")
+    else:
+        print(f"{'would write' if dry else 'write':<12} {label}")
+        if not dry:
+            install_validated_sudoers(rule, SUDOERS_FILE)
         changed = True
     return changed
 
@@ -1920,6 +2030,10 @@ def main(argv: list[str] | None = None) -> int:
     changed |= ensure_dirs(args.dry_run)
     env_changed = ensure_env(args.dry_run)
     unit_changed = ensure_units(args.dry_run)
+    # The delete-verb drop-in belongs to odile-bench.service, so a change to it
+    # is a unit change: daemon-reload and one restart, or the fix sits on disk
+    # while the running unit keeps the old sandbox.
+    unit_changed |= ensure_delete_verb(args.dry_run)
     changed |= env_changed or unit_changed
     changed |= ensure_config(args.dry_run, source)
     changed |= ensure_db(args.dry_run)

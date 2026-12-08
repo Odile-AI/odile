@@ -1,0 +1,9 @@
+# Odile bench — the one root command the bench console may run.
+#
+# ODL-964 gave production this verb (deploy/console/odile-delete.sudoers) and
+# scripts/deploy.sh installs it; deploy/bench/deploy_bench.py never did, so the
+# bench console's delete answered the sudo "no new privileges" sentence until
+# 2026-12-08. The bench argv carries its own config, so the rule pins the path:
+# uid odile cannot point the root child at a config file it wrote.
+Cmnd_Alias ODILE_BENCH_DELETE = /usr/bin/python3 -m odilectl --config /root/.odile/config.test.yaml destroy *
+odile ALL=(root) NOPASSWD: ODILE_BENCH_DELETE
