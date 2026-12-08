@@ -20105,6 +20105,11 @@ class Check:
 
 def self_test() -> int:
     check = Check()
+    # ODL-367: the gate's container creates `odile` and no `odiletest`, while
+    # HQ has `odiletest`; the scratch layouts below write as their own user, so
+    # they name the account the run actually has. The support/export/install
+    # layouts further down already read the running user this way.
+    self_test_user = pwd.getpwuid(os.geteuid()).pw_name
     with tempfile.TemporaryDirectory(prefix="odile-self-test-") as tmp:
         root = Path(tmp)
 
@@ -20131,7 +20136,7 @@ def self_test() -> int:
         # config merge
         seed = {"model": "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated",
                 "near_api_key": "near-x"}
-        layout = Layout.scratch(root=root / "scratch", user="odiletest",
+        layout = Layout.scratch(root=root / "scratch", user=self_test_user,
                                 webapp_port=9140,
                                 public_url="http://odile-sim.test:9140")
         # the shipped Hermes pin (t_d8979175): the vendor repository has no
@@ -21014,7 +21019,7 @@ def self_test() -> int:
         check.ok("the unit's relay port and the site's proxy are one value",
                  "--webapp-port 9120" in first_unit
                  and "reverse_proxy 127.0.0.1:9120" in with_first_visit)
-        handles_layout = Layout.scratch(root=root / "handles", user="odiletest",
+        handles_layout = Layout.scratch(root=root / "handles", user=self_test_user,
                                         webapp_port=9140,
                                         public_url="http://odl-test.odile.fyi")
         handles_layout.etc.mkdir(parents=True, exist_ok=True)
@@ -21108,7 +21113,7 @@ def self_test() -> int:
                  in with_mobile
                  and "odile_surface=mobile; Path=/; Max-Age=15552000; Secure; SameSite=Lax"
                  in with_mobile)
-        flag_layout = Layout.scratch(root=root / "mobile", user="odiletest",
+        flag_layout = Layout.scratch(root=root / "mobile", user=self_test_user,
                                      webapp_port=9140,
                                      public_url="http://odile-sim.test:9140")
         flag_layout.hermes_home.mkdir(parents=True)
@@ -21187,7 +21192,7 @@ def self_test() -> int:
                  "sha256:abcd" in render_recovery("odl-test", "srv-1", "B" * 32, "sha256:abcd", "x"))
         check.ok("the backup password is reused from an existing recovery file",
                  parse_recovery(recovery).get("backup_password") == "B" * 32)
-        recovery_layout = Layout.scratch(root=root / "recovery", user="odiletest",
+        recovery_layout = Layout.scratch(root=root / "recovery", user=self_test_user,
                                          webapp_port=9140,
                                          public_url="http://odl-test.odile.fyi")
         recovery_layout.etc.mkdir(parents=True, exist_ok=True)
@@ -21388,7 +21393,7 @@ def self_test() -> int:
         check.ok("a command line without bb.ip4= fails", not no_ip4.ok and no_ip4.kind == "boot")
 
         # the whole check on disk: write, read `same`, fail a move, replace
-        boot_layout = Layout.scratch(root=root / "boot", user="odiletest",
+        boot_layout = Layout.scratch(root=root / "boot", user=self_test_user,
                                      webapp_port=9144,
                                      public_url="http://odl-boot.test")
         boot_path = root / "attest.json"
@@ -21440,7 +21445,7 @@ def self_test() -> int:
         replaced = json.loads(boot_layout.boot_record.read_text(encoding="utf-8"))
         check.ok("a new --expect replaces the record",
                  replaced_code == 0 and replaced.get("measurement") == "22" * 48)
-        empty_layout = Layout.scratch(root=root / "boot-empty", user="odiletest",
+        empty_layout = Layout.scratch(root=root / "boot-empty", user=self_test_user,
                                       webapp_port=9146,
                                       public_url="http://odl-boot-empty.test")
         skipped = check_boot(empty_layout, argparse.Namespace(
@@ -21455,7 +21460,7 @@ def self_test() -> int:
                  and tenant.key_env == Path("/etc/odile/key.env"))
         check.ok("/etc/odile is 0750 root:manifest-group, 0750-or-tighter",
                  MANIFEST_GROUP == "odile-manifest")
-        key_layout = Layout.scratch(root=root / "keyenv", user="odiletest",
+        key_layout = Layout.scratch(root=root / "keyenv", user=self_test_user,
                                     webapp_port=9152, public_url="http://odl-key.test:9152")
         with contextlib.redirect_stdout(io.StringIO()):
             wrote_key = ensure_key_env(key_layout, {"near_api_key": "near-fixture-key"}, False)
@@ -21479,7 +21484,7 @@ def self_test() -> int:
         check.ok("the tenant copy path is the one the manifest names",
                  tenant.installer_copy == Path("/usr/local/bin/odile-install.sh"),
                  str(tenant.installer_copy))
-        copy_layout = Layout.scratch(root=root / "copy", user="odiletest", webapp_port=9148, public_url="http://odl-copy.test:9148")
+        copy_layout = Layout.scratch(root=root / "copy", user=self_test_user, webapp_port=9148, public_url="http://odl-copy.test:9148")
         with contextlib.redirect_stdout(io.StringIO()):
             copied = ensure_installer_copy(copy_layout, False)
         target = copy_layout.installer_copy
@@ -21597,7 +21602,7 @@ def self_test() -> int:
                  ", ".join(f"{slug} {start}" for slug, start in two_slugs.items()))
         # The seed's `sftp:` half (ODL-933): the URL, the 0600 key and the box's
         # host keys come from the seed, and a rebuild mints no password.
-        pin_layout = Layout.scratch(root=root / "backup-pin", user="odiletest",
+        pin_layout = Layout.scratch(root=root / "backup-pin", user=self_test_user,
                                     webapp_port=9150,
                                     public_url="http://odl-test.odile.fyi")
         pin_layout.etc.mkdir(parents=True, exist_ok=True)
@@ -21633,7 +21638,7 @@ def self_test() -> int:
         check.ok("a colon-form URL carrying a port is refused by name",
                  _raises(SystemExit, validate_backup_seed,
                          {"backup_repo_url": "sftp:u@h:22/repo"}))
-        skip_layout = Layout.scratch(root=root / "backup-skip", user="odiletest",
+        skip_layout = Layout.scratch(root=root / "backup-skip", user=self_test_user,
                                      webapp_port=9151,
                                      public_url="http://odl-test.odile.fyi")
         skip_layout.etc.mkdir(parents=True, exist_ok=True)
