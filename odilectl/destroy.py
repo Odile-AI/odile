@@ -41,13 +41,14 @@ def add_arguments(parser: ArgumentParser) -> None:
         "--skip-export",
         action="store_true",
         help="destroy without a bundle: a tenant that never held data, or one whose "
-             "A3 backup is the copy (--copy-is-backup)",
+             "survey records a backup (--copy-is-backup)",
     )
     parser.add_argument(
         "--copy-is-backup",
         action="store_true",
-        help="with --skip-export: the A3 backup is the copy of the tenant's data, so "
-             "the plan's export line says that instead of 'never held data' (ODL-964)",
+        help="with --skip-export: the survey's recorded backup is the copy, so the "
+             "plan's export line says that when one exists and names the no-backup "
+             "state otherwise (ODL-964, ODL-1035)",
     )
     parser.add_argument(
         "--backup-choice",

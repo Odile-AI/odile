@@ -3,7 +3,7 @@ upstream: https://github.com/ieatcodebreakfast/hermes-mini
 commit: 2e462f6904a09e8d9cac296457a6c8483570d860
 version: 0.4.3
 license: MIT
-tree_sha256: 10acfa25122c14ee4310774fc8edb972d42086cbc362063614709e0f0d746b79
+tree_sha256: 4f71b7d1df2cd427d1fb5ede67968a658882f20e22b45b23492bd3b569a02a7e
 patched:
   __init__.py
   bridge.py
@@ -128,7 +128,7 @@ f4439925b8739fc1156815ee4ec63fcaab4035b4163d6d9d8848ef6bb81ba1cc  dashboard/moda
 44b1ba46cbc5fba4eb7952b225785a53957349e60ca3b0dbb55fe1093ff364e1  dashboard/model-name.js
 5b940ab72bebd385656e53550c3d986ad3fe56d095c9933678f97429d6026a8f  dashboard/model.js
 62708c96589127b56df92943f44db063285467bd8d419e65e6f74e49bbb8c8b5  dashboard/noop.js
-c047b68c5959313ef98ef6b548824be56178d5044a1d799f2659428ae75bec87  dashboard/odile-mobile.css
+b8f4da2988217f88f3be094e588d4533a7e74fdd086f4d3fe8f2b0bf5e4e65a7  dashboard/odile-mobile.css
 e9721840aa37dac7bc5427dd2cd0cab51c465c423b492cc529e9f21e8c191be7  dashboard/plugin_api.py
 115b7462bd260083f51171e1b1de79d60e450b822bc5b82c5040216008b970ad  dashboard/prompts.js
 6f9989b171d3610b1235426ac27c312ed143a0d55d40323e6911b8f9fb43f7f6  dashboard/pwa.json
