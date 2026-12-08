@@ -2115,6 +2115,15 @@ DELETE_NOTICES = {
                "NEAR AI key are gone, and the encrypted backup is deleted by the "
                "daily timer after {purge_after}."),
 }
+# ODL-1035: the two-state confirmation. `_admin_delete` reads the destroyed
+# row's `detail.backup` after the destroy and uses this sentence unless the
+# survey recorded a backup (`status == "reported"`); `no_backup` and
+# `no_heartbeat` both mean no copy exists, so there is no timer date to name.
+DELETE_NO_BACKUP_NOTICE = (
+    "Deleted. The machine is back in the recycle pool, its DNS name and NEAR AI "
+    "key are gone. No backup was recorded for this machine, so nothing is kept "
+    "and there is nothing to restore."
+)
 # The sentence the account page and the console carry (Savio's 2026-12-01
 # answer; docs/CLAIMS.md v3.11g). One string, so the two surfaces cannot drift.
 BACKUP_RETENTION_SENTENCE = (
@@ -4079,12 +4088,18 @@ class Handler(BaseHTTPRequestHandler):
         card's: the account's address typed exactly is required first (nothing
         is written for a bad field), then the same `odilectl destroy` a human
         runs — as root, through the one sudoers verb — with the account's slug,
-        `--skip-export` (the A3 backup is the copy) and the one backup choice,
+        `--skip-export` (the recorded backup is the copy when one exists) and
+        the one backup choice,
         `keep30`. Only a destroy that completed reaches the write: the
         `accounts` row's deletion and the append-only admin log line, one
         transaction. The `tenants` record stays `destroyed` — the privacy
         page's own sentence — and a second POST for the same address answers
         `Already deleted.` with 200 and no second line.
+
+        ODL-1035: the confirmation names the state the destroy measured. The
+        destroyed row's `detail.backup.status` is `reported` when a backup
+        exists (today's date sentence); `no_backup`/`no_heartbeat` says no
+        backup was recorded, so nothing is kept and nothing is restorable.
 
         A failed destroy is a page-level line above the form, naming the step
         that failed and the provider's reason; the account row is untouched.
@@ -4148,8 +4163,13 @@ class Handler(BaseHTTPRequestHandler):
             con.close()
 
         purge_at = backup.get("purge_after")
-        notice = DELETE_NOTICES[choice].format(
-            purge_after=admin_log_time(purge_at) if purge_at else "30 days")
+        if backup.get("status") == "reported":
+            notice = DELETE_NOTICES[choice].format(
+                purge_after=admin_log_time(purge_at) if purge_at else "30 days")
+        else:
+            # ODL-1035: the row was destroyed with no recorded backup
+            # (`no_backup` or `no_heartbeat`), so there is no copy and no date.
+            notice = DELETE_NO_BACKUP_NOTICE
         return answer(200, notice=notice, values={"delete_email": ""})
 
     def _account_exactly(self, address: str):
