@@ -3014,6 +3014,31 @@ over it, `2026.11.28-2` was this branch's pre-rebase cut (05:40Z, superseded
 before any merge), and this card's `2026.11.28-3` is later than every cut
 before it by `generated_at` (16:05Z); no other ref carries it.
 
+**The `2026.12.07-2` cut (ODL-1018: the first-visit page says one thing and
+asks one action, over `2026.12.04-5`).** `web/first-visit.html`
+(`d2f3900a…`, 89,794 bytes) is re-embedded, not edited here: the page prints
+no `Sign-in name` row and posts no name, the sign-in state drops the lede and
+the no-2FA note for one hint and one quiet link to `/first-visit/reset`, the
+recovery page is headed `Save these two things` and labels both artefacts, and
+`Open your workspace` is one primary button, visible and disabled until the
+saved tick; on the tick the download yields its fill
+(`body:has(#saved:checked) .download`). The fixed sign-in name stays in the
+tenant `.env`; the page renders none. `2026.12.04-5` is ODL-1020's cut, which
+landed on `main` first (merge commit `bbdb5500`, 2026-12-07T16:58:29Z) and embedded the
+workspace brand script, so this cut is that installer plus the re-embedded
+page: the manifest's diff against `2026.12.04-5`'s `8ff93294…` is
+`installer_sha256` only, and the `6d3f7be0…` audit row, the `98e663e8…` backup
+row, the 48 skill rows and the `b9bb5d9a…` `skills_bundle_sha256` stay. The
+installer is `993ce0e6…` (1,823,527 bytes) and the manifest `14b1ca87…`
+(49,954 bytes). `--self-test` prints `self-test: PASS`;
+`tools/recut_release.py --check` verifies all four signatures.
+`release/release.json` (`91b90d80…`, 2,120 bytes) names `2026.12.07-2` at
+`2026-12-07T17:27:00Z`. It is committed, not deployed. The id ledger:
+`2026.12.07-1` was this branch's pre-merge cut over `2026.12.04-3`, superseded
+by this one and keeping its id; ODL-1020 landed first with `2026.12.04-4` and
+`2026.12.04-5` (16:58:29Z), its `-5` the newest cut before this one at 14:11Z;
+no other ref carries `2026.12.07-2`.
+
 **The `2026.12.04-1` cut (ODL-1003: the first visit's sign-in and recovery
 code, the machine's `/verify`, and the three first-hour emails, over
 `2026.11.28-3`).** The reviewed pages are re-embedded, not edited here:

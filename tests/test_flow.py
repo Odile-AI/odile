@@ -683,13 +683,16 @@ class Flow(unittest.TestCase):
         self.assertIn("text/html", res.getheader("Content-Type") or "")
         self.assertIn("<title>First visit — Odile</title>", body)
         # B-once (ODL-925): the first visit is a login; the preview mirrors it.
+        # ODL-1018 (D2-A, D3-A, D1-A) re-cuts the mirrored state: no lede, no
+        # sign-in name, no no-2FA footer; one hint and the reset line as plain
+        # text (the preview cannot link a machine route).
         self.assertIn("<h1>Sign in</h1>", body)
-        self.assertIn("The first sign-in shows your recovery code once and offers "
-                      "your recovery file.", body)
-        self.assertIn("Your Odile password opens your machine and your account page. "
-                      "You chose it when you registered. It is the only app-layer "
-                      "gate: no 2FA in alpha.0.", body)
-        self.assertIn("Read-only preview", body)
+        self.assertNotIn("The first sign-in shows your recovery code once", body)
+        self.assertNotIn("Sign-in name", body)
+        self.assertNotIn("2FA", body)
+        self.assertIn("The password you chose when you registered.", body)
+        self.assertIn("Forgot it? Use your recovery code.", body)
+        self.assertNotIn('href="/first-visit/reset"', body)
         # Read-only means exactly that: no form, no field, no script.
         self.assertNotIn("<form", body.lower())
         self.assertNotIn("<input", body.lower())

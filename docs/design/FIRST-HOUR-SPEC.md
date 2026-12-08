@@ -143,9 +143,9 @@ records.
 | Sign in, wrong password | `signin-wrong` | Open your account. | Sign in (filled) | 458 / 715 | 492 / 765 | Vercel · Linear |
 | Forgot, form | `forgot-form` | Reset your account password | Set the password (filled) | 750 / 1110 | 729 / 1054 | Fastmail · Resend |
 | Forgot, done | `forgot-done` | Your account password is changed. | Go to your account (quiet) | — / 542 | — / 589 | Linear · Vercel |
-| First visit, sign in | `first-visit-signin` | Sign in | Sign in (filled) | 450 / 612 | 455 / 608 | Vercel · Linear |
-| First visit, wrong password | `first-visit-wrong` | Sign in | Sign in (filled) | 511 / 673 | 494 / 647 | Vercel · Linear |
-| First visit, recovery code + file | `first-visit-recovery` | You are signed in. | Download your recovery file (filled) | 458 / 821 | 470 / 773 | Resend · Vercel |
+| First visit, sign in | `first-visit-signin` | Sign in | Sign in (filled) | 346 / 450 | 356 / 476 | Vercel · Linear |
+| First visit, wrong password | `first-visit-wrong` | Sign in | Sign in (filled) | 407 / 511 | 394 / 514 | Vercel · Linear |
+| First visit, recovery code + file | `first-visit-recovery` | Save these two things | Download (filled), then Open your workspace (primary, gated on the saved tick) | 628 / 676 | 592 / 656 | Resend · Vercel |
 | `/verify` PASS | `verify-pass` | Verify | Open the first-visit page (quiet) | — / 1869 | — / 1478 | Vercel · Basecamp |
 | `/verify` FAIL | `verify-fail` | Verify | Write to help@odile.fyi (quiet) | — / 1840 | — / 1449 | Vercel · Basecamp |
 | Invitation email | `email-invite` | Your Odile machine | the register URL (link) | — / 1330 | — / 1143 | Vercel · Linear |
@@ -154,7 +154,14 @@ records.
 
 No state overflows at 320, 390 or 1440 (`probe.json` `summary.overflow: []`),
 no standalone control is under 44×44 (`targets_under_44: []`), and no state
-paints more than one ink-filled control (`filled_control_over_one: []`).
+paints more than one **actionable** ink-filled control. `filled_control_over_one`
+names one state at all three widths — `first-visit-recovery`, 2 — because the
+probe reads the disabled exit's background as ink even at `opacity:.38`, and it
+renders only the unticked frame. The shipped page paints one dark control per
+frame: before the tick the download holds the fill and the exit is greyed; on
+the tick the exit takes the fill and the download yields it
+(`body:has(#saved:checked) .download`). The filled control is the next action,
+and it switches at the tick (D6-A).
 
 ## 5. The shell
 
@@ -376,24 +383,45 @@ It must be worth landing on:
 
 ## 15. First visit — sign in, then the one showing
 
-- **Sign in:** report shell, h1 `Sign in`, the lede “The first sign-in shows
-  your recovery code once and offers your recovery file.”, the fixed row
-  `Sign-in name` + `odile` in mono, one password field, one filled **Sign in**,
-  and D-1's clause in the 16 px note below. No token in the URL.
+- **Sign in:** report shell, h1 `Sign in`, one password field with the hint
+  “The password you chose when you registered.”, one filled **Sign in**, and
+  the quiet link “Forgot it? Use your recovery code.” to `/first-visit/reset`.
+  No lede, no `Sign-in name` row, no no-2FA note. A wrong password is a
+  form-level line (`id=notice`, `role=alert`) above the button. No token in the
+  URL.
 - **Wrong password:** “That password does not match this machine's sign-in.” as
   a form-level line above the button (`role=alert`, `id=notice`), the button at
-  511 px at 390 — still above the fold.
-- **The recovery code and file page:** h1 `You are signed in.`; lede “The
-  workspace is open; the recovery code and the file come first.”; the label
-  `Your recovery code` in 10 px caps oxblood; the code in the mono code role
+  407 px at 390 — still above the fold.
+- **The recovery code and file page:** h1 `Save these two things`; no lede; the
+  two artefacts labelled `Your recovery code` and `Your recovery file` in the
+  10 px caps oxblood label role; the code in the mono code role
   (`clamp(1.05rem,4.2vw,1.35rem)`/1.5/.06em on `--panel`, 11.52:1,
-  `user-select:all`, wraps anywhere); “This is the only time the code is
-  shown.”; the **Download your recovery file** — the one filled control, full
-  width — then D-6's note, the “I have saved the code and the file” checkbox,
-  and the quiet **Open your workspace**. At 390 the download ends at 458 px.
+  `user-select:all`, wraps anywhere); the **Download your recovery file** —
+  filled, full width, ending at 329 px at 390; then D-6's row (“A recovery code
+  and a recovery file are the way back…”) verbatim, and it is the page's one
+  explanation — “This is the only time the code is shown.” is deleted with the
+  lede. The region is named after both artefacts
+  (`aria-labelledby="recovery recovery-file"`).
+- **The saved tick gates the exit (D6-A).** The control is one primary button,
+  visible and disabled, enabled on the tick. There is no JavaScript on the page
+  (`§18`), so the attribute cannot be flipped at run time: the one form to `/`
+  holds two buttons and CSS swaps them on `#saved:checked`. Before the tick the
+  disabled one is drawn (opacity .38, `cursor:not-allowed`, `disabled`,
+  `aria-disabled="true"`, `aria-describedby="saved-label"`) and the enabled one
+  is `display:none`; on the tick the disabled one goes and the enabled one is
+  `inline-flex`. Measured at 390 and 1440: before, the visible button is
+  354×44 (340×44 at 1440) at opacity .38, `disabled=true`; after, the visible
+  button is the same box at opacity 1, `disabled=false`, and a click is a GET to
+  `/`. `visibility:hidden` is gone; the quiet link is gone. `.actions-gate`
+  puts the control 8 px under the saved row, so the reason is within 8 px.
+  Once the tick is set the download yields its fill
+  (`body:has(#saved:checked) .download`: transparent background, ink text,
+  `--edge` border; hover `rgba(28,24,19,.05)` with an ink border), so the exit
+  is the one dark control in that frame.
 - The checkbox is drawn, not native: an 18×18 `--paper` box with a 1 px
   `--edge` border, a 10×10 ink mark when checked, and a 2 px ink ring on the
-  label at 3 px offset when the input is focused.
+  label at 3 px offset when the input is focused. Its text span carries
+  `id="saved-label"` so the disabled exit names its reason.
 
 ## 16. The three emails
 

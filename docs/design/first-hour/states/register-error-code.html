@@ -163,9 +163,12 @@ section > h2{max-width:48ch}
   text-decoration:none;font:600 10px/1 var(--text);text-transform:uppercase;letter-spacing:.28em}
 .download:hover{background:var(--ink-hover);border-color:var(--ink-hover)}
 .download:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
-.fixed{margin:0 0 16px;font:400 1rem/1.5 var(--mono);overflow-wrap:anywhere}
-.fixed .label{display:block;margin:0 0 8px;font:600 10px/1 var(--text);text-transform:uppercase;
-  letter-spacing:.24em;color:var(--error)}
+/* D6-A (ODL-1018): the filled control is the next action. Before the saved
+   tick that is the download; once the tick is set the exit takes the fill and
+   the download yields it. Box, padding and focus ring stay put. */
+body:has(#saved:checked) .download{background:transparent;color:var(--ink);border-color:var(--edge)}
+body:has(#saved:checked) .download:hover{background:rgba(28,24,19,.05);border-color:var(--ink)}
+body:has(#saved:checked) .download::selection{background:var(--ink);color:var(--paper)}
 .label{display:block;margin:0 0 8px;font:600 10px/1 var(--text);text-transform:uppercase;
   letter-spacing:.24em;color:var(--error)}
 .consent{display:flex;align-items:flex-start;gap:12px;min-height:44px;padding:8px 0;margin:16px 0 0;
@@ -177,7 +180,14 @@ section > h2{max-width:48ch}
 .consent input:checked + .box::after{content:"";display:block;width:10px;height:10px;margin:3px;
   background:var(--ink)}
 .consent:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:3px}
-.consent:not(:has(input:checked)) + .actions .quiet{visibility:hidden}
+/* D6-A (ODL-1018): the exit is one primary, visible and disabled until the
+   saved tick. No JavaScript is allowed on the page, so the attribute cannot
+   be flipped: two buttons share the one form and the tick swaps them. */
+button[disabled]{opacity:.38;cursor:not-allowed}
+.actions .gate-go{display:none}
+.consent:has(input:checked) + .actions .gate-wait{display:none}
+.consent:has(input:checked) + .actions .gate-go{display:inline-flex}
+.actions-gate{margin-top:8px}
 
 /* email, as the reader meets it */
 main.mail{max-width:640px}

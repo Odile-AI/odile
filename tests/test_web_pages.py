@@ -171,7 +171,9 @@ class KeyboardContractTests(unittest.TestCase):
         # GET that spends (ODL-1001 §10), so the file's heading count is 7.
         "register.html": (7, [], 1),
         "faq.html": (1, ["short", "gaps", "keys", "failure", "support", "place", "when"], 0),
-        "first-visit-preview.html": (1, ["signin-name"], 1),
+        # ODL-1018 (D2-A) removes the `Sign-in name` row, so the preview's one
+        # state names no region and the section wrapper is gone.
+        "first-visit-preview.html": (1, [], 1),
         # t_a7052e95: the bench-only home page (ODILE_HOME=home). One <h1>
         # (the hero) and one <header>; the five open-door regions plus the
         # closed door's band (wait-h), which render_home() removes when the

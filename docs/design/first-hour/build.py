@@ -187,9 +187,12 @@ section > h2{max-width:48ch}
   text-decoration:none;font:600 10px/1 var(--text);text-transform:uppercase;letter-spacing:.28em}
 .download:hover{background:var(--ink-hover);border-color:var(--ink-hover)}
 .download:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
-.fixed{margin:0 0 16px;font:400 1rem/1.5 var(--mono);overflow-wrap:anywhere}
-.fixed .label{display:block;margin:0 0 8px;font:600 10px/1 var(--text);text-transform:uppercase;
-  letter-spacing:.24em;color:var(--error)}
+/* D6-A (ODL-1018): the filled control is the next action. Before the saved
+   tick that is the download; once the tick is set the exit takes the fill and
+   the download yields it. Box, padding and focus ring stay put. */
+body:has(#saved:checked) .download{background:transparent;color:var(--ink);border-color:var(--edge)}
+body:has(#saved:checked) .download:hover{background:rgba(28,24,19,.05);border-color:var(--ink)}
+body:has(#saved:checked) .download::selection{background:var(--ink);color:var(--paper)}
 .label{display:block;margin:0 0 8px;font:600 10px/1 var(--text);text-transform:uppercase;
   letter-spacing:.24em;color:var(--error)}
 .consent{display:flex;align-items:flex-start;gap:12px;min-height:44px;padding:8px 0;margin:16px 0 0;
@@ -201,7 +204,14 @@ section > h2{max-width:48ch}
 .consent input:checked + .box::after{content:"";display:block;width:10px;height:10px;margin:3px;
   background:var(--ink)}
 .consent:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:3px}
-.consent:not(:has(input:checked)) + .actions .quiet{visibility:hidden}
+/* D6-A (ODL-1018): the exit is one primary, visible and disabled until the
+   saved tick. No JavaScript is allowed on the page, so the attribute cannot
+   be flipped: two buttons share the one form and the tick swaps them. */
+button[disabled]{opacity:.38;cursor:not-allowed}
+.actions .gate-go{display:none}
+.consent:has(input:checked) + .actions .gate-wait{display:none}
+.consent:has(input:checked) + .actions .gate-go{display:inline-flex}
+.actions-gate{margin-top:8px}
 
 /* email, as the reader meets it */
 main.mail{max-width:640px}
@@ -596,28 +606,23 @@ def first_visit(state: str) -> str:
     if state == "signin":
         body = """<div class="stack">
 <h1>Sign in</h1>
-<p class="lede">The first sign-in shows your recovery code once and offers your recovery
-file.</p>
 <form method="post" action="/first-visit">
-<p class="fixed"><span class="label">Sign-in name</span>odile</p>
 <div class="field">
 <label for="password">Password</label>
+<p class="hint">The password you chose when you registered.</p>
 <input type="password" id="password" name="password" autocomplete="current-password" required>
 </div>
 <button type="submit">Sign in</button>
 </form>
-<p class="note">Your Odile password opens your machine and your account page. You chose it when
-you registered. It is the only app-layer gate: no 2FA in alpha.0.</p>
+<p class="note"><a href="/first-visit/reset">Forgot it? Use your recovery code.</a></p>
 </div>"""
     elif state == "wrong":
         body = """<div class="stack">
 <h1>Sign in</h1>
-<p class="lede">The first sign-in shows your recovery code once and offers your recovery
-file.</p>
 <form method="post" action="/first-visit">
-<p class="fixed"><span class="label">Sign-in name</span>odile</p>
 <div class="field">
 <label for="password">Password</label>
+<p class="hint">The password you chose when you registered.</p>
 <input type="password" id="password" name="password" autocomplete="current-password" required
  aria-invalid="true" aria-describedby="notice">
 </div>
@@ -625,25 +630,28 @@ file.</p>
 sign-in.</p>
 <button type="submit">Sign in</button>
 </form>
-<p class="note">Your Odile password opens your machine and your account page. You chose it when
-you registered. It is the only app-layer gate: no 2FA in alpha.0.</p>
+<p class="note"><a href="/first-visit/reset">Forgot it? Use your recovery code.</a></p>
 </div>"""
     else:  # the recovery code and file page
         body = """<div class="stack">
-<h1>You are signed in.</h1>
-<p class="lede">The workspace is open; the recovery code and the file come first.</p>
-<section aria-labelledby="recovery">
+<h1>Save these two things</h1>
+<section aria-labelledby="recovery recovery-file">
 <p class="label" id="recovery">Your recovery code</p>
 <p class="code" id="code">A7KA 3M9Q XR2V 8DTW</p>
-<p>This is the only time the code is shown.</p>
+<p class="label" id="recovery-file">Your recovery file</p>
 <a class="download" href="/first-visit/recovery.txt">Download your recovery file</a>
 <p class="note">A recovery code and a recovery file are the way back: the code resets your
 sign-in, the file opens your backup. Your first visit gives you both; keep them off the machine.
 While the machine is still running, the agent can replace the code and show you the new one.</p>
 </section>
 <label class="consent"><input type="checkbox" id="saved"><span class="box" aria-hidden="true"></span>
-<span>I have saved the code and the file</span></label>
-<div class="actions"><a class="quiet" href="/">Open your workspace</a></div>
+<span class="check-text" id="saved-label">I have saved the code and the file</span></label>
+<div class="actions actions-gate">
+<form method="get" action="/">
+<button class="gate-wait" type="submit" disabled aria-disabled="true" aria-describedby="saved-label">Open your workspace</button>
+<button class="gate-go" type="submit">Open your workspace</button>
+</form>
+</div>
 </div>"""
     return shell("First visit — Odile", body, report=True)
 
