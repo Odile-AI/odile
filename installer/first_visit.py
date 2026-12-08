@@ -17,8 +17,11 @@ two remaining jobs are machine-side — it authenticates the seed exchange
 it seals the rebuild blob (``seed/seed.py``) — and neither is this service's.
 
     GET  /first-visit             the form: a sign-in (seeded) or a setup (classic),
-                                  or the recovery-file paste on a rebuilt machine
-    POST /first-visit             verify the password, or write the setup hash
+                                  or the recovery-file paste on a rebuilt machine;
+                                  a valid forwarded session goes to ``/`` (303)
+    POST /first-visit             verify the password, or write the setup hash;
+                                  relay the gateway's session, then ``/``
+    GET  /login                   the vendor's page, replaced: 302 to ``/first-visit``
     GET  /first-visit/restore     the paste form (a rebuild, before the sign-in)
     POST /first-visit/restore     parse the paste, write the recovery file, start the restore
     GET  /first-visit/restoring   the restore's own status page (meta refresh, no JS)
@@ -67,6 +70,21 @@ Design notes a reviewer should check:
   scrypt hash is written in one transaction, the code is shown once with the
   save-it checkbox and the recovery file, and the push to HQ is requested.
   The front-end is stable between visits; the account follows the push.
+* **One sign-in (ODL-1019, D4-A).** The page is the only sign-in the invited
+  flow shows. The POST already holds the plaintext password it verified, so it
+  asks the gateway (``POST /auth/password-login`` on ``--webapp-host``:``--
+  webapp-port``, the loopback listener the tenant's config names) for the
+  session and relays every ``Set-Cookie`` header to the browser verbatim.
+  The loopback request carries the browser's own ``Host`` and
+  ``X-Forwarded-Proto``, so the gateway's cookie names are the ones it will
+  read on the next request (``__Host-`` over HTTPS, bare over HTTP). The
+  gateway's username is the fixed one in the tenant ``.env``; no page renders
+  it. When the visit has nothing left to show (the code was issued on an
+  earlier visit) the answer is ``303`` to ``/``; the first sign-in still shows
+  the code once, with the session already in the browser. ``GET /login`` — the
+  vendor's own page — answers ``302`` to this page, so the flow's fallback is
+  never a second form asking for a "tenant". ``--webapp-port 0`` disables the
+  relay: a hand-run service with no gateway behind it, as in the unit tests.
 * **The push rides the heartbeat key.** The new hash is POSTed to HQ's
   ``/tenant/recovery`` by ``scripts/heartbeat.py recovery``, signed with the
   Ed25519 key the machine's first heartbeat registered — no new secret. The
@@ -151,6 +169,7 @@ import base64
 import fcntl
 import hashlib
 import html
+import http.client
 import json
 import os
 import re
@@ -171,6 +190,17 @@ from urllib.parse import parse_qs, quote, urlparse
 
 DEFAULT_BIND = "127.0.0.1"
 DEFAULT_PORT = 8091
+# The tenant gateway's loopback listener (ODL-1019). 0 disables the sign-in
+# relay and the forwarded-cookie check, which is the shape of a hand-run
+# service with no gateway behind it (the unit tests, and a machine whose
+# installer did not pass the port). The tenant's own unit passes
+# `--webapp-port <the Webapp's port>` — the same value Caddy proxies to.
+DEFAULT_WEBAPP_HOST = "127.0.0.1"
+DEFAULT_WEBAPP_PORT = 0
+GATEWAY_TIMEOUT = 10
+# Seconds the classic setup waits for a gateway this same POST restarted.
+GATEWAY_START_WAIT = 15
+GATEWAY_PROVIDER = "basic"
 DEFAULT_STATE = "/etc/odile/first-visit.json"
 DEFAULT_ENV = "/home/odile/.hermes/.env"
 DEFAULT_PAGE = "/usr/local/lib/odile/first-visit.html"
@@ -1538,6 +1568,37 @@ def render_verify_page(template: str, report: dict, attestation: dict | None) ->
 
 # ---------------------------------------------------------------------- server
 
+def gateway_request(host: str, port: int, method: str, path: str, *,
+                    headers: dict[str, str] | None = None,
+                    body: bytes = b"") -> tuple[int, list[tuple[str, str]], bytes]:
+    """One loopback request to the tenant gateway (ODL-1019).
+
+    Returns ``(status, headers, body)``; ``(0, [], b"")`` when nothing answers
+    on the port, so a page never fails because the gateway is down. The caller
+    sends the browser's own ``Host``/``X-Forwarded-Proto``, which is what makes
+    the gateway's ``__Host-`` cookie names the ones it will read next; and it
+    reads every ``Set-Cookie`` header, because the sign-in sets four.
+    """
+    if not port:
+        return 0, [], b""
+    head = {"Accept": "application/json", "Connection": "close",
+            "Content-Length": str(len(body))}
+    head.update(headers or {})
+    try:
+        connection = http.client.HTTPConnection(
+            host or DEFAULT_WEBAPP_HOST, port, timeout=GATEWAY_TIMEOUT)
+        try:
+            connection.request(method, path, body=body, headers=head)
+            response = connection.getresponse()
+            return response.status, response.getheaders(), response.read()
+        finally:
+            connection.close()
+    except (OSError, http.client.HTTPException) as exc:
+        print("first-visit: the gateway did not answer %s %s: %s"
+              % (method, path, exc), flush=True)
+        return 0, [], b""
+
+
 class FirstVisit:
     """The configuration one server instance serves from."""
 
@@ -1550,7 +1611,9 @@ class FirstVisit:
                  report_command: list[str] | None = None,
                  icons: Path = Path(DEFAULT_ICONS),
                  push_command: list[str] | None = None,
-                 restore_command: list[str] | None = None):
+                 restore_command: list[str] | None = None,
+                 webapp_host: str = DEFAULT_WEBAPP_HOST,
+                 webapp_port: int = DEFAULT_WEBAPP_PORT):
         self.state = state
         self.env = env
         self.page = page
@@ -1566,6 +1629,81 @@ class FirstVisit:
         self.icons = icons
         self.push_command = push_command or []
         self.restore_command = restore_command or []
+        self.webapp_host = webapp_host or DEFAULT_WEBAPP_HOST
+        self.webapp_port = int(webapp_port or 0)
+
+    # -- the gateway's own session (ODL-1019) ----------------------------
+
+    def gateway(self) -> bool:
+        """True when this service may ask the tenant gateway for a session."""
+        return bool(self.webapp_port)
+
+    @staticmethod
+    def gateway_headers(host: str, secure: bool) -> dict[str, str]:
+        """The browser's own origin shape, so the gateway names its cookies the
+        way it will read them on the next request (``__Host-`` over HTTPS)."""
+        headers = {"X-Forwarded-Proto": "https" if secure else "http"}
+        if host:
+            headers["Host"] = host
+        return headers
+
+    def gateway_login(self, username: str, password: str, host: str, secure: bool,
+                      wait: float = 0.0) -> list[str]:
+        """The gateway's ``Set-Cookie`` values for a verified password.
+
+        Called only after this page has verified the password against the
+        ``.env``, so a wrong password never reaches the vendor's own throttled
+        route. Every header is kept verbatim: the sign-in sets four cookies and
+        the browser must receive each one's name, path and flags as the
+        gateway wrote them. ``[]`` when the gateway is off or refuses.
+
+        ``wait`` covers a gateway this POST has just restarted (the classic
+        setup): the unit's ``Type=simple`` returns at exec, before uvicorn
+        binds, so an unreachable port is retried for that many seconds. A
+        refusal (401/429/…) is final and never retried.
+        """
+        if not self.gateway():
+            return []
+        body = json.dumps({"provider": GATEWAY_PROVIDER, "username": username,
+                           "password": password, "next": "/"}).encode("utf-8")
+        headers = dict(self.gateway_headers(host, secure))
+        headers["Content-Type"] = "application/json"
+        deadline = time.monotonic() + max(0.0, wait)
+        while True:
+            status, reply_headers, reply = gateway_request(
+                self.webapp_host, self.webapp_port, "POST", "/auth/password-login",
+                headers=headers, body=body)
+            if status or time.monotonic() >= deadline:
+                break
+            time.sleep(0.5)
+        cookies = [value for name, value in reply_headers
+                   if name.lower() == "set-cookie" and value]
+        if status != 200 or not cookies:
+            print("first-visit: the gateway session was not relayed "
+                  "(%d, %d cookie(s)): %s"
+                  % (status, len(cookies),
+                     reply[:120].decode("utf-8", "replace").strip()), flush=True)
+            return []
+        print("first-visit: the gateway session relayed (%d cookies)" % len(cookies),
+              flush=True)
+        return cookies
+
+    def gateway_signed_in(self, cookie: str, host: str, secure: bool) -> bool:
+        """Whether a forwarded cookie is a live session on this machine.
+
+        The gateway's ``/api/sessions`` is the oracle: 200 means a verified
+        session, 401 means none (a sign-out, a rotated secret, another
+        machine's cookie). Any other answer — including a gateway that is not
+        up — is "not signed in", so the page renders its form instead of
+        guessing.
+        """
+        if not self.gateway() or not cookie.strip():
+            return False
+        headers = dict(self.gateway_headers(host, secure))
+        headers["Cookie"] = cookie.strip()
+        status, _, _ = gateway_request(self.webapp_host, self.webapp_port, "GET",
+                                       "/api/sessions", headers=headers)
+        return status == 200
 
     # -- helpers ---------------------------------------------------------
 
@@ -1644,7 +1782,13 @@ class FirstVisit:
         return 200, body
 
     def signed_in(self) -> tuple[int, str]:
-        """A later sign-in: the code exists and is not shown again (ODL-926)."""
+        """The page's ``signed-in`` state (ODL-926); the POST no longer serves it.
+
+        A later sign-in has nothing left to show — the code was issued on an
+        earlier visit — so the POST answers 303 to ``/`` with the gateway's
+        session instead (ODL-1019). The state stays in the reviewed page and
+        here for a caller that has something to say after a sign-in.
+        """
         body = render(self.template(), "signed-in",
                       title="You are signed in — Odile", username=self.username())
         return 200, body
@@ -1895,16 +2039,23 @@ def build_handler(service: FirstVisit):
 
         def _send(self, code: int, body: str, head: bool = False,
                   ctype: str = "text/html; charset=utf-8", close: bool = False,
-                  filename: str = "") -> None:
+                  filename: str = "", cookies: Sequence[str] = ()) -> None:
             self._send_bytes(code, body.encode("utf-8"), head, ctype,
-                             close=close, filename=filename)
+                             close=close, filename=filename, cookies=cookies)
 
         def _send_bytes(self, code: int, data: bytes, head: bool = False,
                         ctype: str = "text/html; charset=utf-8", close: bool = False,
-                        filename: str = "", cache: str = "no-store") -> None:
+                        filename: str = "", cache: str = "no-store",
+                        cookies: Sequence[str] = ()) -> None:
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
+            # The gateway's own Set-Cookie values, verbatim and in order
+            # (ODL-1019): the browser must store every name, path and flag the
+            # gateway wrote, or the session it just granted is not the one the
+            # next request presents.
+            for cookie in cookies:
+                self.send_header("Set-Cookie", cookie)
             if filename:
                 self.send_header("Content-Disposition",
                                  'attachment; filename="%s"' % filename)
@@ -1939,10 +2090,17 @@ def build_handler(service: FirstVisit):
         def do_GET(self):
             self._get_path(head=False)
 
-        def _redirect(self, location: str) -> None:
-            """A 303 after a POST, so a reload re-reads the status page."""
-            self.send_response(303)
+        def _redirect(self, location: str, cookies: Sequence[str] = (),
+                      code: int = 303) -> None:
+            """A 303 after a POST, so a reload re-reads the status page.
+
+            ``code=302`` is ``GET /login``: the vendor page's own shape (a GET
+            redirect), not a POST's.
+            """
+            self.send_response(code)
             self.send_header("Location", location)
+            for cookie in cookies:
+                self.send_header("Set-Cookie", cookie)
             self.send_header("Content-Length", "0")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Pragma", "no-cache")
@@ -2036,6 +2194,12 @@ def build_handler(service: FirstVisit):
                 code, ctype, data = icon
                 return self._send_bytes(code, data, head, ctype,
                                         cache=ICON_CACHE if code == 200 else "no-store")
+            if path in ("/login", "/login/"):
+                # The vendor's own page (Hermes v0.23.0, no template seam) asks
+                # for a "tenant" and is the second sign-in D4-A removed. Caddy
+                # routes this one path to the page that is the sign-in, so the
+                # invited flow never renders it (ODL-1019).
+                return self._redirect("/first-visit", code=302)
             if path in ("/first-visit/recovery", "/first-visit/recovery/"):
                 return self._recovery_page(head, query)
             if path in ("/first-visit/restoring", "/first-visit/restoring/"):
@@ -2102,6 +2266,12 @@ def build_handler(service: FirstVisit):
                     else:
                         code, body = service.restore_form()
                 elif signin_is_set(state):
+                    # A signed-in browser goes straight in: the first visit is
+                    # the only sign-in, so this page is not a second form for a
+                    # session the browser already holds (ODL-1019).
+                    if service.gateway_signed_in(self.headers.get("Cookie", ""),
+                                                 self._host(), self._secure()):
+                        return self._redirect("/")
                     code, body = service.signin_form()
                 else:
                     code, body = service.form()
@@ -2206,6 +2376,7 @@ def build_handler(service: FirstVisit):
             """
             password = (fields.get("password") or [""])[0]
             repeat = (fields.get("password2") or [""])[0]
+            cookies: list[str] = []
             with locked(service.state):
                 state = self._load_state()
                 if state is None:
@@ -2219,6 +2390,12 @@ def build_handler(service: FirstVisit):
                             "password", ("password",)))
                         return self._send(code, body)
                     username = service.username()
+                    # The password is verified here; the gateway is asked for
+                    # its own session with the same password (ODL-1019). A
+                    # gateway that is down sets no cookie and the visit still
+                    # gets its page — /login then lands back on this form.
+                    cookies = service.gateway_login(
+                        username, password, self._host(), self._secure())
                 else:
                     problem = password_error(password, repeat)
                     if problem is not None:
@@ -2237,6 +2414,12 @@ def build_handler(service: FirstVisit):
                         page = (service.signin_form(notice=notice) if login
                                 else service.form(notice=notice))
                         return self._send(500, page[1])
+                    # The gateway reads the hash at start, so it was restarted
+                    # above; give its listener the second that restart needs
+                    # (ODL-1019). The classic setup is one sign-in too.
+                    cookies = service.gateway_login(
+                        username, password, self._host(), self._secure(),
+                        wait=GATEWAY_START_WAIT)
 
                 at = utc_now()
                 # The code is minted once, at the first sign-in, and is stable
@@ -2266,8 +2449,11 @@ def build_handler(service: FirstVisit):
             if not login:
                 service.refresh_report()
             if not first:
-                code, body = service.signed_in()
-                return self._send(code, body)
+                # Nothing left to show: the code was issued on an earlier
+                # visit, and the session cookie in this response is the whole
+                # answer (ODL-1019). A 303 makes the browser follow with GET /,
+                # which now opens the workspace instead of the vendor's login.
+                return self._redirect("/", cookies)
             # The first code exists only in this response: no-store, and the
             # state keeps its scrypt hash, never the code. The push that mirrors
             # it at the account is requested now; the timer retries.
@@ -2283,7 +2469,9 @@ def build_handler(service: FirstVisit):
             code, body = service.done("done", title,
                                       code_value, username, self._host(), self._secure(),
                                       download, heading)
-            return self._send(code, body)
+            # The session travels with the page that shows the code, so the
+            # page's one action — Open your workspace — is already signed in.
+            return self._send(code, body, cookies=cookies)
 
         def _restore_paste(self, fields: dict[str, list[str]]) -> None:
             """Take the pasted recovery file: refuse early, write, start, poll.
@@ -2453,8 +2641,10 @@ def build_handler(service: FirstVisit):
 def serve(service: FirstVisit) -> int:
     server = ThreadingHTTPServer((service.bind, service.port), build_handler(service))
     server.daemon_threads = True
-    print("first-visit on %s:%d · state %s · env %s · icons %s"
-          % (service.bind, service.port, service.state, service.env, service.icons),
+    print("first-visit on %s:%d · state %s · env %s · icons %s · gateway %s"
+          % (service.bind, service.port, service.state, service.env, service.icons,
+             "%s:%d" % (service.webapp_host, service.webapp_port)
+             if service.gateway() else "off (no sign-in relay)"),
           flush=True)
     try:
         server.serve_forever()
@@ -2471,6 +2661,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Set the Odile sign-in at first visit.")
     parser.add_argument("--bind", default=DEFAULT_BIND)
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--webapp-host", default=DEFAULT_WEBAPP_HOST,
+                        help="the tenant gateway's loopback host the sign-in "
+                             "relay and the forwarded-cookie check use "
+                             "(default %s)" % DEFAULT_WEBAPP_HOST)
+    parser.add_argument("--webapp-port", type=int, default=DEFAULT_WEBAPP_PORT,
+                        help="the tenant gateway's loopback port (the Webapp's "
+                             "own port); 0 disables the relay and the "
+                             "forwarded-cookie check (default %d)"
+                             % DEFAULT_WEBAPP_PORT)
     parser.add_argument("--state", default=DEFAULT_STATE)
     parser.add_argument("--env-file", default=DEFAULT_ENV)
     parser.add_argument("--page", default=DEFAULT_PAGE)
@@ -2592,6 +2791,8 @@ def main(argv: list[str] | None = None) -> int:
         icons=Path(args.icons),
         push_command=push_command,
         restore_command=restore_command,
+        webapp_host=args.webapp_host,
+        webapp_port=args.webapp_port,
     )
     page_text(service.page)  # fail before binding, not on the first visit
     # A machine where ODL-473 has not landed has no verify page; /verify then

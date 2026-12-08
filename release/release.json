@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "5fa2b6b69f0e1e8ed51d80bb81a55230fc1466409fe90ee456f6a5a83de24ea9",
-      "size": 1823755,
+      "sha256": "696f4655a719831941fcaa4d1f127e07f57224fa97a447e82a966b8dbdd6d10f",
+      "size": 1838331,
       "url": "odile_install.py"
     },
     "skills": {
@@ -14,14 +14,14 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-08T01:31:00Z",
+  "generated_at": "2026-12-08T04:45:00Z",
   "manifest": {
-    "sha256": "ce66608e95d0eff15b37633e93e8f0db1c2e27e05ad7b6a9684d52ee2b941a65",
+    "sha256": "76ee03dbf99c5244e158aa651902e5212e2d519223deff3daea3706a8590156f",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.07-3 re-embeds the reviewed /verify surfaces and the first-visit program over 2026.12.07-2 and re-signs the installer. The machine's /verify PASS lede, the verifier's pin row and every copy of the three-powers item now name the Measurement line in the recovery kit attached to the ready email; the ready email's body is unchanged. Embedded: installer/first_visit.py (124,931 bytes, sha256 6def188ac8f3ae526f0bd617aa9a7cc2a076cf594d4ff1321f3e9c8eb9256cf4), verify/verify.py (63,583 bytes, sha256 c0f283c4cc989ab906c68dcef2fcedec82165b3c5dd3d10702e1cb6870aafa7b) and templates/verify.html (81,252 bytes, sha256 24dcb128837d478ce67d5dba784321cfff56458193b79235b78edaff8116fe23); web/first-visit.html (89,794 bytes, d2f3900a...), heartbeat.py and the five icon files are re-embedded byte-identically. 2026.12.07-2 is ODL-1018's cut (installer 993ce0e666dd60a6fd62b4f774bb96b03a5c7257b02e0af0cf74eef8aaea1e94, 1,823,527 bytes); the manifest's diff against it is installer_sha256 only: the audit row (6d3f7be0...), the backup row (98e663e8...), the 48 skill rows and the b9bb5d9a... skills bundle stay. Committed, not deployed.",
+  "notes": "Release 2026.12.08-2 is the first merge of the one sign-in and the measurement's reference value: it is 2026.12.08-1 (ODL-1019, the first-visit service that relays the gateway session) with ODL-1023's re-embedded surfaces on top, re-signed. The machine's /verify PASS lede, the verifier's pin row and every copy of the three-powers item now name the Measurement line in the recovery kit attached to the ready email; the ready email's body is unchanged. Embedded: installer/first_visit.py (136,245 bytes, sha256 6e4671bfecc7ace353aaa7af373f2d30f1d841c37353b6f93ab4bbe4e396b216, carrying ODL-1019's relay and this card's VERIFY_PASS_SENTENCE), verify/verify.py (63,583 bytes, sha256 c0f283c4cc989ab906c68dcef2fcedec82165b3c5dd3d10702e1cb6870aafa7b) and templates/verify.html (81,252 bytes, sha256 24dcb128837d478ce67d5dba784321cfff56458193b79235b78edaff8116fe23); web/first-visit.html (89,794 bytes, d2f3900a...), heartbeat.py and the five icon files are re-embedded byte-identically. 2026.12.08-1 is ODL-1019's cut (installer 42a96bef5224dd457fff18ae6d83f1b27ae50a63883b15e357440732d3ea0d21, 1,838,103 bytes, 2026-12-08T02:00:00Z), landed on main first; the manifest's diff against it is installer_sha256 only: the audit row (6d3f7be0...), the backup row (98e663e8...), the 48 skill rows and the b9bb5d9a... skills bundle stay. 2026.12.07-3 was this branch's pre-merge cut over 2026.12.07-2, superseded by this one and keeping its id. No other ref carries a 2026.12.08-2 id at cut time. Committed, not deployed.",
   "product": "odile",
-  "release": "2026.12.07-3",
+  "release": "2026.12.08-2",
   "schema": 1
 }
