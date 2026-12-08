@@ -713,70 +713,34 @@ support access PASS no grant</code></pre>
     return shell("Verify — Odile", body, report=True)
 
 
+# The comp renders the shipped mail, never a copy of it: a hard-coded body
+# here is how `email-ready` kept the pre-ODL-1017 measurement email after the
+# template changed (t_63ac883d). `odilectl/claim.py` fills `ready.txt` from the
+# same two values, so the comp and the message cannot drift apart.
+MAIL_FIXTURES = {
+    "invite": {"CODE": "ABCDEF"},
+    "confirm": {"CONFIRM": "https://test.odile.fyi/confirm?t=9f2bc74b1a5d3c7e0f2b4d6a8c1e3f5b"},
+    "ready": {"URL": f"https://{MACHINE}", "GUIDE": "https://odile.fyi/ceremony"},
+}
+
+
+def mail_body(kind: str) -> str:
+    text = (REPO / "templates" / "emails" / f"{kind}.txt").read_text(encoding="utf-8")
+    for key, value in MAIL_FIXTURES[kind].items():
+        text = text.replace("{{" + key + "}}", value)
+    unfilled = re.findall(r"\{\{[A-Za-z_]+\}\}", text)
+    if unfilled:
+        raise SystemExit(f"templates/emails/{kind}.txt: unfilled {unfilled}")
+    return text.rstrip("\n")
+
+
 def email(kind: str) -> str:
     meta = {
         "invite": ("Savio, personally, in alpha.0", "Your Odile machine"),
         "confirm": ("Odile &lt;invite@mail.odile.fyi&gt;", "Confirm your email address"),
         "ready": ("Odile &lt;invite@mail.odile.fyi&gt;", "Your machine is waiting."),
     }[kind]
-    text = {
-        "invite": """Hello,
-
-You asked for a computer that keeps working when you close the tab. A machine
-is reserved for you in the private alpha.
-
-Register here: https://test.odile.fyi/register
-
-Your invitation code: ABCDEF
-
-Use the email address this invitation reached. Your Odile password opens your
-machine and your account page. No one at Odile holds a key to your machine.
-
-Bring one real thing you would do by hand this week — a page of notes to turn
-into a brief, a page to watch, a meeting to write up. After five short
-questions, that is the first thing you will ask it for.
-
-Nothing to install. No key to make, no terminal required. Nothing to pay:
-Odile pays for the machine and the inference during the alpha.
-
-When your machine is ready, we email you its address. If anything goes wrong,
-reply to this email — there is no support desk in the alpha.
-
-— Odile
-
-Private alpha · Odile pays for the machine and the inference · no price""",
-        "confirm": """Hello,
-
-Open this link to confirm your email:
-
-https://test.odile.fyi/confirm?t=9f2bc74b1a5d3c7e0f2b4d6a8c1e3f5b
-
-If you did not register, ignore this message.
-
-— Odile""",
-        "ready": """URL https://ottilia.test.odile.fyi
-Report https://ottilia.test.odile.fyi/verify
-Measurement 9f2bc74b1a5d3c7e0f2b4d6a8c1e3f5b7d9a0c2e4f6b8d1a3c5e7f9b0d2a4c6e8f
-
-PASS means the machine booted the image whose fingerprint is above. The page
-shows the measurement too, if you want to compare.
-
-Sign in: https://ottilia.test.odile.fyi/first-visit — the password you chose
-when you registered.
-
-Check the report before you sign in; it says PASS or FAIL. That password opens
-your machine too.
-
-Later, if you forget your sign-in:
-
-https://ottilia.test.odile.fyi/first-visit/reset — your recovery code resets it.
-
-The first-visit guide is at https://odile.fyi/ceremony
-
-— Odile
-
-Private alpha · Odile pays for the machine and the inference · no price""",
-    }[kind]
+    text = mail_body(kind)
     body = f"""<div class="mail-meta"><span><b>From</b> {meta[0]}</span>
 <span><b>To</b> {EMAIL}</span>
 <span><b>Subject</b> {meta[1]}</span></div>
