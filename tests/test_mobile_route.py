@@ -20,6 +20,7 @@ import io
 import json
 import mimetypes
 import os
+import pwd
 import re
 import shutil
 import socket
@@ -325,6 +326,48 @@ def load_module(path: Path, name: str):
 def sha256(data: bytes) -> str:
     import hashlib
     return hashlib.sha256(data).hexdigest()
+
+
+# ODL-367. The gate's container creates `odile` and no `odiletest`; HQ has
+# `odiletest` (uid 1062), so a suite that leaned on the host account was green
+# on HQ and red in every clean container. `installer.user_ids()` deliberately
+# refuses an unknown account with SystemExit, so the tests that drive its write
+# paths supply the account themselves: this module-wide fixture answers
+# `pwd.getpwnam` for the one name the suite uses with the running process's own
+# ids. The installer is unchanged, its chown calls succeed as the runner's user,
+# and the real lookup is restored when the module finishes; nothing is added to
+# /etc/passwd, so the host has no state to undo.
+SUITE_USER = "odiletest"
+_REAL_GETPWNAM = pwd.getpwnam
+
+
+def _suite_user(name: str) -> pwd.struct_passwd:
+    if name == SUITE_USER:
+        uid, gid = os.getuid(), os.getgid()
+        return pwd.struct_passwd(
+            (name, "x", uid, gid, "Odile simulation", "/nonexistent", "/bin/bash"))
+    return _REAL_GETPWNAM(name)
+
+
+def setUpModule() -> None:
+    global _REAL_GETPWNAM
+    _REAL_GETPWNAM = pwd.getpwnam
+    pwd.getpwnam = _suite_user
+
+
+def tearDownModule() -> None:
+    pwd.getpwnam = _REAL_GETPWNAM
+
+
+class HostUserFixtureTests(unittest.TestCase):
+    """ODL-367: the suite, not the host, supplies the account it writes as."""
+
+    def test_the_installer_resolves_the_suite_user_without_an_os_account(self):
+        installer = load_module(INSTALLER, "odile_install_host_user")
+        layout = installer.Layout.scratch(
+            root=Path("/nonexistent-odl-367"), user=SUITE_USER, webapp_port=9140,
+            public_url="http://odile-sim.test:9140")
+        self.assertEqual(installer.user_ids(layout), (os.getuid(), os.getgid()))
 
 
 class InstallerModule(unittest.TestCase):
