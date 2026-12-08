@@ -52,8 +52,9 @@ For Servury's measured release it covers:
 | vCPUs | the plan the machine was ordered at (Plus: 4) |
 | vCPU type, guest features, guest policy, VMM | `RELEASE.json` → `measurement_parameters`: `EPYC-v4`, `0x1`, `0x30000`, `QEMU` |
 
-It does **not** cover the disk, the app layer, the host key, or the TCB. The
-host key is bound separately in the report's `REPORT_DATA` (Servury's
+It does **not** cover the disk, the app layer (which includes the Odile Mobile
+plugin, pinned in §4.5), the host key, or the TCB. The host key is bound
+separately in the report's `REPORT_DATA` (Servury's
 `bb-attest` puts the SHA-256 of the boot's host key there). The TCB selects
 which VCEK signs the report; a TCB change moves the certificate, not the
 measurement.
@@ -260,6 +261,34 @@ so the app layer carries the boot it was installed on (ODL-396).
 - **Put a tenant's number in the repo at provision time.** Rejected: it
   requires an HQ write per tenant and turns the repo into a per-machine
   database; the derivation already reproduces the number from public inputs.
+
+### 4.5 The app-layer pin — the Odile Mobile plugin (7 December 2026)
+
+The app layer is not a measurement input (§2, and `docs/CLAIMS.md` §3 gap 1),
+so its pin is not this file. The Odile Mobile plugin
+(`ieatcode4breakfast/hermes-mini` at
+`2e462f6904a09e8d9cac296457a6c8483570d860`, v0.4.3, MIT) is an app-layer
+artifact: it runs inside the tenant's gateway, as the tenant user, and the CPU
+measures none of it. Its pin lives where every other app-layer byte lives —
+`release/manifest.json`, signed by Odile:
+
+| What | Where | Checked by |
+|---|---|---|
+| The tree | `plugins["hermes-mini"]`, one sha256 over the vendored files | `sha256sum -r` over `$HERMES_HOME/plugins/hermes-mini`, compared with the manifest |
+| The upstream | `plugins_upstream["hermes-mini"]`, the commit, version and licence | `installer/embed_mobile.py --self-test` (the payload's `UPSTREAM` must name the pinned commit) |
+| The payload | `installer/odile_install.py` (embedded) and `/usr/local/lib/odile/hermes-mini` (image) | `installer/odile_install.py --self-test`; the installer refuses a tree whose hashes differ |
+
+Consequences, stated so nobody edits the wrong file: **a plugin change moves no
+measurement, adds no `releases` entry, and does not touch `odile-verify.pin`**
+(P1 and P2 are unaffected); a new plugin pin is an additive manifest key plus an
+installer and release cut, and the two versions never coexist on one machine
+(one tree per release); `odile-verify` ignores it. It is **not** proof of
+honesty: the manifest's signature is Odile's, not the CPU's (`docs/CLAIMS.md`
+§4.6 says the same of the installer), and a root shell can edit the tree and
+the manifest. What it buys is the same thing the installer's pin buys —
+provenance a user can compare, and a refusal when the bytes differ. The
+mechanism, the patches and the rollback are `docs/architecture/ADR-010-odile-mobile.md`
+§3.
 
 ---
 
