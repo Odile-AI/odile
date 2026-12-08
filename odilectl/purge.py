@@ -52,6 +52,15 @@ reason on the row and leaves the date where it was, so the next run retries it;
 the second run of the day is a quiet no-op. The exit itself is `tenant_exit()`
 below, the one guard this walk puts in front of the shared `_purge_bx11()`.
 
+A destroyed row may carry `repo: null` — the tenant was deleted before its
+first backup (ODL-1037). The pair still exists: the store of record is written
+at claim/provision (`odilectl/provision.py`), before any snapshot. The walk
+resolves the repository from that store, deletes both sub-accounts through the
+same exit, and records `pruned: {snapshots: 0}` without a prune leg, because a
+repository that was never created holds no snapshots. A null-repo row with no
+store of record is finished with the terminal marker `detail.backup.purge_skipped`;
+neither case writes `purge_failed` again.
+
 No password, private key or token reaches argv or a log: the key and the
 password live in 0600 files for the length of one call, and the token is read
 from its 0600 file and sent as an Authorization header by the shared API
@@ -111,6 +120,14 @@ class RepositoryUnreadable(OdileError):
     """The directory is there but restic cannot open it as a repository."""
 
     exit_code = 4
+
+
+class StoreMissing(UsageError):
+    """A null-repo row's store of record does not exist (ODL-1037's terminal case).
+
+    A store that exists but cannot be parsed stays a plain `UsageError`: that
+    is a fixable fact and the due walk retries it with `purge_failed`.
+    """
 
 
 @dataclass(frozen=True)
@@ -644,7 +661,8 @@ def _settings_for(ctx: Context, pair: provision.BackupPair) -> provision.BackupS
 
 
 def _survivors(pair: provision.BackupPair, plan_now: dict,
-               left: list[str] | None = None) -> dict:
+               left: list[str] | None = None, *,
+               never_created: bool = False) -> dict:
     """The two things that outlive the deletion, as the runbook states them.
 
     Measured on the bench pair (2026-11-26): deleting a sub-account removes
@@ -654,13 +672,17 @@ def _survivors(pair: provision.BackupPair, plan_now: dict,
     while the key-only prune removes them. `left` is the post-prune listing
     when the caller has one (the apply), so the recorded sentence names only
     what that run actually left; without it (the plan) the sentence is
-    mode-agnostic. "Empty" means no user data, not a directory with nothing
-    in it.
+    mode-agnostic. `never_created` (ODL-1037) names a home with no repository
+    at all. "Empty" means no user data, not a directory with nothing in it.
     """
     kept = plan_now.get("max_snapshots")
     hour = plan_now.get("hour")
     minute = plan_now.get("minute")
-    if left is None:
+    if never_created:
+        kept_note = (
+            "the pair's home with .ssh/authorized_keys and no repository "
+            "(it was never created) — no user data")
+    elif left is None:
         kept_note = (
             "the pruned repository's config and keys/ and .ssh/authorized_keys "
             "— no user data")
@@ -908,8 +930,14 @@ def _already_pruned(ctx: Context, slug: str, backup: dict, repo: str,
 
 
 def _purge_bx11(ctx: Context, *, password_file: str | None, slug: str, tenant, backup: dict,
-                repo: str, db: Path) -> Report:
-    """One `sftp:` row: the BX11 exit (or the start-fresh directory's prune)."""
+                repo: str, db: Path, never_created: bool = False) -> Report:
+    """One `sftp:` row: the BX11 exit (or the start-fresh directory's prune).
+
+    `never_created` is ODL-1037's branch: the destroyed row recorded no
+    repository, so the URL was resolved from the store of record and there is
+    no repository tree to list or prune. The pair deletion and the row's record
+    are the same; only the prune leg is skipped, and `pruned.snapshots` is 0.
+    """
     relative = sftp_url(repo)[3]
     fresh = start_fresh_repository(repo)
     if fresh:
@@ -934,40 +962,71 @@ def _purge_bx11(ctx: Context, *, password_file: str | None, slug: str, tenant, b
     with tempfile.TemporaryDirectory(prefix="odile-purge-") as directory:
         workspace = Path(directory)
         transport = transport_for(repo, pair, workspace)
-        password = _read_password(password_file, bare=True) if password_file else None
+        password = (
+            _read_password(password_file, bare=True)
+            if password_file and not never_created else None
+        )
         secret = (_secret_file(workspace, "restic-password", password)
                   if password is not None else None)
         cache = str(workspace / "cache")
-        listing = list_snapshots(transport, password_file=secret, cache=cache)
-        mode = "restic" if listing["status"] == "opened" else "key-only"
-        ids = list(listing["ids"])
-        if mode == "key-only":
-            # The repository password is the user's, so the snapshot files'
-            # own names are the ids; the plan states them before it prunes.
-            ids = [name for name in sftp_list(transport, f"{relative}/snapshots")
-                   if REPOSITORY_ITEM_RE.match(name)]
         plan_now = {} if fresh else box_snapshot_plan(settings)
-        survivors = {} if fresh else _survivors(pair, plan_now)
+        if never_created:
+            # The tenant died before its first backup: the repository directory
+            # was never created, so there is nothing to list, forget or delete
+            # on the box. The pair is the whole exit's work.
+            mode = "none"
+            ids: list[str] = []
+            left: list[str] = []
+            survivors = _survivors(pair, plan_now, left, never_created=never_created)
+        else:
+            listing = list_snapshots(transport, password_file=secret, cache=cache)
+            mode = "restic" if listing["status"] == "opened" else "key-only"
+            ids = list(listing["ids"])
+            if mode == "key-only":
+                # The repository password is the user's, so the snapshot files'
+                # own names are the ids; the plan states them before it prunes.
+                ids = [name for name in sftp_list(transport, f"{relative}/snapshots")
+                       if REPOSITORY_ITEM_RE.match(name)]
+            survivors = _survivors(pair, plan_now)
 
         if not ctx.mutate:
-            actions: list[dict[str, Any]] = [
-                {
-                    "action": "backup.verify",
-                    "repository": repo,
-                    "via": ("restic snapshots --json" if mode == "restic"
-                            else "the read-write key over sftp (the password is the user's)"),
-                    "snapshots": len(ids),
-                    "ids": ids,
-                },
-                {
-                    "action": "backup.prune",
-                    "repository": repo,
-                    "via": ("restic forget --prune <id>" if mode == "restic"
-                            else "delete snapshots/, index/ and data/ with the read-write key"),
-                    "snapshots": len(ids),
-                    "ids": ids,
-                },
-            ]
+            if never_created:
+                actions: list[dict[str, Any]] = [
+                    {
+                        "action": "backup.verify",
+                        "repository": repo,
+                        "via": ("no repository was ever created (detail.backup.repo is "
+                                "null); the store of record names the pair"),
+                        "snapshots": 0,
+                        "ids": [],
+                    },
+                    {
+                        "action": "backup.prune",
+                        "repository": repo,
+                        "via": "none: the repository was never created",
+                        "snapshots": 0,
+                        "ids": [],
+                    },
+                ]
+            else:
+                actions = [
+                    {
+                        "action": "backup.verify",
+                        "repository": repo,
+                        "via": ("restic snapshots --json" if mode == "restic"
+                                else "the read-write key over sftp (the password is the user's)"),
+                        "snapshots": len(ids),
+                        "ids": ids,
+                    },
+                    {
+                        "action": "backup.prune",
+                        "repository": repo,
+                        "via": ("restic forget --prune <id>" if mode == "restic"
+                                else "delete snapshots/, index/ and data/ with the read-write key"),
+                        "snapshots": len(ids),
+                        "ids": ids,
+                    },
+                ]
             if not fresh:
                 for wanted, name in (("read_only", f"odile-{slug}-ro"),
                                      ("read_write", f"odile-{slug}-rw")):
@@ -996,7 +1055,12 @@ def _purge_bx11(ctx: Context, *, password_file: str | None, slug: str, tenant, b
                 f"the store of record is {store_path} (0600); its read-write key is the "
                 "only credential used, and it never reaches argv",
             ]
-            if mode == "restic":
+            if never_created:
+                notes.append(
+                    "the row recorded no repository, so the URL is the store of record's "
+                    "read-write repository; the repository was never created, so the exit "
+                    "records 0 snapshots without a prune leg and deletes both sub-accounts")
+            elif mode == "restic":
                 notes.append(
                     "the password file opened the repository; the prune runs "
                     "restic forget --prune for every snapshot")
@@ -1010,9 +1074,13 @@ def _purge_bx11(ctx: Context, *, password_file: str | None, slug: str, tenant, b
                     "a repo-<4 hex> start-fresh directory: pruned inside the same "
                     "sub-account, no API call, the pair stays")
             else:
+                survivor_text = (
+                    ".ssh and an empty home (the repository was never created)"
+                    if never_created
+                    else ".ssh and the repository's config and keys/")
                 notes.append(
-                    f"survives: {survivors['directory']} (stays, no user data: .ssh and "
-                    "the repository's config and keys/; only the box's main account can "
+                    f"survives: {survivors['directory']} (stays, no user data: "
+                    f"{survivor_text}; only the box's main account can "
                     "delete it, and HQ does not hold it)")
                 notes.append(_plan_lines(plan_now))
             notes.append(
@@ -1022,8 +1090,11 @@ def _purge_bx11(ctx: Context, *, password_file: str | None, slug: str, tenant, b
                         mode=mode, snapshots=len(ids), ids=ids,
                         keep_until=backup.get("keep_until"))
 
-        # Past the date: prune, delete both halves, record.
-        if mode == "restic":
+        # Past the date: prune (unless the repository was never created), delete
+        # both halves, record.
+        if never_created:
+            left = []
+        elif mode == "restic":
             for ident in ids:
                 forget_snapshot(transport, ident, password_file=secret, cache=cache)
             after = list_snapshots(transport, password_file=secret, cache=cache)
@@ -1039,7 +1110,7 @@ def _purge_bx11(ctx: Context, *, password_file: str | None, slug: str, tenant, b
         if not fresh:
             # The recorded sentence is the tree this run left, not the plan's
             # mode-agnostic one: key-only removes the object directories.
-            survivors = _survivors(pair, plan_now, left)
+            survivors = _survivors(pair, plan_now, left, never_created=never_created)
         pruned = {
             "at": _iso(now),
             "mode": mode,
@@ -1050,13 +1121,22 @@ def _purge_bx11(ctx: Context, *, password_file: str | None, slug: str, tenant, b
             "ids": ids,
             "left": left,
         }
+        if never_created:
+            pruned["never_created"] = True
+        if never_created:
+            prune_line = ("  prune:      0 snapshot(s); the repository was never created "
+                          "(nothing to prune)")
+        elif mode == "restic":
+            prune_line = (
+                f"  prune:      {len(ids)} snapshot(s) via restic forget --prune: "
+                + (", ".join(ident[:8] for ident in ids) if ids else "none"))
+        else:
+            prune_line = (
+                f"  prune:      {len(ids)} snapshot(s) deleted with the read-write key "
+                "(the repository password is the user's)")
         lines = [
             f"  repository: {repo}",
-            (f"  prune:      {len(ids)} snapshot(s) via restic forget --prune: "
-             + (", ".join(ident[:8] for ident in ids) if ids else "none"))
-            if mode == "restic" else
-            (f"  prune:      {len(ids)} snapshot(s) deleted with the read-write key "
-             "(the repository password is the user's)"),
+            prune_line,
         ]
         left_files = [name for name in left
                       if name not in ("data", "index", "locks", "snapshots")]
@@ -1087,9 +1167,15 @@ def _purge_bx11(ctx: Context, *, password_file: str | None, slug: str, tenant, b
                 "subaccount_deleted_at": pruned["at"],
                 "survivors": survivors,
             })
+            survivor_tail = (
+                ".ssh and an empty home (the repository was never created); the "
+                "box's main account would delete it)"
+                if never_created else
+                ".ssh and the repository's config and keys/; the box's main "
+                "account would delete it)")
             lines.append(
-                f"  survives:   {survivors['directory']} (stays, no user data: .ssh and "
-                "the repository's config and keys/; the box's main account would delete it)")
+                f"  survives:   {survivors['directory']} "
+                f"(stays, no user data: {survivor_tail}")
             lines.append(f"  box:        {_plan_lines(plan_now)}")
             lines.append(
                 f"  unchanged:  keep_until {backup.get('keep_until')} and the 30-day promise")
@@ -1332,7 +1418,7 @@ def run(ctx: Context, args) -> Report:
 
 
 def tenant_exit(ctx: Context, *, slug: str, tenant, backup: dict, repo: str, db: Path,
-                password_file: str | None = None) -> Report:
+                password_file: str | None = None, never_created: bool = False) -> Report:
     """ODL-935's exit for one destroyed row, callable from another command.
 
     `odilectl purge --due` runs this once per due row; the per-slug
@@ -1341,6 +1427,9 @@ def tenant_exit(ctx: Context, *, slug: str, tenant, backup: dict, repo: str, db:
     already be `destroyed` — the exit re-reads it under the writer and refuses
     if it moved — and a row that already records `subaccount_deleted_at`
     answers `already deleted` without touching the provider or the box.
+    `never_created` (ODL-1037) says the row recorded no repository and `repo`
+    was resolved from the store of record: the pair is deleted, `pruned`
+    records 0 snapshots, and no prune is attempted.
     """
     if not bx11_repository(repo, slug):
         raise UsageError(
@@ -1348,7 +1437,7 @@ def tenant_exit(ctx: Context, *, slug: str, tenant, backup: dict, repo: str, db:
             f"`odilectl purge {slug} --root DIR` path is the one that deletes it"
         )
     return _purge_bx11(ctx, password_file=password_file, slug=slug, tenant=tenant,
-                       backup=backup, repo=repo, db=db)
+                       backup=backup, repo=repo, db=db, never_created=never_created)
 
 
 def _due_epoch(value: Any) -> int | None:
@@ -1373,6 +1462,21 @@ def record_failure(db: Path, slug: str, reason: str, now: int) -> None:
         merged = dict((current.detail or {}).get("backup") or {})
         merged["purge_failed"] = {"at": _iso(now), "reason": reason}
         merged.setdefault("purge_after", _iso(now))
+        writer.note(slug, detail={"backup": merged})
+
+
+def record_terminal(db: Path, slug: str, reason: str, now: int) -> None:
+    """Finish a null-repo row that has no store of record (ODL-1037).
+
+    `purge_skipped` is terminal on purpose: the pair was never recorded, so
+    there is nothing to retry. It replaces any older `purge_failed` — the row
+    stopped failing the day it was first seen, not the day its date passed.
+    """
+    with StateStore.open(db) as writer:
+        current = writer.get(slug)
+        merged = dict((current.detail or {}).get("backup") or {})
+        merged.pop("purge_failed", None)
+        merged["purge_skipped"] = {"at": _iso(now), "reason": reason}
         writer.note(slug, detail={"backup": merged})
 
 
@@ -1405,6 +1509,12 @@ def _due_rows(db: Path, now: int) -> tuple[list[tuple[Any, dict]], list[dict], i
                 and backup["subaccount_deleted_at"]:
             skipped.append({"slug": tenant.slug, "reason": "already deleted"})
             continue
+        if backup.get("purge_skipped"):
+            # ODL-1037's terminal marker: null repo, no store of record. The
+            # row is finished, not retried, so it never reaches the apply loop.
+            skipped.append({"slug": tenant.slug,
+                            "reason": "terminal: no store of record"})
+            continue
         moment = _due_epoch(backup.get("purge_after"))
         if moment is None:
             continue
@@ -1415,6 +1525,24 @@ def _due_rows(db: Path, now: int) -> tuple[list[tuple[Any, dict]], list[dict], i
     return due, skipped, later
 
 
+def resolve_repository(ctx: Context, slug: str, backup: dict) -> tuple[str, Any, bool]:
+    """(repository URL, pair or None, never_created).
+
+    A row written before its first backup carries `repo: null`; the store of
+    record still names the pair's read-write repository, so that is the URL.
+    A missing store of record raises the `load_pair` UsageError, which the due
+    walk turns into a terminal marker (ODL-1037).
+    """
+    repo = backup.get("repo")
+    if isinstance(repo, str) and repo.strip():
+        return repo, None, False
+    path = store_of_record(ctx, slug)
+    if not path.is_file():
+        raise StoreMissing(f"{slug}'s backup store of record is missing: {path}")
+    pair = load_pair(path, slug)
+    return pair.repo_url, pair, True
+
+
 def _due(ctx: Context, args) -> Report:
     """Every destroyed row whose `purge_after` has passed: one exit per row.
 
@@ -1422,33 +1550,72 @@ def _due(ctx: Context, args) -> Report:
     is `destroyed`, its `detail.backup.purge_after` is at or before now, and
     `detail.backup.subaccount_deleted_at` is absent — that last field is the
     exit's own idempotency key, so the second run of the day, or of the next
-    day, is a quiet no-op. A failure writes `purge_failed` and the reason on
-    the row and leaves the date where it was, so the next run retries it; one
-    failing row does not stop the others.
+    day, is a quiet no-op. A row with `repo: null` resolves its repository from
+    the store of record and takes the exit's `never_created` branch; one with
+    no store of record gets the terminal `purge_skipped` marker instead of a
+    `purge_failed` retry (ODL-1037). A failure writes `purge_failed` and the
+    reason on the row and leaves the date where it was, so the next run retries
+    it; one failing row does not stop the others.
     """
     db = _state_path(ctx, args)
     now = int(time.time())
     due, skipped, later = _due_rows(db, now)
     if not ctx.mutate:
-        actions = [
-            {
+        actions: list[dict[str, Any]] = []
+        lines = [f"purge --due: {len(due)} row(s) at or past their purge_after"]
+        for tenant, backup in due:
+            try:
+                repo, pair, never_created = resolve_repository(ctx, tenant.slug, backup)
+            except StoreMissing as error:
+                actions.append({
+                    "action": "state.record_terminal",
+                    "slug": tenant.slug,
+                    "purge_after": backup.get("purge_after"),
+                    "reason": str(error),
+                })
+                lines.append(
+                    f"  {tenant.slug}: purge_after {backup.get('purge_after')} "
+                    "— no repository and no store of record; apply writes the "
+                    "terminal marker")
+                continue
+            except UsageError as error:
+                actions.append({
+                    "action": "backup.purge.reject",
+                    "slug": tenant.slug,
+                    "reason": str(error),
+                })
+                lines.append(
+                    f"  {tenant.slug}: its store of record is unreadable — {error}; "
+                    "apply writes purge_failed and retries")
+                continue
+            action = {
                 "action": "backup.purge",
                 "slug": tenant.slug,
-                "repository": backup.get("repo"),
+                "repository": repo,
                 "purge_after": backup.get("purge_after"),
                 "keep_until": backup.get("keep_until"),
             }
-            for tenant, backup in due
-        ]
-        lines = [f"purge --due: {len(due)} row(s) at or past their purge_after"]
-        for tenant, backup in due:
+            if never_created:
+                action["never_created"] = True
+                action["subaccounts"] = [
+                    {"name": f"odile-{tenant.slug}-ro",
+                     "id": pair.readonly_subaccount_id},
+                    {"name": f"odile-{tenant.slug}-rw", "id": pair.subaccount_id},
+                ]
+            actions.append(action)
             lines.append(
                 f"  {tenant.slug}: purge_after {backup.get('purge_after')} "
-                f"— {backup.get('repo')}"
+                f"— {repo}"
             )
+            if never_created:
+                lines.append(
+                    f"    subaccounts: odile-{tenant.slug}-ro "
+                    f"{pair.readonly_subaccount_id}, odile-{tenant.slug}-rw "
+                    f"{pair.subaccount_id}")
         if not due:
             lines.append("  nothing due")
-        notes = [
+        notes = [line.strip() for line in lines[1:]]
+        notes += [
             "a row with detail.backup.subaccount_deleted_at is skipped: the exit's own key",
             "a row whose purge_after is in the future is left alone; the timer runs daily",
             f"run: odilectl purge --due --apply  (state {db})",
@@ -1460,13 +1627,20 @@ def _due(ctx: Context, args) -> Report:
     purged: list[str] = []
     failed: list[dict] = []
     for tenant, backup in due:
-        repo = backup.get("repo")
-        if not repo:
-            failed.append({"slug": tenant.slug, "reason": "no repository recorded"})
-            record_failure(db, tenant.slug, "no repository recorded", now)
+        try:
+            repo, _pair, never_created = resolve_repository(ctx, tenant.slug, backup)
+        except StoreMissing as error:
+            record_terminal(db, tenant.slug, str(error), now)
+            skipped.append({"slug": tenant.slug,
+                            "reason": "terminal: no store of record"})
+            continue
+        except UsageError as error:
+            reason = str(error)
+            record_failure(db, tenant.slug, reason, now)
+            failed.append({"slug": tenant.slug, "reason": reason})
             lines.append(
-                f"  {tenant.slug}: no repository recorded; purge_failed written, "
-                "the next run retries")
+                f"  {tenant.slug}: its store of record is unreadable — {reason} "
+                "(purge_failed written; the next run retries)")
             continue
         if not bx11_repository(repo, tenant.slug):
             skipped.append({
@@ -1479,7 +1653,7 @@ def _due(ctx: Context, args) -> Report:
             continue
         try:
             report = tenant_exit(ctx, slug=tenant.slug, tenant=tenant, backup=backup,
-                                 repo=repo, db=db)
+                                 repo=repo, db=db, never_created=never_created)
         except OdileError as error:
             reason = str(error)
             record_failure(db, tenant.slug, reason, now)
@@ -1493,6 +1667,8 @@ def _due(ctx: Context, args) -> Report:
         lines.append(f"  {tenant.slug}: purged ({repo})")
         for line in report.lines:
             lines.append("    " + line.strip())
+    for entry in skipped:
+        lines.append(f"  {entry['slug']}: {entry['reason']}")
     if not due:
         lines.append("  nothing due")
     lines.append(

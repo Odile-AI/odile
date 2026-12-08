@@ -887,11 +887,13 @@ class FakeExit:
         self.reason = reason
         self.calls: list[dict] = []
 
-    def __call__(self, ctx, *, slug, tenant, backup, repo, db, password_file=None):
+    def __call__(self, ctx, *, slug, tenant, backup, repo, db, password_file=None,
+                 never_created=False):
         self.calls.append({
             "slug": slug,
             "state": tenant.state,
             "repo": repo,
+            "never_created": never_created,
             "backup": dict(backup),
             "password_file": password_file,
         })
@@ -1151,15 +1153,28 @@ class DuePurgeTest(OffboardTest):
         self.assertEqual(backup["subaccount_deleted_at"], "2026-11-13T03:06:40Z")
         self.assertNotIn("purge_failed", backup)
 
-    def test_a_row_with_no_repository_is_recorded_and_retried(self):
+    def test_a_row_with_no_repository_and_no_store_records_a_terminal_marker(self):
+        # ODL-1037: a null-repo row with no store of record is finished, not
+        # retried. `purge_skipped` is the terminal marker; no purge_failed.
         self.destroyed_row("odl-norepo", purge_after="2026-11-01T00:00:00Z", repo="")
         fake = FakeExit()
         code, out, err = self.purge_cli(fake)
         self.assertEqual(code, 0, err)
         self.assertEqual(fake.calls, [])
         backup = self.rows()[0]["odl-norepo"].detail["backup"]
-        self.assertEqual(backup["purge_failed"]["reason"], "no repository recorded")
+        self.assertNotIn("purge_failed", backup)
+        self.assertEqual(backup["purge_skipped"]["reason"].split(";")[0],
+                         "odl-norepo's backup store of record is missing: "
+                         "/root/.odile/hetzner/odile-odl-norepo.env")
         self.assertEqual(backup["purge_after"], "2026-11-01T00:00:00Z")
+        database = self.db.read_bytes()
+        second = FakeExit()
+        code, out, err = self.purge_cli(second)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(second.calls, [], "the terminal row was retried")
+        self.assertEqual(json.loads(out)["skipped"],
+                         [{"slug": "odl-norepo", "reason": "terminal: no store of record"}])
+        self.assertEqual(self.db.read_bytes(), database)
 
 
 if __name__ == "__main__":
