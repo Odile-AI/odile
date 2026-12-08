@@ -1,6 +1,6 @@
 # ADR-004 — The copy that outlives HQ: restic over SFTP to a Hetzner Storage Box BX11
 
-**Status:** Proposed (v3.9 re-cut) · 27 November 2026 · Architect. **The 17 November
+**Status:** Proposed (v3.12 re-cut) · 8 December 2026 · Architect. **The 17 November
 2026 cut named Backblaze B2 in Canada East as the destination; the 19 November
 2026 re-cut made Cloudflare R2 the interim and kept B2 as the target. Both are
 superseded. On 24 November 2026 Savio chose the Hetzner Storage Box BX11, on a
@@ -17,23 +17,29 @@ gives up.
 **Answers:** ODL-570 — "which shape does the backup take, which third provider
 keeps the copy, and how is a whole machine restored when the instance is already
 gone?" — re-cut by ODL-915 (the R2 interim) and by this card (`t_8c2604c9`).
-**Short answer:** keep **restic** and keep the **user's password**. Move the
-destination to **one BX11 Storage Box** — 1 TB, **Helsinki, Finland (`hel1`)** —
-reached over **SFTP on port 22** with restic's `sftp` backend. Each
-tenant gets **two sub-accounts**, both confined to the box's `tenants/<slug>`
-directory: **`odile-<slug>-rw`** (`readonly: false`; its private key is in the
-seed and on the guest) and **`odile-<slug>-ro`** (`readonly: true`; its private
-key is in the user's recovery file). A read-only sub-account can read, but it
-**cannot upload, delete or modify**. HQ provisions the pair through the Hetzner
-Console API with **one project-scoped token**; the main account's password never
-leaves Savio's console. List price: **€3.20/month excl. VAT for the whole box**
-(≈$3.58 at `ADR-factory-backup.md` §4.2's rate), **$0.36 per tenant at ten** and
-**$0.07 at fifty** — and it is the **sub-account count, not the terabyte, that
-caps a box at fifty tenants**. A whole machine is restored by rebuilding the
-image and having the user **paste the recovery file into one page on the new
-machine**: one paste, one **sign-in with the password chosen at registration**
-(B-once, ODL-925 — the first visit is a login, not a setup), no CLI, no operator
-key, and nothing at HQ can decrypt the repository.
+**Short answer:** keep **restic** and keep the **user's password** — and since
+8 December 2026 that password is **derived from the one recovery code**, not a
+second secret. Move the destination to **one BX11 Storage Box** — 1 TB,
+**Helsinki, Finland (`hel1`)** — reached over **SFTP on port 22** with restic's
+`sftp` backend. Each tenant gets **two sub-accounts**, both confined to the box's
+`tenants/<slug>` directory: **`odile-<slug>-rw`** (`readonly: false`; its private
+key is in the seed and on the guest) and **`odile-<slug>-ro`** (`readonly: true`;
+its private key is in the user's recovery file). A read-only sub-account can
+read, but it **cannot upload, delete or modify**. HQ provisions the pair through
+the Hetzner Console API with **one project-scoped token**; the main account's
+password never leaves Savio's console. List price: **€3.20/month excl. VAT for
+the whole box** (≈$3.58 at `ADR-factory-backup.md` §4.2's rate), **$0.36 per
+tenant at ten** and **$0.07 at fifty** — and it is the **sub-account count, not
+the terabyte, that caps a box at fifty tenants**. The repository's password is
+**`P = base32(HMAC-SHA256("odile-recovery-v1", normalise(code)))`** (§5); the
+first visit rekeys the repository from the install-time random password to `P`,
+so **one code opens the sign-in reset and the backup**. A whole machine is
+restored by rebuilding the image and having the user **paste the recovery code
+into one page on the new machine** — or paste the recovery file, which carries
+the same key as a rescue copy — with one **sign-in with the password chosen at
+registration** (B-once, ODL-925 — the first visit is a login, not a setup), no
+no CLI, no operator key, and nothing HQ **stores** can decrypt the repository
+(the one path that can is a code an operator keeps from `/forgot`, §5).
 
 ### Change log
 
@@ -54,6 +60,7 @@ key, and nothing at HQ can decrypt the repository.
 | 26 November 2026 | v3.8 | **Tense and attribution only, no decision moved — ODL-933 landed.** §4.3's `SFTP_HOST_RE` note records the shipped refusal (the colon form refuses a port **by name**, in the program's `sftp_target` and in the installer's `validate_backup_seed`); §7.4's cap paragraph, the "nightly timer fires before the user pastes" row and the destination-failure row are re-cut from "added by ODL-933's re-cut" to the shipped behaviour — `BACKUP_TENANT_CAP_BYTES`, the start-of-run and after-prune `restic stats`, `status: over_cap`, `ConditionPathExists=/etc/odile/recovery.txt` and `ensure_recovery`'s skip; §8's row 3 says landed | Card `t_fda54dd4` merges with the code, and the "at this head" labels it leaves behind would read as future at the tree that lands — the same rule v3.6 applied to ODL-935's row |
 | 27 November 2026 | v3.9 | **Tense and date labels only, no decision moved.** §2's "The timer" and "The transport credential" rows are labelled with their measurement dates (2026-11-13; 2026-11-12/13) and their "Where" pointers moved to the shipped renderers (`backup_timer_start(slug)`, `ensure_pin_files`) and `backup.md` §1–§2; §4.3's "Today every tenant fires at 03:00" becomes the pre-decision state in the past tense; §11's appendix bullet names `BACKUP_TIMER_TEMPLATE`'s `{start}`/`backup_timer_start(slug)` shape with `RandomizedDelaySec=0` instead of the retired 03:00 constant and its 300 s delay | ODL-933 (26 November) landed the per-slug minute and the seed-written key, so the §2 rows read as present fact at this head and the appendix named a constant whose value had moved |
 | 28 November 2026 | v3.10 | **The place row landed, and the ADR's hold on it is over.** §1 item 5, §4.4's hand-off, §8's stale row, §9's off-site row and §12's first bullet now say "Backups are off-site" was published on 28 November 2026 (`t_66fcaa02`) after ODL-938's drill, and name the measured destination: the demo tenant's own `tenants/<slug>` repository on the BX11 (id 709870, `hel1`, Helsinki, FI), restored into a rebuilt machine with `state.db` and `cron/jobs.json` equal to the T-0 dump. No decision moved — the destination, the pair and the drill are v3's | The hold this ADR wrote in v3 is over: a real tenant repository was written to the box and restored from it, and Product landed the sentence on `web/faq.html` and §4.4's destination cell on `web/privacy.html` |
+| 8 December 2026 | v3.12 | **The recovery code becomes the repository key.** Savio's product model of 8 December 2026 ("one code opens both", card `t_91c0456f`) makes the code the one secret the owner keeps: the repository password is `P = base32(HMAC-SHA256("odile-recovery-v1", normalise(code)))`, derived by the machine at the first sign-in, at a replace and at a rebuild; the first visit rekeys the repository from the install-time random password to `P`, a replace rekeys `P`→`P'`, and a rebuild derives `P` from the pasted code and needs no file. The recovery file keeps `P` and the directions as the **rescue copy**; it stops being a second key. §1 items 3 and 4, §2's password and "HQ cannot read" rows, §5, §7.2 steps 3–6, §7.4's wrong-password and lost-file rows, §8, §9's retention and recovery-file rows, §10 and §11 are re-cut; the derivation is pinned (`7HLHLTO…`, §5) with an OpenSSL reproduction and drilled on the BX11 (`docs/evidence/one-recovery-code-rekey.md`) | The split was history, not design: the repository is initialised at install, before any code exists, so the password had to be minted there. Savio's 8 December decision removes the second thing a user must keep; the mechanism is this ADR's and the only new power is an operator who keeps a code seen at `/forgot` (§5, §9). The copy census is the Product Lead's card |
 
 **Related:** `docs/MVP-V0.1.md` §6.1, §6.7, §8, §12 (D19); `docs/CLAIMS.md` §1
 (Access: the recovery-code and recovery-file rows; Money and place: the
@@ -65,7 +72,8 @@ rebuild, landed); `docs/runbooks/backup.md` §1–§9; `docs/runbooks/offboard.m
 §4–§5; `docs/RESTORE.md` (HQ's own restore, not this); cards ODL-215, ODL-218,
 `t_fec9f699`, `t_8eb17a54`, `t_ce52bb8d`, `t_9d6fb595`, `t_02b8df9d`, ODL-570,
 ODL-915, ODL-924, ODL-933, ODL-934, ODL-935, ODL-937, ODL-938, `t_a548cb0a`,
-`t_12b3720a`.
+`t_12b3720a`, `t_8c2604c9`, and the v3.12 pair `t_91c0456f` (this cut) /
+`t_2ba7816a` (the copy census).
 **Decision owner:** Architect for the mechanism, the include set, the schedule
 and the restore path; **Savio for the provider, the account, the region, the
 credentials and the durability trade** (§3 of the authority matrix). Product
@@ -103,38 +111,45 @@ fifth is a deck sentence still **held from the public pages** (`docs/CLAIMS.md`
    — `stats` 0 bytes at 06:30Z, 1 MiB of the drill's own fixture at 07:48Z — so
    the sentence becomes true **only when it holds a tenant's repository**:
    `t_12b3720a` creates the first pair and runs the real drill.
-3. **Only the user can read it.** *True on the storage path, false on the
-   rebuild path.* No repository password exists in `/root/.odile`,
-   `/etc/odile` or `/opt/odile` (measured, §2), so the storage path is clean.
-   But a rebuild is today performed with
-   `odilectl provision <slug> --backup-password-file <the user's recovery file>`
-   (`docs/runbooks/offboard.md` §5), which reads the password on HQ and seals it
-   under the new machine's setup token. The user's recovery file therefore sits
-   on HQ's disk during a rebuild — and the "HQ cannot read" check greps three
-   trees that file is not under. The claim is true on the path nobody exercises
-   and conditional on the path every rebuild exercises. ODL-937 (§8) retires
-   `--backup-password-file`, and a rebuild becomes a paste on the machine.
-   **What HQ can do under v3, stated plainly:** the seed must carry the
-   tenant's read-write **private key** and its read-only twin — a fresh tenant's
-   recovery file is rendered on the guest, and a rebuild re-delivers both — so HQ
-   holds both keys and can read the ciphertext and write garbage; it cannot read
-   one byte of plaintext, because the password is the user's and is not in the
-   seed. The API token adds one power the R2 token also had — it can reset the
-   sub-account's password and then log in — and that power reaches **ciphertext,
-   never plaintext**.
+3. **Only the user can read it.** *True, and now true of one secret.* No
+   repository password exists in `/root/.odile`, `/etc/odile` or `/opt/odile`
+   (measured, §2), so the storage path is clean. The rebuild path is clean too:
+   since v3.12 the password is **derived from the recovery code**
+   (`P = base32(HMAC-SHA256("odile-recovery-v1", normalise(code)))`, §5), the
+   user pastes the code on the machine, and `--backup-password-file` is retired
+   by the page that accepts the code (ODL-937's re-cut, §8) — the file is no
+   longer needed and, when used, is read on the user's machine, not on HQ.
+   **What HQ can do, stated plainly:** the seed carries the tenant's
+   read-write **private key** and its read-only twin, so HQ holds both keys and
+   can read the ciphertext and write garbage; it cannot read one byte of
+   plaintext, because the password is derived from a code HQ stores only as a
+   scrypt hash. **The one path that widens this is `/forgot`:** the account
+   reset posts the code to HQ, so an operator who keeps a code seen there can
+   derive `P` and decrypt the repository — the same residual class as the
+   registration password HQ sees at every sign-in (decision §2.1, D-2), one step
+   wider because the code now opens data as well as sign-in. It is stated in §5
+   and §9, not hidden; nothing HQ *stores* derives `P`.
+   *Before v3.12* the split was the same residual in another form: the machine's
+   file held a random password and root, or a support grant, could read it.
+   Deriving `P` from the code does not add a party to that; HMAC is one-way, so
+   root learns the backup key exactly as today and **not** the code. What it
+   does add is that a **code** is now a data bearer: a leaked code opens the
+   backup until it is replaced (decision §6's leak sentence, D-6/D-20 copy).
 4. **The user can get the bytes back without us.** *True in principle, unbacked
    in practice.* `docs/MVP-V0.1.md` §6.7 and `docs/CLAIMS.md` §1 "Money and
    place", the 30-day row, promise a download "before" the 30 days; until now
    nothing gave the user a credential that reaches the bytes. Under v3 the
    recovery file carries the repository URL, the host-key fingerprint and the
-   **read-only private key**: with those
-   and the password, a user — or their lawyer, or their next provider — can pull
-   the repository with `restic` and `ssh`, without Odile, without HQ and without
-   a support grant (§5). The restore reads with `--no-lock`, because a read-only
-   sub-account cannot write restic's lock file — the one detail that turns "it
-   should work" into a command that works. This is the first time the sentence
-   is literally true; §8's drill has to prove it against the real box rather
-   than assert it.
+   **read-only private key**: with those and the **code — or the file's rescue
+   copy of the derived key** — a user, or their lawyer, or their next provider,
+   can pull the repository with `restic` and `ssh`, without Odile, without HQ and
+   without a support grant (§5). The restore reads with `--no-lock`, because a
+   read-only sub-account cannot write restic's lock file — the one detail that
+   turns "it should work" into a command that works. This is the first time the
+   sentence is literally true; §8's drill has to prove it against the real box
+   rather than assert it, and since v3.12 the code alone does it: the drill in
+   `docs/evidence/one-recovery-code-rekey.md` restored a snapshot on the BX11
+   with nothing from the user but the code and the seed's own transport fields.
 5. **"Backups are off-site."** *In the deck and on the page since 28 November
    2026 (`t_66fcaa02`).* `docs/CLAIMS.md` §1 "Money and place" carries it; §1a
    held it until ODL-938's drill (`t_7010af06`, `docs/evidence/a3-bx11-drill.md`)
@@ -147,9 +162,10 @@ fifth is a deck sentence still **held from the public pages** (`docs/CLAIMS.md`
    cell to "an SFTP storage box at HQ" because the bytes were then on HQ's disk;
    both page sentences are Product's, and this ADR itself published nothing.
 
-**What this ADR preserves:** the shape (restic), the password (guest-generated,
-user-held, never at HQ), the nightly timer, the status record and the heartbeat,
-the include set and every measured number's meaning. **What it changes:** the
+**What this ADR preserves:** the shape (restic), the password (derived on the
+guest from the user's code since v3.12, user-held, never stored at HQ), the
+nightly timer, the status record and the heartbeat, the include set and every
+measured number's meaning. **What it changes:** the
 destination, the credential that reaches it, the schedule, and the path a
 rebuilt machine takes to its own data. **What it gives up, named in §4.5:** the
 only surviving copy moves from object storage with erasure coding (B2's 17+3)
@@ -172,8 +188,9 @@ line is a measurement with a date and a source.
 | The tenant's home | 4.1 GB; root disk 7.3 GB with 883 MB free, 2026-11-13 | `offboard.md` §1 |
 | File restore (Drill 1) | canary deleted → checksum-verified: **0.931 s** | `backup.md` §4 |
 | Whole-machine restore (Drill 2) | 550 files / 3.630 MiB into a rebuilt guest: **0.861 s**; timed rebuild-and-restore **38m03s**; end-to-end **84m13s**; of the 38m03s, **14m24s** is the machine's own work (build 7m48s, boot to first-visit 6m29s, restore 0.861 s, transfer and checksum 6 s) | `backup.md` §5.5 |
-| HQ cannot read the repository | no password in `/root/.odile`, `/etc/odile`, `/opt/odile` (`rc=1`); `restic` with a wrong password exits 12; a data pack carries no plaintext name | `backup.md` §1, 2026-11-12T23:24Z |
-| The repository password | 32 characters, in `/etc/odile/recovery.txt` (0600) on the guest and in the user's downloaded recovery file; nobody at HQ | `backup.md` §1 |
+| HQ cannot read the repository | no password in `/root/.odile`, `/etc/odile`, `/opt/odile` (`rc=1`); HQ holds only the code's scrypt hash, which does not derive `P`; `restic` with a wrong password — and with the key derived from a wrong code — exits 12; a data pack carries no plaintext name. **Re-measured 2026-12-08** (`docs/evidence/one-recovery-code-rekey.md`) | `backup.md` §1, 2026-11-12T23:24Z; §5; the v3.12 drill |
+| The repository password | **Since v3.12** `P = base32(HMAC-SHA256("odile-recovery-v1", normalise(code)))` (52 characters, §5): derived on the machine from the code, written to `/etc/odile/recovery.txt` (0600) and to the user's downloaded file as the **rescue copy**; it replaces the install-time 32-character random password at the first sign-in. Nobody at HQ holds it | §5; `scripts/recovery_key.py`; `docs/evidence/one-recovery-code-rekey.md` |
+| The repository password, before v3.12 | 32 random characters minted at install, in `/etc/odile/recovery.txt` (0600) on the guest and in the user's downloaded recovery file; nobody at HQ. Still the key of a tenant that has not been rekeyed yet (§8's migration) | `backup.md` §1 |
 | The transport credential (measured 2026-11-12/13) | an ed25519 key **generated on the guest**, public half registered on the box; the box's host key pinned in `known_hosts`; since ODL-924/933 the installer writes both files from the seed and the machine generates no key of its own | `backup.md` §1–§2 (the trust-boundary row and "the seed's half"), `installer/odile_install.py` (`ensure_pin_files`) |
 | The destination | `sftp:odile-backup@backup.odile.fyi:/tenants/<slug>` — **a name that does not resolve**; the drill used `sftp://***@203.0.113.139:2222/tenants/<slug>` | `backup.md` §3, §9 |
 | The include set | `--home` (which the installer sets to the tenant layout's home), minus `.hermes/hermes-agent`, `.hermes/tools`, `.hermes/installs`, `.hermes/cache`, `.hermes/logs`, `.hermes/audio_cache`, `.hermes/image_cache`, `.cache`, `.npm`, `.local/share/uv`, `node_modules`, `__pycache__` | `installer/odile_install.py` (`DEFAULT_EXCLUDES`) |
@@ -200,12 +217,17 @@ failure the builder did not test.**
    drill's own fixture (`stats` 0 bytes at 06:30Z, 1 MiB at 07:48Z), so **no
    tenant byte has left HQ yet**, and `t_8eb17a54` is now "retire the stand-in",
    not "buy a box". The R2 interim put nothing in its buckets either.
-2. **The rebuild path puts the user's recovery file on HQ's disk.** The
-   `--backup-password-file` argument is a *path*, so the password is not on
-   `argv`, but the file it names is on HQ while the rebuild runs — and the
-   "HQ cannot read" measurement greps `/root/.odile`, `/etc/odile` and
-   `/opt/odile`, none of which is a shell's `~`. A rebuild is also the one moment
-   the repository password is *supposed* to be the user's alone.
+2. **The rebuild path puts the user's recovery file on HQ's disk.**
+   *(v3.12: resolved for the normal path.)* The `--backup-password-file`
+   argument is a *path*, so the password is not on `argv`, but the file it names
+   is on HQ while the rebuild runs — and the "HQ cannot read" measurement greps
+   `/root/.odile`, `/etc/odile` and `/opt/odile`, none of which is a shell's `~`.
+   A rebuild is also the one moment the repository password is *supposed* to be
+   the user's alone. **Since v3.12 the rebuild is a paste on the machine and the
+   normal path needs no file at all** (the code derives the key); the file path
+   survives only for a code-lost rescue, where the user pastes the file into the
+   machine's page and HQ never sees it. The flag is retired by ODL-937's re-cut
+   (§8).
 3. **The include set is a flag, and the wrong flag succeeds.** The installer's
    backup unit is rendered from `layout.home` (`backup_unit_files` in
    `installer/odile_install.py`), which for a tenant is `/home/tenant`
@@ -217,6 +239,16 @@ failure the builder did not test.**
    under a wrong `--home` succeeds, restores an empty tree, and reports `ok`.
    The drill must assert that `state.db` and `cron/jobs.json` came back, not
    that restic exited zero.
+4. **The code is now a data bearer, and it passes through HQ at `/forgot`.**
+   (v3.12.) The repository key is derived from the code, so anyone who sees the
+   code can open the backup. HQ *stores* only its scrypt hash, which derives
+   nothing; but the account reset is `POST /forgot` with the code in the form
+   (`render_forgot`, `app.py`'s `/forgot` handler), so an operator who reads
+   that request can keep the code and derive `P`. That is the D-2 residual
+   (HQ sees the password at registration and sign-in) applied to the code, and
+   it is the one place this cut widens the operator's power. It does not add a
+   stored credential: the hash is not a bearer, and a code that is not seen at a
+   reset is not at HQ in any form. The copy consequence is Product's (§9).
 
 **The new destination, measured and read on 24 November 2026.** The box was
 ordered at 06:25Z and answers the API; each row below says whether it is a
@@ -270,7 +302,7 @@ handover, and it is the user's own second copy whenever they want one.
 **What A does not buy, stated plainly.** A restic repository needs restic to read
 it. That is fine here: restic is pinned in the image (0.18.0-1+b4) and any Linux
 has it in its archive, and the exit path in §5 hands the user the URL, the key
-and the password, not a tarball.
+and the password (or the code that derives it), not a tarball.
 
 ## 4. The destination
 
@@ -581,9 +613,9 @@ credential to mint by hand.
 3. **The 30-day exit.** The promise does not change: after cancellation the
    repository is kept 30 days and then deleted (`docs/CLAIMS.md` §1 "Money and
    place", the 30-day row). During
-   those 30 days the user holds the password, the URL and the read-only key, so
-   they can take a copy without asking. That is the mechanism by which a tenant
-   is never trapped by our single box.
+   those 30 days the user holds the code (or the file), the URL and the read-only
+   key, so they can take a copy without asking. That is the mechanism by which a
+   tenant is never trapped by our single box.
 4. **No minimum contract term, cancellation immediately.** Leaving Hetzner costs
    one month, not a term. A provider failure is a migration, not a lock-in.
 
@@ -595,6 +627,51 @@ the other location (€6.40/month total) and `restic copy` per tenant — the sa
 paragraph §10 already writes.
 
 ## 5. The trust boundary this creates
+
+**The derivation, pinned (v3.12).** The repository's password is not a second
+secret; it is a function of the one code:
+
+```
+P = base32(HMAC-SHA256(key = "odile-recovery-v1", msg = normalise(code)))
+```
+
+`normalise` is the first-visit page's own (`normalise_code`: uppercase, then
+keep `A-Z2-9`), so a code pasted with dashes, spaces or lower case derives the
+same key. The output is 52 characters of base32 over the 32-byte HMAC; the code
+carries about 100 bits and the key carries exactly that much, which is the
+strength of any 32-byte random password in this ADR.
+
+**The pinned vector** — printed in `docs/evidence/one-recovery-code-rekey.md`
+and pinned by `tests/test_recovery_key.py`, which reproduces it with the
+standard library alone and (in the evidence) with OpenSSL:
+
+```
+code:  K7QM-3XPA-9RWD-2FHN-5TCB
+P:     7HLHLTONO7VDNPAXNSDJDSO3RV5AYMH65GB64UWNAUZV5RHDCXNA
+$ printf 'K7QM3XPA9RWD2FHN5TCB' | openssl dgst -sha256 -mac HMAC \
+    -macopt key:odile-recovery-v1 -binary | base32 | tr -d '='
+7HLHLTONO7VDNPAXNSDJDSO3RV5AYMH65GB64UWNAUZV5RHDCXNA
+```
+
+The label is a version, not a salt: changing `odile-recovery-v1` re-derives
+every tenant's key and is a fleet rekey (§10), so it is frozen with the vector.
+
+**Why HMAC and not the code itself.** Option B — use the normalised code as the
+restic password — is simpler by one function and wrong by one property: the
+machine must keep its repository key at `/etc/odile/recovery.txt` (0600) and in
+the first-visit state, and root can read either. With B, root — or a support
+grant that reads the file — would learn the **account-reset code** as well as
+the backup key. HMAC is one-way: the machine learns `P`, not the code, and HQ's
+scrypt hash of the code derives nothing. That is the whole reason for the extra
+KDF. A slow KDF (scrypt/PBKDF2) buys nothing here — the code is already ~100
+bits — and would run on every restic call; the derivation is a single HMAC.
+
+**Why a rebuild keeps the same code.** The card's option is the one recorded:
+a rebuild derives `P` from the pasted code and does **not** mint a new code.
+Minting one would re-key the repository at the moment the machine is least able
+to prove anything, and it would add a second show-once window (the first visit
+already has one). A rebuild that used the file instead mints a new code, because
+a file carries the key but not the code (§7.4).
 
 **What Hetzner holds:** ciphertext, each repository's size and object count, the
 sub-account names and their directories (the slug is already public in the URL),
@@ -613,13 +690,18 @@ them again. The read-only key is the one the user also holds; HQ's copy is what
 renders a *fresh* tenant's recovery file, and it adds no capability — it opens
 the same ciphertext the read-write key already opens. That means HQ **can read a
 tenant's ciphertext, delete the repository and write garbage into it** — and
-cannot read one byte of plaintext, because the password is the user's and is not
-in the seed. It could already delete any tenant's machine through the Servury
-API, so this does not widen the availability power; it does add "can overwrite",
-which is worth stating: an operator who wanted to destroy a backup could, and an
-operator who wanted to read one could not. **No HQ credential can reach
-`hermes-hq-backup`** — a different provider, a different account, a different
-console.
+cannot read one byte of plaintext, because the password is derived from a code
+HQ holds only as a scrypt hash and is not in the seed. **The one exception is
+the code seen at `/forgot`:** the account reset posts the plaintext code to HQ
+(`app.py`'s `/forgot` handler), so an operator who keeps it can derive `P` and
+decrypt. That is the D-2 residual one step wider, it is stated here and in §9,
+and it is why the retention row's "not read it" is re-cut with a caveat rather
+than repeated bare. It could already delete any tenant's machine through the
+Servury API, so this does not widen the availability power; it does add "can
+overwrite", which is worth stating: an operator who wanted to destroy a backup
+could, and an operator who wanted to read one could not — **from storage**.
+**No HQ credential can reach `hermes-hq-backup`** — a different provider, a
+different account, a different console.
 
 **The rules this amends, named.** `AGENTS.md`'s `## Rules` say: *"Never store a
 tenant passphrase, private key or Webapp password at HQ. Only the public key and
@@ -631,25 +713,33 @@ seed because the guest cannot register it before it boots. **`docs/MVP-V0.1.md`
 as corrected on 20 November 2026 (`t_2522fa72`) it names "the bucket-scoped
 read-write token" as the thing that reaches HQ; under v3 the thing is **the
 tenant's read-write SFTP private key**. What stays true is the invariant's
-*purpose*: **the password never reaches HQ, so HQ cannot read a backup.** The
+*purpose*: **the derived key never reaches HQ and nothing HQ stores derives
+it, so HQ cannot read a backup except from a code it sees at `/forgot`.** The
 MVP sentence is outside this card's `touches`; §8 names the card that re-cuts
 it.
 
 **What the guest holds.** `/etc/odile/backup-ssh/id_ed25519` (0600) and its
 `known_hosts`, `/etc/odile/backup-repo.txt`, `/etc/odile/recovery.txt` (0600)
-and the cap in the unit's environment. The key is **to the tenant's own
-directory, outbound only** — it opens no door *into* the machine and no other
+and the cap in the unit's environment. Since v3.12 the file holds the
+**derived** key `P` and the directions; the first-visit state holds the code's
+scrypt hash and the same `P`, **never the code**. The key is **to the tenant's
+own directory, outbound only** — it opens no door *into* the machine and no other
 tenant's directory, and the machine is already root over itself. It is the same
 class of thing as the SFTP key the v5 drill generated on the guest, except that
 HQ generates it so the box can be ready before the guest boots. Under
 `docs/AGENT-ORG.md` §3 this is "a standing credential on a tenant" and needs
 Savio's yes; it is granted on the argument that it is a way *out* to the
-tenant's own ciphertext, not a way *in*.
+tenant's own ciphertext, not a way *in*. The derived key does not change that
+class: it is still a way out, and it is one-way derived from the code, so the
+machine does not hold the reset code.
 
-**What the user holds, and what it now makes true.** The recovery file gains
-three things — the repository URL, the host-key fingerprint and a **read-only
-private key** — inside the file the installer already renders
-(`render_recovery`):
+**What the user holds, and what it now makes true.** One secret — the
+**recovery code** — and one document. The code resets the sign-in at the
+account page and on the machine, and (v3.12) derives the repository key. The
+recovery file is the **directions** — the repository URL, the host-key
+fingerprint, the read-only key and the certificate pin — plus a **rescue copy**
+of `P` in its `Backup password:` line, inside the file the installer already
+renders (`render_recovery`):
 
 ```
 Odile recovery file
@@ -658,14 +748,25 @@ Tenant:              odl-7f3a2c
 Instance:            <the instance this file was written on>
 Written:             <date>
 
-Backup password:     <32 characters>
+Backup password:     <P — 52 characters, derived from your recovery code>
 Repository:          sftp:u<box>-sub<N>@u<box>-sub<N>.your-storagebox.de:repo
 Box host key:        SHA256:<the fingerprint of the storage box's host key>
 Read-only key:       <the read-only private key block>
 Certificate SHA-256: <the certificate the browser saw>
 
-This file is the only copy of the backup password. ...
+Read-only key commands ... (restic 0.18; --no-lock on every command)
+
+This file is the directions to your backup. Your recovery code opens it, and
+this file carries a rescue copy of the backup key: keep either one and you can
+restore. ...
 ```
+
+The `Backup password:` line keeps its name because it is the grammar three
+programs already share — `render_recovery`, `parse_recovery` and
+`scripts/backup.py`'s `read_recovery_password` — and because an older file (a
+32-character random password) must keep parsing. **There is no directions-only
+variant:** the file always carries `P`, so a file-only rescue still works and
+the paste page can accept either the code or the file.
 
 **The `Repository:` line is the read-only account's own URL** — the same
 repository, reached with its own user and hostname; the guest's
@@ -673,10 +774,11 @@ repository, reached with its own user and hostname; the guest's
 relative to whichever account is reading, so the two lines differ in the user,
 the host and sometimes the path depth (§4.1), and both name the same repository.
 
-With those four things — the password, the repository, the pinned host key and
-the read-only key — a user can pull the repository on any machine with restic
-and ssh. The key goes into a 0600 file, its host-key line goes into
-`~/.ssh/known_hosts`, and the two commands are:
+With those four things — **the code (or the file's `Backup password:` line)**,
+the repository, the pinned host key and the read-only key — a user can pull the
+repository on any machine with restic and ssh. The key goes into a 0600 file,
+its host-key line goes into `~/.ssh/known_hosts`, and the two commands are (the
+password is `P`, computed with the derivation above or read from the file):
 
 ```
 restic --no-lock -o sftp.args="-i ~/odile-ro -o IdentitiesOnly=yes" snapshots
@@ -705,21 +807,25 @@ user's file.
 **The parser and the file.** `parse_recovery` is a set of line-anchored
 regexes, so a multi-line key block between the other fields is tolerated — but
 the card that adds it must pin that with a test, because the file is pasted
-whole into the first-visit page and the page's grammar is the same one. The
-private key is **not** the file's only secret any more: the file already carries
-the repository password, and together they open the repository. Separately,
-neither does.
+whole into the first-visit page and the page's grammar is the same one. Since
+v3.12 the file's `Backup password:` line is the derived key `P`, and the
+**code** — not the file — is the secret the owner keeps; the line is the rescue
+copy for the day the code is lost. The read-only key and `P` together open the
+repository; separately, neither does.
 
 **A grant gains nothing new, which is why no access claim moves.** A support
 grant could already read `/etc/odile/recovery.txt` (`docs/CLAIMS.md` §1
 "Access", the grant row, says so) and the read-write key beside it, so a
 grantee could already copy the repository's bytes and its password. The
-read-only key is the same capability, in a tidier form, and it widens the grant by nothing. A user who wants a
-grantee's copy to stop opening the repository rotates the password —
-`restic key add`, prove a restore, `restic key remove` — which
-`docs/runbooks/backup.md` §7 already documents; the read-only key is rotated by
-deleting the `-ro` sub-account and creating a new one on the same directory
-(§4.2).
+read-only key is the same capability, in a tidier form, and it widens the grant by nothing. **Since v3.12 the file holds `P`, not the code**, so a grantee
+who copies it gets the backup key and still not the account-reset code — the
+derivation is one-way. A user who wants a grantee's copy to stop opening the
+repository **replaces the recovery code**, which mints `C'`, derives `P'` and
+rekeys the repository (§7's replace row); the grantee's copied `P` is dead. The
+older rotation, `restic key add` / prove / `restic key remove`,
+`docs/runbooks/backup.md` §7, still works on a machine that has not adopted the
+code-driven rekey, and the read-only key is rotated by deleting the `-ro`
+sub-account and creating a new one on the same directory (§4.2).
 
 ## 6. What "whole machine" means
 
@@ -774,8 +880,10 @@ not move.
   non-empty, and its `last_success_at` is at or after the window start. HQ refuses
   to write the disk before that snapshot is on the record (ADR-005 §5.4), so the
   loss window is the minutes between the two.
-- The user still has the recovery file, off the machine. Nothing else is needed
-  from them — not a key, not a passphrase, not a shell.
+- The user still has **the recovery code** (or the recovery file), off the
+  machine. Nothing else is needed from them — not a key, not a passphrase, not a
+  shell. Since v3.12 the code alone opens the restore; the file is the rescue
+  copy and the directions.
 
 ### 7.2 Who does what, in order
 
@@ -784,12 +892,51 @@ not move.
 | 0 | the user / HQ | The URL fails or the heartbeat stops. The alpha path is an email to `help@odile.fyi`; the 36-hour check catches a silence nobody reported | detection, not a step |
 | 1 | HQ | `odilectl provision <slug> --apply`: one machine in the same tenant row, the same slug, the published image, **no `--backup-password-file`**; the API token already holds the pair, and the seed carries the read-write key and the repository URL | the panel's order — **unmeasured for a rebuild**; the bench's build-to-first-visit term is 14m24s and the first boot's measured installer is 296–353 s |
 | 2 | the machine | the signed image boots and the installer runs zero-touch; the seed carries the repository URL, the read-write key, the pinned host key and the tenant row's **previous instance id** (`previous_instance`, new in ADR-005 rev 7 — the rebuild marker the first visit reads), so the page knows this is a rebuild from the row and not from an operator flag somebody forgot — and, for a windowed rebuild, the **T-0 snapshot id** (`backup_snapshot`, ADR-005 §5.4). A seed cut before that key existed names none, and `latest` on a rebuilt machine *is* the T-0: nothing newer exists until the restore's own run | included above |
-| 3 | the user | opens `https://<slug>.odile.fyi/first-visit` from the "your machine is back" email and **pastes the whole recovery file** into one textarea. No token in the URL: the page has answered `410` to `?t=` since ODL-925 (`docs/runbooks/incidents.md`), because the sign-in is the password, not a link | under a minute |
-| 4 | the machine | the first-visit service parses `Backup password:` with the installer's own grammar (`RECOVERY_PASSWORD_RE`), writes `/etc/odile/recovery.txt` (0600) **regenerated for this machine** — same password, new `Instance:`, new `Certificate SHA-256:`, the repository, the host key and the read-only key — starts `odile-restore.service`, and the page polls a text status endpoint with a meta refresh (no JavaScript) | — |
-| 5 | the machine | `odile-restore.service`: stop the backup timer and the agent unit, `backup.py restore <backup_snapshot> --target / --include <home>`, start the agent unit, run one `backup.py run` so a fresh snapshot exists immediately, re-enable the timer, write the status. The timer is stopped first so a 02:00–06:00 run cannot snapshot a half-restored home; the restore's own run is the newest snapshot either way, and its `ExecStartPost` heartbeat is what tells HQ the restore finished (ADR-005 §5.3) | repo ÷ throughput; the measured repository is **1.017 GB** |
+| 3 | the user | opens `https://<slug>.odile.fyi/first-visit` from the "your machine is back" email and **pastes the recovery code** into one field — or the whole recovery file, which is the same key. The page tells them apart by the page's own grammar (`looks_like_code`: the text normalises to 20 characters of `A-HJ-NP-Z2-9`), so one field is the whole interface. No token in the URL: the page has answered `410` to `?t=` since ODL-925 (`docs/runbooks/incidents.md`), because the sign-in is the password, not a link | under a minute |
+| 4 | the machine | the first-visit service **derives `P` from the code** (`derive_repo_password`, the one derivation §5 pins) or reads the file's `Backup password:` line, and **proves it with `restic snapshots` before anything is written** — a wrong code exits 12 and the page says "that code does not open your backup", the home untouched, the paste retryable. It then writes `/etc/odile/recovery.txt` (0600) **regenerated for this machine** — same `P`, new `Instance:`, new `Certificate SHA-256:`, the repository, the host key and the read-only key — records the code's scrypt hash in the first-visit state (so `/first-visit/reset` accepts the same code after the rebuild) and acknowledges the push, starts `odile-restore.service`, and the page polls a text status endpoint with a meta refresh (no JavaScript). **A code paste does not rekey**: the repository already has `P`, and the code is kept for the life of the tenant. **A file paste mints a new code**: the file carries the key but not the code, so the machine cannot record `hash(C)` from it; after the restore proves, it mints `C'`, derives `P'`, rekeys `P`→`P'` under the lock, rewrites the file and shows `C'` once on the restored page (§7.4's code-lost rescue) | — |
+| 5 | the machine | `odile-restore.service`: stop the backup timer and the agent unit, `backup.py restore <backup_snapshot> --target / --include <home>` — the password is the `P` in the file step 4 wrote — start the agent unit, run one `backup.py run` so a fresh snapshot exists immediately, re-enable the timer, write the status. The timer is stopped first so a 02:00–06:00 run cannot snapshot a half-restored home; the restore's own run is the newest snapshot either way, and its `ExecStartPost` heartbeat is what tells HQ the restore finished (ADR-005 §5.3) | repo ÷ throughput; the measured repository is **1.017 GB** |
 | 6 | the machine, then the user | the service re-writes the seed's `sign_in_hash` over the restored `.env` (§6) and the page says "Restored snapshot `<id>` of 2026-11-17T03:00Z — 156,311 files, 3.14 GB"; the user **signs in with the password they chose at registration** — the first visit is a login, not a setup (ODL-925) | under a minute |
 | 7 | the user | checks one thing they care about — a file, the last brief, the agent's memory of yesterday — and the page's own report names the snapshot and its time | a minute |
 | 8 | HQ | records the rebuild on the row: snapshot id, restore time, size; the next nightly run lands under the same `--host <slug>`, so the retention group stays one | — |
+
+**The three moments a key is derived, and the one moment it is replaced.** The
+rebuild above is the read path. The write paths are three, and they share one
+primitive:
+
+| Moment | Code in hand | Repository action | What is written |
+|---|---|---|---|
+| **First visit** (`/first-visit`, first POST) | the machine mints `C` in the same request | **rekey**: install-time random password → `P`; prove with `snapshots`; `key list` is one key; no nightly run mid-rekey (below) | `hash(C)` and `P` in state, `/etc/odile/recovery.txt` with `P` and the directions, then `C` is shown once with the file download |
+| **Replace** (signed-in action) | the machine mints `C'` and shows it once | **rekey**: `P` → `P'`; prove; one key; no nightly run mid-rekey (below) | `hash(C')` and `P'` in state, the file rewritten, the push requested |
+| **Reset** (`/first-visit/reset`, forgot sign-in) | the owner types `C`; a verifying code is proved | **none on a v3.12 machine**; on a legacy machine (still keyed by the install password) this is the **migration** rekey: file password → `P`, idempotent, no nightly run mid-rekey (below); **best-effort** — the sign-in write never waits on it, and a failure leaves the legacy key and the file route and is retried at the next reset, replace or rebuild | a new sign-in; the file is refreshed with `P` when the migration ran |
+
+**The rekey primitive, and its failure model.** It is `restic key passwd
+--new-password-file` with the current password as the old key — restic creates
+the new key, **validates it, and only then removes the old key id**, so a crash
+inside the command leaves the repository openable by the old key or the new one,
+never by neither. The order around it is what makes a retry safe: the machine
+**persists the new `P` before it calls restic** (state carries `P`, never `C`);
+if the process dies after the command and before the state commit, the retry
+mints a fresh code, derives a fresh `P'`, and tries `key passwd` with **the file
+password first and the persisted `P` second** — one of them is the live key, and
+the second attempt converges. The file is rewritten only after the repository
+proves, and the state commits only after the file is written, so the order is
+**persist → prove → rewrite → commit → show**. A retry never doubles a rekey
+because `key passwd` is attempted with a candidate old key: a wrong candidate
+exits 12 and costs nothing. The one residue is a `key passwd` interrupted after
+it created its new key id but before it removed the old: two live keys, cleaned
+by the next run's `key list` check (§8's test), and both are machine-known —
+never a code.
+
+**The nightly run must not authenticate with a key the rekey retired.** The
+rekey and `backup.py run` share one file (`/etc/odile/recovery.txt`), and a run
+that reads it between the `key passwd` and the rewrite would authenticate with
+the dead key and report `status: failed` — a false alarm, not data loss, but
+one the watchdog would page on. The builder closes it one of two ways and the
+test pins whichever it picks: the rekey takes a `flock` that `backup.py run`
+also takes, or `run` re-reads the recovery file and retries **once** on restic
+exit 12 before writing `failed`. The second is the smaller change and the one
+the drill's `rc=12` transcript supports; the first is the stronger guarantee.
+The same applies to the restore unit, which already stops the timer.
 
 **The transfer term, with its assumption stated.** The measured 38m03s restored a
 3.630 MiB home from a repository on the same host, so it says nothing about a
@@ -823,16 +970,19 @@ new password to invent, because the machine's gate is the account's verifier
 
 | Branch or failure | What happens |
 |---|---|
-| **Wrong password** | restic exits 12 (`wrong password or no key found`); the page says "that file does not open your backup", the home is untouched, the paste can be retried. A file from another tenant is caught by its own `Tenant:` and `Repository:` lines before restic runs, and a truncated paste fails at the page — the installer's `parse_recovery` grammar is reused, so a bad file never reaches a restic call |
+| **Wrong code, or a file that does not open the backup** | restic exits 12 (`wrong password or no key found`); the page says "that code does not open your backup", the home is untouched, the paste can be retried. A code is checked by the page's own grammar before restic (20 characters of `A-HJ-NP-Z2-9` after normalisation), a file from another tenant is caught by its own `Tenant:` and `Repository:` lines before restic runs, and a truncated paste fails at the page — the installer's `parse_recovery` grammar is reused, so a bad paste never reaches a restic call |
 | **The restored `.env` is older than the account** | the sign-in accepts the **password the user retired** and refuses the current one — silently, and after a restore that otherwise succeeded. The control: the first-visit service writes the seed's `sign_in_hash` over the restored `.env` **after** the restore and **before** the page offers the sign-in (§6, §7.2 step 6; the same `write_env_hash` the installer uses); the drill asserts the `.env` hash equals the **seed's**, not the backup's, before the sign-in step |
 | **The read-only key is used to restore** | it works, with `--no-lock`; without it restic fails to write the lock. This is the failure the user will actually hit, so the command in the recovery file carries the flag and the page's help text repeats it |
-| **The user lost the recovery file** | the page offers "start fresh without a restore": the guest mints a new password into a new recovery file, uses a new repository directory (`repo-<4 hex>`) in the **same** sub-account, and the old directory is kept 30 days and then emptied by the exit (ODL-935's re-cut); no API call and no new sub-account. The page says, in one sentence, that the old data is unrecoverable without the old file — which is the promise, not a bug |
+| **The user lost the recovery file** | the **code alone restores** (v3.12); nothing is lost. The page's "start fresh without a restore" branch is now for a lost **code**, and it keeps the file's route to the old data: the guest mints a new password into a new recovery file, uses a new repository directory (`repo-<4 hex>`) in the **same** sub-account, and the old directory is kept 30 days and then emptied by the exit (ODL-935's re-cut); no API call and no new sub-account. The page says, in one sentence, that the old data is unrecoverable without the old code or file — which is the promise, not a bug |
+| **A recovery file downloaded before a code replace** | its `Backup password:` line is the **old** `P`, which the replace retired; a paste of it exits 12. The **code** is the live secret after a replace, and the replace page offers the new file — the copy says so in one clause (Product). Keeping the old file is harmless; it is just stale |
+| **The user lost the code but has the file** | the file still opens the repository: paste it, restore, and — because a file carries no code — the machine mints a **new code** (`C'`), derives `P'`, **rekeys** `P`→`P'`, rewrites the file and shows `C'` once on the restored page. **Any file paste on a rebuild does this**, whether or not the user still has the old code; a user who has the code pastes the code and keeps it. This is the only path that mints a new code on a rebuild, and it is why the file keeps `P` (§5) |
+| **A tenant whose repository is still keyed by the install password (before v3.12)** | a code-only paste exits 12, and the page says the file still works. The file opens the repository as it always did; the migration rekey rides the **reset page** (the owner types the code, the machine derives `P` and rekeys from the file password), a **replace**, or this file-only rebuild. No HQ task can do it: HQ never holds the code. §8's migration row names the bench tenant that is in this state today |
 | **The restore is interrupted** | `odile-restore.service` is a oneshot and the page re-offers the step; restic restore overwrites into the same target, so a second run converges. The backup timer stays stopped until a run completes, and if the user never comes back the 36-hour freshness watchdog is the signal. Nothing else in the machine depends on it, so the user is never blocked |
 | **The process is killed mid-write** | `state.db` is overwritten under a live gateway — the torn-database failure `docs/RESTORE.md` §2 already refuses. The unit stops the agent first and starts it after; the drill asserts the session list is readable afterwards |
 | **The nightly timer fires before the user pastes** | **Shipped by ODL-933 (`t_fda54dd4`).** The backup **service** carries `ConditionPathExists=/etc/odile/recovery.txt`, and on a rebuild the installer **does not create that file**: `ensure_recovery` skips when the seed carries the previous instance id **and the file is absent**, because a freshly minted password would not open the old repository. So a rebuilt-but-not-yet-restored machine's timer fires, the condition fails, the service is skipped silently, and no false "backup failed" reaches the watchdog. The paste writes `/etc/odile/recovery.txt`, and `odile-restore.service` runs one snapshot before the next window. Once the file exists, a later installer run keeps its password and refreshes only the instance and certificate lines, exactly as today. On a **fresh** tenant there is no previous instance id, the installer mints the recovery file at install as today, and the first backup is not suppressed |
 | **The box's host key changes** | `StrictHostKeyChecking=yes` with the pinned `known_hosts` fails the run with a host-key error — the safe direction, and every tenant fails at once because they share one box. The fix is one re-seed: the page or an installer re-run rewrites `known_hosts` from the box, and the runbook records `ssh-keyscan`'s output before and after. `t_12b3720a` records the box's fingerprint so the first change is detectable |
 | **The sub-account is deleted, or the box is full** | restic fails with an authentication or quota error; the run is `status: failed` and the watchdog reports it. The provisioning path refuses the 51st pair (§4.1), so "full" is caught before a tenant exists rather than at 03:00 |
-| **A password typed into the chat instead of the page** | it travels to NEAR AI's TEE in the prompt **and** lands in `state.db`, which is inside the backup it opens. The restore step is a page POST for exactly this reason, and the help text says so |
+| **A password or code typed into the chat instead of the page** | it travels to NEAR AI's TEE in the prompt **and** lands in `state.db`, which is inside the backup it opens. **A code is worse than the old password**: it opens the backup, so the transcript that holds it is encrypted under a key the code derives — the file that contains the code also opens it. The restore step is a page POST for exactly this reason, and the help text says so |
 | **The destination is down, or the repository is over the 2 GB cap** | the restore waits and retries; the machine is usable without it. A failed upload is a `status: failed` heartbeat, and a repository over the 2 GB cap is `status: over_cap` — the check shipped with ODL-933 (§8); the freshness watchdog reports either. The cap never silently deletes: the last good snapshot stays until an operator prunes |
 | **HQ is gone** | the off-site repository, the user's recovery file and the signed image are enough to rebuild the machine by hand on any provider; what is lost is the convenience of `odilectl`, not the data. This is the first time that sentence has been true of a destination that is not HQ itself |
 
@@ -844,7 +994,10 @@ The ADR decides; the board builds. **The shipped program already speaks SFTP**
 `known_hosts`, and the installer places it — so this cut **adds no restic
 backend**. The `s3:` branch the R2 cards planned was never shipped; it is
 cancelled, not adapted. What is new is the credential, the schedule, the
-recovery file and the provisioning.
+recovery file and the provisioning; and since v3.12 the **derivation** that
+turns the code into the credential — one module, `scripts/recovery_key.py`,
+pinned by `tests/test_recovery_key.py` and reproduced by OpenSSL in
+`docs/evidence/one-recovery-code-rekey.md`.
 
 | Card | What it must do | Depends on |
 |---|---|---|
@@ -852,19 +1005,74 @@ recovery file and the provisioning.
 | **Provisioning — the re-cut of ODL-924 (`t_83d6fd7d`)** | For each tenant: create the pair — `-rw` at `tenants/<slug>`, `-ro` at a **subdirectory of it that holds the repository** (never the same home: shared homes share `authorized_keys`, §4.1) — **call `update_access_settings` after every create** (the `POST` ignores `access_settings`), install each public half **while the home is still writable**, read both accounts back, and only then set `readonly: true`; generate both keypairs, reset and discard the sub-account passwords, write `/root/.odile/hetzner/odile-<slug>.env` (0600) and the row's `detail` (`backup_box_id`, `backup_subaccount_id`, `backup_readonly_subaccount_id`; the env file is the store of record and the reopen path re-records `detail` from it), put the repository URL, the read-write key, the host-key line and the read-only key in the seed **with the previous instance id**, and **refuse the 51st pair**. **`--backup-password-file` is not retired here**: the flag and `/var/lib/odile/seed-rebuilds.json` stay working exactly as today, with **ODL-937 (§8) named as the retirement trigger** — a machine rebuilt between this card and ODL-937's paste page still needs them | the evidence from `t_12b3720a` |
 | **`backup.py` + installer — ODL-933 (`t_fda54dd4`), landed** | Shipped: **`-o sftp.connections=2`** on every SFTP call (and `-p 22` in `sftp.command`, since the colon form has no port field); the timer rendered from the slug (§4.3's offset, `RandomizedDelaySec=0`, `Persistent=true`); the **installer writes** `/etc/odile/backup-repo.txt`, `/etc/odile/backup-ssh/id_ed25519` (0600) and `known_hosts` from the seed, and no `backup-s3.env`; `BACKUP_TENANT_CAP_BYTES=2000000000` with the start-of-run read, the after-prune `restic stats --mode raw-data` and the `status: over_cap` write; `ConditionPathExists=/etc/odile/recovery.txt` on the backup **service**; and no recovery file on a rebuild (`ensure_recovery` skips only while the file is absent and the seed carries the previous instance id). No `s3:` branch. `BACKUP_SHA256`, the embedded copy and the release pair are re-cut in the same commit | the seed fields |
 | **The usage readback — the re-cut of ODL-934 (`t_a316c2fe`)** | `odilectl backup-usage`: read `stats.size_data` and `stats.size_snapshots` from `GET /storage_boxes` with the existing API token, sum each tenant's last `restic stats` from its heartbeat, write `/var/lib/odile/backup/usage.json`, and feed the watchdog at **800 GB warn / 950 GB critical** (1 TB box, 2 GB cap, 50 tenants = 100 GB at the cap). No new credential: the API token is already there | provisioning |
-| **First visit — ODL-937 (`t_c31fb2aa`) stands, with two deltas** | the rebuild step: detect the previous instance id in the seed, ask for the recovery file before the sign-in step, write `/etc/odile/recovery.txt`, run `odile-restore.service`, **restore the seed's `backup_snapshot` (not `latest`; the card's DoD still says `latest` and is re-cut by this one)**, show the snapshot and its time (no JavaScript), and **re-write the seed's `sign_in_hash` after the restore, before the sign-in page** (§6, §7.2 step 6). Its §8 row's bucket wording is re-cut to the repository URL | `backup.py`'s `restore` (already supports `--target /` and `--include`) |
+| **First visit — ODL-937 (`t_c31fb2aa`) stands, with three deltas** | the rebuild step: detect the previous instance id in the seed, ask for **the recovery code (or the file)** before the sign-in step, **derive `P` and prove it with `restic snapshots` before writing anything**, write `/etc/odile/recovery.txt`, record `hash(C)` in the state and acknowledge the push, run `odile-restore.service`, **restore the seed's `backup_snapshot` (not `latest`; the card's DoD still says `latest` and is re-cut by this one)**, show the snapshot and its time (no JavaScript), and **re-write the seed's `sign_in_hash` after the restore, before the sign-in page** (§6, §7.2 step 6). Its §8 row's bucket wording is re-cut to the repository URL | `backup.py`'s `restore` (already supports `--target /` and `--include`), `scripts/recovery_key.py` |
 | **The BX11 restore drill — ODL-938 (`t_7010af06`)** | destroy → rebuild → paste → restore against a **real tenant repository on the box** — the demo `odl-7971a8` after ODL-924 mints its pair and ODL-933 writes it, not `t_12b3720a`'s bench fixture — with `state.db` and `cron/jobs.json` asserted, both clocks stated, and the slug-hash offset and the 25-session ceiling recorded (`docs/evidence/a3-bx11-drill.md`); its number replaces 38m03s and decides whether "under an hour" stays (§7.2, §9). It gates `t_66fcaa02` ("Backups are off-site") and `t_8eb17a54` (delete the port-2222 stand-in) | ODL-924, ODL-933, ODL-937 |
-| **Recovery file** | three new lines (the repository URL, the box host-key fingerprint and the read-only private key) and the parse that tolerates the key block; `first_visit.py`'s copy of the grammar stays the one source; the page's help text carries `--no-lock` | provisioning |
+| **Recovery file** | three new lines (the repository URL, the box host-key fingerprint and the read-only private key) and the parse that tolerates the key block; `first_visit.py`'s copy of the grammar stays the one source; the page's help text carries `--no-lock`. **Since v3.12** the `Backup password:` line is the derived key `P`, and the paste accepts a code or the file (§5, §7.2) | provisioning |
+| **The one-code mechanism — the builder card the Product Lead names** | The code, once: `scripts/recovery_key.py` is the one derivation, installed beside `first_visit.py` and `backup.py` (the installer embeds and pins it like the other embedded programs; `--self-test` and the signature re-cut with it); `first_visit.py` calls it at the first visit, at a replace, at a reset and at a rebuild (§7.2's three moments), persists `P` and never the code, and follows the persist → prove → rewrite → commit → show order (§7.2); `parse_paste` becomes "code or file"; `compose_recovery`/`RECOVERY_TEXT` keep `P`; `backup.py` gains `rekey` (code from `--code-file` or stdin, never argv) so the migration has a CLI, and `read_recovery_password` accepts 52 characters unchanged. **Tests** below. **Release:** the first-visit page and the installer are re-embedded and re-signed; the product copy is the Product Lead's card | this ADR's §5 vector and `tests/test_recovery_key.py` |
+| **Migration — existing tenants** | No HQ task can derive `P` (HQ never holds the code), so the rekey rides the next machine-side moment that holds the code: the **reset page** (the owner types the code; the machine rekeys the file password → `P`, idempotent), a **replace** (the machine mints `C'` and rekeys `P`→`P'`), or a **file-only rebuild**. A code-only rebuild on a legacy repository exits 12 and the page says the file still works. The bench tenant `odl-69f886` is in this state today (random install password, a minted code, an empty repository at the 4 December provision); its first reset or replace is the migration | the builder card |
 | **The exit — the re-cut of ODL-935 (`t_1b578030`)** | at `keep_until`: forget and prune **every** snapshot with the tenant's **read-write key** (`restic snapshots --json` → `restic forget --prune <id>` for each), which removes all snapshot data and leaves only the repository's config and key files — no user data — then **`DELETE` both sub-accounts** with the API token and record `subaccount_deleted_at`. **Landed** (`t_1b578030`, 2026-11-26): the BX11 branch is chosen by the row's URL, and `t_9d6fb595`'s HQ-root path stays byte for byte for the demo and bench migration. **HQ holds no repository password** (§3), so at `keep_until` the command deletes the repository's snapshot objects with the read-write key; with a password file it runs `restic forget --prune <id>` for each — the record names the snapshot ids either way. **Measured 2026-11-26 (bench pairs, both modes):** deleting a sub-account removes the account, not its home, so `tenants/<slug>` stays — with `.ssh/authorized_keys`, the repository's `config` and `keys/`, and **no user data**. Both prunes end at the same place, and neither leaves user data: the **key-only production prune** (no password, the `keep_until` case) **removes** the four object directories (`data/`, `index/`, `snapshots/`, `locks/`), while **restic's own prune** under `--password-file` leaves them **empty**; the recorded `survivors.directory_note` follows whichever tree the run left. Only the box's **main account** can delete the directory, which HQ deliberately does not hold. The box's own 04:30 × 10 snapshots can carry it for up to about ten days. The promise is about the data, and the data is gone when the last snapshot is pruned and the two keys that could read it are deleted | provisioning |
 | **The demo and bench repositories** | one command (`backup.py init` against the Hetzner URL, then `run`) for the demo and the bench; the HQ `sshd` on 2222 stays 30 days and is then deleted. **`t_8eb17a54` becomes "delete the stand-in"**, not "buy a storage box" | the drill |
 | **The same-slug rebuild** | ADR-007 landed it (`t_ce52bb8d`, `4dc34ca`); the rebuild path's remaining dependency is **ODL-937**'s paste page, which retires `--backup-password-file` | — |
+
+### 8.1 The build spec (files, tests, migration, drills)
+
+**Files.** One derivation module, three callers, one copy census.
+
+| Path | Change |
+|---|---|
+| `scripts/recovery_key.py` | **landed with this card**: `KDF_LABEL`, `CODE_ALPHABET`/`CODE_RE`, `normalise_code`, `looks_like_code`, `derive_repo_password`. Pure stdlib, no I/O. The single source of the derivation |
+| `scripts/backup.py` | `rekey --recovery <file> --code-file <path>` (or the code on stdin, **never argv**): derive, `key passwd` from the file's password, prove with `snapshots`, `key list` must be one key; `read_recovery_password` already accepts a 52-character line |
+| `installer/first_visit.py` | first visit, replace, reset and rebuild call the module (§7.2's three moments); the state gains `repo_key` and `pending_repo_key` (never the code); `parse_paste` accepts a code or a file; `compose_recovery` keeps `P` in `Backup password:`; the migration rekey on reset is idempotent |
+| `installer/odile_install.py` | embeds and pins the module beside `first_visit.py`/`backup.py` (`ensure_recovery_key_source`, a SHA pin, `--self-test`), and `render_recovery` is unchanged in shape |
+| `templates/recovery-kit.md`, `web/first-visit.html`, `web/faq.html`, `web/terms.html`, `web/account.html`, `web/forgot.html`, `docs/CLAIMS.md` | **the Product Lead's card** (`t_2ba7816a`), not the builder's: the copy that calls the file a second thing, "the only copy of the backup password" and "save these two things" dies; the file becomes the directions plus a rescue copy, and the replace page must say the new file replaces the old one's key |
+
+**Tests.** `tests/test_recovery_key.py` (landed) pins the vector, the
+normalisation and the page's own code grammar. The builder's tests, in the
+programs' existing suites (not mocks of restic where a real repository is
+cheap):
+
+1. `tests/test_first_visit.py`: first visit rekeys **before** the code is
+   shown, in the persist → prove → rewrite → commit → show order; a crash
+   injected after `key passwd` and before the state commit converges on retry
+   with the persisted key as the old key; the state never contains the code; the
+   replace rekeys and the old `P` exits 12; the reset on a legacy state rekeys
+   from the file's password and is idempotent; a code-only paste derives and
+   proves, a file paste reads the line, a wrong code shows one sentence and
+   leaves `/etc/odile/recovery.txt` untouched; a code rebuild writes `hash(C)` so
+   the reset accepts the same code, and a file rebuild mints a new code and
+   rekeys after the restore (the only mint on a rebuild).
+2. `tests/test_backup.py`: `rekey` with a stub restic records `key passwd
+   --new-password-file`, proves with `snapshots`, and refuses a code on argv;
+   `read_recovery_password` accepts 52 characters and still accepts 32.
+3. `tests/test_recipes.py`: the embedded module matches its source and pin; the
+   installer signature verifies (the release cut recomputes it).
+4. `tests/test_recovery_kit.py`: the kit's sentences are deck rows (Product's
+   card re-pins it).
+
+**Migration.** No HQ task, because HQ never holds the code (above). The bench
+tenant `odl-69f886` migrates on its next reset/replace/file-only rebuild.
+
+**Drills (the builder's exit, page level).** (a) first-visit rekey on a fresh
+tenant: `restic key list` is one key and `snapshots` opens with the code's `P`;
+(b) code-only rebuild into a fresh image: paste only the code, restore, assert
+`state.db` and `cron/jobs.json`; (c) old password exits 12 after a replace;
+(d) a wrong code is refused on the page with one sentence; (e) a snapshot taken
+before the rekey still restores; (f) a legacy tenant: code-only exits 12, the
+page says the file still works, the reset migrates. The repository-level halves
+of (a), (c), (d) and (e), and the code-only restore of (b), are already measured
+on the BX11 in `docs/evidence/one-recovery-code-rekey.md`; the page halves and
+the image boot are the builder's because the page that accepts a code does not
+exist at this head.
 
 **The sentences this cut leaves outside its own `touches`, handed over rather
 than smuggled in:**
 
 | Where | What is stale | Who re-cuts it |
 |---|---|---|
-| `docs/MVP-V0.1.md` §6.1 invariant 5 | names "the bucket-scoped read-write token" as what reaches HQ; under v3 it is the tenant's read-write **private key** (same purpose: the password never reaches HQ) | Product lead, with the provisioning card |
+| `docs/MVP-V0.1.md` §6.1 invariant 5 | names "the bucket-scoped read-write token" as what reaches HQ; under v3 it is the tenant's read-write **private key** (same purpose: the password never reaches HQ). **v3.12** adds one clause: the password is *derived from the code*, and the code passes through HQ at `/forgot` — the invariant's purpose (nothing stored derives the key) holds, but the sentence needs the qualifier | Product lead, with the provisioning card |
+| `docs/CLAIMS.md` §1 *Access* and *Money and place* | D-6 ("the code resets your sign-in, the file opens your backup"), the recovery-file row ("the recovery file holds the backup password"), the retention row ("Odile can delete it, not read it") and the lost-code row. The code now opens both doors, the file is the directions plus a rescue copy, and "not read it" gains the `/forgot` caveat (§5, §9) | Product lead (`t_2ba7816a`) |
+| `docs/product/DECISION-one-recovery-code.md` §2.2, §2.4, §4 | the code's power inventory and D-6/D-20 read as "the code and the file" — the file's job changes and the code gains the backup | Product lead (`t_2ba7816a`) |
+| `AGENTS.md`'s defining-property paragraph | "no Webapp password at HQ" and "the user is the only keyholder" — true of stored credentials; the code's new data power and the `/forgot` plaintext are worth one clause | an attended session (HQ-local, write-protected for workers) |
 | `docs/MVP-V0.1.md` §6.7 | "the destination is A3's decision … a bucket at a third provider (Toronto)" — Toronto was B2; the destination is a Hetzner box in the EU | Product lead |
 | `docs/MVP-V0.1.md` §8 | the $0.60 backup line still covers the box at six or more tenants ($3.60 ≥ €3.20 ≈ $3.58); below six the box's €3.20 is a fixed cost the alpha absorbs, and at fifty the share is $0.07 | Finance / Product lead |
 | `docs/runbooks/backup.md` §1, §3.1, §8, §9 | the R2 interim rows, the bucket token and the 9 GB cap are history; §3's SFTP material is live again with a different host and a sub-account instead of a main account | the `backup.py` card |
@@ -876,9 +1084,9 @@ than smuggled in:**
 | Sentence | Today | After this ADR |
 |---|---|---|
 | "Backups are off-site." (`CLAIMS.md` §1 "Money and place") | **landed 28 November 2026 (`t_66fcaa02`)**: the deck row and `web/faq.html` carry it, and `web/privacy.html`'s destination cell carries §4.4's sentence | **true in fact**: ODL-938's drill (28 November 2026, `docs/evidence/a3-bx11-drill.md`) restored the demo tenant's own `tenants/<slug>` repository from the Hetzner box — a different provider, account and country from the machine and HQ, in the EU — after destroying and rebuilding the machine. This ADR published nothing; the landing is Product's |
-| "The encrypted backup is kept 30 days after cancellation, then deleted. Odile can delete it, not read it." (§1 "Money and place") | true on the storage path; conditional during a rebuild | true on both paths, because the password never transits HQ: the rebuild is a paste on the machine and `--backup-password-file` is retired. At `keep_until` the repository's data and both sub-accounts are deleted and the `tenants/<slug>` directory is left with no user data (ODL-935, measured 2026-11-26); the 30 days and the deletion are unchanged |
-| "A recovery code and a recovery file are the way back: … the file opens your backup." (§1 "Access") | true through the agent | **literally true**: the file carries the URL, the pinned host key and a read-only key, so it opens the backup on any machine. **This is stronger than the deck owns** — Product lands the wording, Savio approves it (§3, a published sentence not in `CLAIMS.md`) |
-| "The recovery file holds the backup password and the certificate fingerprint." (§1 "Access") | true | it now also holds the repository, the box's host-key fingerprint and a read-only key; the sentence needs the extra clause |
+| "The encrypted backup is kept 30 days after cancellation, then deleted. Odile can delete it, not read it." (§1 "Money and place") | true on the storage path; conditional during a rebuild | **true of everything HQ stores, with one caveat (v3.12):** the password is derived from the code, and the code is posted to HQ at `/forgot`, so an operator who keeps a code seen there can derive it and read the backup — the D-2 residual, one step wider. Nothing stored derives the key, the rebuild is a paste on the machine, and `--backup-password-file` is retired. At `keep_until` the repository's data and both sub-accounts are deleted and the `tenants/<slug>` directory is left with no user data (ODL-935, measured 2026-11-26); the 30 days and the deletion are unchanged. **The row as published needs the caveat, and that is Product's re-cut (§8)** |
+| "A recovery code and a recovery file are the way back: … the file opens your backup." (§1 "Access") | true through the agent | **the code opens both (v3.12)**: it resets the sign-in at HQ and on the machine, and it derives the repository key, so a code-only rebuild restores the data. The file opens the backup as a rescue copy and carries the directions. **This is a stronger sentence than today's** — Product lands the wording, Savio approved the model on 8 December 2026 (§8) |
+| "The recovery file holds the backup password and the certificate fingerprint." (§1 "Access") | true | **re-cut (v3.12):** the `Backup password:` line is the derived key `P` (52 characters), and the file is the directions — repository, box host-key fingerprint, read-only key, certificate pin — plus that rescue copy. The sentence needs the extra clause and the "only copy" tail dies (§8) |
 | "Backed up nightly. Rebuildable in under an hour — without a key." (§1 "Reliability") | measured at 38m03s against a repository on the same host | **re-measured on the real box, 2026-11-28 (ODL-938, `docs/evidence/a3-bx11-drill.md`) — and it holds.** The drill destroyed and rebuilt a machine from the signed image seeded with the demo tenant's own pair, pasted the user's recovery file on the page, and restored the real `tenants/odl-7971a8` repository through `u728180-sub3` over SFTP/22 from Helsinki: the machine's own work is **6m08s** (build-to-first-visit 368 s at the boot, paste-to-restored under a minute) and the transfer of the real repository (2,808,994 bytes) is seconds; a modelled 1.017 GB moves at the measured **16.3 MB/s / 15.9 MB/s** (1.0 GiB, 65.91 s up, 67.32 s down), i.e. ~65 s each way. The sentence stays; the number that replaces 38m03s is 6m08s for the machine's own work, and the caveats are the bench guest in place of the Servury VM, the real repository being 2.8 MB (not 1.017 GB — see §2's note) and one restic error on the first restore attempt that the retry converged |
 | `docs/MVP-V0.1.md` §6.7 "A restore needs the recovery file and one paste of its password in the browser" | already true at this head | unchanged by this ADR; it is the path §7.2–§7.3 describe, and under v3 the paste carries the key the user's own copy needs |
 
@@ -900,32 +1108,45 @@ timer's and the manual `odilectl purge <slug>` path's `keep_until`.
 `docs/CLAIMS.md` §1 *Money and place* carries the re-cut row, and §1 item 4's
 "before the 30 days" and §4.5 item 3's "30-day exit" are read with this note.
 
-Nothing here makes the *access* story stronger: no operator key, no escrow, no
-recovery account, and the disk and the prompts are untouched. **One property gets
-weaker in fact and must not be published as stronger:** "the bytes are in the
-same country as the machine" was true of B2 Toronto and is **false** of the
-Hetzner box in Finland. No approved row carries it, and this ADR
-keeps it that way. The one new claim is about the user's own copy, and it is
-theirs to make.
+Nothing here adds an operator key, an escrow or a recovery account, and the
+disk and the prompts are untouched. **Two properties get weaker in fact and must
+not be published as stronger:** "the bytes are in the same country as the
+machine" was true of B2 Toronto and is **false** of the Hetzner box in Finland;
+and since v3.12 "Odile can delete it, not read it" is true of stored credentials
+but not of a code an operator keeps from `/forgot` (§5). No approved row carries
+the country sentence, and this ADR keeps it that way. The one claim that gets
+**stronger** is the user's: the code now opens both doors, and that is Savio's
+8 December model, landed by Product or not at all.
 
 ## 10. Reversibility
 
-**Two-way, with two named one-way doors.** Moving a repository is `--repo` (or a
-new line in `/etc/odile/backup-repo.txt`) on the next `init`/`run` and a new
+**Two-way, with three named one-way doors.** Moving a repository is `--repo` (or
+a new line in `/etc/odile/backup-repo.txt`) on the next `init`/`run` and a new
 seed value; the old directory is kept 30 days and deleted (`backup.md` §7). The
 program, the password and the restore command do not change. The read-only key in
 a recovery file is additive: a user who never uses it is unaffected, and a file
 without the three new lines still parses. **Provisioning is API-driven**, so the
 direction of travel v2 called cheap is now *scripted* cheap: deleting a pair is
 `DELETE` on two sub-accounts, creating one is `POST` on two, and there is no
-dashboard step and no hand-minted credential.
+dashboard step and no hand-minted credential. **The code→key change itself is
+two-way per tenant**: a machine can rekey back to a random password, and a legacy
+machine adopts `P` at its next reset or replace (§8). It stops being cheap at the
+first tenant whose only surviving copy is opened by a code-derived key — after
+that, changing the derivation is a migration, not a config change.
 
 **The one-way doors.** (1) **The box's location** is **Helsinki (`hel1`)**,
 fixed at order; moving it to `fsn1` is a new box and a `restic copy`.
 (2) **The sub-account ceiling** — 100 per box, fixed across every BX tier — is
 why the *tenant* ceiling is 50 per box; scaling tenants is a second box, not an
-upgrade. Getting either wrong costs a `restic copy` and a re-seeded URL, not the
-data.
+upgrade. (3) **The derivation label `odile-recovery-v1` and the algorithm it
+names.** Once a tenant's repository is keyed by `P`, a different label or hash
+derives a different key: every tenant would have to rekey, and every backup file
+written before the change would be opened by the old derivation only. The label
+is therefore frozen with the pinned vector (§5); a future version is a new label
+**and** a rekey of every tenant, with the old derivation kept in the code until
+the last repository has migrated. Getting either of the first two wrong costs a
+`restic copy` and a re-seeded URL, not the data; getting the third wrong costs a
+fleet rekey, and a tenant whose code is lost in the middle of it costs a file.
 
 **Moving to a second box, in one paragraph.** Per tenant and in this order:
 create `odile-<slug>-rw`/`-ro` on the second box with the same
@@ -961,9 +1182,31 @@ installer follows the same rule**: `installer/odile_install.py` is assembled by
 installer pointers v3.2 carried pointed at unrelated code at the merge tree for
 exactly that reason; round 4 found them.
 
-- The destination and its honesty: `docs/runbooks/backup.md` §3 (the repository
-  name does not resolve; the stand-in is HQ's `sshd` on 2222; "the backup survives
-  the tenant, not the loss of HQ"), §9.
+- **The derivation (v3.12):** `scripts/recovery_key.py` (`KDF_LABEL`,
+  `normalise_code`, `derive_repo_password`) and `tests/test_recovery_key.py`,
+  which pins `K7QM-3XPA-9RWD-2FHN-5TCB` →
+  `7HLHLTONO7VDNPAXNSDJDSO3RV5AYMH65GB64UWNAUZV5RHDCXNA` and reproduces it
+  with the standard library alone. The same vector reproduced by a second
+  implementation —
+  `printf 'K7QM3XPA9RWD2FHN5TCB' | openssl dgst -sha256 -mac HMAC -macopt
+  key:odile-recovery-v1 -binary | base32 | tr -d '='` — is in
+  `docs/evidence/one-recovery-code-rekey.md` §1. The page's own grammar is
+  pinned to the module's (`CODE_ALPHABET`, `CODE_GROUPS`, `CODE_GROUP_LEN`,
+  `normalise_code`) by the same test.
+- **The rekey and rebuild drill (v3.12, 8 December 2026):**
+  `docs/evidence/one-recovery-code-rekey.md`. restic 0.18.1; a local throwaway
+  repository and a throwaway repository on the BX11 through the bench tenant's
+  own seed pair (`u728180-sub19`, SFTP/22, pinned `known_hosts`). Measured:
+  first-visit rekey install→`P` `rc=0`, `snapshots` with `P` `rc=0`, old
+  password `rc=12`, a wrong code's key `rc=12`, `key list` one key, the
+  pre-rekey snapshot restored with `P` (sha256 equal), replace `P`→`P'` `rc=0`
+  with the old `P` `rc=12`, and a code-only restore into a fresh tree with no
+  recovery file (sha256 equal). The bird's-eye of each step is in that file's
+  §2–§3; the raw transcripts are §4–§5.
+- **What the drill does not cover, named:** the page that accepts a code, the
+  image boot and the state writes are the builder's (the page does not exist at
+  this head); the drill proves the repository-level mechanism, the derivation
+  and the code-only restore path, and §8's builder drills prove the rest.
 - HQ's provider, read on 17 November 2026: `getent hosts mail.odile.fyi`, then
   `curl https://ipinfo.io/<that address>/json` → `"hostname": "mail.odile.fyi"`,
   `"city": "Montréal"`, `"org": "AS395904 Servury"`. The shipped tree carries the
@@ -1100,13 +1343,13 @@ exactly that reason; round 4 found them.
 
 ## 12. What this ADR does not do
 
-- **No code, no tenant byte moved.** The first honest sentence about this re-cut
-  was that it is still a recommendation: the box exists (id 709870, `hel1`), the
-  token exists, `protection.delete` is on. At this ADR's date no tenant had a
-  pair and the only bytes were the drill's own fixture (1 MiB at 07:48Z); since
-  then ODL-924 minted the demo tenant's pair and ODL-938's drill (28 November
-  2026, `t_7010af06`) wrote and restored a real `tenants/<slug>` repository on
-  the box. The provisioning re-cut automates the pair for every tenant.
+- **One module and one test, no tenant byte moved.** Since v3.12 this ADR
+  carries `scripts/recovery_key.py` and `tests/test_recovery_key.py` (the
+  derivation and its vector); the rekey, the page and the installer are the
+  builder's card (§8). The only repository this cut wrote to is a throwaway on
+  the bench pair, deleted after the drill (`docs/evidence/one-recovery-code-rekey.md`
+  §5); no tenant's repository was rekeyed, and the bench tenant `odl-69f886` is
+  still keyed by its install password until its next reset or replace.
 - **No new claim in the deck.** §9 names the one sentence that gets stronger and
   the one property that gets weaker; both land through Product and Savio or not
   at all.
