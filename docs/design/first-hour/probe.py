@@ -152,10 +152,9 @@ COPY_JS = """() => {
   return {prose, labels};
 }"""
 
-SOURCES = ["docs/CLAIMS.md", "docs/product/PRFAQ-ALPHA0.md", "BRAND.md", "app.py",
+SOURCES = ["docs/CLAIMS.md", "BRAND.md", "app.py",
            "installer/first_visit.py", "verify/verify.py"]
-SOURCE_GLOBS = ["web/*.html", "templates/emails/*.txt", "templates/*.html",
-                "docs/product/DECISION-one-recovery-code.md"]
+SOURCE_GLOBS = ["web/*.html", "templates/emails/*.txt", "templates/*.html"]
 # The operator's 2026-12-04 walk of the live register flow (Savio, via the
 # chief-of-staff note on this card): his own sentences are approved copy for
 # this wave, and they are not in the tree yet.
