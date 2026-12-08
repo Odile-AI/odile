@@ -12,6 +12,8 @@ Nothing here reaches a network, a real tenant or a paid service.
 
 import contextlib
 import dataclasses
+import functools
+import http.server
 import importlib.util
 import io
 import json
@@ -22,6 +24,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from argparse import Namespace
@@ -42,6 +45,207 @@ CADDY = shutil.which("caddy") or ""
 # without the checkout skips only that test; the semantic ones never skip.
 HERMES_CORE = Path(os.environ.get("HERMES_CORE", "/root/.hermes/hermes-agent"))
 HERMES_GATE = (HERMES_CORE / "hermes_cli" / "plugins_discovery.py").is_file()
+
+# MOBILE.md §9.10: the probe that certified the comps must be re-run on the
+# built surface. These tests drive the shipped dashboard in Chromium (the same
+# binary the comps were measured with), a loopback stub for the two JSON calls
+# the drawer renders from, and CDP safe-area insets; nothing leaves the host.
+CHROME = Path(os.environ.get("ODILE_CHROME",
+                             "/root/.hermes/tools/chromium-1208/chrome-linux64/chrome"))
+BUILT_SESSION_ROWS = {"sessions": [
+    {"id": "s1", "title": "Weather, San Francisco", "source": "tui",
+     "message_count": 3, "last_active": 4102444800},
+    {"id": "s2", "title": "Koalas page", "source": "tui",
+     "message_count": 2, "last_active": 4102444700},
+]}
+
+
+def browser_available() -> bool:
+    return importlib.util.find_spec("playwright") is not None and CHROME.is_file()
+
+
+class BuiltSurfaceServer(http.server.ThreadingHTTPServer):
+    """The shipped dashboard plus the two JSON reads the drawer needs."""
+
+    daemon_threads = True
+
+
+def built_surface_server() -> BuiltSurfaceServer:
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, format, *args) -> None:
+            pass
+
+        def _json(self, payload: dict) -> None:
+            body = json.dumps(payload).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self) -> None:  # noqa: N802 - stdlib name
+            path = self.path.split("?", 1)[0]
+            if path in ("/status", "/api/status"):
+                return self._json({})
+            if path == "/api/sessions":
+                return self._json(BUILT_SESSION_ROWS)
+            if path == "/api/plugins/hermes-mini/app-chats":
+                return self._json({"ids": [row["id"] for row in BUILT_SESSION_ROWS["sessions"]]})
+            if path.startswith("/api/"):
+                # The shell boots around a missing gateway: a JSON object keeps
+                # every api() caller on its success path.
+                return self._json({})
+            return super().do_GET()
+
+    server = BuiltSurfaceServer(
+        ("127.0.0.1", 0), functools.partial(Handler, directory=str(DASH)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+BUILT_MEASURE = r"""
+() => {
+  const vis = (el) => {
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  const rect = (el) => {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: +r.x.toFixed(1), y: +r.y.toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1),
+             top: +r.top.toFixed(1), bottom: +r.bottom.toFixed(1) };
+  };
+  const name = (el) => el.id || el.getAttribute('data-id') || el.getAttribute('aria-label')
+    || (el.className && String(el.className).split(/\s+/)[0]) || el.tagName.toLowerCase();
+  const controls = [...document.querySelectorAll('button, a[href], input, textarea, select, [role=button], [role=radio], [role=menuitem]')].filter(vis);
+  const sizes = controls.map((el) => Math.min(el.getBoundingClientRect().width, el.getBoundingClientRect().height));
+  const drawer = document.getElementById('drawer');
+  const rows = [...document.querySelectorAll('.drawer .chat-row, .drawer .drawer-new')].map(rect);
+  const field = document.querySelector('.composer .row');
+  return {
+    page: {
+      innerWidth: window.innerWidth, innerHeight: window.innerHeight,
+      scrollWidth: document.documentElement.scrollWidth,
+      overflowX: document.documentElement.scrollWidth - window.innerWidth,
+    },
+    theme: document.querySelector('meta[name="theme-color"]').content,
+    rootFont: getComputedStyle(document.documentElement).fontSize,
+    targets: controls.map((el) => ({ el: name(el), w: rect(el).w, h: rect(el).h })),
+    targetMin: sizes.length ? +Math.min(...sizes).toFixed(1) : null,
+    under44: controls.map((el) => ({ el: name(el), ...rect(el) }))
+      .filter((t) => Math.min(t.w, t.h) < 44),
+    drawer: {
+      open: drawer ? drawer.classList.contains('open') : false,
+      rows,
+      sched: rect(document.getElementById('schedBtn')),
+      bell: rect(document.getElementById('pushBtn')),
+      identity: rect(document.querySelector('.identity .identity-btn')),
+      desktop: rect(document.getElementById('odileDesktopLink')),
+      signOut: rect(document.getElementById('odileSignOut')),
+    },
+    safeArea: {
+      insets: {
+        top: parseFloat(getComputedStyle(document.querySelector('.topbar')).paddingTop),
+        bottom: parseFloat(getComputedStyle(document.querySelector('.composer')).paddingBottom),
+      },
+      nameTop: document.querySelector('.identity .name')?.getBoundingClientRect().top ?? null,
+      composerBottom: document.querySelector('.composer')?.getBoundingClientRect().bottom ?? null,
+      fieldBottom: field ? +field.getBoundingClientRect().bottom.toFixed(1) : null,
+      gapToHomeIndicator: field ? +(window.innerHeight - field.getBoundingClientRect().bottom).toFixed(1) : null,
+    },
+    coarse: matchMedia('(pointer: coarse)').matches,
+    hoverNone: matchMedia('(hover: none)').matches,
+    drawerControls: drawer ? [...drawer.querySelectorAll('button, input, a[href]')].filter(vis).map(name) : [],
+  };
+}
+"""
+
+
+def measure_built_surface() -> dict:
+    """MOBILE.md §9.10 on the built dashboard: 390/320, 200 %, safe areas,
+    keyboard, coarse pointer. Returns the numbers `--measure-built` prints."""
+    if not browser_available():
+        raise unittest.SkipTest(f"needs playwright and {CHROME}")
+    from playwright.sync_api import sync_playwright
+
+    server = built_surface_server()
+    url = f"http://127.0.0.1:{server.server_address[1]}/index.html"
+    out: dict = {"chrome": str(CHROME), "url": url, "widths": {}}
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=str(CHROME), args=["--no-sandbox"])
+            try:
+                for width, height in ((390, 844), (320, 640)):
+                    record: dict = {}
+                    context = browser.new_context(viewport={"width": width, "height": height},
+                                                  device_scale_factor=1, has_touch=True)
+                    page = context.new_page()
+                    cdp = context.new_cdp_session(page)
+                    cdp.send("Emulation.setSafeAreaInsetsOverride",
+                             {"insets": {"top": 47, "bottom": 34, "left": 0, "right": 0}})
+                    page.goto(url)
+                    page.wait_for_selector("#drawerNew", state="attached")
+                    page.wait_for_timeout(500)  # boot: identity, sessions, theme
+                    page.click("#menuBtn")
+                    page.wait_for_selector("#drawer.open")
+                    page.wait_for_function("document.querySelectorAll('#drawerList .chat-row').length > 0")
+                    page.wait_for_timeout(450)  # the 340 ms slide, so the boxes are on screen
+                    record["built"] = page.evaluate(BUILT_MEASURE)
+
+                    # Keyboard: Tab from the top; the drawer's visible controls
+                    # must all be reached (the trap skips hidden ones).
+                    page.evaluate("() => document.body.focus()")
+                    reached, seen = [], set()
+                    for _ in range(len(record["built"]["drawerControls"]) + 3):
+                        page.keyboard.press("Tab")
+                        got = page.evaluate("""() => {
+                          const el = document.activeElement;
+                          if (!el || el === document.body) return null;
+                          return el.id || el.getAttribute('data-id') || el.getAttribute('aria-label')
+                            || (el.className && String(el.className).split(/\\s+/)[0]) || el.tagName.toLowerCase();
+                        }""")
+                        if got and got not in seen:
+                            seen.add(got)
+                            reached.append(got)
+                    record["keyboardWalk"] = {"reached": reached,
+                                              "visible": record["built"]["drawerControls"]}
+
+                    # 200 % text: the probe's own 32 px root.
+                    page.evaluate("() => { document.documentElement.style.fontSize = '32px'; }")
+                    page.wait_for_timeout(150)
+                    record["text200"] = page.evaluate(BUILT_MEASURE)
+                    page.evaluate("() => { document.documentElement.style.fontSize = ''; }")
+
+                    # The stored dark choice must not move the certified theme colour.
+                    page.evaluate("() => localStorage.setItem('hermesMiniTheme', 'dark')")
+                    page.reload()
+                    page.wait_for_selector("#drawerNew", state="attached")
+                    page.wait_for_timeout(500)
+                    record["themeDark"] = page.evaluate(
+                        "() => document.querySelector('meta[name=\"theme-color\"]').content")
+                    context.close()
+
+                    # Keyboard-open viewport (the composer resizes the page).
+                    context = browser.new_context(viewport={"width": width, "height": 420 if width == 390 else 380},
+                                                  device_scale_factor=1, has_touch=True)
+                    page = context.new_page()
+                    cdp = context.new_cdp_session(page)
+                    cdp.send("Emulation.setSafeAreaInsetsOverride",
+                             {"insets": {"top": 47, "bottom": 34, "left": 0, "right": 0}})
+                    page.goto(url)
+                    page.wait_for_selector("#drawerNew", state="attached")
+                    page.wait_for_timeout(500)
+                    record["keyboard"] = page.evaluate(BUILT_MEASURE)
+                    context.close()
+                    out["widths"][str(width)] = record
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+    return out
 
 
 def load_module(path: Path, name: str):
@@ -709,6 +913,99 @@ class PwaBrandTests(unittest.TestCase):
         self.assertEqual(unclassified, [], "user-visible 'Hermes Mini' remains")
 
 
+class BuiltSurfaceTests(unittest.TestCase):
+    """MOBILE.md §9.10: the built surface, measured, not the comps re-read.
+
+    Review round 2 found three certified values off the comp on the shipped
+    dashboard (the Scheduled row at 32 px, the bell at 40 × 30, and the
+    theme-colour meta rewritten to #f5f5f7/#111214 after boot). These tests
+    pin the fix in the overlay and in the DOM after `applyTheme`, and keep the
+    rest of the §9.10 pass (200 %, safe areas, keyboard, coarse pointer,
+    targets, overflow) green with the numbers the evidence doc quotes.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.css = (DASH / "odile-mobile.css").read_text(encoding="utf-8")
+        cls.app = (DASH / "app.js").read_text(encoding="utf-8")
+        cls.drawer = (DASH / "drawer.js").read_text(encoding="utf-8")
+        cls.measurements = measure_built_surface()
+
+    def test_the_overlay_pins_the_comp_values(self) -> None:
+        # The CSS the built surface actually loads, not a comment.
+        self.assertRegex(self.css,
+                         r"\.drawer \.chat-row\.drawer-inbox\s*\{[^}]*min-height:\s*52px")
+        self.assertRegex(self.css, r"\.drawer \.push-btn\s*\{[^}]*width:\s*44px[^}]*height:\s*44px")
+        self.assertRegex(self.css, r"\.identity \.identity-btn\s*\{[^}]*width:\s*44px[^}]*height:\s*44px")
+        self.assertRegex(self.css, r"\.drawer-foot\s*\{[^}]*display:\s*block")
+        self.assertRegex(self.css, r"\.composer \.row\s*\{[^}]*flex-wrap:\s*nowrap")
+        self.assertNotRegex(self.css, r"\.composer \.row\s*\{[^}]*flex-wrap:\s*wrap\b")
+
+        # The theme applier writes the certified paper colour at every choice.
+        start = self.app.index("function applyTheme(choice)")
+        body = self.app[start:self.app.index("\n}", start)]
+        code = "\n".join(line for line in body.splitlines() if not line.strip().startswith("//"))
+        self.assertIn('meta.content = "#EADFC4"', code)
+        self.assertNotIn("#f5f5f7", code)
+        self.assertNotIn("#111214", code)
+
+        # The drawer's Tab trap skips the controls the overlay hides and
+        # includes the handoff link, so the foot stays reachable.
+        trap = self.drawer[self.drawer.index("function trapFocus"):]
+        trap = trap[:trap.index("items[next].focus();")]
+        self.assertIn("a[href]", trap)
+        self.assertIn("node.hidden", trap)
+        self.assertIn("getComputedStyle", trap)
+
+    def assert_built_width(self, width: str) -> None:
+        record = self.measurements["widths"][width]
+        built = record["built"]
+        self.assertEqual(built["drawer"]["sched"]["h"], 52,
+                         f"{width}: Scheduled row {built['drawer']['sched']}")
+        self.assertEqual((built["drawer"]["bell"]["w"], built["drawer"]["bell"]["h"]), (44, 44),
+                         f"{width}: bell {built['drawer']['bell']}")
+        self.assertEqual(built["theme"], "#EADFC4")
+        self.assertEqual(record["themeDark"], "#EADFC4", "the stored dark choice moved the theme colour")
+        self.assertLessEqual(built["page"]["overflowX"], 1, built["page"])
+        self.assertEqual(built["under44"], [], f"{width}: controls under 44 px")
+        self.assertGreaterEqual(built["targetMin"], 44)
+        for row in built["drawer"]["rows"]:
+            self.assertGreaterEqual(row["h"], 52, f"{width}: drawer row {row}")
+        self.assertEqual(built["drawer"]["desktop"]["h"], 44)
+        self.assertEqual(built["drawer"]["signOut"]["h"], 44)
+        self.assertTrue(built["coarse"], "the phone context must report a coarse pointer")
+        self.assertTrue(built["hoverNone"])
+
+        walk = record["keyboardWalk"]
+        for needed in ("drawerClose", "schedBtn", "drawerNew", "searchBtn",
+                       "odileDesktopLink", "odileSignOut", "pushBtn"):
+            self.assertIn(needed, walk["reached"], f"{width}: Tab never reached {needed}")
+        self.assertEqual(sorted(set(walk["visible"]) - set(walk["reached"])), [],
+                         f"{width}: visible drawer controls Tab never reached")
+
+        big = record["text200"]
+        self.assertLessEqual(big["page"]["overflowX"], 1, f"{width}: 200 % text {big['page']}")
+        self.assertGreaterEqual(big["targetMin"], 44, f"{width}: 200 % control under the floor")
+        self.assertEqual(big["drawer"]["sched"]["h"], 52, f"{width}: the row collapsed at 200 %")
+
+        safe = built["safeArea"]
+        self.assertGreaterEqual(safe["nameTop"], 53, f"{width}: name under the 47 px inset")
+        self.assertGreaterEqual(safe["gapToHomeIndicator"], 34,
+                                f"{width}: composer inside the home indicator")
+
+        keyboard = record["keyboard"]
+        self.assertLessEqual(keyboard["page"]["overflowX"], 1, f"{width}: keyboard viewport overflow")
+        self.assertLessEqual(keyboard["safeArea"]["composerBottom"], keyboard["page"]["innerHeight"])
+        self.assertGreaterEqual(keyboard["safeArea"]["gapToHomeIndicator"], 34,
+                                f"{width}: field inside the home indicator with the keyboard open")
+
+    def test_the_built_surface_at_390_is_the_comp(self) -> None:
+        self.assert_built_width("390")
+
+    def test_the_built_surface_at_320_is_the_comp(self) -> None:
+        self.assert_built_width("320")
+
+
 class SecurityConditionTests(unittest.TestCase):
     """Each of ODL-1027's conditions has a test here (C1-C12)."""
 
@@ -901,4 +1198,9 @@ class BackupAndRollbackTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    # MOBILE.md §9.10's record, reproducible from a checkout:
+    #   python3 tests/test_mobile_route.py --measure-built
+    if "--measure-built" in sys.argv:
+        print(json.dumps(measure_built_surface(), indent=1))
+    else:
+        unittest.main()

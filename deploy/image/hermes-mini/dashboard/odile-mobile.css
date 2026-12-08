@@ -124,25 +124,36 @@ body {
 }
 .topbar::before { display: none; }
 
-/* The identity becomes one row: a 32 px medallion, the agent's name in the
-   display face, the status as a small-caps label. */
+/* The identity becomes one row: the comp's 44 px Inbox button around a
+   36 px medallion, the agent's name in the display face, the status as a
+   small-caps label. */
 .identity,
 .identity.centred {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr);
+  grid-template-columns: 44px minmax(0, 1fr);
   grid-template-rows: auto auto;
-  column-gap: 10px;
+  column-gap: 8px;
   align-items: center;
   justify-items: start;
   transform: none !important;
   pointer-events: auto;
   min-width: 0;
 }
-.identity .identity-btn { grid-row: 1 / span 2; grid-column: 1; }
+.identity .identity-btn {
+  grid-row: 1 / span 2;
+  grid-column: 1;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
 .identity .avatar,
 .identity.centred .avatar {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   border: 1px solid var(--line);
   box-shadow: none;
   transform: none !important;
@@ -351,7 +362,7 @@ body {
 }
 .composer::before { display: none; }
 .composer .row {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   row-gap: 4px;
   padding: 4px;
   background: var(--paper-light);
@@ -455,14 +466,35 @@ body {
 }
 .drawer .iconbtn:hover { border-color: var(--line); }
 .drawer .iconbtn:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
-.drawer-new { border-radius: 0; font-family: var(--odile-sans); font-size: 16px; min-height: 44px; }
+.drawer-new { border-radius: 0; font-family: var(--odile-sans); font-size: 16px; min-height: 52px; }
 .drawer-new:hover { background: var(--paper-light); }
 .chat-row { border-radius: 0; }
+/* The comp's `.row` is 52 px (MOBILE.md §6, probe.json
+   states.drawer.widths.*.targets), for the home row, Scheduled, New chat and
+   every session. The shipped drawer is 44 (home), 32 (Scheduled and the
+   sessions) and 44 (New chat/Search); all of them are interactive controls,
+   so every one is under the comp and the 44 px floor (review round 2). */
+.drawer .chat-row,
+.drawer .home-row-wrap .chat-row,
+.drawer .chat-row-wrap:not(.home-row-wrap) .chat-row,
+.drawer .chat-row.drawer-inbox {
+  min-height: 52px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
 .chat-row:hover, .chat-row:focus-visible { background: var(--paper-light); }
 .chat-row.active, .chat-row[aria-current] { background: var(--paper-light); box-shadow: inset 2px 0 0 var(--oxblood); }
 .chat-title { font-family: var(--odile-sans); font-size: 16px; }
 .chat-meta, .chat-stamp { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--soft); }
-.drawer-foot { border-top: 1px solid var(--line); padding: 8px; }
+/* The comp's foot is a block of full-width rows (Desktop version, Install
+   Odile on your phone) with the bell at the right of a `foot-row`; the
+   shipped foot is one flex row, which squeezed the links to two lines. */
+.drawer-foot {
+  display: block;
+  border-top: 1px solid var(--line);
+  padding: 8px 8px calc(env(safe-area-inset-bottom) + 8px);
+}
+.drawer .foot-actions { display: flex; justify-content: flex-end; padding: 4px 4px 0; }
 .theme-switch { display: none; }
 .restart-btn { display: none !important; }
 .odile-foot-link {
@@ -485,7 +517,21 @@ body {
 .odile-foot-link:hover { background: var(--paper-light); }
 .odile-foot-link:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .odile-foot-link .arrow { color: var(--soft); }
-.push-btn { color: var(--soft); }
+/* The comp's bell is an `.iconbtn`: 44 × 44, paper, one hairline on hover.
+   The shipped pill is 40 × 30, under the 44 px floor (review round 2). */
+.drawer .push-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--soft);
+}
+.drawer .push-btn:hover { border-color: var(--line); color: var(--ink); }
+.drawer .push-btn svg { width: 20px; height: 20px; }
 .push-btn[aria-pressed="true"] { color: var(--ink); }
 .push-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 

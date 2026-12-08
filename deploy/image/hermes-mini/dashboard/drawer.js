@@ -1450,7 +1450,17 @@ export function createDrawer(deps) {
   // The container itself, or anything outside it, counts as "before the first control".
   function trapFocus(event) {
     const scope = st.rename ? renameDialog : st.menu ? rowMenu : drawer;
-    const items = [...scope.querySelectorAll("button, input, [tabindex]:not([tabindex='-1'])")].filter((node) => !node.disabled);
+    // Skip controls the overlay hides (the appearance switch is display:none,
+    // Install is hidden until a browser can install, the file inputs are
+    // hidden): focusing one is a no-op that leaves focus where it was, so Tab
+    // used to stick on the last chat row instead of reaching the foot
+    // (MOBILE.md §9.10, review round 2).
+    const items = [...scope.querySelectorAll("button, input, a[href], [tabindex]:not([tabindex='-1'])")]
+      .filter((node) => {
+        if (node.disabled || node.hidden) return false;
+        const style = getComputedStyle(node);
+        return style.display !== "none" && style.visibility !== "hidden" && node.getClientRects().length > 0;
+      });
     if (!items.length) return;
     event.preventDefault();
     const index = items.indexOf(document.activeElement);

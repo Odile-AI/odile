@@ -7753,9 +7753,12 @@ function applyTheme(choice) {
   const root = document.documentElement;
   if (choice === "light" || choice === "dark") root.dataset.theme = choice;
   else delete root.dataset.theme;
-  const dark = choice === "dark" || (choice !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+  // Odile Mobile is paper at every choice: odile-mobile.css resolves every
+  // :root[data-theme] to --paper and hides the appearance switch, so browser
+  // chrome keeps the certified #EADFC4 instead of the vendor's #f5f5f7 /
+  // #111214 (MOBILE.md §9.3 and §9.10; review round 2).
   for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
-    meta.content = choice === "light" || choice === "dark" ? (dark ? "#111214" : "#f5f5f7") : meta.media.includes("dark") ? "#111214" : "#f5f5f7";
+    meta.content = "#EADFC4";
   }
   for (const button of document.querySelectorAll("[data-theme-choice]")) {
     button.setAttribute("aria-checked", String(button.dataset.themeChoice === choice));
