@@ -87,6 +87,17 @@
   // chrome's DEMO_HOST, so the two agree on which host is the demo.
   const DEMO_HOST = 'demo.odile.fyi'
   const IS_DEMO_HOST = location.hostname === DEMO_HOST
+  // MOBILE.md §9.7: the desktop's quiet handoff to the phone surface. The
+  // phone answers at /?view=mobile; the link is an anchor, never a button and
+  // never a redirect. One instance, mounted by width (see addPhoneHandoff).
+  const HANDOFF_ID = 'odile-phone-handoff'
+  const HANDOFF_CLASS = 'odile-phone-handoff'
+  const HANDOFF_TEXT = 'Odile on your phone'
+  const HANDOFF_ARROW = '→'
+  const HANDOFF_HREF = '/?view=mobile'
+  const HANDOFF_HEADER = 'header'
+  const HANDOFF_ASIDE_FOOT = 'aside > div:last-child'
+  const HANDOFF_WIDE = '(min-width: 1024px)'
   let themeFontGuard = false
 
   // True when this browser already holds an appearance: a global theme key or
@@ -405,6 +416,66 @@
     hero.nextElementSibling.insertAdjacentElement('afterend', line)
   }
 
+  // MOBILE.md §9.7: one quiet way from the desktop surface to the phone one.
+  // The mount is chosen by width: at <=1023 the link appends to the fixed
+  // `header` (the vendor header has no stable account selector across builds,
+  // so its end is the only dependable slot); at >=1024 it goes into the
+  // sidebar's footer column, just above the account row (the footer's last
+  // child). A single element, moved between mounts on resize, so the two
+  // widths never show it twice. The /m/ surface is the phone itself: it
+  // returns before any DOM write there. A plain anchor: no cookie, no
+  // click handler, no navigation this script performs.
+  function addPhoneHandoff() {
+    const path = location.pathname || ''
+    if (path === '/m' || path.indexOf('/m/') === 0) {
+      return
+    }
+    const wide =
+      (typeof window.matchMedia === 'function' &&
+        window.matchMedia(HANDOFF_WIDE).matches) ||
+      window.innerWidth >= 1024
+    const mount = document.querySelector(wide ? HANDOFF_ASIDE_FOOT : HANDOFF_HEADER)
+    if (!mount) {
+      return
+    }
+    let link = document.getElementById(HANDOFF_ID)
+    if (!link) {
+      link = document.createElement('a')
+      link.id = HANDOFF_ID
+      link.className = HANDOFF_CLASS
+      link.setAttribute('href', HANDOFF_HREF)
+      link.textContent = HANDOFF_TEXT
+      link.appendChild(document.createTextNode(' '))
+      const arrow = document.createElement('span')
+      arrow.setAttribute('aria-hidden', 'true')
+      arrow.textContent = HANDOFF_ARROW
+      link.appendChild(arrow)
+      // A quiet link, never a filled button: the 44 px target, 16 px ink and
+      // nothing else. Inline because the vendor's anchor rules differ between
+      // builds and this node may not be in the sheet.
+      link.style.setProperty('min-height', '44px')
+      link.style.setProperty('min-width', '44px')
+      link.style.setProperty('display', 'inline-flex')
+      link.style.setProperty('align-items', 'center')
+      link.style.setProperty('font-size', '16px')
+      link.style.setProperty('color', '#1C1813')
+      link.style.setProperty('background', 'none')
+      link.style.setProperty('border', 'none')
+    }
+    const kids = mount.children
+    const at = Array.prototype.indexOf.call(kids, link)
+    if (wide) {
+      const last = kids[kids.length - 1] || null
+      // Already directly above the account row? Then writing again would only
+      // feed the observer its own mutation; stay still.
+      if (link !== last && (at < 0 || at !== kids.length - 2)) {
+        mount.insertBefore(link, last)
+      }
+    } else if (link.parentNode !== mount) {
+      mount.appendChild(link)
+    }
+  }
+
   function scan() {
     const region = document.querySelector(REGION)
     if (region) {
@@ -416,6 +487,7 @@
     renamePlaceholders()
     renameTitle()
     addPoweredBy()
+    addPhoneHandoff()
   }
 
   function touchesChrome(node) {
@@ -431,13 +503,22 @@
     ) {
       return true
     }
+    // A re-rendered header or sidebar takes the handoff with it; treat either
+    // as chrome so the observer's scan mounts the link again (one instance).
+    if (
+      typeof node.matches === 'function' &&
+      (node.matches(HANDOFF_HEADER) || node.matches('aside'))
+    ) {
+      return true
+    }
     if (node.textContent && (node.textContent.includes(WAKING) || node.textContent.includes('Version'))) {
       return true
     }
     return (
       typeof node.querySelector === 'function' &&
       Boolean(node.querySelector(REGION) || node.querySelector(WORDMARK) ||
-              node.querySelector(PLACEHOLDER) || node.querySelector(INTRO))
+              node.querySelector(PLACEHOLDER) || node.querySelector(INTRO) ||
+              node.querySelector(HANDOFF_HEADER) || node.querySelector(HANDOFF_ASIDE_FOOT))
     )
   }
 
@@ -455,6 +536,11 @@
   function start() {
     scan()
     stripThemeFonts()
+    // The handoff's mount is width-dependent; a resize must move the single
+    // link, not leave it in the header at 1024 or add a second one.
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', addPhoneHandoff)
+    }
     const observer = new MutationObserver((records) => {
       for (const record of records) {
         if (record.type === 'attributes') {

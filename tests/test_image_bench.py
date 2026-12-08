@@ -287,7 +287,7 @@ class TemplateTests(unittest.TestCase):
         managed = re.search(r"MANAGED_KEYS = \((.*?)\)", installer, re.S)
         assert managed is not None, "MANAGED_KEYS is not where this test expects it"
         keys = re.findall(r'"([a-z_]+)"', managed.group(1))
-        self.assertEqual(len(keys), 7, f"the installer's managed set moved: {keys}")
+        self.assertEqual(len(keys), 8, f"the installer's managed set moved: {keys}")
         config = (self.IMAGE / "config.yaml").read_text(encoding="utf-8")
         for key in keys:
             self.assertIn(f"\n{key}:\n", config, f"the bench config has no {key} block")

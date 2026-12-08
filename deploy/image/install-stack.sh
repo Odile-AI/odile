@@ -702,6 +702,37 @@ if [ -d /run/systemd/system ]; then
 fi
 
 # --------------------------------------------------------------------------
+# 6b. Odile Mobile plugin (ODL-1029)
+#
+# The phone surface is the pinned Hermes Mini plugin, vendored at
+# deploy/image/hermes-mini (ADR-010 §3): Odile's patch set, LICENSE,
+# THIRD_PARTY_NOTICES and UPSTREAM are the tree. The image places it at
+# /usr/local/lib/odile/hermes-mini (root, 0755/0644). The signed installer
+# carries the same tree and converges $HERMES_HOME/plugins/hermes-mini from
+# its own payload, so a machine whose image context does not carry this
+# directory still gets the plugin; the image copy is the readable source.
+MOBILE_LIB=/usr/local/lib/odile/hermes-mini
+if [ -f "$HERE/hermes-mini/UPSTREAM" ]; then
+    install -d -m 0755 "$MOBILE_LIB"
+    while IFS= read -r -d '' f; do
+        rel=${f#"$HERE/hermes-mini/"}
+        if [[ "$rel" == */* ]]; then
+            install -d -m 0755 "$MOBILE_LIB/${rel%/*}"
+        fi
+        if cmp -s "$f" "$MOBILE_LIB/$rel"; then
+            say same "$MOBILE_LIB/$rel"
+        else
+            install -m 0644 "$f" "$MOBILE_LIB/$rel"
+            say write "$MOBILE_LIB/$rel"
+        fi
+    done < <(find "$HERE/hermes-mini" -type f -print0)
+    chmod -R go-w "$MOBILE_LIB"
+    say same "$MOBILE_LIB (tree from $HERE/hermes-mini)"
+else
+    say skip "$MOBILE_LIB (the signed installer carries the tree)"
+fi
+
+# --------------------------------------------------------------------------
 # 7. optional: the boot-time smoke unit (QEMU image only)
 
 install -d -m 0755 "$BENCH_LIB" "$STATE_DIR"
