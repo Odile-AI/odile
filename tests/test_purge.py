@@ -946,6 +946,111 @@ class Bx11PurgeTest(Bx11PurgeFixture):
                           "subaccount.delete", "state.record"])
 
 
+class DueNoRepositoryTest(Bx11PurgeFixture):
+    """ODL-1037: a destroyed row that never had a backup still finishes."""
+
+    def seed_due_without_repository(self, *, pair: bool = True):
+        """The measured bench shape: a past purge_after, `repo: null`, a pair."""
+        self.set_backup(repo=None, snapshot=None, purge_after=DUE, keep_until=DUE)
+        if not pair:
+            self.env_path.unlink()
+        return self.backup_record()
+
+    def due(self, *extra):
+        return self.call("purge", "--due", "--db", str(self.db), *extra)
+
+    def test_the_plan_names_the_resolved_repository_and_the_two_subaccounts(self):
+        self.seed_due_without_repository()
+        database = self.db.read_bytes()
+        code, out, err = self.due("--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"note: {SLUG}: purge_after {DUE} — {self.pair.repo_url}", out)
+        self.assertIn(f"note: subaccounts: odile-{SLUG}-ro {BX11_RO_ID}, "
+                      f"odile-{SLUG}-rw {BX11_RW_ID}", out)
+        self.assertEqual(self.db.read_bytes(), database, "the plan wrote the row")
+        self.assertEqual(self.api.calls, [], "the plan called the provider")
+        self.assertEqual(self.api.deleted, [])
+        self.assertFalse(self.calls("restic"), "the plan opened restic")
+        self.assertFalse(self.calls("sftp"), "the plan opened sftp")
+
+    def test_apply_deletes_both_subaccounts_and_records_zero_snapshots(self):
+        self.seed_due_without_repository()
+        code, out, err = self.due("--apply")
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"{SLUG}: purged", out)
+        self.assertIn("0 snapshot(s); the repository was never created", out)
+        self.assertEqual(self.api.deleted, [BX11_RO_ID, BX11_RW_ID])
+        backup = self.backup_record()
+        self.assertEqual(backup["pruned"]["snapshots"], 0)
+        self.assertTrue(backup["pruned"]["never_created"])
+        self.assertEqual(backup["pruned"]["repo"], self.pair.repo_url)
+        self.assertEqual(backup["pruned"]["mode"], "none")
+        self.assertEqual(backup["subaccounts"]["read_only"]["result"], "deleted")
+        self.assertEqual(backup["subaccounts"]["read_write"]["result"], "deleted")
+        self.assertEqual(backup["subaccount_deleted_at"], backup["pruned"]["at"])
+        self.assertNotIn("purge_failed", backup)
+        self.assertFalse(self.calls("restic"), "the prune leg ran restic")
+        self.assertFalse(self.calls("sftp"), "the prune leg opened sftp")
+        self.assertTrue(self.env_path.exists(), "the store of record was removed")
+
+    def test_a_second_run_says_already_deleted_and_calls_no_provider(self):
+        self.seed_due_without_repository()
+        first, out, err = self.due("--apply")
+        self.assertEqual(first, 0, err)
+        at = self.backup_record()["subaccount_deleted_at"]
+        self.env_path.unlink()  # the second run must not read the store
+        database = self.db.read_bytes()
+        calls = list(self.api.calls)
+        code, out, err = self.due("--apply")
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"{SLUG}: already deleted", out)
+        self.assertNotIn(at, out)
+        self.assertEqual(self.db.read_bytes(), database, "the no-op wrote the row")
+        self.assertEqual(self.api.calls, calls, "the no-op called the provider")
+        self.assertEqual(self.api.deleted, [BX11_RO_ID, BX11_RW_ID])
+        self.assertFalse(self.calls("restic"), "the no-op ran restic")
+
+    def test_a_null_repository_without_a_store_records_a_terminal_marker(self):
+        self.seed_due_without_repository(pair=False)
+        database = self.db.read_bytes()
+        code, out, err = self.due("--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn("apply writes the terminal marker", out)
+        self.assertEqual(self.db.read_bytes(), database)
+        self.assertEqual(self.api.calls, [])
+
+        code, out, err = self.due("--apply")
+        self.assertEqual(code, 0, err)
+        backup = self.backup_record()
+        self.assertNotIn("purge_failed", backup)
+        self.assertIn("store of record is missing", backup["purge_skipped"]["reason"])
+        self.assertEqual(backup["purge_after"], DUE)
+        self.assertEqual(self.api.calls, [])
+
+        database = self.db.read_bytes()
+        code, out, err = self.due("--apply")
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"{SLUG}: terminal: no store of record", out)
+        self.assertEqual(self.db.read_bytes(), database, "the terminal row moved")
+        self.assertEqual(self.api.calls, [])
+
+
+    def test_an_unreadable_store_is_retryable_not_terminal(self):
+        # A store that exists but is not a pair file is a fixable fact: it
+        # writes purge_failed and leaves the date, not the terminal marker.
+        self.seed_due_without_repository()
+        self.env_path.write_text("not a pair file\n", encoding="utf-8")
+        code, out, err = self.due("--apply")
+        self.assertEqual(code, 0, err)
+        backup = self.backup_record()
+        self.assertIn("not a backup pair file", backup["purge_failed"]["reason"])
+        self.assertNotIn("purge_skipped", backup)
+        self.assertEqual(self.api.calls, [])
+        code, out, err = self.due("--apply")
+        self.assertEqual(code, 0, err)
+        self.assertIn("purge_failed", self.backup_record())
+
+
 class Bx11PiecesTest(unittest.TestCase):
     """The URL grammar, the branch choice and the password file."""
 
