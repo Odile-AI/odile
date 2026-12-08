@@ -43,9 +43,12 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parent.parent
 IMAGE = ROOT / "deploy" / "image"
@@ -385,6 +388,357 @@ class SeededFirstBootTests(unittest.TestCase):
         self.assertEqual(self.env_path.read_bytes(), before,
                          "the release installer reverted the owner's own sign-in")
         self.assertEqual(self.stored_hash(), owner_hash)
+
+
+# ----------------------------------------------------------- one sign-in (D4-A)
+#
+# ODL-1019: the first-visit POST is the only sign-in. These are medium tests —
+# the shipped ``first_visit.py`` process on a free loopback port, and a stub of
+# the tenant gateway beside it. The stub answers the two vendor routes the
+# service uses with the shapes measured on Hermes v0.23.0: four session cookies
+# (``__Host-…`` over HTTPS, bare over HTTP, each suffixed with the gateway's own
+# digest), 401 for a cookie it did not issue, and a sign-out that revokes.
+#
+#     /usr/bin/python3 -m unittest discover -s tests -p 'test_first_visit_signin.py' -v
+
+class StubGateway:
+    """The vendor's sign-in API in one process, with the measured cookie shapes."""
+
+    GATEWAY = "0123456789abcdef"
+    COOKIES = ("hermes_session_at", "hermes_session_rt", "hermes_session_provider",
+               "hermes_webapp_signin")
+
+    def __init__(self, username: str = "odile", password: str = "stub-password-0001"):
+        self.username = username
+        self.password = password
+        #: Every credential the service POSTed: a wrong password must never
+        #: reach this route, which is the vendor's own throttled one.
+        self.logins: list[dict[str, str]] = []
+        self.schemes: list[str] = []
+        self.tokens: set[str] = set()
+        stub = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, format, *args):
+                pass
+
+            def _send(self, code: int, body: bytes, ctype: str,
+                      cookies: list[str] | None = None) -> None:
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Connection", "close")
+                for cookie in cookies or []:
+                    self.send_header("Set-Cookie", cookie)
+                self.end_headers()
+                self.wfile.write(body)
+                self.close_connection = True
+
+            def _name(self, bare: str) -> str:
+                prefix = "__Host-" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+                return "%s%s_%s" % (prefix, bare, StubGateway.GATEWAY)
+
+            def _jar(self) -> dict[str, str]:
+                jar: dict[str, str] = {}
+                for part in (self.headers.get("Cookie") or "").split(";"):
+                    if "=" in part:
+                        name, value = part.split("=", 1)
+                        jar[name.strip()] = value.strip()
+                return jar
+
+            def _live(self) -> bool:
+                jar = self._jar()
+                return any(jar.get(self._name(bare)) in stub.tokens
+                           for bare in StubGateway.COOKIES)
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                raw = self.rfile.read(length) if length else b""
+                if self.path == "/auth/logout":
+                    jar = self._jar()
+                    for bare in StubGateway.COOKIES:
+                        stub.tokens.discard(jar.get(self._name(bare), ""))
+                    clearing = ["%s=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
+                                % self._name(bare) for bare in StubGateway.COOKIES]
+                    return self._send(302, b"", "text/plain", clearing)
+                if self.path != "/auth/password-login":
+                    return self._send(404, b"not found\n", "text/plain")
+                try:
+                    body = json.loads(raw.decode("utf-8"))
+                except ValueError:
+                    return self._send(400, b'{"detail":"bad body"}', "application/json")
+                stub.logins.append(body)
+                stub.schemes.append(self.headers.get("X-Forwarded-Proto", ""))
+                if (body.get("provider") != "basic"
+                        or body.get("username") != stub.username
+                        or body.get("password") != stub.password):
+                    return self._send(401, b'{"detail":"Invalid credentials"}',
+                                      "application/json")
+                token = secrets.token_hex(8)
+                stub.tokens.add(token)
+                secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+                cookies = ["%s=%s; Path=/; Max-Age=3600; HttpOnly; SameSite=Lax%s"
+                           % (self._name(bare), token, secure)
+                           for bare in StubGateway.COOKIES]
+                reply = json.dumps({"ok": True, "next": "/"}).encode()
+                return self._send(200, reply, "application/json", cookies)
+
+            def do_GET(self):
+                if self.path == "/api/sessions":
+                    if self._live():
+                        return self._send(200, b"[]", "application/json")
+                    return self._send(401, b'{"detail":"Unauthorized"}', "application/json")
+                if self.path == "/":
+                    if self._live():
+                        return self._send(
+                            200, b'<html><head><title>Hermes</title></head>'
+                                 b'<body><div id="root"></div></body></html>',
+                            "text/html; charset=utf-8")
+                    return self._send(302, b"", "text/plain",
+                                      ["hermes-expired=1; Path=/; Max-Age=0"])
+                return self._send(404, b"not found\n", "text/plain")
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+
+    def __enter__(self) -> "StubGateway":
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=10)
+
+    @property
+    def port(self) -> int:
+        return self.server.server_address[1]
+
+    # -- the browser's side of the stub ---------------------------------
+
+    def _request(self, method: str, path: str, cookie: str = "",
+                 body: bytes = b"") -> tuple[int, list[tuple[str, str]]]:
+        headers = {"Host": "odl-1019.odile.fyi", "X-Forwarded-Proto": "https",
+                   "Content-Length": str(len(body))}
+        if cookie:
+            headers["Cookie"] = cookie
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            connection.request(method, path, body=body or None, headers=headers)
+            response = connection.getresponse()
+            response.read()
+            return response.status, response.getheaders()
+        finally:
+            connection.close()
+
+    def get(self, path: str, cookie: str = "") -> int:
+        return self._request("GET", path, cookie)[0]
+
+    def post(self, path: str, cookie: str = "",
+             body: bytes = b"") -> tuple[int, list[tuple[str, str]]]:
+        return self._request("POST", path, cookie, body)
+
+
+class OneSignInHarness:
+    """The shipped service, a seeded ``.env`` and the stub gateway beside it."""
+
+    def __init__(self, test: unittest.TestCase) -> None:
+        self.fv = load_module(SERVICE, "odile_first_visit_1019")
+        self.tmp = tempfile.TemporaryDirectory(prefix="odl1019-")
+        test.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        hermes = self.root / "home" / "odile" / ".hermes"
+        hermes.mkdir(parents=True)
+        self.env = hermes / ".env"
+        self.env.write_text(
+            image_env("odile", self.fv.hash_password(REG_PASSWORD), "c2VjcmV0"),
+            encoding="utf-8")
+        self.env.chmod(0o600)
+        self.state = self.root / "etc" / "first-visit.json"
+        state = self.fv.initialise_state(self.state, "cd" * 32)
+        state["signin_set_at"] = state["created_at"]
+        self.fv.save_state(self.state, state)
+        self.gateway = StubGateway(password=REG_PASSWORD)
+        self.gateway.__enter__()
+        test.addCleanup(self.gateway.__exit__)
+        icons = self.root / "icons"
+        icons.mkdir()
+        for name in ICON_FILES:
+            shutil.copyfile(ROOT / "web" / name, icons / name)
+        self.port = free_port()
+        self.process = subprocess.Popen(
+            [sys.executable, str(SERVICE), "--bind", "127.0.0.1", "--port", str(self.port),
+             "--webapp-host", "127.0.0.1", "--webapp-port", str(self.gateway.port),
+             "--state", str(self.state), "--env-file", str(self.env),
+             "--page", str(PAGE), "--recovery-file", str(self.root / "recovery.txt"),
+             "--icons", str(icons), "--reload-command", "", "--report-command", "",
+             "--push-command", "", "--restore-command", ""],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        test.addCleanup(self._stop)
+        for _ in range(200):
+            try:
+                if self.call("GET", "/health")[0] == 200:
+                    return
+            except OSError:
+                pass
+            time.sleep(0.05)
+        raise AssertionError("the first-visit service did not start")
+
+    def _stop(self) -> None:
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+        if self.process.stdout is not None:
+            self.process.stdout.close()
+
+    def call(self, method: str, path: str, fields: dict[str, str] | None = None,
+             cookie: str = "", secure: bool = True) -> tuple[int, list[tuple[str, str]], str]:
+        body = None
+        headers = {"Host": "odl-1019.odile.fyi"}
+        if secure:
+            headers["X-Forwarded-Proto"] = "https"
+        if fields is not None:
+            body = urlencode(fields).encode()
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+        if cookie:
+            headers["Cookie"] = cookie
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        try:
+            connection.request(method, path, body=body, headers=headers)
+            response = connection.getresponse()
+            return response.status, response.getheaders(), response.read().decode(
+                "utf-8", "replace")
+        finally:
+            connection.close()
+
+    def sign_in(self, password: str, secure: bool = True):
+        return self.call("POST", "/first-visit", {"password": password}, secure=secure)
+
+    @staticmethod
+    def jar(headers: list[tuple[str, str]]) -> dict[str, str]:
+        """The browser's cookie store: every Set-Cookie pair, name -> value."""
+        stored: dict[str, str] = {}
+        for name, value in headers:
+            if name.lower() != "set-cookie":
+                continue
+            pair = value.split(";", 1)[0]
+            if "=" in pair:
+                key, val = pair.split("=", 1)
+                stored[key.strip()] = val.strip()
+        return stored
+
+    @staticmethod
+    def header(headers: list[tuple[str, str]], name: str) -> str:
+        for key, value in headers:
+            if key.lower() == name.lower():
+                return value
+        return ""
+
+
+class OneSignInTests(unittest.TestCase):
+    """D4-A: the password is verified once, and the workspace opens from it."""
+
+    def setUp(self) -> None:
+        self.harness = OneSignInHarness(self)
+        self.gateway = self.harness.gateway
+
+    def test_a_correct_password_opens_the_workspace_and_sets_the_gateway_session(self):
+        status, headers, page = self.harness.sign_in(REG_PASSWORD)
+        # First visit: the code is shown once, and the session travels with it.
+        self.assertEqual(status, 200)
+        self.assertIn('id="code"', page)
+        stored = self.harness.jar(headers)
+        self.assertEqual(len(stored), 4, "the gateway's four cookies were not relayed")
+        self.assertTrue(all(name.startswith("__Host-") for name in stored),
+                        "an HTTPS browser must receive the __Host- names the "
+                        "gateway will read: %r" % sorted(stored))
+        self.assertEqual(self.gateway.schemes, ["https"],
+                         "the relay did not carry the browser's own scheme")
+        cookie = "; ".join("%s=%s" % item for item in stored.items())
+        # GET / with that cookie is the workspace, not a login step.
+        self.assertEqual(self.gateway.get("/", cookie), 200)
+        # A second visit has nothing left to show: 303 to / with the cookie.
+        status, headers, body = self.harness.sign_in(REG_PASSWORD)
+        self.assertEqual(status, 303)
+        self.assertEqual(self.harness.header(headers, "Location"), "/")
+        self.assertEqual(body, "")
+        self.assertEqual(len(self.harness.jar(headers)), 4)
+        # The forwarded cookie is a session, so the page hands the browser on.
+        status, headers, _ = self.harness.call("GET", "/first-visit", cookie=cookie)
+        self.assertEqual(status, 303)
+        self.assertEqual(self.harness.header(headers, "Location"), "/")
+
+    def test_the_http_shape_gets_the_bare_cookie_names(self):
+        status, headers, _ = self.harness.sign_in(REG_PASSWORD, secure=False)
+        self.assertEqual(status, 200)
+        stored = self.harness.jar(headers)
+        self.assertEqual(len(stored), 4)
+        self.assertFalse(any(name.startswith("__Host-") for name in stored),
+                         "an HTTP browser was given a __Host- cookie it cannot store")
+        cookie = "; ".join("%s=%s" % item for item in stored.items())
+        status, headers, _ = self.harness.call(
+            "GET", "/first-visit", cookie=cookie, secure=False)
+        self.assertEqual(status, 303)
+
+    def test_a_wrong_password_sets_no_cookie_and_shows_one_inline_error(self):
+        status, headers, page = self.harness.sign_in(REG_PASSWORD + "x")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.harness.header(headers, "Set-Cookie"), "",
+                         "a wrong password set a cookie")
+        self.assertEqual(self.harness.header(headers, "Location"), "",
+                         "a wrong password redirected")
+        self.assertEqual(page.count('role="alert"'), 1)
+        self.assertIn("That password does not match this machine", page)
+        self.assertEqual(self.gateway.logins, [],
+                         "a wrong password reached the vendor's throttled route")
+
+    def test_the_vendor_login_page_is_the_first_visit_page_now(self):
+        status, headers, _ = self.harness.call("GET", "/login")
+        self.assertEqual(status, 302)
+        self.assertEqual(self.harness.header(headers, "Location"), "/first-visit")
+
+    def test_the_redirect_chain_terminates(self):
+        # Anonymous: / -> /login -> /first-visit -> the form. Three hops, then a
+        # page; no hop returns to a URL it already served.
+        status, headers, _ = self.harness.call("GET", "/first-visit")
+        self.assertEqual(status, 200)
+        self.assertIn('action="/first-visit"', _)
+        hops = []
+        status = self.gateway.get("/", "")
+        hops.append(("/", status))
+        status, headers, page = self.harness.call("GET", "/login")
+        hops.append(("/login", status))
+        location = self.harness.header(headers, "Location")
+        status, headers, page = self.harness.call("GET", location)
+        hops.append((location, status))
+        self.assertEqual(hops, [("/", 302), ("/login", 302), ("/first-visit", 200)])
+        self.assertEqual(len({path for path, _ in hops}), len(hops), "a hop repeated")
+
+    def test_sign_out_clears_the_session_and_the_form_returns(self):
+        status, headers, _ = self.harness.sign_in(REG_PASSWORD)
+        stored = self.harness.jar(headers)
+        cookie = "; ".join("%s=%s" % item for item in stored.items())
+        # The vendor's sign-out: 302 to /login, cookies cleared, session revoked.
+        status, out_headers = self.gateway.post("/auth/logout", cookie)
+        self.assertEqual(status, 302)
+        cleared = self.harness.jar(out_headers)
+        self.assertEqual(cleared, {name: "" for name in stored},
+                         "the sign-out did not clear the cookies it set")
+        # The browser drops them, so the next GET has nothing to present.
+        status, headers, page = self.harness.call("GET", "/first-visit")
+        self.assertEqual(status, 200)
+        self.assertIn('action="/first-visit"', page)
+        # A stale cookie is not a session either: the gateway answers 401.
+        status, headers, _ = self.harness.call("GET", "/first-visit", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertIn('action="/first-visit"', _)
+        self.assertEqual(self.harness.header(headers, "Location"), "")
 
 
 if __name__ == "__main__":

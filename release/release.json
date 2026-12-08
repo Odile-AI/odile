@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "993ce0e666dd60a6fd62b4f774bb96b03a5c7257b02e0af0cf74eef8aaea1e94",
-      "size": 1823527,
+      "sha256": "42a96bef5224dd457fff18ae6d83f1b27ae50a63883b15e357440732d3ea0d21",
+      "size": 1838103,
       "url": "odile_install.py"
     },
     "skills": {
@@ -14,14 +14,14 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-07T17:27:00Z",
+  "generated_at": "2026-12-08T02:00:00Z",
   "manifest": {
-    "sha256": "14b1ca87df05e9fb588dec47fb7806e52029bf90bffc25881245037936a1c1af",
+    "sha256": "edc8804fbb227b72cbd50837d28d8846420371e05d92fd6781c66f90d546d436",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.07-2 re-embeds the reviewed first-visit page over 2026.12.04-5 and re-signs the installer. The page says one thing and asks one action: the sign-in state carries no sign-in name, no pre-warning and no note, one hint (`The password you chose when you registered.`) and one quiet link to `/first-visit/reset`; the recovery page is headed `Save these two things`, labels `Your recovery code` and `Your recovery file`, and keeps the deck's \u00a74.2 row as its one explanation; `Open your workspace` is one primary button, visible and disabled until the saved tick, and on the tick the download yields its fill so one dark control is painted per frame. The fixed sign-in name stays in the tenant `.env`; the page renders none.\n\n2026.12.04-5 is ODL-1020's cut (installer 0f800605b296de2c569d6916de4a65c8fdac0a328e8ec96325844a8aa567c071, 1,822,937 bytes), which landed on main first (bbdb5500, 16:58:29Z) and embedded the workspace brand script. This cut is that installer plus the re-embedded page (`web/first-visit.html`, 89,794 bytes), so the installer moves and the manifest's diff against 2026.12.04-5's is `installer_sha256` only: the audit row, the backup row, the 48 skill rows and the skills bundle stay. No ref carried a 2026.12.07-* id at cut time except this branch's superseded 2026.12.07-1, so this is the next free suffix, later than every cut before it by generated_at. Committed, not deployed.",
+  "notes": "Release 2026.12.08-1 re-embeds the first-visit service and re-signs the installer (ODL-1019, decision D4-A: one sign-in). The POST that verifies the password now asks the tenant gateway for its own session over loopback (`POST /auth/password-login` on the Webapp's own port, carrying the browser's `Host` and `X-Forwarded-Proto`) and relays every `Set-Cookie` header the gateway answers (four cookies, `__Host-` names over HTTPS), then sends the browser to `/` with a 303 when the recovery code was issued on an earlier visit; the first sign-in still shows the code once, with the session beside it, so the page's one action \u2014 Open your workspace \u2014 opens a 200. `GET /login`, the vendor's page, is routed to this service and answers 302 to `/first-visit`, so the invited flow never renders a second form asking for a \"tenant\". The tenant unit passes `--webapp-port <the Webapp's port>` and the Caddy site block carries `handle /login` beside `handle /first-visit*`. The page bytes did not move (`web/first-visit.html`, 89,794 bytes, sha256 d2f3900a\u2026), so the brand pin is unchanged.\n\n2026.12.07-2 is ODL-1018's cut (installer 993ce0e666dd60a6fd62b4f774bb96b03a5c7257b02e0af0cf74eef8aaea1e94, 1,823,527 bytes). This cut is that installer plus the re-embedded service (`installer/first_visit.py`, sha256 4d3f5460\u2026), so the manifest's diff against 2026.12.07-2's is `installer_sha256` only: the audit row, the backup row, the 48 skill rows and the skills bundle stay. No ref carried a 2026.12.08-* id at cut time, so this is the next free suffix, later than every cut before it by generated_at. Committed, not deployed.",
   "product": "odile",
-  "release": "2026.12.07-2",
+  "release": "2026.12.08-1",
   "schema": 1
 }

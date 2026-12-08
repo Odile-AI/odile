@@ -742,8 +742,13 @@ class TokenTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("Sign in", page)
         self.assertNotIn('name="t"', page)
-        self.assertEqual(self.harness.signin(PASSWORD)[0], 200)
         self.assertEqual(self.harness.signin(PASSWORD + "x")[0], 200)
+        # A later sign-in has no code to show: the session is the whole answer,
+        # so it is a 303 to the workspace (ODL-1019). This harness has no
+        # gateway, so the redirect carries no cookie.
+        status, headers, _ = self.harness.signin(PASSWORD)
+        self.assertEqual(status, 303)
+        self.assertEqual(headers.get("Location"), "/")
 
     def test_two_setup_posts_at_once_write_one_hash(self):
         results: list[int] = []
@@ -911,13 +916,15 @@ class SignInLoginTests(unittest.TestCase):
         self.assertEqual(self.harness.push_requests(), 1,
                          "the first code did not ask for the HQ push")
         # A later sign-in keeps the code and shows no code again (ODL-926).
+        # With nothing left to show it is the gateway's session and a 303 to
+        # the workspace, not a page (ODL-1019, D4-A); this harness has no
+        # gateway, so the redirect carries no Set-Cookie.
         first_login = state["first_login_at"]
-        status, _, again = self.harness.signin()
-        self.assertEqual(status, 200)
-        self.assertIn("You are signed in.", again)
-        self.assertIn(D20_SUBSET, again)
-        self.assertEqual(CODE_RE.search(again), None,
-                         "a later sign-in showed the recovery code again")
+        status, headers, again = self.harness.signin()
+        self.assertEqual(status, 303)
+        self.assertEqual(headers.get("Location"), "/")
+        self.assertEqual(again, "", "a later sign-in still rendered a page")
+        self.assertIsNone(headers.get("Set-Cookie"))
         now = self.harness.load_state()
         self.assertEqual(now["recovery_hash"], state["recovery_hash"],
                          "a later sign-in rotated the recovery code")
@@ -2505,9 +2512,15 @@ class InstallerIntegrationTests(unittest.TestCase):
             begin="odile-odl-test", fqdn="odl-test.odile.fyi", user="odile",
             webapp_port=9120, var=Path("/var/lib/odile"),
             first_visit_handle=(self.installer.CADDY_FIRST_VISIT_HANDLE.format(port=8091)
+                                + self.installer.CADDY_LOGIN_HANDLE.format(port=8091)
                                 + self.installer.CADDY_ICON_HANDLE.format(port=8091)))
         self.assertIn("handle /first-visit* {", block)
         self.assertIn("reverse_proxy 127.0.0.1:8091", block)
+        # The vendor's page is one route to the page that signs in (ODL-1019).
+        self.assertIn("handle /login {\n\t\theader Cache-Control \"no-store\"\n"
+                      "\t\treverse_proxy 127.0.0.1:8091", block)
+        self.assertLess(block.index("handle /login {"),
+                        block.index("handle {\n\t\treverse_proxy 127.0.0.1:9120"))
         self.assertLess(block.index("handle /first-visit*"),
                         block.index("handle {\n\t\treverse_proxy 127.0.0.1:9120"))
         self.assertLess(block.index("handle /attestation"),
@@ -2534,10 +2547,13 @@ class InstallerIntegrationTests(unittest.TestCase):
             attest=Path("/var/lib/odile/attestation.json"),
             recovery=Path("/etc/odile/recovery.txt"),
             port=8091, unit="odile-agent",
+            webapp_host="127.0.0.1", webapp_port=9120,
             hermes_home=Path("/home/odile/.hermes"), etc=Path("/etc/odile"))
         self.assertIn("User=root", unit)
         self.assertIn("--bind 127.0.0.1", unit)
         self.assertIn("--port 8091", unit)
+        self.assertIn("--webapp-port 9120", unit,
+                      "the one sign-in needs the gateway's own port (ODL-1019)")
         self.assertIn("--icons /usr/local/lib/odile/icons", unit)
         self.assertIn("--recovery-file /etc/odile/recovery.txt", unit)
         self.assertIn("--reload-command 'systemctl restart odile-agent'", unit)
