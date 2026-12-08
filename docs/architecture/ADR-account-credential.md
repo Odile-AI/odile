@@ -383,6 +383,20 @@ the machine (decision §2.2–§2.4, §3.1–§3.2). Everything below is the A-e
 two-authority reading; the dated notes at the bullets it changes say how they
 read now.
 
+*8 December 2026 (the code's third power).* The code now also **opens the
+backup**: the machine derives the repository key `P` from it
+(`P = base32(HMAC-SHA256("odile-recovery-v1", normalise(code)))`,
+`docs/architecture/ADR-backup.md` §5), so one code resets the sign-in at both
+surfaces and restores the data. The powers are unchanged at the machine and at
+the account; what changes is what the **code** is worth. Three statements this
+ADR's §5 and §6 carry must read with it: the machine stores `P`, never the code
+(HMAC is one-way, so root learns the backup key and not the reset code); HQ's
+`accounts.recovery_hash` is a scrypt hash and derives nothing; and the one
+widened path is the code posted to `/forgot`, which an operator who keeps it can
+use to derive `P` — the D-2 residual applied to the code. The file is the
+directions plus a rescue copy, not a second key
+(`docs/product/DECISION-one-recovery-code.md`, re-cut by `t_2ba7816a`).
+
 **Name the host per environment.** A2 and A5 are judged on the bench: A1 puts
 the account site at `test.odile.fyi` and a test tenant at
 `<slug>.test.odile.fyi` (ODL-339/ODL-340; A1's exit criteria 1 and 2), A2's demo
@@ -502,7 +516,7 @@ The account is a new store at HQ. What it does and does not do:
 
 | Party | Can | Cannot |
 |---|---|---|
-| **The account service (HQ)** | Read the email, the scrypt verifier and the account's sessions; reset the **account** password; read the tenant record; create, stop, delete the machine (provider); read serial boot logs and the mail queue | Read or set the machine's sign-in; read the disk, memory, prompts or files; present anything to the guest's gate |
+| **The account service (HQ)** | Read the email, the scrypt verifier and the account's sessions; reset the **account** password; read the tenant record; create, stop, delete the machine (provider); read serial boot logs and the mail queue. **Since 8 December 2026:** read the plaintext recovery code in a `POST /forgot` request, and therefore derive the repository key `P` if an operator keeps it (ADR-004 §5) | Read or set the machine's sign-in; read the disk, memory, prompts or files; **derive `P` from anything it stores** (the hash is a scrypt hash); present anything to the guest's gate |
 | **The guest's first-visit service** | Write the sign-in hash and rotate it with the recovery code | Be reached by HQ except with the token (before the first visit) or the code |
 | **The operator (a person at Odile)** | Everything the HQ service can; mint a setup token and unseal a rebuild's sealed backup password (**before B-once**, also read it in the mail queue and the boot log) | Open a machine **after** the first visit, without a support grant — or, under B-once, with the registration password it kept while the owner still uses it (I1's note; D-2) |
 | **Servury** | Console, ciphertext, stop, delete | Log in; read the disk |
