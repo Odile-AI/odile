@@ -153,9 +153,9 @@ _DEFAULT_APP_INSTRUCTIONS += (
 
 # The app's system-prompt section: what this surface is, how jobs are pointed, what it can show,
 # and the silent rules. Registered for app chats only, so other surfaces never see it.
-_APP_SYSTEM_PROMPT = """## Hermes Mini app
+_APP_SYSTEM_PROMPT = """## Odile app
 
-You are running inside the Hermes Mini app, the person's own chat app for you. They read
+You are running inside the Odile app, the person's own chat app for you. They read
 your replies there, on a phone or desktop. Disregard any part of this prompt that describes
 this surface as a plain terminal or TUI or says Markdown and MEDIA:/path tags do not render:
 full Markdown, inline pictures, and file cards work natively here.
@@ -193,7 +193,7 @@ full Markdown, inline pictures, and file cards work natively here.
   (pictures appear inline; other files become a download card).
 - @image: references are the person's own attachments. They render as thumbnails, so keep them
   when you refer back to an attached picture.
-- Chats in this app cannot edit the Hermes Mini plugin's own files. Do not offer plugin changes
+- Chats in this app cannot edit the plugin's own files. Do not offer plugin changes
   as an option, and mention this only if the person asks to change the plugin itself.
 
 ### Silent rules
@@ -209,7 +209,7 @@ silently where it belongs. Explain a limitation only when it blocks them; do not
 
 Instead of:
 - "My instructions require me to acknowledge your message first."
-- "I'm running in the Hermes Mini app, so I'll use the inline image format."
+- "I'm running in the Odile app, so I'll use the inline image format."
 - "I can't edit the plugin's files from an app chat, but I could change the code if you want."
 - "I'll deliver this to hermes-mini:main through the bridge."
 
@@ -600,7 +600,7 @@ def _pre_tool_call(*args: Any, **kwargs: Any) -> dict[str, str] | None:
 
 # ---------- live computer watch reminder ----------
 _COMPUTER_WATCH_REMINDER = (
-    "[Hermes Mini: The user is watching the live computer screen right now — "
+    "[Odile: The user is watching the live computer screen right now — "
     "keep the browser tab you are working on focused in the foreground.]"
 )
 _COMPUTER_TERMINAL_RE = re.compile(
@@ -709,7 +709,7 @@ def register(ctx: Any) -> None:
         try:
             ctx.register_auxiliary_task(
                 "hermes_mini_narration",
-                display_name="Hermes Mini turn narration",
+                display_name="Odile turn narration",
                 description="Short live progress line while a reply streams in the app",
                 # Low reasoning: one short line, not a turn (the call itself carries no reasoning setting).
                 defaults={"provider": "auto", "model": "", "timeout": 8, "reasoning_effort": "low"},

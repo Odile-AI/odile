@@ -37,6 +37,11 @@ DASH = TREE / "dashboard"
 MANIFEST = ROOT / "scripts" / "manifest.py"
 BACKUP = ROOT / "scripts" / "backup.py"
 CADDY = shutil.which("caddy") or ""
+# The pinned Hermes core, when this machine has it: one test runs the real
+# loader gate on the installer's output (review round 1, must 1). A machine
+# without the checkout skips only that test; the semantic ones never skip.
+HERMES_CORE = Path(os.environ.get("HERMES_CORE", "/root/.hermes/hermes-agent"))
+HERMES_GATE = (HERMES_CORE / "hermes_cli" / "plugins_discovery.py").is_file()
 
 
 def load_module(path: Path, name: str):
@@ -122,8 +127,9 @@ class VendorPinTests(InstallerModule):
     def test_the_managed_plugins_block_never_applies_or_checks(self):
         text = self.installer.render_tenant_config(
             self.layout(Path("/nonexistent-mobile-root")), {"model": "x/y"})
+        # Off: nothing allowed, the one plugin denied (Hermes is opt-in).
         self.assertIn("plugins:\n  auto_apply: false\n  auto_update_check_hours: 0\n"
-                      "  disabled: [hermes-mini]", text)
+                      "  enabled: []\n  disabled: [hermes-mini]", text)
 
     def test_the_embed_tool_reproduces_the_installer(self):
         result = subprocess.run([sys.executable, str(EMBED), "--self-test"],
@@ -290,6 +296,120 @@ class FlagTests(InstallerModule):
         self.assertIn("plugins:", text)
         self.assertIn("  disabled: [hermes-mini]", text)
         self.assertIn("model:\n  default: x/y", text)
+
+    # ADR-010 §3, corrected after review: Hermes is an opt-in loader. The
+    # deny-list alone never loads a user plugin — `plugins.enabled` must name
+    # it — and a name in both lists is a loud warning where the disable wins.
+    def plugin_lists(self):
+        text = (self.layout.hermes_home / "config.yaml").read_text(encoding="utf-8")
+        _, blocks = self.installer.split_blocks(text)
+        block = blocks.get("plugins", [])
+        return (self.installer.plugin_names(block, "enabled"),
+                self.installer.plugin_names(block, "disabled"))
+
+    def test_on_puts_the_plugin_in_the_loaders_allow_list(self):
+        self.write(self.installer.render_tenant_config(self.layout, self.seed))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(self.installer.set_mobile_flag(self.layout, True, False))
+        allow, deny = self.plugin_lists()
+        self.assertEqual(allow, [self.installer.MOBILE_PLUGIN])
+        self.assertEqual(deny, [])
+
+    def test_off_takes_it_out_of_the_allow_list_and_keeps_the_deny_entry(self):
+        self.write(self.installer.render_tenant_config(self.layout, self.seed))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.installer.set_mobile_flag(self.layout, True, False)
+            self.assertTrue(self.installer.set_mobile_flag(self.layout, False, False))
+        allow, deny = self.plugin_lists()
+        self.assertEqual(allow, [])
+        self.assertEqual(deny, [self.installer.MOBILE_PLUGIN])
+
+    def test_the_name_never_sits_in_both_lists(self):
+        self.write(self.installer.render_tenant_config(self.layout, self.seed))
+        for state in (True, False, True):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.installer.set_mobile_flag(self.layout, state, False)
+            allow, deny = self.plugin_lists()
+            self.assertFalse(set(allow or []) & set(deny), f"state={state}")
+
+    def test_status_reports_the_loader_decision_not_just_the_yaml(self):
+        args = self.installer.build_parser().parse_args(
+            ["--root", str(self.tmp / "root"), "--user", "odiletest", "--port", "9140",
+             "--slug", "odl-test", "--mobile", "status"])
+        self.write(self.installer.render_tenant_config(self.layout, self.seed))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.installer.set_mobile_flag(self.layout, True, False)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(self.installer.mobile_mode(args), 0)
+        self.assertIn("loader       enabled (plugins.enabled)", out.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.installer.set_mobile_flag(self.layout, False, False)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(self.installer.mobile_mode(args), 0)
+        self.assertIn("loader       disabled (plugins.disabled)", out.getvalue())
+
+    def test_the_owners_other_plugins_survive_both_flips(self):
+        # A second entry in either list is the owner's, not ours: a flip moves
+        # hermes-mini and nothing else (review round 1, must 2).
+        self.write("webapp:\n  mobile:\n    enabled: false\n"
+                   "plugins:\n  auto_apply: false\n  auto_update_check_hours: 0\n"
+                   "  enabled:\n    - other-a\n  disabled:\n    - other-b\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(self.installer.set_mobile_flag(self.layout, True, False))
+        self.assertEqual(self.plugin_lists(),
+                         (["other-a", self.installer.MOBILE_PLUGIN], ["other-b"]))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(self.installer.set_mobile_flag(self.layout, False, False))
+        self.assertEqual(self.plugin_lists(),
+                         (["other-a"], ["other-b", self.installer.MOBILE_PLUGIN]))
+
+    def test_the_install_merge_keeps_the_owners_lists(self):
+        # The install path is a second writer: `merge_config` merges the
+        # managed `plugins` block on every run, so it must move the one name
+        # and keep every other entry too.
+        off = self.installer.render_tenant_config(self.layout, self.seed).replace(
+            "  enabled: []\n  disabled: [hermes-mini]",
+            "  enabled: [other-a]\n  disabled: [other-b]")
+        self.write(off)
+        merged = self.installer.merge_config(
+            off, self.installer.render_tenant_config(self.layout, self.seed))
+        self.assertIsNotNone(merged)
+        self.write(merged)
+        self.assertEqual(self.plugin_lists(), (["other-a"], ["other-b", "hermes-mini"]))
+        on = off.replace("enabled: false", "enabled: true")
+        self.write(on)
+        merged_on = self.installer.merge_config(
+            on, self.installer.render_tenant_config(self.layout, self.seed))
+        self.assertIsNotNone(merged_on)
+        self.write(merged_on)
+        self.assertEqual(self.plugin_lists(),
+                         (["other-a", "hermes-mini"], ["other-b"]))
+
+    @unittest.skipUnless(HERMES_GATE, "the pinned Hermes core is not installed")
+    def test_the_pinned_loader_gates_the_installers_output(self):
+        # The YAML alone is what let the first round through. Run Hermes' own
+        # gate on the exact key sets the installer writes: on must load, off
+        # must be refused as disabled.
+        if str(HERMES_CORE) not in sys.path:
+            sys.path.insert(0, str(HERMES_CORE))
+        from hermes_cli.plugins_discovery import gate_manifest
+        from hermes_cli.plugins_manifest import PluginManifest
+        manifest = PluginManifest(name="hermes-mini", version="0.4.3",
+                                  source="user", key="hermes-mini")
+        self.write(self.installer.render_tenant_config(self.layout, self.seed))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.installer.set_mobile_flag(self.layout, True, False)
+        allow, deny = self.plugin_lists()
+        self.assertEqual(gate_manifest(manifest, set(deny), set(allow)).action, "load")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.installer.set_mobile_flag(self.layout, False, False)
+        allow, deny = self.plugin_lists()
+        gate = gate_manifest(manifest, set(deny),
+                             None if allow is None else set(allow))
+        self.assertEqual(gate.action, "placeholder")
+        self.assertIn("disabled via config", gate.error)
 
 
 class SpanTests(InstallerModule):
@@ -519,6 +639,74 @@ class PwaBrandTests(unittest.TestCase):
             text = (TREE / path).read_text(encoding="utf-8")
             for needle in needles:
                 self.assertIn(needle, text, f"{path}: {needle}")
+
+    def test_the_loader_visible_metadata_is_odile(self):
+        # `hermes plugins list` prints plugin.yaml's description and the
+        # Desktop Plugins hub prints the dashboard manifest's label: both are
+        # read by a person (review round 1, must 3).
+        plugin = (TREE / "plugin.yaml").read_text(encoding="utf-8")
+        self.assertIn("description: >-\n  Odile", plugin)
+        self.assertNotIn("Hermes Mini —", plugin)
+        self.assertIn("author: Hermes Mini contributors", plugin)  # attribution stays
+        manifest = json.loads((DASH / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["label"], "Odile")
+        self.assertEqual(manifest["description"], self.pwa["description"])
+        icon = (DASH / "icon-maskable.svg").read_text(encoding="utf-8")
+        self.assertIn('aria-label="Odile"', icon)
+        self.assertNotIn('aria-label="Hermes Mini"', icon)
+
+    # The census §10 of the evidence doc promises. Every occurrence of the
+    # upstream name in the shipped tree must be one of: upstream prose or
+    # attribution, a source comment, a module docstring, or the one internal
+    # stored title that is never displayed. Anything else is user-visible.
+    PROSE = {"README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md",
+             "AGENTS.md", "THIRD_PARTY_NOTICES.md", "LICENSE"}
+    INTERNAL = {("plugin.yaml", "author: Hermes Mini contributors"),
+                ("bridge.py", 'HOME_TITLE = "Hermes Mini"')}
+
+    @staticmethod
+    def _python_markup_rows(text: str) -> tuple[set[int], set[int]]:
+        """Rows holding a comment, and rows inside the file's first string (the docstring)."""
+        tokenize = __import__("tokenize")
+        tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
+        comments = {token.start[0] for token in tokens if token.type == tokenize.COMMENT}
+        docstring: set[int] = set()
+        first = next((token for token in tokens if token.type == tokenize.STRING), None)
+        if first is not None and first.start[0] <= 3:
+            docstring = set(range(first.start[0], first.end[0] + 1))
+        return comments, docstring
+
+    def test_no_user_visible_hermes_mini_and_every_hit_is_classified(self):
+        hits = 0
+        unclassified: list[str] = []
+        for path in sorted(TREE.rglob("*")):
+            if not path.is_file() or "__pycache__" in path.parts:
+                continue
+            relative = path.relative_to(TREE).as_posix()
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            if "Hermes Mini" not in text:
+                continue
+            comments: set[int] = set()
+            docstring: set[int] = set()
+            if path.suffix == ".py":
+                comments, docstring = self._python_markup_rows(text)
+            for number, line in enumerate(text.splitlines(), 1):
+                if "Hermes Mini" not in line:
+                    continue
+                hits += 1
+                stripped = line.strip()
+                if relative in self.PROSE or (relative, stripped) in self.INTERNAL:
+                    continue
+                if number in comments or number in docstring:
+                    continue
+                if path.suffix == ".js" and stripped.startswith("//"):
+                    continue
+                unclassified.append(f"{relative}:{number}: {stripped[:90]}")
+        self.assertGreater(hits, 30, "the census found almost nothing; did the scan break?")
+        self.assertEqual(unclassified, [], "user-visible 'Hermes Mini' remains")
 
 
 class SecurityConditionTests(unittest.TestCase):

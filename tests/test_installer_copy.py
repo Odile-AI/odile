@@ -227,13 +227,16 @@ class TenantAuxiliaryVisionTest(TempRoot):
         self.assertIn("auxiliary", self.mod.MANAGED_KEYS)
 
     def test_plugins_is_a_managed_block(self) -> None:
-        # ADR-010 §3: a new managed block, so the deny-list is written by the
-        # installer and survives every re-run; the catalog is never used.
+        # ADR-010 §3: a new managed block, so the two plugin lists are written
+        # by the installer and survive every re-run; the catalog is never used.
+        # Hermes is opt-in: the off state is an empty allow-list plus the one
+        # deny entry, or the plugin would never have loaded in the first place.
         self.assertIn("plugins", self.mod.MANAGED_KEYS)
         self.assertIn("plugins", self.blocks)
         self.assertEqual(settings_of(self.mod, self.blocks["plugins"]),
                          ["plugins:", "auto_apply: false",
-                          "auto_update_check_hours: 0", "disabled: [hermes-mini]"])
+                          "auto_update_check_hours: 0", "enabled: []",
+                          "disabled: [hermes-mini]"])
 
     def test_the_header_comment_names_every_managed_block(self) -> None:
         # The header rides the `_config_version` block once rendered (the first

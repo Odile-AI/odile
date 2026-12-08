@@ -105,6 +105,16 @@ RETIRED = (
     ("odile-demo.service", re.compile(r"\bodile-demo\.service\b")),
 )
 
+#: The installer's Odile Mobile payload: a base64 line (continuing from the
+#: `MOBILE_BUNDLE_B64 = """` declaration) carrying 1.5 MB of third-party plugin
+#: bytes. Any four-digit retired port can occur in it by chance — measured
+#: 2026-12-08, the round-1 brand bundle carried `8011` and both the installer
+#: and its `release/` copy failed this fence with no port in either file. The
+#: payload's content is pinned by `MOBILE_TREE_SHA256` and the tree's own
+#: `UPSTREAM` rows, so the opaque bytes are not scanned; the newlines are kept
+#: so every later hit still reports its real line.
+BUNDLE_LINE = re.compile(r'^MOBILE_BUNDLE_B64 = """.*?"""', re.M | re.S)
+
 #: The demo apply's own contract: t_ee5aac66's no-prune/no-caps state and the
 #: names of the meter shim deleted on 2026-11-15. These names are legitimate
 #: elsewhere — the installer and the seed deployer both build units with
@@ -303,6 +313,7 @@ def scan_text(rel: str, text: str) -> list[str]:
     """Every unallowlisted retired surface in one file's text, as ``path:line``."""
     found: list[str] = []
     allowed = ALLOW.get(rel, (frozenset(), ""))[0]
+    text = BUNDLE_LINE.sub(lambda match: "\n" * match.group(0).count("\n"), text)
     for token, pattern in patterns_for(rel):
         if token in allowed:
             continue

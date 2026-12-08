@@ -68,9 +68,12 @@ auxiliary:
     base_url: "https://cloud-api.near.ai/v1"
 
 # The plugin manager never applies or checks by itself; Odile Mobile is
-# installed from the signed payload and the deny-list is the flag's switch
-# (ODL-1029). The bench keeps the default: off.
+# installed from the signed payload. Hermes is an opt-in loader: the allow-list
+# must name a user plugin or it never loads, and the deny-list wins over it
+# (ODL-1029; ADR-010 §3 as corrected in review). The bench keeps the default:
+# off — nothing allowed, the one plugin denied.
 plugins:
   auto_apply: false
   auto_update_check_hours: 0
+  enabled: []
   disabled: [hermes-mini]

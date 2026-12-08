@@ -1,10 +1,11 @@
 name: hermes-mini
 version: 0.4.3
 description: >-
-  Hermes Mini — a mobile-first chat app for your Hermes agent. Multi-chat inbox, to-dos, bookmarks,
-  search, scheduled jobs and skills, live narration, steering, approval mode, optional Web Push,
-  dictation through Hermes' configured speech-to-text provider, and an optional bundled desktop
-  viewer. Settings and data live outside the package.
+  Odile on your phone — your own computer, with an agent inside it. Multi-chat
+  inbox, to-dos, bookmarks, search, scheduled jobs and skills, live narration,
+  steering, approval mode, optional Web Push, dictation through Hermes'
+  configured speech-to-text provider, and an optional bundled desktop viewer.
+  Settings and data live outside the package.
 author: Hermes Mini contributors
 license: MIT
 manifest_version: 2

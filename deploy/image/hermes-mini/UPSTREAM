@@ -3,28 +3,24 @@ upstream: https://github.com/ieatcodebreakfast/hermes-mini
 commit: 2e462f6904a09e8d9cac296457a6c8483570d860
 version: 0.4.3
 license: MIT
-tree_sha256: 5e518cd3c56704b4b3c8ee888fd4d75837c8f5a9e35b63b328d71c293ac986c7
+tree_sha256: f8309013f721abec94ab5d8e6dd7b80150bd8b5552f06f3f090034aa2b32e113
 patched:
   __init__.py
   bridge.py
   dashboard/app.js
   dashboard/drawer.js
+  dashboard/icon-maskable.svg
   dashboard/identity.js
   dashboard/index.html
+  dashboard/manifest.json
   dashboard/md.js
   dashboard/plugin_api.py
   dashboard/style.css
   dashboard/sw.js
   mini_core.py
+  plugin.yaml
 # per-file sha256 of the shipped tree (UPSTREAM itself excluded from tree_sha256)
 
-# per-file sha256 of the shipped tree (UPSTREAM itself excluded from tree_sha256)
-
-# per-file sha256 of the shipped tree (UPSTREAM itself excluded from tree_sha256)
-
-# per-file sha256 of the shipped tree (UPSTREAM itself excluded from tree_sha256)
-
-# per-file sha256 of the shipped tree (UPSTREAM itself excluded from tree_sha256)
 32cd38679fe6ad4f3a790b4510792ce4bec42e054e97cbd70f8bdfbf5f3d1cc7  AGENTS.md
 5f29efef03354a0fc5e391e717947e0183ad22eb6754c29358f9bdc58e819690  CHANGELOG.md
 953134817ffd5d5eef854e968a54428c4041ed4edcd3956dd0fa0fdbf816332c  CONTRIBUTING.md
@@ -32,7 +28,7 @@ d5c7f3d481c5c45bba5e0b72fd32d4a293f73169169ec4d57bbb3e7965b66fc3  LICENSE
 0a1e09ff241c73e510abc93121e697474bfbbe0e045063c3515ebeea0ba91617  README.md
 6306ec4f7dffac3fc33d0dbaf88e3a89f753d4e63f7d6f0fa4f94d56a4089c23  SECURITY.md
 bb3a13391328b3b423391a7e6f35be55366488d1ffccf8ca97bae16ada36a5ed  THIRD_PARTY_NOTICES.md
-f74d704a3a5a9d012da0eeb3d1e9c77c894b7f28e4819b89c96784188dec9ecd  __init__.py
+c419b87976335108f828426b31d5bc75384b4d41f5f34cdb73179ce179045061  __init__.py
 1aec7419aff4337ec2f34d0c75b7c02246e25f9fec3ccff5bb29505228f2837f  app_chats.py
 5fe3abf4ed5da8fd607d5573f1a03ee02e6d4bd2ac5eef5b5b017ed6242dbac6  bridge.py
 69fed2e1f3a21267aa2e2de1792d8632a843d4e97c4eed63cf85502443c0e541  dashboard/activity.js
@@ -118,13 +114,13 @@ a8bf0c0088113616168916fe402f7fb1d88bb24070879ac22265cf67d98d6fec  dashboard/dict
 28bedf61e9f5bad25d9a7b874bab788634299eb1e08a9bd99f614a09f9f904bc  dashboard/icon-32.png
 35df8e7ba36fb221e7fab823c992c396ac6471d46ce5060383ee7a64f3980382  dashboard/icon-512.png
 d2da5672d9f124984be30a5df2b35cb3d78a1641a88d2a16e904d806c8886293  dashboard/icon-maskable-512.png
-7983d4aa7f77ab94058efb6e403099fdf550a56e9ffde2fdc0a4afe3cb6c3f6d  dashboard/icon-maskable.svg
+5f169d9b190814c2e0550226c62d353a1e0fd01a31a43485ad1582058808727f  dashboard/icon-maskable.svg
 6f1d0253f48e5242128f4563255e732d0bb0ab2bfa2af03b074946080fdcac8d  dashboard/identity-edit.js
 209ca98a9acbb2037577be79110b2d94ff306056494823627a630cde5860878b  dashboard/identity.js
 f35650f9f53f50f26f0a256bc158abb725982851e178e0210a7381bb6d977e17  dashboard/inbox.js
 cbe554ac204483ecb609ceffc9eebca45d241f374e1f592eb82b3e7c07047b76  dashboard/index.html
 dad7ee9e3148d3328d81caa09540f5c449014b38a9ade7ee0dd14f4263c99658  dashboard/jobtext.js
-7be64e0ed248ef58c0cb2838d7f49364b3e36a8a159900c464bbbdb188d028eb  dashboard/manifest.json
+78750122705a4e678258575dca4bb019074be7c67b95cdf4f2c4afe876eff179  dashboard/manifest.json
 de0771d564077f937764a7323e07b53081de2e7b47498f2cef2e1450c2765df2  dashboard/md.js
 8821c11b7f949316effebe8ad436e2ceb6731f8f5eab70ec729aa72cd7422656  dashboard/media-path.js
 ff18f2953af759a8b2ab1cfb3cb01b4805f7dd7c9fdb425b75009a14a6297fa2  dashboard/message-policy.js
@@ -165,6 +161,6 @@ b1e02892ea0411aed680b24714582b128cec41c254e15eb0ab5f8bb3dc3c0276  dashboard/vend
 60c5d5ccbb466de3de3ba863461a92bf134f8c156cef7992da43e0f659bc5cbd  dashboard/vendor/purify.es.mjs
 761e382a50afb31ee923bfe3bda2fa6c624d89ccd5eb9c04d8399c1549412630  message_policy.py
 8da291b987cb62c4949fa1731505af085be2ffffef0698d78b3437264dcb65ad  mini_core.py
-8338ddc214b9af0c93004f0db975d74f6aec3158c3f1e45cf3c6aa45c4e5c42d  plugin.yaml
+2f853e940bd0a4085f333d2fb645ac01b251b88f3455970e956be5dbe986e189  plugin.yaml
 6cfc31e5b9e11327abe370e028f3d5ab1c74a6a20d8542898f9744e4f1457d09  push_store.py
 93e61aa866962b5f4ffea0c8daacb444e82edebffc751a74bd6f0ad29a30cf30  session_store.py

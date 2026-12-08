@@ -88,6 +88,7 @@ auxiliary:
 plugins:
   auto_apply: false
   auto_update_check_hours: 0
+  enabled: {plugins_enabled}
   disabled: {plugins_disabled}
 
 display:

@@ -1,7 +1,7 @@
 {
   "name": "hermes-mini",
-  "label": "Hermes Mini",
-  "description": "Mobile-first chat app for your Hermes agent",
+  "label": "Odile",
+  "description": "Odile on your phone — your own computer, with an agent inside it.",
   "icon": "MessageSquare",
   "version": "0.4.3",
   "tab": {
