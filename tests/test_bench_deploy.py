@@ -12,7 +12,11 @@ live host next to production:
 * splicing the Caddy block is idempotent (the second splice is byte-identical)
   and leaves the production site exactly as it was;
 * a first apply installs, a second apply prints ``nothing to do`` and runs no
-  mutating command, and one rollback returns the previous release.
+  mutating command, and one rollback returns the previous release;
+* the console's one root verb is installed with the site (a drop-in beside
+  ``odile-bench.service`` and a 0440 sudoers rule), the rule admits the argv
+  ``app.destroy_command()`` builds for the bench, and a malformed rule never
+  reaches ``/etc/sudoers.d``.
 
 The filesystem tests run the real ``main()`` against a throwaway tree with the
 module paths rebound and ``run`` replaced by a recorder, so they never touch
@@ -30,6 +34,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -45,6 +50,8 @@ TIMER_TEMPLATE = ROOT / "deploy" / "bench" / "odile-bench-probe.timer.in"
 ROADMAP_TEMPLATE = ROOT / "deploy" / "bench" / "odile-bench-roadmap.service.in"
 ROADMAP_TIMER_TEMPLATE = ROOT / "deploy" / "bench" / "odile-bench-roadmap.timer.in"
 BLOCK = ROOT / "deploy" / "bench" / "bench.caddy"
+DELETE_DROPIN_TEMPLATE = ROOT / "deploy" / "bench" / "odile-bench-delete.conf"
+DELETE_SUDOERS_TEMPLATE = ROOT / "deploy" / "bench" / "odile-delete-bench.sudoers"
 
 
 def load(name: str, path: Path):
@@ -60,6 +67,28 @@ deploy = load("odile_deploy_bench", SCRIPT)
 #: bench config with. Imported here so the tests can ask the same authority.
 SEED_MODULE_PATH = ROOT / "seed" / "seed.py"
 seedmod = load("odile_seed_for_bench_tests", SEED_MODULE_PATH)
+
+_APP = None
+
+
+def load_app():
+    """app.py's own `destroy_command()`: the argv the console would run.
+
+    The sudoers rule is compared against the program's argv, not a copy of the
+    string in this test, so an app-side change (a new flag, a moved config)
+    fails here until the rule admits it.
+    """
+    global _APP
+    if _APP is None:
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        spec = importlib.util.spec_from_file_location("odile_app_bench_delete",
+                                                      ROOT / "app.py")
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _APP = module
+    return _APP
 
 # A live-shaped Caddyfile: the global `admin off`, the production site with
 # its own seed region and catch-all, and a second site block with its own
@@ -324,12 +353,22 @@ class Recorder:
         self.enabled = {name: "disabled" for name in deploy.UNIT_NAMES}
         self.active = {name: "inactive" for name in deploy.UNIT_NAMES}
         self.validate_rc = 0
+        #: visudo's answer and what it was asked to parse. `ensure_delete_verb`
+        #: validates the rule through a 0440 temp file before it lands, so the
+        #: path is not the destination and the text is the candidate rule.
+        self.visudo_rc = 0
+        self.visudo_checks: list[tuple[Path, str]] = []
         self.production = {url: f"production bytes for {url}"
                            for url in deploy.PRODUCTION_URLS}
 
     def __call__(self, command, check=False, timeout=None, env=None):
         self.calls.append(list(command))
         program = command[0]
+        if program == "visudo":
+            path = Path(command[-1])
+            self.visudo_checks.append(
+                (path, path.read_text(encoding="utf-8") if path.is_file() else ""))
+            return self._done(command, self.visudo_rc, "")
         if program == "systemctl":
             verb = command[1]
             if verb == "is-enabled":
@@ -398,6 +437,8 @@ class DeployerTests(unittest.TestCase):
         self.timer_roadmap = base / "etc/systemd/system/odile-bench-roadmap.timer"
         self.unit_register = base / "etc/systemd/system/odile-bench-register.service"
         self.timer_register = base / "etc/systemd/system/odile-bench-register.timer"
+        self.unit_dropin = base / "etc/systemd/system/odile-bench.service.d/delete-verb.conf"
+        self.sudoers = base / "etc/sudoers.d/odile-delete-bench"
         self.caddyfile = base / "etc/caddy/Caddyfile"
         self.config = base / "root/.odile/seed-config.test.json"
         self.prod_config = base / "root/.odile/seed-config.json"
@@ -408,6 +449,7 @@ class DeployerTests(unittest.TestCase):
         self.attest = self.state / "attestation.json"
         self.source = base / "src"
         for directory in (self.etc, self.caddyfile.parent, self.unit_site.parent,
+                          self.sudoers.parent,
                           self.config.parent, self.state, self.source,
                           self.source / "seed", self.source / "web"):
             directory.mkdir(parents=True, exist_ok=True)
@@ -433,6 +475,7 @@ class DeployerTests(unittest.TestCase):
             "ETC", "ENV_FILE", "UNIT_SITE", "UNIT_SEED", "UNIT_HEARTBEAT", "UNIT_PROBE",
             "TIMER_PROBE", "UNIT_ROADMAP", "TIMER_ROADMAP",
             "UNIT_REGISTER", "TIMER_REGISTER", "CADDYFILE",
+            "UNIT_DROPIN_DELETE", "SUDOERS_FILE",
             "CONFIG_FILE", "PROD_CONFIG", "SEED_KEY_FILE", "TOKEN_FILE",
             "DNS_IP", "ROADMAP_CANDIDATES", "run", "require_root",
             "service_ids", "chown", "resolve_a", "primary_ipv4",
@@ -458,6 +501,8 @@ class DeployerTests(unittest.TestCase):
         deploy.TIMER_ROADMAP = self.timer_roadmap
         deploy.UNIT_REGISTER = self.unit_register
         deploy.TIMER_REGISTER = self.timer_register
+        deploy.UNIT_DROPIN_DELETE = self.unit_dropin
+        deploy.SUDOERS_FILE = self.sudoers
         deploy.CADDYFILE = self.caddyfile
         deploy.CONFIG_FILE = self.config
         deploy.PROD_CONFIG = self.prod_config
@@ -591,6 +636,131 @@ class DeployerTests(unittest.TestCase):
         self.assertEqual(self.recorder.mutating(), [])
         self.assertEqual(self.caddyfile.read_text(encoding="utf-8"),
                          deploy.splice_caddyfile(PRODUCTION_CADDY, BLOCK.read_text(encoding="utf-8")))
+
+    # -- the bench console's delete verb: ODL-964's shape on the bench config
+
+    def test_apply_installs_the_delete_verb_beside_the_bench_unit(self) -> None:
+        code, out, err = self.apply()
+        self.assertEqual(code, 0, err)
+        # The drop-in is a sibling directory of odile-bench.service, never
+        # production's odile.service.d.
+        self.assertEqual(self.unit_dropin,
+                         self.unit_site.parent / "odile-bench.service.d"
+                         / "delete-verb.conf")
+        self.assertEqual(self.unit_dropin.read_text(encoding="utf-8"),
+                         DELETE_DROPIN_TEMPLATE.read_text(encoding="utf-8"))
+        self.assertEqual(self.unit_dropin.stat().st_mode & 0o777, 0o644)
+        self.assertFalse((self.unit_site.parent / "odile.service.d"
+                          / "delete-verb.conf").exists())
+        # The rule is 0440 and is byte-for-byte the tracked template.
+        self.assertEqual(self.sudoers.read_text(encoding="utf-8"),
+                         DELETE_SUDOERS_TEMPLATE.read_text(encoding="utf-8"))
+        self.assertEqual(self.sudoers.stat().st_mode & 0o777, 0o440)
+        # visudo parsed the candidate through a 0440 temp file *before* it
+        # landed: the path it read is not the installed path, and the text it
+        # read is the rule that is now installed.
+        self.assertEqual(len(self.recorder.visudo_checks), 1)
+        checked, text = self.recorder.visudo_checks[0]
+        self.assertNotEqual(checked, self.sudoers)
+        self.assertTrue(checked.name.startswith(".odile-delete-bench."))
+        self.assertEqual(text, self.sudoers.read_text(encoding="utf-8"))
+        # A changed drop-in is a changed unit: systemd rereads it.
+        self.assertIn(["systemctl", "daemon-reload"], self.recorder.calls)
+
+    def test_the_dropin_moves_exactly_the_knobs_a_setuid_child_needs(self) -> None:
+        code, out, err = self.apply()
+        self.assertEqual(code, 0, err)
+        unit = parse_unit_text(self.unit_dropin.read_text(encoding="utf-8"))
+        self.assertEqual(one(unit, "Service", "NoNewPrivileges"), "no")
+        self.assertEqual(one(unit, "Service", "ProtectHome"), "read-only")
+        self.assertEqual(
+            sorted(one(unit, "Service", "CapabilityBoundingSet").split()),
+            sorted(["CAP_SETUID", "CAP_SETGID", "CAP_DAC_OVERRIDE",
+                    "CAP_NET_BIND_SERVICE"]))
+        self.assertEqual(one(unit, "Service", "ReadWritePaths"), "/root/.odile")
+        environment = one(unit, "Service", "Environment")
+        self.assertEqual((environment[0], environment[-1]), ('"', '"'))
+        self.assertIn("ODILE_DESTROY_CMD=", environment)
+        self.assertIn(f"--config {deploy.WORKER_CONFIG} destroy", environment)
+
+    def test_the_sudoers_rule_admits_the_argv_the_bench_app_builds(self) -> None:
+        code, out, err = self.apply()
+        self.assertEqual(code, 0, err)
+        # The argv is the one the drop-in names, resolved by app.py itself.
+        unit = parse_unit_text(self.unit_dropin.read_text(encoding="utf-8"))
+        assignment = one(unit, "Service", "Environment").strip('"')
+        name, _, command = assignment.partition("=")
+        self.assertEqual(name, "ODILE_DESTROY_CMD")
+        app = load_app()
+        saved = os.environ.get(app.DESTROY_CMD_ENV)
+        os.environ[app.DESTROY_CMD_ENV] = command
+        try:
+            argv = app.destroy_command()
+        finally:
+            if saved is None:
+                os.environ.pop(app.DESTROY_CMD_ENV, None)
+            else:
+                os.environ[app.DESTROY_CMD_ENV] = saved
+        self.assertEqual(argv[:2], ["sudo", "-n"])
+        self.assertEqual(argv[3:5], ["-m", "odilectl"])
+        # The bench's own control plane, not odilectl's production default.
+        self.assertEqual(argv[argv.index("--config") + 1],
+                         str(deploy.WORKER_CONFIG))
+        # The rule: one alias, one program/verb prefix and a trailing `*` for
+        # the verb's own arguments, and one user line naming that alias only.
+        lines = self.sudoers.read_text(encoding="utf-8").splitlines()
+        aliases = [line for line in lines if line.startswith("Cmnd_Alias ")]
+        self.assertEqual(len(aliases), 1)
+        prefix, _, admitted = aliases[0].partition("=")
+        self.assertEqual(prefix.strip(), "Cmnd_Alias ODILE_BENCH_DELETE")
+        tokens = shlex.split(admitted.strip())
+        self.assertEqual(tokens[-1], "*")
+        self.assertEqual(tokens[:-1], argv[2:])
+        self.assertIn("odile ALL=(root) NOPASSWD: ODILE_BENCH_DELETE", lines)
+
+    def test_the_dry_run_names_both_delete_verb_files(self) -> None:
+        code, out, err = self.apply("--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"would write  {self.unit_dropin}", out)
+        self.assertIn(f"would write  {self.sudoers}", out)
+        self.assertFalse(self.unit_dropin.exists())
+        self.assertFalse(self.sudoers.exists())
+        self.assertEqual([call for call in self.recorder.calls
+                          if call[0] == "visudo"], [])
+
+    def test_a_second_apply_converges_the_delete_verb(self) -> None:
+        code, out, err = self.apply()
+        self.assertEqual(code, 0, err)
+        before = (self.unit_dropin.read_bytes(), self.sudoers.read_bytes())
+        self.recorder.calls.clear()
+        code, out, err = self.apply()
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"same         {self.unit_dropin}", out)
+        self.assertIn(f"same         {self.sudoers}", out)
+        self.assertIn("bench: nothing to do", out)
+        self.assertEqual((self.unit_dropin.read_bytes(),
+                          self.sudoers.read_bytes()), before)
+        self.assertEqual([call for call in self.recorder.calls
+                          if call[0] == "visudo"], [])
+
+    def test_a_malformed_rule_is_removed_and_never_lands(self) -> None:
+        self.recorder.visudo_rc = 1
+        code, out, err = self.apply()
+        self.assertEqual(code, 1)
+        self.assertIn("did not parse", err)
+        self.assertFalse(self.sudoers.exists())
+        self.assertEqual(list(self.sudoers.parent.glob(".odile-delete-bench.*")),
+                         [])
+
+    def test_the_bench_rule_is_its_own_and_not_productions(self) -> None:
+        production_rule = (ROOT / "deploy" / "console" / "odile-delete.sudoers"
+                           ).read_text(encoding="utf-8")
+        bench_rule = DELETE_SUDOERS_TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn(f"--config {deploy.WORKER_CONFIG}", bench_rule)
+        self.assertNotIn("--config", production_rule)
+        self.assertNotEqual(bench_rule, production_rule)
+        self.assertEqual(self.unit_dropin.parent.name, "odile-bench.service.d")
+        self.assertNotEqual(self.unit_dropin.parent.name, "odile.service.d")
 
     def test_a_deploy_that_ships_a_newer_seed_merges_the_key_it_needs(self) -> None:
         # ODL-949: the bench config was written before ODL-469 made
