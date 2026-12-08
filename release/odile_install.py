@@ -4328,7 +4328,7 @@ printf 'members %s\n' "${members# }"
 # The first-visit service and its page are the reviewed files, byte for
 # byte, so the signed installer carries exactly the program and page it
 # writes to /usr/local/lib/odile/. --self-test fails on a one-byte edit.
-FIRST_VISIT_SHA256 = "da434c745456b4de3109a6bdabacd06f99cbf9d2141ee1e7cf67d1f15fd907cf"
+FIRST_VISIT_SHA256 = "6def188ac8f3ae526f0bd617aa9a7cc2a076cf594d4ff1321f3e9c8eb9256cf4"
 FIRST_VISIT_SOURCE = r'''#!/usr/bin/python3
 """odile first-visit service — sign in to the guest and show the recovery code.
 
@@ -5792,7 +5792,8 @@ def access_verdict(text: str) -> str:
 # The template's <!--pass--> block carries the deck's sign-in sentence, so the
 # constant stops at "ready email." and the machine's page prints it once.
 VERIFY_PASS_SENTENCE = ("PASS means the machine booted the image whose fingerprint "
-                        "is in the ready email.")
+                        "is the Measurement line in the recovery kit attached to "
+                        "your ready email.")
 VERIFY_FAIL_SENTENCE = ("Do not sign in. Write to help@odile.fyi with the "
                         "measurement; the machine is rebuilt before the first visit.")
 VERIFY_PASS_ACTION = '<a class="quiet" href="/first-visit">Open the first-visit page</a>'
@@ -7450,7 +7451,7 @@ ICON_SET = (
 # audit, are the reviewed files, byte for byte, so the signed installer
 # carries exactly the surface it writes under /usr/local/. --self-test
 # fails on a one-byte edit.
-VERIFY_PROGRAM_SHA256 = "efea1fb1da32db01242ac1551ee9ff0ecafa384041d78aa58f8299a7aad3d405"
+VERIFY_PROGRAM_SHA256 = "c0f283c4cc989ab906c68dcef2fcedec82165b3c5dd3d10702e1cb6870aafa7b"
 VERIFY_PROGRAM = r'''#!/usr/bin/python3
 """The machine's own /verify page: every claim, with where it was checked.
 
@@ -7581,8 +7582,8 @@ VERIFY_BLOCK_RE = re.compile(
 #: (templates/verify.html), so the tree's release page carries it as bytes a
 #: stranger can grep; the slot above it carries the state's own sentence.
 SIGNIN_SENTENCE = "Check the report before you sign in; it says PASS or FAIL."
-PASS_SENTENCE = ("PASS means the machine booted the image whose fingerprint is in the "
-                 "ready email.")
+PASS_SENTENCE = ("PASS means the machine booted the image whose fingerprint is the "
+                 "Measurement line in the recovery kit attached to your ready email.")
 FAIL_SENTENCE = ("Do not sign in. Write to help@odile.fyi with the measurement; the "
                  "machine is rebuilt before the first visit.")
 PASS_ACTION = '<a class="quiet" href="/first-visit">Open the first-visit page</a>'
@@ -8337,7 +8338,8 @@ def collect(machine: Machine) -> Machine:
         Row("pin", "CHECK",
             "Rebuild the measurement from the published UKI, the firmware, the vCPU "
             "count and the command line (sev-snp-measure); it must equal the "
-            "measurement below and the one in your ready email.", "laptop",
+            "measurement below and the Measurement line in the recovery kit "
+            "attached to your ready email.", "laptop",
             mono=("sev-snp-measure",)),
     ]
 
@@ -8830,7 +8832,7 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     sys.exit(main())
 '''
-VERIFY_TEMPLATE_SHA256 = "d45a5960388fc207ea0c2b93d8552d268a0d856858ddae258f08ccde4b2087ae"
+VERIFY_TEMPLATE_SHA256 = "24dcb128837d478ce67d5dba784321cfff56458193b79235b78edaff8116fe23"
 VERIFY_TEMPLATE = r'''<!doctype html>
 <html lang="en">
 <head>
@@ -9115,7 +9117,7 @@ thead th{font:600 .72rem/1.3 var(--mono);letter-spacing:.12em;text-transform:upp
     <ol class="gaps">
       <li><span class="num" aria-hidden="true">1</span><div><strong>The app layer is not hardware-measured yet.</strong> Measured boot covers firmware, kernel, initramfs and command line. Hermes, the installer and the skills are pinned by a signed manifest and a published hash, but the CPU does not measure them. The installer is signed, inspectable and audited at handoff for keys, passwords and keyslots; only a measured image can prove there is no hidden backdoor. The manifest records the machine as provisioned; anything you install afterwards is yours.</div></li>
       <li><span class="num" aria-hidden="true">2</span><div><strong>The console passes through the host.</strong> Serial and VNC can be watched. Never type a secret there; the sign-in goes over TLS to the guest, after the report checks out.</div></li>
-      <li><span class="num" aria-hidden="true">3</span><div><strong>Odile keeps three powers.</strong> We can stop or delete the machine (availability, not confidentiality); we control DNS for your slug (pin the certificate fingerprint in your recovery file — the one your machine first served; a renewal changes it) and we can set a different boot image from the panel (detectable via the measurement — compare it to the one in your ready email before you sign in). A changed image or firmware breaks the seal; the machine is rebuilt.</div></li>
+      <li><span class="num" aria-hidden="true">3</span><div><strong>Odile keeps three powers.</strong> We can stop or delete the machine (availability, not confidentiality); we control DNS for your slug (pin the certificate fingerprint in your recovery file — the one your machine first served; a renewal changes it) and we can set a different boot image from the panel (detectable via the measurement — compare it to the Measurement line in the recovery kit attached to your ready email before you sign in). A changed image or firmware breaks the seal; the machine is rebuilt.</div></li>
     </ol>
   </section>
   </div>

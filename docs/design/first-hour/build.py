@@ -662,7 +662,8 @@ HEX = "9f2bc74b1a5d3c7e0f2b4d6a8c1e3f5b7d9a0c2e4f6b8d1a3c5e7f9b0d2a4c6e8f1b3d5a7
 def verify(state: str) -> str:
     if state == "pass":
         status = "PASS"
-        sentence = ("PASS means the machine booted the image whose fingerprint is in the ready email. "
+        sentence = ("PASS means the machine booted the image whose fingerprint is the Measurement line "
+                    "in the recovery kit attached to your ready email. "
                     "Check the report before you sign in; it says PASS or FAIL.")
         action = '<a class="quiet" href="/first-visit">Open the first-visit page</a>'
     else:
@@ -705,7 +706,7 @@ support access PASS no grant</code></pre>
 <ol class="gaps">
 <li><span class="num" aria-hidden="true">1</span><div><strong>The app layer is not hardware-measured yet.</strong> Measured boot covers firmware, kernel, initramfs and command line. Hermes, the installer and the skills are pinned by a signed manifest and a published hash, but the CPU does not measure them. The installer is signed, inspectable and audited at handoff for keys, passwords and keyslots; only a measured image can prove there is no hidden backdoor. The manifest records the machine as provisioned; anything you install afterwards is yours.</div></li>
 <li><span class="num" aria-hidden="true">2</span><div><strong>The console passes through the host.</strong> Serial and VNC can be watched. Never type a secret there; the sign-in goes over TLS to the guest, after the report checks out.</div></li>
-<li><span class="num" aria-hidden="true">3</span><div><strong>Odile keeps three powers.</strong> We can stop or delete the machine (availability, not confidentiality); we control DNS for your slug (pin the certificate fingerprint in your recovery file — the one your machine first served; a renewal changes it) and we can set a different boot image from the panel (detectable via the measurement — compare it to the one in your ready email before you sign in). A changed image or firmware breaks the seal; the machine is rebuilt.</div></li>
+<li><span class="num" aria-hidden="true">3</span><div><strong>Odile keeps three powers.</strong> We can stop or delete the machine (availability, not confidentiality); we control DNS for your slug (pin the certificate fingerprint in your recovery file — the one your machine first served; a renewal changes it) and we can set a different boot image from the panel (detectable via the measurement — compare it to the Measurement line in the recovery kit attached to your ready email before you sign in). A changed image or firmware breaks the seal; the machine is rebuilt.</div></li>
 </ol>
 </section>
 </div>"""

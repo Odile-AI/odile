@@ -3039,6 +3039,27 @@ by this one and keeping its id; ODL-1020 landed first with `2026.12.04-4` and
 `2026.12.04-5` (16:58:29Z), its `-5` the newest cut before this one at 14:11Z;
 no other ref carries `2026.12.07-2`.
 
+**The `2026.12.07-3` cut (ODL-1023: the measurement's reference value is the
+`Measurement:` line in the recovery kit attached to the ready email, over
+`2026.12.07-2`).** `installer/embed_first_visit.py` re-embeds
+`installer/first_visit.py` (`6def188a…`, 124,931 bytes) and
+`installer/embed_verify.py` re-embeds `verify/verify.py` (`c0f283c4…`, 63,583
+bytes) and `templates/verify.html` (`24dcb128…`, 81,252 bytes):
+`VERIFY_PASS_SENTENCE`, `PASS_SENTENCE` and the verifier's `pin` row now say
+the fingerprint is the Measurement line in the recovery kit attached to the
+ready email, and the page's three-powers item carries the same referent. The
+re-embed prints `web/first-visit.html` (`d2f3900a…`, 89,794 bytes),
+`scripts/heartbeat.py` and the five icon files byte-identically, so the
+manifest's diff against `2026.12.07-2`'s is `installer_sha256` only: the
+`6d3f7be0…` audit row, the `98e663e8…` backup row, the 48 skill rows and the
+`b9bb5d9a…` `skills_bundle_sha256` stay. The installer is `5fa2b6b6…`
+(1,823,755 bytes) and the manifest `ce66608e…` (49,954 bytes). `--self-test`
+prints `self-test: PASS`; `tools/recut_release.py --check` verifies all four
+signatures. `release/release.json` (`11b9bdd1…`, 2,349 bytes) names
+`2026.12.07-3` at `2026-12-08T01:31:00Z`. It is committed, not deployed. The
+id ledger: `2026.12.07-2` is ODL-1018's cut (`993ce0e6…`, 1,823,527 bytes,
+17:27Z), newest before this one; no other ref carries `2026.12.07-3`.
+
 **The `2026.12.04-1` cut (ODL-1003: the first visit's sign-in and recovery
 code, the machine's `/verify`, and the three first-hour emails, over
 `2026.11.28-3`).** The reviewed pages are re-embedded, not edited here:

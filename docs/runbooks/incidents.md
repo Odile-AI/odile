@@ -727,15 +727,15 @@ is intact and encrypted; nothing is written during the loop.
 ```sh
 1. /usr/bin/python3 -m odilectl status <slug> --json
 2. # the serial log, one restart, read (§2.1)
-3. # compare the log's release and measurement with the ready email and /verify
+3. # compare the log's release and measurement with the recovery kit and /verify
    curl -sS -o /dev/null -w '%{http_code}\n' https://<slug>.odile.fyi/verify
 4. curl -sS https://odile.fyi/release.json
 5. # no repair in place: rebuild + restore (§5)
 ```
 
-The measurement in the log must equal the one in the ready email and on
-`/verify`; a different image or firmware breaks the seal and the disk stays
-locked. No shell fixes that; `image.md` §7 says so.
+The measurement in the log must equal the Measurement line in the recovery kit
+and the one on `/verify`; a different image or firmware breaks the seal and the
+disk stays locked. No shell fixes that; `image.md` §7 says so.
 
 **What the user is told.** C-10.
 

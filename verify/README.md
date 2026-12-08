@@ -18,8 +18,8 @@ git clone https://github.com/Odile-AI/odile && cd odile
 ./odile-verify --expect <96-hex measurement> https://<slug>.odile.fyi
 ```
 
-`<96-hex measurement>` is the number in the ready email and on the machine's
-`/verify` page. A tenant run **requires** `--expect`: without it the command
+`<96-hex measurement>` is the Measurement line in the recovery kit and on the
+machine's `/verify` page. A tenant run **requires** `--expect`: without it the command
 exits 2, because the AMD chain alone proves a genuine CPU signed *a* report,
 not that it is the report you expected. The demo is the one exception — it is
 the `source` the pin names, so `./odile-verify https://odile.fyi` passes with

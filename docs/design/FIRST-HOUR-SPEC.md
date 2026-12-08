@@ -367,8 +367,9 @@ It must be worth landing on:
   (11.52:1), FAIL is `--error` (6.76:1); the word is always present, so colour
   is never the only signal.
 - PASS carries: “PASS means the machine booted the image whose fingerprint is
-  in the ready email. Check the report before you sign in; it says PASS or
-  FAIL.” and the one quiet action **Open the first-visit page**. FAIL carries:
+  the Measurement line in the recovery kit attached to your ready email. Check
+  the report before you sign in; it says PASS or FAIL.” and the one quiet action
+  **Open the first-visit page**. FAIL carries:
   “Do not sign in. Write to help@odile.fyi with the measurement; the machine is
   rebuilt before the first visit.” and the one quiet action **Write to
   help@odile.fyi**. No filled control on either: `/verify` is a check, not a

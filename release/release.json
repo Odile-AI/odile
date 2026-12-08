@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "993ce0e666dd60a6fd62b4f774bb96b03a5c7257b02e0af0cf74eef8aaea1e94",
-      "size": 1823527,
+      "sha256": "5fa2b6b69f0e1e8ed51d80bb81a55230fc1466409fe90ee456f6a5a83de24ea9",
+      "size": 1823755,
       "url": "odile_install.py"
     },
     "skills": {
@@ -14,14 +14,14 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-07T17:27:00Z",
+  "generated_at": "2026-12-08T01:31:00Z",
   "manifest": {
-    "sha256": "14b1ca87df05e9fb588dec47fb7806e52029bf90bffc25881245037936a1c1af",
+    "sha256": "ce66608e95d0eff15b37633e93e8f0db1c2e27e05ad7b6a9684d52ee2b941a65",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.07-2 re-embeds the reviewed first-visit page over 2026.12.04-5 and re-signs the installer. The page says one thing and asks one action: the sign-in state carries no sign-in name, no pre-warning and no note, one hint (`The password you chose when you registered.`) and one quiet link to `/first-visit/reset`; the recovery page is headed `Save these two things`, labels `Your recovery code` and `Your recovery file`, and keeps the deck's \u00a74.2 row as its one explanation; `Open your workspace` is one primary button, visible and disabled until the saved tick, and on the tick the download yields its fill so one dark control is painted per frame. The fixed sign-in name stays in the tenant `.env`; the page renders none.\n\n2026.12.04-5 is ODL-1020's cut (installer 0f800605b296de2c569d6916de4a65c8fdac0a328e8ec96325844a8aa567c071, 1,822,937 bytes), which landed on main first (bbdb5500, 16:58:29Z) and embedded the workspace brand script. This cut is that installer plus the re-embedded page (`web/first-visit.html`, 89,794 bytes), so the installer moves and the manifest's diff against 2026.12.04-5's is `installer_sha256` only: the audit row, the backup row, the 48 skill rows and the skills bundle stay. No ref carried a 2026.12.07-* id at cut time except this branch's superseded 2026.12.07-1, so this is the next free suffix, later than every cut before it by generated_at. Committed, not deployed.",
+  "notes": "Release 2026.12.07-3 re-embeds the reviewed /verify surfaces and the first-visit program over 2026.12.07-2 and re-signs the installer. The machine's /verify PASS lede, the verifier's pin row and every copy of the three-powers item now name the Measurement line in the recovery kit attached to the ready email; the ready email's body is unchanged. Embedded: installer/first_visit.py (124,931 bytes, sha256 6def188ac8f3ae526f0bd617aa9a7cc2a076cf594d4ff1321f3e9c8eb9256cf4), verify/verify.py (63,583 bytes, sha256 c0f283c4cc989ab906c68dcef2fcedec82165b3c5dd3d10702e1cb6870aafa7b) and templates/verify.html (81,252 bytes, sha256 24dcb128837d478ce67d5dba784321cfff56458193b79235b78edaff8116fe23); web/first-visit.html (89,794 bytes, d2f3900a...), heartbeat.py and the five icon files are re-embedded byte-identically. 2026.12.07-2 is ODL-1018's cut (installer 993ce0e666dd60a6fd62b4f774bb96b03a5c7257b02e0af0cf74eef8aaea1e94, 1,823,527 bytes); the manifest's diff against it is installer_sha256 only: the audit row (6d3f7be0...), the backup row (98e663e8...), the 48 skill rows and the b9bb5d9a... skills bundle stay. Committed, not deployed.",
   "product": "odile",
-  "release": "2026.12.07-2",
+  "release": "2026.12.07-3",
   "schema": 1
 }

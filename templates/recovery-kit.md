@@ -25,7 +25,7 @@ Open {{url}}/verify.
 
 Check the machine before you trust it: the verify page shows PASS or FAIL.
 Compare the Measurement line at the top of this file with the one the page
-shows and the one in your ready email.
+shows.
 
 The first sign-in
 -----------------
