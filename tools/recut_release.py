@@ -17,8 +17,9 @@ It writes four files and four signatures:
     installer/odile_install.py.sig      over the installer
     release/odile_install.py            a byte copy of the installer
     release/odile_install.py.sig
-    release/manifest.json               installer_sha256, audit_sha256 and
-                                        backup_sha256 re-derived from the installer
+    release/manifest.json               installer_sha256, audit_sha256,
+                                        backup_sha256 and plugins.hermes-mini
+                                        re-derived from the installer
     release/manifest.json.sig
     release/release.json                manifest sha256, artefact size + sha256
     release/release.json.sig
@@ -109,6 +110,18 @@ def check() -> int:
             same(label, recorded, pin)
         elif pin:
             print(f"  warn  {label} (the manifest predates the row; the installer pins {pin[:16]}…)")
+    # ADR-010 §3's pin row: `plugins.hermes-mini` is what a user compares after
+    # `sha256sum -r` over the installed tree, so it must name the tree this
+    # installer ships. The face fix 18a91eb8 re-embedded the plugin and
+    # re-signed the manifest but left the row behind, and a converged install
+    # then reported drift against the signed document (ODL-1030 round 2).
+    plugin_pin = shipped.get("mobile_plugin_sha256")
+    plugin_recorded = (manifest.get("plugins") or {}).get("hermes-mini")
+    if plugin_pin and plugin_recorded:
+        same("plugin hermes-mini", plugin_recorded, plugin_pin)
+    elif plugin_pin:
+        print(f"  warn  plugin hermes-mini (the manifest predates the row; "
+              f"the installer pins {plugin_pin[:16]}…)")
     for name in ("installer/odile_install.py", "release/odile_install.py",
                  "release/manifest.json", "release/release.json"):
         line = verify(ROOT / name)
@@ -139,6 +152,12 @@ def cut(key: pathlib.Path) -> int:
         pin = shipped.get(field)
         if pin:
             manifest[field] = pin
+    # ADR-010 §3's pin row moves with the tree it names, for the same reason:
+    # a re-embed that re-signed the manifest but left `plugins.hermes-mini`
+    # behind made a converged install report drift (ODL-1030 round 2).
+    plugin_pin = shipped.get("mobile_plugin_sha256")
+    if plugin_pin:
+        manifest.setdefault("plugins", {})["hermes-mini"] = plugin_pin
     manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     manifest_hash = sha256(manifest_path)
 
