@@ -5,9 +5,12 @@
 
 Contrast is measured on the render, not read off the token table: every glyph is
 made transparent, the page is shot, and the modal pixel behind each role's own
-box is sampled. The copy census resolves every visible prose string against the
-approved sources (CLAIMS.md, the PR/FAQ, the shipped pages and templates,
-BRAND.md); anything a source does not carry is listed by state. Every state's
+box is sampled. The copy census resolves every visible prose string against
+the tree's own approved sources (CLAIMS.md, BRAND.md, the shipped pages and
+templates, `app.py`, `installer/first_visit.py`, `verify/verify.py`); anything
+a source does not carry is listed by state. The corpus never walks up into a
+parent clone, so the census answers the same question in a worktree and a clean
+checkout (t_63ac883d). Every state's
 two references (ODL-1022) are read from its own `<meta name="reference">` head
 into `references`, so a comp with no named pair is visible in the measurement.
 """
@@ -149,10 +152,9 @@ COPY_JS = """() => {
   return {prose, labels};
 }"""
 
-SOURCES = ["docs/CLAIMS.md", "docs/product/PRFAQ-ALPHA0.md", "BRAND.md", "app.py",
+SOURCES = ["docs/CLAIMS.md", "BRAND.md", "app.py",
            "installer/first_visit.py", "verify/verify.py"]
-SOURCE_GLOBS = ["web/*.html", "templates/emails/*.txt", "templates/*.html",
-                "docs/product/DECISION-one-recovery-code.md"]
+SOURCE_GLOBS = ["web/*.html", "templates/emails/*.txt", "templates/*.html"]
 # The operator's 2026-12-04 walk of the live register flow (Savio, via the
 # chief-of-staff note on this card): his own sentences are approved copy for
 # this wave, and they are not in the tree yet.
@@ -192,28 +194,27 @@ def tokens(text: str) -> str:
 
 
 def find(rel: str) -> pathlib.Path | None:
-    for base in (REPO, *REPO.parents):
-        p = base / rel
-        if p.exists():
-            return p
-    return None
+    """Resolve a source in the tree this comp ships in, never in a parent clone.
+
+    Walking up from a worktree found HQ's untracked `docs/product/PRFAQ-ALPHA0.md`,
+    which still carried the retired ready-email copy: a worktree census passed
+    the state a clean checkout fails (t_63ac883d). The census reads the bytes
+    the comp ships with, so a clone and HQ answer the same question.
+    """
+    path = REPO / rel
+    return path if path.exists() else None
 
 
 def load_sources() -> str:
     chunks = []
     for rel in SOURCES:
-        p = find(rel)
-        if p is not None:
-            chunks.append(p.read_text())
+        path = find(rel)
+        if path is not None:
+            chunks.append(path.read_text())
     chunks.append(OPERATOR)
     for pattern in SOURCE_GLOBS:
-        seen = set()
-        for base in (REPO, *REPO.parents):
-            for p in sorted(base.glob(pattern)):
-                if p in seen:
-                    continue
-                seen.add(p)
-                chunks.append(re.sub(r"<[^>]+>", " ", p.read_text(errors="replace")))
+        for path in sorted(REPO.glob(pattern)):
+            chunks.append(re.sub(r"<[^>]+>", " ", path.read_text(errors="replace")))
     return tokens(" ".join(chunks))
 
 

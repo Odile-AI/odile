@@ -32,10 +32,11 @@ machine when it is ready and the account's building state otherwise.
   read as a signal and every geometric claim in it was checked against
   `probe.json`. No Frontier model saw a tenant or account surface.
 - **Copy:** `probe.json`'s `copy_missing` census. Every visible sentence is
-  resolved against `docs/CLAIMS.md`, the PR/FAQ, `BRAND.md`, the shipped pages
-  and templates, `app.py`, `installer/first_visit.py` and `verify/verify.py`,
-  plus Savio's own 2026-12-04 sentences. `copy_missing` is `{}` for all 33
-  states.
+  resolved against the tree's own sources — `docs/CLAIMS.md`, `BRAND.md`, the
+  shipped pages and templates, `app.py`, `installer/first_visit.py` and
+  `verify/verify.py` — plus Savio's own 2026-12-04 sentences. The corpus never
+  escapes the tree, so a worktree and a clean clone answer the same question.
+  `copy_missing` is `{}` for all 33 states.
 
 ## 2. References — six registration flows, measured
 
@@ -150,7 +151,7 @@ records.
 | `/verify` FAIL | `verify-fail` | Verify | Write to help@odile.fyi (quiet) | — / 2464 | — / 1756 | Vercel · Basecamp |
 | Invitation email | `email-invite` | Your Odile machine | the register URL (link) | — / 1330 | — / 1143 | Vercel · Linear |
 | Confirmation email | `email-confirm` | Confirm your email address | the confirm URL (link) | — / 566 | — / 564 | Vercel · Linear |
-| Ready email | `email-ready` | Your machine is waiting. | the first-visit URL (link) | — / 1146 | — / 1064 | Vercel · Linear |
+| Ready email | `email-ready` | Your machine is waiting. | the first-visit URL (link) | — / 645 | — / 590 | Vercel · Linear |
 
 No state overflows at 320, 390 or 1440 (`probe.json` `summary.overflow: []`),
 no standalone control is under 44×44 (`targets_under_44: []`), and no state
