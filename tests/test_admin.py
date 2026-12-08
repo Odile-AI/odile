@@ -411,16 +411,21 @@ class AdminBase(unittest.TestCase):
         self.destroy_mode_file.write_text("fail" if yes else "ok", encoding="utf-8")
 
     def mark_destroyed(self, email_address: str, *, choice: str = "keep30",
-                       purge_after: str | None = None) -> None:
+                       purge_after: str | None = None,
+                       status: str = "reported",
+                       last_backup_at: int | None = None) -> None:
         """The machine record the destroy leaves: `destroyed`, with its backup.
 
         Written before the POST, exactly as `odilectl destroy` writes it by
         the time it returns — the console reads the row the destroy recorded.
+        ODL-1035: the row now carries the survey's `status` and
+        `last_backup_at`, which is how the notice tells the two states apart.
         """
         slug = self.slug_for(email_address)
         backup = {"repo": "sftp:odile-backup@backup.odile.fyi:data/restic",
                   "keep_until": "2026-12-20T00:00:00Z", "days": 30,
-                  "choice": choice}
+                  "choice": choice, "status": status,
+                  "last_backup_at": last_backup_at}
         if purge_after is not None:
             backup["purge_after"] = purge_after
         connection = self.connect()
@@ -1338,6 +1343,33 @@ class DeleteTests(AdminBase):
             connection.close()
         self.assertEqual(state_row["state"], "destroyed",
                          "the machine record did not stay destroyed")
+
+    def test_a_no_backup_account_answers_nothing_is_kept(self):
+        """ODL-1035: the measured state's notice names no copy and no date."""
+        target = self.email()
+        self.seed_account(target)
+        self.mark_destroyed(target, status="no_backup", last_backup_at=None,
+                            purge_after="2026-12-05T09:00:00Z")
+        status, _headers, body = self.delete(target)
+        self.assertEqual(status, 200, body[:400])
+        page = body.decode("utf-8")
+        self.assertIn(
+            "Deleted. The machine is back in the recycle pool, its DNS name and "
+            "NEAR AI key are gone. No backup was recorded for this machine, so "
+            "nothing is kept and there is nothing to restore.", page)
+        self.assertNotIn("09:00:00 UTC on 5 December 2026", page)
+        self.assertNotIn("encrypted backup is deleted", page)
+
+    def test_a_no_heartbeat_account_answers_nothing_is_kept(self):
+        target = self.email()
+        self.seed_account(target)
+        self.mark_destroyed(target, status="no_heartbeat", last_backup_at=None,
+                            purge_after="2026-12-05T09:00:00Z")
+        status, _headers, body = self.delete(target)
+        self.assertEqual(status, 200, body[:400])
+        page = body.decode("utf-8")
+        self.assertIn("No backup was recorded for this machine", page)
+        self.assertNotIn("encrypted backup is deleted", page)
 
     def test_the_one_choice_is_keep30_whatever_the_body_says(self):
         target = self.email()

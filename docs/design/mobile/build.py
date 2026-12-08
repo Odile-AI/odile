@@ -30,7 +30,7 @@ def _font_face() -> str:
         raise SystemExit("build.py: the Cormorant subset is not in web/index.html")
     return (
         '@font-face{font-family:"Cormorant Garamond";font-style:normal;'
-        "font-weight:300 700;font-display:optional;"
+        "font-weight:300 700;font-display:swap;"
         f'src:url(data:font/woff2;base64,{m.group(1)}) format("woff2");}}'
     )
 

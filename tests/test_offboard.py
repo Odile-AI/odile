@@ -225,6 +225,25 @@ class OffboardTest(unittest.TestCase):
                 (SERVER_ID, slug, "203.0.113.120", int(NOW) + 365 * 86400, slug))
             store.connection.commit()
 
+    def seed_heartbeat(self, slug: str = SLUG, *, facts: dict | None = None) -> None:
+        """One signed heartbeat carrying exactly the facts given.
+
+        `facts={}` is the measured `no_backup` state: the machine has reported
+        since, but no heartbeat ever carried a backup. No row at all is the
+        `no_heartbeat` state.
+        """
+        beats = HeartbeatStore.open(self.db)
+        try:
+            beats.connection.execute(
+                "INSERT INTO heartbeats (slug, at, received_at, body, signature)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (slug, int(NOW), "2026-11-13T03:06:40Z",
+                 json.dumps({"facts": facts or {}}), "fixture-signature"),
+            )
+            beats.connection.commit()
+        finally:
+            beats.close()
+
     def seed_backup(self, slug: str = SLUG, *, repo: str | None = None) -> str:
         """One heartbeat carrying the guest's repository URL, as it sends it.
 
@@ -233,20 +252,10 @@ class OffboardTest(unittest.TestCase):
         branch (the row records `no repository recorded`).
         """
         url = repo or "sftp:odile-backup@backup.odile.fyi:data/restic"
-        beats = HeartbeatStore.open(self.db)
-        try:
-            beats.connection.execute(
-                "INSERT INTO heartbeats (slug, at, received_at, body, signature)"
-                " VALUES (?, ?, ?, ?, ?)",
-                (slug, int(NOW), "2026-11-13T03:06:40Z",
-                 json.dumps({"facts": {
-                     "backup": {"repo": url, "snapshot": "11" * 32},
-                     "last_backup_at": int(NOW) - 60}}),
-                 "fixture-signature"),
-            )
-            beats.connection.commit()
-        finally:
-            beats.close()
+        self.seed_heartbeat(slug, facts={
+            "backup": {"repo": url, "snapshot": "11" * 32},
+            "last_backup_at": int(NOW) - 60,
+        })
         return url
 
     def run_cli(self, argv, *, routes, dns=None, verify=None, factory=None, now=NOW, **config):
@@ -952,8 +961,9 @@ class ChoicePlanTest(OffboardTest):
             self.assertEqual(code, 2, retired)
             self.assertIn("--backup-choice", out + err, retired)
 
-    def test_copy_is_backup_says_the_backup_is_the_copy(self):
+    def test_copy_is_backup_says_the_backup_is_the_copy_when_one_is_recorded(self):
         self.activate_row()
+        self.seed_backup()
         code, out, err, _transport = self.run_cli(
             ["destroy", SLUG, "--skip-export", "--copy-is-backup", "--json"],
             routes={("GET", "servers"): [(200, servers_response())]},
@@ -961,7 +971,68 @@ class ChoicePlanTest(OffboardTest):
         )
         self.assertEqual(code, 0, err)
         export = json.loads(out)["actions"][0]
-        self.assertIn("the A3 backup is the copy", export["result"])
+        self.assertEqual(
+            export["result"],
+            "skipped (--skip-export; the A3 backup is the copy of the tenant's data)",
+        )
+
+    def test_copy_is_backup_with_no_backup_says_the_data_is_not_copied_anywhere(self):
+        """ODL-1035: the measured state — a beat, never a backup."""
+        self.activate_row()
+        self.seed_heartbeat()  # a live machine whose facts carry no backup
+        code, out, err, _transport = self.run_cli(
+            ["destroy", SLUG, "--skip-export", "--copy-is-backup", "--json"],
+            routes={("GET", "servers"): [(200, servers_response())]},
+            dns=FakeDNS(RECORD),
+        )
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["backup"]["status"], "no_backup")
+        self.assertEqual(
+            payload["actions"][0]["result"],
+            "skipped (--skip-export; no backup was recorded — the machine's data "
+            "is not copied anywhere)",
+        )
+        retain = payload["actions"][-1]
+        self.assertEqual(retain["then"], "nothing recorded to keep")
+        self.assertNotIn("deletes it after", retain["then"])
+        # The plan's notes follow the same measurement: no repository to leave
+        # alone, no timer sentence promising to delete one.
+        self.assertTrue(any("no backup was recorded" in note for note in payload["notes"]))
+        self.assertFalse(any("encrypted backup is left alone" in note
+                             for note in payload["notes"]))
+
+    def test_copy_is_backup_with_no_heartbeat_says_the_data_is_not_copied_anywhere(self):
+        """No heartbeat at all: no backup was ever recorded, so the same line."""
+        self.activate_row()
+        code, out, err, _transport = self.run_cli(
+            ["destroy", SLUG, "--skip-export", "--copy-is-backup", "--json"],
+            routes={("GET", "servers"): [(200, servers_response())]},
+            dns=FakeDNS(RECORD),
+        )
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["backup"]["status"], "no_heartbeat")
+        self.assertEqual(
+            payload["actions"][0]["result"],
+            "skipped (--skip-export; no backup was recorded — the machine's data "
+            "is not copied anywhere)",
+        )
+        self.assertEqual(payload["actions"][-1]["then"], "nothing recorded to keep")
+
+    def test_skip_export_without_copy_is_backup_keeps_the_never_held_data_line(self):
+        """The flag still means what it always meant on the other branch."""
+        self.activate_row()
+        self.seed_heartbeat()
+        code, out, err, _transport = self.run_cli(
+            ["destroy", SLUG, "--skip-export", "--json"],
+            routes={("GET", "servers"): [(200, servers_response())]},
+            dns=FakeDNS(RECORD),
+        )
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["actions"][0]["result"], "skipped (--skip-export)")
+        self.assertEqual(payload["actions"][-1]["then"], "nothing recorded to keep")
 
     def test_a_dry_run_writes_nothing(self):
         self.activate_row()
@@ -980,6 +1051,47 @@ class ChoicePlanTest(OffboardTest):
         self.assertEqual(dns.calls, ["GET"])
         self.assertEqual(dns.record, RECORD)
         self.assertEqual(self.pool_rows(), [])
+
+
+class TextPlanTest(OffboardTest):
+    """The human plan's `bundle:` and `backup:` lines name the measured state."""
+
+    def run_text(self, *extra, seed=None):
+        self.activate_row()
+        self.seed_machine()
+        if seed is not None:
+            seed()
+        return self.run_cli(
+            ["destroy", SLUG, "--skip-export", "--copy-is-backup", *extra, "--apply"],
+            routes={("GET", "servers"): [(200, servers_response())]},
+            dns=FakeDNS(RECORD),
+        )
+
+    def test_a_recorded_backup_keeps_todays_text_lines(self):
+        code, out, err, _transport = self.run_text(seed=self.seed_backup)
+        self.assertEqual(code, 0, err)
+        self.assertIn("bundle:     skipped (--skip-export)", out)
+        self.assertIn("backup:     kept until", out)
+        self.assertNotIn("no backup was recorded", out)
+
+    def test_no_backup_prints_no_copy_and_no_deletion_date(self):
+        code, out, err, _transport = self.run_text(seed=self.seed_heartbeat)
+        self.assertEqual(code, 0, err)
+        self.assertIn(
+            "bundle:     skipped (--skip-export; no backup was recorded)", out)
+        self.assertIn("backup:     none recorded — nothing to keep", out)
+        self.assertNotIn("kept until", out)
+        self.assertNotIn("deletes it after", out)
+        self.assertNotIn(iso(NOW + offboard.RETENTION_DAYS * 86400), out)
+
+    def test_no_heartbeat_prints_no_copy_and_no_deletion_date(self):
+        code, out, err, _transport = self.run_text()
+        self.assertEqual(code, 0, err)
+        self.assertIn(
+            "bundle:     skipped (--skip-export; no backup was recorded)", out)
+        self.assertIn("backup:     none recorded — nothing to keep", out)
+        self.assertNotIn("kept until", out)
+        self.assertNotIn(iso(NOW + offboard.RETENTION_DAYS * 86400), out)
 
 
 class PoolApplyTest(OffboardTest):
@@ -1007,9 +1119,39 @@ class PoolApplyTest(OffboardTest):
         self.assertEqual(tenant.state, "destroyed")
         backup = tenant.detail["backup"]
         self.assertEqual(backup["choice"], "keep30")
+        self.assertEqual(backup["status"], "reported")
+        self.assertEqual(backup["last_backup_at"], int(NOW) - 60)
         self.assertEqual(backup["purge_after"], iso(NOW + 30 * 86400))
         self.assertNotIn("subaccount_deleted_at", backup)
         self.assertEqual(backup["keep_until"], iso(NOW + offboard.RETENTION_DAYS * 86400))
+
+    def test_a_no_backup_destroy_records_the_status_and_no_backup_date(self):
+        """The console's notice branches on the row, so the row must carry it."""
+        self.activate_row()
+        self.seed_machine()
+        self.seed_heartbeat()
+        code, out, err, _transport = self.run_cli(
+            ["destroy", SLUG, "--skip-export", "--copy-is-backup", "--apply", "--json"],
+            routes={("GET", "servers"): [(200, servers_response())]},
+            dns=FakeDNS(RECORD),
+        )
+        self.assertEqual(code, 0, err)
+        backup = self.rows()[0][SLUG].detail["backup"]
+        self.assertEqual(backup["status"], "no_backup")
+        self.assertIsNone(backup["last_backup_at"])
+
+    def test_a_no_heartbeat_destroy_records_the_status_and_no_backup_date(self):
+        self.activate_row()
+        self.seed_machine()
+        code, out, err, _transport = self.run_cli(
+            ["destroy", SLUG, "--skip-export", "--copy-is-backup", "--apply", "--json"],
+            routes={("GET", "servers"): [(200, servers_response())]},
+            dns=FakeDNS(RECORD),
+        )
+        self.assertEqual(code, 0, err)
+        backup = self.rows()[0][SLUG].detail["backup"]
+        self.assertEqual(backup["status"], "no_heartbeat")
+        self.assertIsNone(backup["last_backup_at"])
 
     def test_the_destroy_runs_no_backup_exit_of_its_own(self):
         """`purge` is the timer's verb now: a destroy never enters it."""

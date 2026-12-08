@@ -42,9 +42,9 @@ backup 30 days; the daily `odile-purge.timer` deletes it on the day.
 
 A second run converges: an absent record, an already-released row and a
 `destroyed` row are each reported as already done. `--skip-export` is for a
-tenant that never held data (a scratch machine) or one whose A3 backup is the
-copy (`--copy-is-backup` makes the plan say so); every other destroy needs the
-bundle.
+tenant that never held data (a scratch machine) or one whose survey recorded a
+backup (`--copy-is-backup` makes the plan say so); every other destroy needs
+the bundle.
 
 The guest's `odile-export` is `EXPORT_PROGRAM` below, printed byte-for-byte by
 `odilectl export <slug> --script` and embedded in the signed installer by
@@ -518,14 +518,20 @@ def _actions(survey: Survey, args) -> list[dict[str, Any]]:
             "members": "ok" if survey.bundle.complete else "missing",
         }
     elif survey.skip_export:
-        export = {
-            "action": "export.verify",
-            "result": (
-                "skipped (--skip-export; the A3 backup is the copy of the tenant's data)"
-                if survey.copy_is_backup
-                else "skipped (--skip-export)"
-            ),
-        }
+        # ODL-1035: the flag's sentence follows the measured state. The
+        # recorded backup is the copy only when a heartbeat carried one;
+        # `no_backup` and `no_heartbeat` both mean no copy of the data exists
+        # anywhere.
+        if survey.copy_is_backup and survey.backup["status"] == "reported":
+            result = "skipped (--skip-export; the A3 backup is the copy of the tenant's data)"
+        elif survey.copy_is_backup:
+            result = (
+                "skipped (--skip-export; no backup was recorded — the machine's "
+                "data is not copied anywhere)"
+            )
+        else:
+            result = "skipped (--skip-export)"
+        export = {"action": "export.verify", "result": result}
     else:
         export = {"action": "export.verify", "result": "no bundle given (--export PATH)"}
 
@@ -597,7 +603,13 @@ def _actions(survey: Survey, args) -> list[dict[str, Any]]:
         "days": RETENTION_DAYS,
         "choice": survey.choice,
         "purge_after": purge_at,
-        "then": f"left alone; the daily timer deletes it after {purge_at}",
+        # ODL-1035: a state with no recorded backup has no deletion date to
+        # print; the timer still runs, and `purge --due` (ODL-1037) is its verb.
+        "then": (
+            f"left alone; the daily timer deletes it after {purge_at}"
+            if survey.backup["status"] == "reported"
+            else "nothing recorded to keep"
+        ),
     }
     if survey.key_record is None:
         key_action: dict[str, Any] = {
@@ -627,11 +639,29 @@ def _actions(survey: Survey, args) -> list[dict[str, Any]]:
 
 def _notes(survey: Survey, args) -> list[str]:
     purge_at = _iso(int(CLOCK()) + PURGE_DELAY_DAYS * 86400)
-    choice_note = (
-        f"--backup-choice keep30: the encrypted backup is left alone and the row "
-        f"records purge_after {purge_at}; the daily odile-purge.timer deletes it "
-        "after that instant (HQ holds no repository password)"
-    )
+    # ODL-1035: the notes follow the same measurement as the plan's export and
+    # backup lines. With no recorded backup there is no repository to leave
+    # alone and no deletion date to name, so the no-backup notes say exactly
+    # that instead of repeating the reported state's sentence.
+    if survey.backup["status"] == "reported":
+        choice_note = (
+            f"--backup-choice keep30: the encrypted backup is left alone and the row "
+            f"records purge_after {purge_at}; the daily odile-purge.timer deletes it "
+            "after that instant (HQ holds no repository password)"
+        )
+        retention_note = (
+            f"the row also keeps keep_until ({RETENTION_DAYS} days), the repository's own "
+            "retention date, unchanged by the choice"
+        )
+    else:
+        choice_note = (
+            "--backup-choice keep30: no backup was recorded, so there is nothing to "
+            "keep and no repository for the daily timer to delete"
+        )
+        retention_note = (
+            f"the row records keep_until ({RETENTION_DAYS} days) for the schema, but no "
+            "repository's retention date: nothing was recorded"
+        )
     notes = [
         "the bundle is written on the guest by the user's own odile-export and "
         "downloaded by the user; HQ checks the operator's copy, not the machine",
@@ -640,8 +670,7 @@ def _notes(survey: Survey, args) -> list[str]:
         choice_note,
         "the machine is not terminated: it is released to the recycle pool and "
         "keeps running at the provider for the next tenant",
-        f"the row also keeps keep_until ({RETENTION_DAYS} days), the repository's own "
-        "retention date, unchanged by the choice",
+        retention_note,
         "the tenant's NEAR AI key is revoked once the machine is released: the id is "
         "resolved from the provider's list by the label and first characters HQ "
         "holds, and the old machine's key cannot spend afterwards",
@@ -674,6 +703,13 @@ def _detail(survey: Survey, *, dns_result: str, reason: str,
         "backup": {
             "repo": survey.backup.get("repo"),
             "snapshot": survey.backup.get("snapshot"),
+            # ODL-1035: the console reads this row after the destroy and
+            # chooses its notice from these two facts, exactly as the survey
+            # read them. Without them the row cannot tell `reported` from
+            # `no_backup`/`no_heartbeat` and the notice promises a backup
+            # that never existed.
+            "status": survey.backup["status"],
+            "last_backup_at": survey.backup.get("last_backup_at"),
             "keep_until": survey.backup["keep_until"],
             "days": RETENTION_DAYS,
             "choice": survey.choice,
@@ -832,7 +868,14 @@ def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
             f"({survey.bundle.bytes} bytes, {survey.bundle.entries} entries)"
         )
     else:
-        lines.append("  bundle:     skipped (--skip-export)")
+        # ODL-1035: with `--copy-is-backup` the bundle line names the state the
+        # survey measured. A recorded backup is the copy; no recorded backup
+        # means the data is not copied anywhere, and the line says so.
+        if survey.copy_is_backup and survey.backup["status"] != "reported":
+            lines.append(
+                "  bundle:     skipped (--skip-export; no backup was recorded)")
+        else:
+            lines.append("  bundle:     skipped (--skip-export)")
     lines.append(f"  grant:      {survey.grant['status']} ({survey.grant['source']})")
 
     if survey.record_name:
@@ -963,12 +1006,18 @@ def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
         else:
             lines.append("  pool:       no machine was released; nothing to pool")
 
-    lines.append(
-        f"  backup:     kept until {survey.backup['keep_until']} "
-        f"({RETENTION_DAYS} days){_backup_bits(survey.backup)}"
-    )
-    if survey.backup["due"]:
-        lines.append(f"  backup:     due now — the daily timer deletes it: {survey.backup['repo']}")
+    if survey.backup["status"] == "reported":
+        lines.append(
+            f"  backup:     kept until {survey.backup['keep_until']} "
+            f"({RETENTION_DAYS} days){_backup_bits(survey.backup)}"
+        )
+        if survey.backup["due"]:
+            lines.append(
+                f"  backup:     due now — the daily timer deletes it: {survey.backup['repo']}")
+    else:
+        # ODL-1035: no recorded backup means no copy and no deletion date to
+        # print, even on a row whose `keep_until` was written by an early run.
+        lines.append("  backup:     none recorded — nothing to keep")
 
     payload: dict[str, Any] = {
         "slug": slug,
