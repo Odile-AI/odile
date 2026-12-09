@@ -110,6 +110,9 @@ MNT=${ODILE_SEALED_ROOTFS:-/var/tmp/odile-sealed-rootfs}
 # the dry run's plan names it; the claim below explains the lock.
 LOOPLOCK_DIR=${ODILE_LOOP_LOCK_DIR:-/var/lock}
 LOOPLOCK_FD=""
+# How long the build waits for a loop device a concurrent build or `make check`
+# holds; the suite's own claim waits 900 s, so a transient hold is not a failure.
+LOOP_WAIT=${ODILE_LOOP_CLAIM_WAIT:-900}
 
 usage() {
     cat <<'EOF'
@@ -566,10 +569,21 @@ claim_loop() {
     done
     return 1
 }
-claim_loop || {
-    echo "sealed-image: no free loop device: every /dev/loop* is bound or held" >&2
-    exit 2
-}
+if ! claim_loop; then
+    # A concurrent build or `make check` may hold every device for its whole
+    # run (the suite's own claim waits up to 900 s for one). Failing at once
+    # would refuse the draw for a transient hold; the unit's TimeoutStartSec is
+    # an hour, so wait bounded, then name the reason.
+    say wait "no free loop device; waiting up to ${LOOP_WAIT}s for one under $LOOPLOCK_DIR"
+    deadline=$((SECONDS + LOOP_WAIT))
+    until claim_loop; do
+        [ "$SECONDS" -ge "$deadline" ] && {
+            echo "sealed-image: no free loop device after ${LOOP_WAIT}s: every /dev/loop* is bound or held" >&2
+            exit 2
+        }
+        sleep 1
+    done
+fi
 say loop "$LOOP"
 for _ in $(seq 1 40); do
     [ -b "${LOOP}p3" ] && break
