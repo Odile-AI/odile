@@ -212,6 +212,17 @@ verifier never uses it: a machine on any pinned release verifies against its
 own entry. Moving `provision_release` is a deliberate act after step 4 of §6,
 not a side effect of adding an entry.
 
+`provision_release_sha256` is the SHA-256 of `release/release.json` as the cut
+wrote it, and it exists because the release id is not an identity: a re-cut
+keeps the id and moves the bytes (`release/release.json` said `2026.12.07-2`
+before and after the 19:53Z installer re-cut on 8 December 2026 and after the
+03:25Z manifest merge on 9 December, with a different installer and manifest
+each time). `tools/recut_release.py` writes both fields at every cut;
+`make check` fails when either disagrees with the tree, and the pool's
+recycle refuses a build whose document the pin does not name
+(`odilectl/recycle.require_baked_release`, `t_ed25f572`). A pin cut before the
+field existed carries none and the id check stands alone.
+
 `vcpu_counts` names the plan sizes for which the entry has been measured.
 2026.11.1 carries `[4]` because the verification was on a 4-vCPU Plus; a
 2-vCPU Core entry is added only after a measurement on a 2-vCPU machine.

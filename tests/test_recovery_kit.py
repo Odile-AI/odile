@@ -236,7 +236,13 @@ class RenderTests(unittest.TestCase):
         for value in (SLUG, IPV4, INSTANCE, MEASUREMENT, REPO):
             self.assertIn(value, text)
         self.assertRegex(text, rf"(?m)^URL:\s+{re.escape(URL)}$")
-        self.assertRegex(text, r"(?m)^Release:\s+2026\.11\.1$")
+        # The default release is the tree's own (`release/release.json`), not a
+        # hard-coded 2026.11.1: the kit prints the release the machine boots,
+        # which since ODL-974 is Odile's release id, and the constant the pin's
+        # `provision_release` follows (`t_ed25f572`).
+        baked = json.loads(
+            (ROOT / "release" / "release.json").read_text(encoding="utf-8"))["release"]
+        self.assertRegex(text, rf"(?m)^Release:\s+{re.escape(baked)}$")
         self.assertRegex(text, r"(?m)^vCPUs:\s+4$")
         self.assertRegex(text, rf"(?m)^Machine ID:\s+{re.escape(INSTANCE)}$")
         self.assertRegex(text, rf"(?m)^Measurement:\s+{MEASUREMENT}$")

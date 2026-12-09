@@ -376,7 +376,18 @@ class VerifyTests(unittest.TestCase):
         """
         pin = json.loads(PIN.read_text(encoding="utf-8"))
         self.assertEqual(pin["schema"], 2)
-        self.assertEqual(pin["provision_release"], RELEASE)
+        # `provision_release` is the release a build bakes — the id in
+        # `release/release.json`, from which `sealed-image.sh` derives the
+        # measured line's `bb.release=`. It is not one of the `releases` map's
+        # keys: those are Servury image ids (2026.11.1, 2026.11.2) whose
+        # artifacts the same pin records. The two namespaces met by accident at
+        # 2026.11.x and were conflated by the pool's build until t_ed25f572;
+        # `tests/test_release_pin.py` pins the equality and the cut that writes
+        # it.
+        baked = json.loads(
+            (ROOT / "release" / "release.json").read_text(encoding="utf-8")
+        )["release"]
+        self.assertEqual(pin["provision_release"], baked)
         # The v1 top-level fields are the demo machine's record, byte for byte.
         self.assertEqual(
             pin["measurement"],
