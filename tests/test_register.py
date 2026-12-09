@@ -1589,6 +1589,65 @@ class WorkerTests(unittest.TestCase):
                          [(pool_server, self.slug), (pool_server, "odl-old")],
                          "the failed draw kept the account's name on the machine")
 
+    def test_a_key_mint_refusal_after_the_draw_puts_the_pool_name_back(self):
+        """The other failed-draw branch: the mint refuses before `_provision_drawn`.
+
+        `pool.acquire` renames the machine to the account's slug as its first
+        write (ADR-009 §4), then `_issue_key` raises `ProviderError` — a refused
+        NEAR mint, or the no-`near_account`-with-a-live-record branch — before
+        the recycle is ever called. The outer `except` in `provision.run` is the
+        settle for exactly that window (`settle is the finally of everything
+        between the draw and the bind — the key mint included`), and with no
+        provider seam it released the lease but left the slug on the box: the
+        measured `2 machines are named <slug>` refusal (2026-12-09T04:23:47Z,
+        04:40:05Z) that defect 5 exists to remove.
+        """
+        pool_server = "srv-pool"
+        connection = sqlite3.connect(self.db)
+        try:
+            pool.ensure(connection)
+            connection.execute(
+                "INSERT INTO machine_pool (server_id, ipv4, hostname, released_at,"
+                " state) VALUES (?, ?, ?, ?, 'available')",
+                (pool_server, "203.0.113.9", "odl-old", "2026-12-01T00:00:00Z"),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        provider = DrawingProvider(pool_server)
+        boom = ProviderError("near refused the mint")
+        with mock.patch.object(provision.keys, "issue", side_effect=boom), \
+                mock.patch.object(provision, "_ensure_dns", return_value="same"), \
+                mock.patch.object(recycle_module, "recycle") as recycle:
+            results = provision.provision_queue(
+                self.load_config(), apply=True, provider_factory=lambda _c: provider,
+                guest_probe=no_answer)
+        self.assertFalse(recycle.called,
+                         "the recycle ran despite the mint failing before it")
+        self.assertEqual(len(results), 1, results)
+        self.assertFalse(results[0]["ok"], results)
+        self.assertIn("was not minted", results[0]["reason"])
+        # A drawn machine is settled, never terminated.
+        self.assertEqual(provider.terminated, [])
+        connection = sqlite3.connect(self.db)
+        connection.row_factory = sqlite3.Row
+        try:
+            account = connection.execute("SELECT * FROM accounts WHERE id = ?",
+                                         (self.account_id,)).fetchone()
+            drawn = connection.execute(
+                "SELECT * FROM machine_pool WHERE server_id = ?",
+                (pool_server,)).fetchone()
+        finally:
+            connection.close()
+        self.assertEqual(account["provision_state"], "failed",
+                         "the row was left building after the mint refused")
+        self.assertIn("was not minted", account["provision_reason"])
+        self.assertEqual(drawn["state"], "available")
+        self.assertEqual(drawn["failures"], 1)
+        self.assertEqual(provider.renamed,
+                         [(pool_server, self.slug), (pool_server, "odl-old")],
+                         "the failed draw kept the account's name on the machine")
+
     def test_a_retry_after_a_failure_orders_one_machine(self):
         failing = FakeProvider(fail_poll=True)
         with mock.patch.object(provision.keys, "issue", return_value=self.issued()), \

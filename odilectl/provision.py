@@ -2394,11 +2394,14 @@ def run(ctx: Context, args) -> Report:
         # ADR-009 §4.6: settle is the finally of everything between the draw
         # and the bind — the key mint included, not only the recycle. It is
         # idempotent: the recycle already released a failed run and `pool.bind`
-        # already deleted the row on success.
+        # already deleted the row on success. The provider seam is what undoes
+        # the draw's rename: the mint refuses before `_provision_drawn` ever
+        # runs, and without it the box stays named for an account that never
+        # got it (`2 machines are named <slug>`, measured 2026-12-09T04:23:47Z).
         if lease is not None:
             try:
                 pool.settle(pool_connection, lease, reason=str(error)[:500],
-                            now=_stamp())
+                            now=_stamp(), provider=ctx.provider)
             except Exception:  # a settle failure must not hide the cause
                 pass
         raise
