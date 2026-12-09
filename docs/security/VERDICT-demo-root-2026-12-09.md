@@ -119,12 +119,15 @@ showed exactly one key, created 2026-11-27; after it, one key, created
   earlier provisions of this tenant, but they are standing SFTP credentials the
   control plane cannot account for, and the read-write key can rewrite that file.
   They were removed.
-- **F2 — the old shared NEAR key is unrevokable from the managed account.** It
-  still authenticates against `cloud-api.near.ai`, is **not** in the managed
-  workspace's key list (10 keys today, none matching), and its spend never moved
-  the org balance. It belongs to another NEAR AI account that the HQ management
-  credential cannot see. The demo and the seed no longer use it, but it is a
-  live leaked credential until revoked in the owning account.
+- **F2 — the old shared NEAR key is spent to its cap, not revoked.** After the
+  rotation it still authenticated against `cloud-api.near.ai`, was **not** in the
+  managed workspace's key list (10 keys today, none matching), and its spend
+  never moved the org balance: it belongs to another NEAR AI account that the HQ
+  management credential cannot see, and it is a $10 nearbuilders.org trial key
+  with no revoke path. On 2026-12-09 it was spent to the cap on HQ work and now
+  answers `402 api_key_limit_exceeded`
+  (`Spent: $10.572160372, Limit: $10.00`, measured 08:55Z). Dead key; the
+  account that holds it still exists.
 - **F3 — the demo now bills the managed balance.** The proof turn moved the org's
   `total_spent` and `total_requests`. Before the rotation, the demo spent an
   account HQ does not manage; the deck's "spend against Odile's shared balance"
@@ -162,7 +165,9 @@ showed exactly one key, created 2026-11-27; after it, one key, created
    secret (F5). The alternatives are a constrained sudoers or a forced-command
    shell. This is the tenant access model — the Product Lead's, with Savio for
    the irreversible part.
-3. **Revoke the old shared key in the account that owns it** (F2).
+3. **The old shared key is closed by spend, not revocation** (F2). A $10
+   nearbuilders.org trial key with no revoke path was spent to its cap on
+   2026-12-09 and now answers 402; no further action.
 4. **Remove the HQ host-file pin** (F4). The 39451 listener (F6) needs nothing:
    it was already gone by 06:16Z, before this verdict shipped.
 
@@ -170,14 +175,14 @@ showed exactly one key, created 2026-11-27; after it, one key, created
 
 | Risk | Who accepts | Revisit |
 |---|---|---|
-| The old shared NEAR key is live in an account HQ cannot see | Savio, when revoked | on revocation |
+| The old shared NEAR key is spent to its $10 cap, not revoked; its account still exists | Savio | closed 2026-12-09 — `402 api_key_limit_exceeded` |
 | The demo is rotated in place, not rebuilt; app-layer integrity rests on a sweep | Savio / Product Lead | on rebuild |
 | Every visitor is root on the demo (`NOPASSWD: ALL`) | Product Lead / Savio | demo access model |
 | Dead old keys remain as `.pre-20261209` files | Security (this audit) | after the rebuild |
 
 ## 9. Evidence
 
-`docs/ops/evidence/t_62a1c926/` (HQ-only) carries the 84 files this verdict
+`docs/ops/evidence/t_62a1c926/` (HQ-only) carries the 85 files this verdict
 cites — the access checks, the attacker's 55-message transcript from `state.db`,
 the persistence sweep, every rotation command with its output, the provider's
 key record, and the final `/verify`/`/attestation` readings. The leaked password
