@@ -199,18 +199,25 @@ demo PASS does not move. The new `releases` map is what a tenant reads:
 }
 ```
 
+The sample above is a 2026-11 file, from when `provision_release` and the
+`releases` keys coincided; it predates `provision_release_sha256`. The field
+definitions below are the current ones.
+
 The top-level fields are the **demo record** (`source` is
 `https://odile.fyi/attestation`); they are frozen for compatibility. A tenant
 reads `releases[<id>]`. The release entry says *which bytes and which
 parameters*; it deliberately does **not** carry a tenant's measurement,
 because that number is a function of the tenant's command line.
 
-`provision_release` is the release a new order is expected to boot.
-`odilectl provision` records it with the tenant (ODL-398); the ready email does
-not print it. The tenant row is the source wherever the release is shown. The
-verifier never uses it: a machine on any pinned release verifies against its
-own entry. Moving `provision_release` is a deliberate act after step 4 of §6,
-not a side effect of adding an entry.
+`provision_release` holds the release the build bakes —
+`release/release.json`'s `release` — and `tools/recut_release.py` writes it at
+every cut, so it cannot drift from the tree. `odilectl provision` records it
+with the tenant (ODL-398); the ready email does not print it, and the tenant
+row is the source wherever the release is shown. The verifier never reads it: a
+machine on any pinned release verifies against its own `releases` entry. The
+`releases` keys stay Servury image ids (`2026.11.1`, `2026.11.2`); a Servury
+rotation adds one, and moves neither `provision_release` nor
+`provision_release_sha256`.
 
 `provision_release_sha256` is the SHA-256 of `release/release.json` as the cut
 wrote it, and it exists because the release id is not an identity: a re-cut
@@ -228,10 +235,11 @@ field existed carries none and the id check stands alone.
 2-vCPU Core entry is added only after a measurement on a 2-vCPU machine.
 
 `--print-pin` must **merge**, not replace: it updates the top-level demo record
-and keeps `schema`, `provision_release` and every `releases` entry. The
-refresh line in `docs/runbooks/verify.md` redirects stdout into the file, so a
-`--print-pin` that emitted only the v1 fields would quietly delete the release
-map. That is the one idempotency bug this schema can have; ODL-395 tests it.
+and keeps `schema`, `provision_release`, `provision_release_sha256` and every
+`releases` entry. The refresh line in `docs/runbooks/verify.md` redirects
+stdout into the file, so a `--print-pin` that emitted only the v1 fields would
+quietly delete the release map. That is the one idempotency bug this schema can
+have; ODL-395 tests it.
 
 ### 4.3 The per-machine record (not in the repo)
 
@@ -425,16 +433,19 @@ The procedure, in order:
    recompute and the repository check agree before any tenant sees it.
 5. **Add** the release block to `odile-verify.pin`. Do not edit or remove the
    block for a release any tenant still boots. Remove a block only when
-   `odilectl` reports no tenant on that release. Move `provision_release` only
-   when new orders should boot the new release; a machine on the old entry
-   keeps verifying against it.
+   `odilectl` reports no tenant on that release. A Servury rotation leaves
+   `provision_release` and `provision_release_sha256` alone: they name Odile's
+   release document, not the Servury image, and the Odile cut
+   (`tools/recut_release.py`) writes both at every cut. A machine on an older
+   entry keeps verifying against its own entry.
 6. **Prove it**: `./odile-verify https://odile.fyi` still PASSes; `make check`
    is green; the diff is one added release block plus a new `pinned_at`.
-7. **Tell the next machine**: `provision_release` names the entry a new order
-   boots, and `odilectl provision` records it with the tenant (ODL-232,
-   ODL-398); the ready email does not print it. The verifier selects the entry
-   the machine's own report names, never "latest". A machine on a release that
-   is not in the pin fails, which is the point.
+7. **Tell the next machine**: `provision_release` names the release the build
+   bakes — `release/release.json`'s `release`, which the measured line's
+   `bb.release=` repeats — and `odilectl provision` records it with the tenant
+   (ODL-232, ODL-398); the ready email does not print it. The verifier selects
+   the `releases` entry the machine's own report names, never "latest". A
+   machine on a release that is not in the pin fails, which is the point.
 
 One more consequence, stated because it is the one users notice: a release
 move keeps the disk and **changes the host key once**. The passphrase does not
@@ -510,7 +521,7 @@ merged code carries the property; the card id stays so the history is readable.
 | Gap | Card | State |
 |---|---|---|
 | A running tenant has no `/attestation`, so the post-boot check in CLAIMS §4.5 is not reachable | ODL-397 | **Closed** — merged at `9b3a7ee`; the installer writes the boot-report transformer and the `odile-attest-boot.service` oneshot that renders `/run/blackbox/attest.json` for the public route (`ATTEST_SOURCE`, `ATTEST_UNIT_TEMPLATE`). |
-| The release is not recorded with the tenant; `odilectl provision` cannot refuse an unpinned release; the ready email has no source for the release id | ODL-398 | **Closed** — merged at `1a90f0c`; `tenant_state.release` (schema v2) is written by `odilectl provision` from the pin's `provision_release`, which it refuses to order without (`odilectl/provision.py:242`); `odilectl health` reports `release_drift`. The email's body prints neither the measurement nor the release id (the ODL-459 re-cut dropped the command list); the recovery kit attached to that message prints both, and its `Release:` line is filled from the release recorded with the tenant. |
+| The release is not recorded with the tenant; `odilectl provision` cannot refuse an unpinned release; the ready email has no source for the release id | ODL-398 | **Closed** — merged at `1a90f0c`; `tenant_state.release` (schema v2) is written by `odilectl provision` from the pin's `provision_release`, which it refuses to order without (`odilectl/provision.pinned_release`); `odilectl health` reports `release_drift`. The email's body prints neither the measurement nor the release id (the ODL-459 re-cut dropped the command list); the recovery kit attached to that message prints both, and its `Release:` line is filled from the release recorded with the tenant. |
 | The Hermes `install.sh` is fetched over HTTPS and executed without a hash pin, before the pinned commit applies | ODL-399 | **Closed** — merged at `3b9b155`. `HERMES_INSTALL_SHA256 = abf33860…`; `ensure_install` fetches the bytes, hashes them, and refuses before the temporary file is written or `bash` starts (`verify_install_script` `:6210`, fetch `:6294`, check `:6296`, `bash` `:6304`). `--manifest` prints `hermes_install_sha256` (`:8137`); `scripts/manifest.py build` records it at `hermes.install_script_sha256` and refuses a root whose installer predates the pin (`scripts/manifest.py:478`, `:543`; `docs/runbooks/manifest.md:49,135`; `docs/runbooks/install.md` §4b). At the merge the installer was `ee4bbd41…` (257,577 bytes); at `main` `4280a1e` it is `d8535f2b…` (400,283 bytes), and the install-script pin has not moved. The live script on 10 November 2026 is 66,864 bytes and hashes to the pin. |
 | The installer's trust anchor is the kit's key or the sibling key; no fingerprint is compared with the published key | ODL-400 | **Closed** — merged at `f9e46bc`; the installer prints the key's file sha256 and `SHA256:` fingerprint, refuses a kit whose `signing_key_sha256` names another key (`signing_key_problem` `:5098`), and `--self-test` pins the shipped pair to `PUBLISHED_KEY_SHA256` / `PUBLISHED_KEY_FINGERPRINT`. It is kit-vs-key plus the user's check against `odile.fyi`, not a trust anchor inside the program. |
 | The ceremony wrapper was parked; its card text said `odile-verify <ip>`, which the initramfs cannot serve | ODL-202 | **Closed** — merged at `653cf6d`; `scripts/verify_and_unlock.sh` checks the pin's release artifacts, runs `blackbox-verify`, asserts exactly one `bb.key=` and one `bb.ip4=`, binds the host key, and calls `odile-verify --report --expect --release`; it writes `known_hosts` only after all five checks (`:1084`). |
