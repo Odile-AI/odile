@@ -59,7 +59,7 @@ Root on a running machine reads every file. The exposed credentials were:
 | Heartbeat Ed25519 key | `/etc/odile/heartbeat/heartbeat.key` | **yes** |
 | Read-only SFTP key | HQ only — never on the machine | no (not exposed) |
 | LUKS volume key / seal / boot key | sealed or public-only by construction | no (nothing to rotate) |
-| Mail-relay secret | `/etc/odile/seed.json` — the shared placeholder `odile-relay-pending-ODL-232` | **no** (finding F5) |
+| Mail-relay value | `/etc/odile/seed.json` — the fleet's shared placeholder `odile-relay-pending-ODL-232` | **no** (placeholder, not a secret — F5) |
 
 **The NEAR key was the shared seed fallback.** The demo's key was byte-identical
 to `near_api_key` in the HQ seed configuration — alpha.0's "shared fallback for
@@ -90,7 +90,8 @@ carry a leaked key.
   private half was shredded at first boot.
 - **The TLS certificate, the recovery-code hash, the manifest.** Public or hash
   material, not credentials.
-- **The mail-relay secret** in `seed.json` — a shared placeholder, finding F5.
+- **The mail-relay value** in `seed.json` — the fleet's shared placeholder, not
+  a secret; finding F5.
 - **Dead rollback copies, kept on purpose:** the old SFTP key and the old
   heartbeat key as `.pre-20261209` files on the machine, and the old restic key
   id. All three are dead (the box denies the SFTP key, HQ does not verify the
@@ -135,8 +136,9 @@ showed exactly one key, created 2026-11-27; after it, one key, created
 - **F4 — the HQ host file pins `demo.odile.fyi` to loopback** (a local test
   leftover dated 2026-12-07), so an HQ process resolving the name by name
   reaches a local listener instead of the tenant.
-- **F5 — `seed.json` carries the shared mail-relay secret** (a placeholder). A
-  public-root demo should carry no other tenant's secret.
+- **F5 — `seed.json` carries the shared mail-relay placeholder**
+  (`odile-relay-pending-ODL-232`), not a secret. It is the fleet's shared
+  stand-in; the demo carries no other tenant's live secret.
 - **F6 — a public listener on `0.0.0.0:39451`** ran from `/tmp` on the demo (an
   old team probe; the 05:16Z sweep caught the process 7 d 7 h old — started
   2026-12-02T22:13Z — running a `/tmp` script last written 2026-12-01 22:29). It
@@ -144,27 +146,28 @@ showed exactly one key, created 2026-11-27; after it, one key, created
   with no reboot (uptime 14 days), and `ss -ltn` at 06:40Z shows no 39451
   listener. Not part of this incident; measured closed, nothing to remove.
 - **F7 — the 2026-12-09 03:04Z snapshot includes the attacker's session row** in
-  `state.db`. A rebuild that restores it would restore the session too.
+  `state.db`. With the keep decision it stays on the machine as evidence; a
+  future rebuild that restores it would restore the session too.
 
-## 7. Recommendations (advice; the decisions are Savio's / the Product Lead's)
+## 7. Decisions and recommendations
 
-1. **Rebuild the demo from the signed image rather than trust the rotation.**
-   A root held the machine for ~16 hours. The persistence sweep found no PAM,
-   SUID, `ld.so.preload`, unit, timer, cron, `authorized_keys` or sshx change,
-   and the visitor's transcript is read-only after the kit — but the demo's app
-   layer is *not hardware-measured*, so "no persistence found" is a sweep
-   result, not a property the CPU signs. A rebuild restores the only state an
-   audit can certify. Cost: the demo's sessions; restore `/home/tenant` from
-   the repository first if the state matters (the recovery file is on the
-   machine and root-readable).
-2. **The judge account keeps `NOPASSWD: ALL` only if the demo is declared
-   secret-free.** Every visitor is root. That is defensible for a demo whose
-   password is published, provided the demo holds no secret worth stealing: a
-   dedicated capped inference key (now true), a machine-only backup password
-   (true by design), no shared fallback key (now true), and no other tenant's
-   secret (F5). The alternatives are a constrained sudoers or a forced-command
-   shell. This is the tenant access model — the Product Lead's, with Savio for
-   the irreversible part.
+Both open decisions were answered by Savio on 2026-12-09; the answer and the
+alternative are recorded with each row.
+
+1. **Keep the rotated-in-place machine — accepted (Savio, 2026-12-09,
+   t_3856df20, option B).** The rebuild-from-the-signed-image option was
+   weighed and declined: a root held the machine for ~16 hours, but the
+   persistence sweep found no PAM, SUID, `ld.so.preload`, unit, timer, cron,
+   `authorized_keys` or sshx change, and the visitor's transcript is read-only
+   after the kit. The demo's app layer is *not hardware-measured*, so a rebuild
+   would restore a clean state, not a signed property. No rebuild.
+2. **The judge account keeps `(ALL) NOPASSWD: ALL`; the demo is declared
+   secret-free — accepted (Savio, 2026-12-09, t_2893ebd0, option A).** Every
+   visitor is root; that is the demo's design. It holds a dedicated capped
+   inference key (true), a machine-only backup password (true by design), no
+   shared fallback key (true), and no other tenant's secret — F5 is the fleet's
+   shared placeholder `odile-relay-pending-ODL-232`, not a secret. No sudoers
+   change.
 3. **The old shared key is closed by spend, not revocation** (F2). A $10
    nearbuilders.org trial key with no revoke path was spent to its cap on
    2026-12-09 and now answers 402; no further action.
@@ -176,9 +179,9 @@ showed exactly one key, created 2026-11-27; after it, one key, created
 | Risk | Who accepts | Revisit |
 |---|---|---|
 | The old shared NEAR key is spent to its $10 cap, not revoked; its account still exists | Savio | closed 2026-12-09 — `402 api_key_limit_exceeded` |
-| The demo is rotated in place, not rebuilt; app-layer integrity rests on a sweep | Savio / Product Lead | on rebuild |
-| Every visitor is root on the demo (`NOPASSWD: ALL`) | Product Lead / Savio | demo access model |
-| Dead old keys remain as `.pre-20261209` files | Security (this audit) | after the rebuild |
+| The demo is rotated in place, not rebuilt; app-layer integrity rests on a sweep | **accepted** — Savio, 2026-12-09 (t_3856df20, option B: keep) | on a future rebuild |
+| Every visitor is root on the demo (`(ALL) NOPASSWD: ALL`); the demo is declared secret-free | **accepted** — Savio, 2026-12-09 (t_2893ebd0, option A: keep) | demo access model |
+| Dead old keys remain as `.pre-20261209` files | Security (this audit) | when the machine is next rebuilt |
 
 ## 9. Evidence
 
