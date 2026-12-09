@@ -2009,8 +2009,12 @@ class FixtureFlowTest(TempConfigMixin):
         `_issue_key` runs between `pool.acquire` and `pool.bind`. A failure
         there must return the drawn machine to `available` with `failures + 1`
         now, not leave it `reserved` for the 7200 s lease. The draw's own
-        rename has already run, so the provider sequence ends at its read-back:
-        one list, the rename, the read-back — and no recycle.
+        rename has already run, so settle puts the pool's own name back too:
+        the provider sequence is one list, the draw's rename, its read-back,
+        and the rename-back — and no recycle. A failed draw that kept the
+        account's slug made every later order refuse `2 machines are named
+        <slug>` (measured 2026-12-09T04:23:47Z and 04:40:05Z), which is why
+        this call site passes the provider seam like the other two.
         """
         config_path = self.make_config()
         database = Path(config_path).parent / "waitlist.db"
@@ -2053,12 +2057,14 @@ class FixtureFlowTest(TempConfigMixin):
         self.assertEqual(row["state"], "available", "the lease was left held")
         self.assertIsNone(row["reserved_by"])
         self.assertEqual(row["failures"], 1)
+        self.assertEqual(row["hostname"], "odl-old",
+                         "the failed draw kept the account's name on the machine")
         self.assertIn(
             "key mint refused", json.loads(row["detail"])["last_failure"]["reason"]
         )
         self.assertEqual(
             [call["action"] for call in transport.calls],
-            ["servers", "hostname", "server"],
+            ["servers", "hostname", "server", "hostname"],
         )
         self.assertEqual(recycler.call_count, 0)
 
