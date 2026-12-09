@@ -601,6 +601,75 @@ class ReceiverTest(TempStoreMixin):
         self.assertIn("facts.boot.measurement", payload["error"])
         self.assertEqual(self.beats.heartbeat_count(), 0)
 
+    def test_a_recycled_machines_release_survives_collect_and_the_receiver(self) -> None:
+        """The disk installed 2026.12.07-2; the beat HQ stores must say so.
+
+        A recycled machine's boot report names the release the disk installed
+        (`release/release.json`, ODL-974 follow-up), not a Servury image id.
+        The guest's grammar knew only the `2026.11.1` shape and dropped the
+        fact, so the tenant posted no release at all.  Walk the guest's own
+        path — a boot record, `collect`'s body, `post` over a real socket, the
+        receiver's validation — and read the beat back the way HQ does.
+        """
+        release = "2026.12.07-2"
+        root = Path(self.directory)
+        raw = bytearray(0x90 + 48)
+        raw[0:4] = (5).to_bytes(4, "little")
+        raw[0x90 : 0x90 + 48] = b"\x42" * 48
+        report = root / "attest.json"
+        report.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "release": release,
+                    "status": "ok",
+                    "hostkey": "ssh-ed25519 AAAA",
+                    "fingerprint": "SHA256:" + "A" * 43,
+                    "report_b64": base64.b64encode(bytes(raw)).decode("ascii"),
+                    "cmdline": "bb.release=%s" % release,
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        collected = io.StringIO()
+        with contextlib.redirect_stdout(collected):
+            code = heartbeat.main(
+                [
+                    "collect",
+                    "--slug", "odl-7f3a2c",
+                    "--at", str(NOW),
+                    "--disk", str(root),
+                    "--attest", str(report),
+                    "--public-key", str(self.public),
+                ]
+            )
+        self.assertEqual(code, 0)
+        body = collected.getvalue().encode("utf-8")
+        expected = {"release": release, "measurement": "42" * 48}
+        self.assertEqual(json.loads(body)["facts"]["boot"], expected)
+
+        body_path = root / "body.json"
+        body_path.write_bytes(body)
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = heartbeat.main(
+                [
+                    "post",
+                    "--url", f"http://127.0.0.1:{self.port}/heartbeat",
+                    "--body", str(body_path),
+                    "--key", str(self.private),
+                ]
+            )
+        self.assertEqual(code, 0)
+
+        latest = self.beats.latest("odl-7f3a2c")
+        assert latest is not None
+        self.assertEqual(latest.boot, expected)
+        # The receiver's own reading, the one HQ shows: not `unknown`.
+        summary = health.release_report(release, latest)
+        self.assertEqual(summary["booted"], release)
+        self.assertEqual(summary["status"], "same")
+
     def test_the_guest_post_verb_lands_a_heartbeat(self) -> None:
         body_path = Path(self.directory) / "body.json"
         body_path.write_text(

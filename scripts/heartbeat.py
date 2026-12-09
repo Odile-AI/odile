@@ -68,7 +68,16 @@ for _root in (ROOT, ROOT.parent):
 # constants it offers are spelled here unchanged. The guest verbs (collect,
 # sign, post, recovery) therefore run on the machine with no HQ package.
 DEFAULT_HEARTBEAT_DB = "/var/lib/odile/waitlist.db"
-RELEASE_ID_RE = re.compile(r"^[0-9]{4}\.[0-9]{2}(?:\.[0-9]+)?$")
+# A release id is Odile's own — the pin's `provision_release`, the disk's
+# `release/release.json`, the measured line's `bb.release=` — never a Servury
+# image id. 2026.12, 2026.12.0 and 2026.12.07-2 are all ids this reader must
+# accept; the `-N` suffix is the cut counter the release's build bakes. The
+# same rule is compiled in `odilectl.state.RELEASE_ID_RE` (the control plane's
+# copy, and the one the receiver validates against); the copies are compared by
+# behaviour in `tests/test_release_pin.py`. A copy that knew only the
+# `2026.11.1` shape dropped a recycled tenant's release as junk, so the guest
+# posted no release at all (found 2026-12-09, t_ed25f572).
+RELEASE_ID_RE = re.compile(r"^[0-9]{4}\.[0-9]{2}(?:\.[0-9]+)?(?:-[0-9]+)?$")
 from attest import read_boot_report, transform_boot_report  # noqa: E402
 
 MAX_BODY_BYTES = 64 * 1024
