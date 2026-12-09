@@ -1105,8 +1105,9 @@ class DeleteTests(AccountBase):
         self.assertIn('id="delete_email" name="delete_email"', page)
         self.assertIn('id="delete_password" name="delete_password"', page)
         self.assertIn(
-            "When your account is deleted, the encrypted backup is kept 30 "
-            "days, then deleted. Odile can delete it, not read it.", page)
+            "When your account is deleted, the encrypted backup, if there is "
+            "one, is kept 30 days, then deleted. Odile can delete it, not read it.",
+            page)
         self.assertIn("goes back to the recycle pool instead of being destroyed",
                       page)
         # Savio's answer, in the page's own words: the trial's date is on the
@@ -1126,8 +1127,9 @@ class DeleteTests(AccountBase):
         page = body.decode("utf-8")
         self.assertIn("Your account is deleted.", page)
         self.assertIn(
-            "When your account is deleted, the encrypted backup is kept 30 "
-            "days, then deleted. Odile can delete it, not read it.", page)
+            "When your account is deleted, the encrypted backup, if there is "
+            "one, is kept 30 days, then deleted. Odile can delete it, not read it.",
+            page)
         # The session ends with the row.
         self.assertIn(app.SESSION_COOKIE + "=;", headers.get("Set-Cookie", ""))
         self.assertIn("Max-Age=0", headers.get("Set-Cookie", ""))

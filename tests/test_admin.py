@@ -1261,9 +1261,12 @@ class DeleteTests(AdminBase):
         self.assertNotIn('type="radio"', page)
         self.assertNotIn("kept seven more days", page)
         self.assertNotIn("seven days after the run", page)
+        # ODL-1036: the console page shares the account page's one constant,
+        # so the console's delete note carries the qualified row too.
         self.assertIn(
-            "When your account is deleted, the encrypted backup is kept 30 "
-            "days, then deleted. Odile can delete it, not read it.", page)
+            "When your account is deleted, the encrypted backup, if there is "
+            "one, is kept 30 days, then deleted. Odile can delete it, not read it.",
+            page)
         self.assertIn("releases the machine to the recycle pool", page)
         self.assertIn("it is not terminated", page)
         self.assertIn("The machine's record stays.", page)
