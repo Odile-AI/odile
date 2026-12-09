@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -284,31 +285,99 @@ class BuildFixture(unittest.TestCase):
                                       release_sha256=release_sha256, out=self.out)
 
 
+# Every program that reads a release id compiles its own copy of the grammar:
+# the guest's heartbeat (one source, embedded byte-for-byte in the installer and
+# in the shipped copy the release carries), the recovery kit a tenant pastes into
+# a fresh disk, the first boot the image runs, and the control plane. One rule
+# with several copies, so the copies are compared against
+# `odilectl.state.RELEASE_ID_RE` over a corpus — accepts and rejects, both
+# directions — rather than one example each. The first four values are real:
+# 2026.11.1 is a Servury image id the pin still carries for older machines;
+# 2026.12.07-2 is the release this tree bakes (ODL-974 follow-up) and the shape
+# the heartbeat and the installer used to drop.
+RELEASE_CORPUS = (
+    "2026.11.1", "2026.11.2", "2026.12.07-2", "2026.12.04-1", "2026.11.28-3",
+    "2026.1.1", "2026.11", "2026.11.1.1", "26.11.1", "2026.13.1",
+    "2026.11.1-", "2026.11.1-0", "2026.12.07-2-1", "2026.12.07- 2",
+    "latest", "", " 2026.11.1", "2026.11.1 ", "2026.11.1\n",
+)
+
+
+def load_program(path: Path, name: str):
+    """Load a script as a module; these programs are scripts, not packages."""
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    # dataclasses resolves annotations through sys.modules; register first.
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def embedded_heartbeat_grammar(path: Path, name: str):
+    """The grammar the installer's own bytes carry, not its checkout's copy.
+
+    The installer writes `scripts/heartbeat.py` from `HEARTBEAT_SOURCE` and
+    pins its SHA-256, so the grammar a tenant gets is the one inside those
+    bytes. Executing the embedded source reads exactly what ships.
+    """
+    module = load_program(path, name)
+    # The tenant installs these bytes as /usr/local/lib/odile/heartbeat.py; the
+    # source reads `__file__` to put its own directory and the one above it on
+    # sys.path.  These are the paths it would see there.
+    namespace = {"__name__": name + "_embedded", "__file__": str(path.parent / "heartbeat.py")}
+    exec(compile(module.HEARTBEAT_SOURCE, "<embedded scripts/heartbeat.py>", "exec"),
+         namespace)
+    return namespace["RELEASE_ID_RE"]
+
+
+class TheReleaseIdGrammar(unittest.TestCase):
+    """One release-id rule; every program that reads an id must agree with it.
+
+    A copy that knows only the Servury image shape (`^\\d{4}\\.\\d{2}(\\.\\d+)?$`)
+    drops `2026.12.07-2` — the release a recycled tenant's disk installed — as
+    if it were junk: the guest posts no release, or the receiver refuses the
+    beat. The comparison is by behaviour over the whole corpus, never by
+    matching the pattern's text.
+    """
+
+    def copies(self) -> dict:
+        return {
+            "scripts/heartbeat.py": load_program(
+                ROOT / "scripts" / "heartbeat.py", "odile_heartbeat_release_ids",
+            ).RELEASE_ID_RE,
+            "installer/odile_install.py (embedded heartbeat)": embedded_heartbeat_grammar(
+                ROOT / "installer" / "odile_install.py", "odile_installer_release_ids",
+            ),
+            "release/odile_install.py (embedded heartbeat)": embedded_heartbeat_grammar(
+                ROOT / "release" / "odile_install.py", "odile_shipped_release_ids",
+            ),
+            "deploy/image/odile-firstboot.py": load_program(
+                ROOT / "deploy" / "image" / "odile-firstboot.py", "odile_firstboot_release_ids",
+            ).RELEASE_ID_RE,
+            "scripts/recovery_kit.py": recovery_kit.RELEASE_RE,
+        }
+
+    def test_every_copy_accepts_exactly_what_the_control_plane_accepts(self) -> None:
+        for where, grammar in self.copies().items():
+            for value in RELEASE_CORPUS:
+                with self.subTest(copy=where, release=value):
+                    self.assertEqual(
+                        bool(grammar.match(value)),
+                        bool(RELEASE_ID_RE.match(value)),
+                        f"{value!r} is a release id to {where} and not to "
+                        "odilectl.state — the copies are one rule",
+                    )
+
+
 class TheRecoveryKitRelease(unittest.TestCase):
     """The kit prints the release the machine boots: Odile's id, not Servury's.
 
     The row it renders comes from the pin's `provision_release` (ODL-398), which
-    this card's fix makes the build's own release (`2026.12.07-2`). The kit's
-    grammar accepted only the Servury image shape (`2026.11.1`) and refused
-    every recycled machine's kit — `test_seed`'s claim path caught it. One rule
-    with two copies (`odilectl/state.RELEASE_ID_RE`, the verifier's boundary),
-    so the copies are compared here over a corpus rather than one example each.
+    this card's fix makes the build's own release (`2026.12.07-2`). Its grammar
+    is compared with every other copy in `TheReleaseIdGrammar`; what only the
+    kit can show is the rendered row.
     """
-
-    CORPUS = (
-        "2026.11.1", "2026.11.2", "2026.12.07-2", "2026.12.04-1", "2026.11.28-3",
-        "2026.1.1", "2026.11", "2026.11.1.1", "26.11.1", "2026.13.1",
-        "2026.11.1-", "2026.11.1-0", "latest", "", " 2026.11.1", "2026.11.1 ",
-    )
-
-    def test_the_kit_and_the_control_plane_accept_the_same_release_ids(self) -> None:
-        for value in self.CORPUS:
-            with self.subTest(release=value):
-                self.assertEqual(
-                    bool(recovery_kit.RELEASE_RE.match(value)),
-                    bool(RELEASE_ID_RE.match(value)),
-                    f"{value!r} is a release id to one reader and not the other",
-                )
 
     def test_the_kit_renders_the_release_the_tree_bakes(self) -> None:
         out = io.StringIO()
