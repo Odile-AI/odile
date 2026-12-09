@@ -257,7 +257,10 @@ class UnitRenderTests(unittest.TestCase):
         owns it as a `RuntimeDirectory=`.
         """
         unit = parse_unit_text(deploy.render_unit(deploy.WORKER_SERVICE))
-        self.assertIn("/run/cryptsetup", unit["Service"]["ReadWritePaths"][0].split())
+        grants = unit["Service"]["ReadWritePaths"][0].split()
+        self.assertIn("/run/cryptsetup", grants)
+        # The loop claim's flock lives in /run/lock (/var/lock is a symlink).
+        self.assertIn("/run/lock", grants)
         self.assertEqual(unit["Service"].get("RuntimeDirectory"), ["cryptsetup"])
         self.assertEqual(unit["Service"].get("RuntimeDirectoryPreserve"), ["yes"])
         self.assertIn("ProtectSystem=strict", deploy.render_unit(deploy.WORKER_SERVICE))

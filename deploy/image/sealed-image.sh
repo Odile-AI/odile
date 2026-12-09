@@ -540,6 +540,17 @@ LOOP=""
     echo "sealed-image: no loop lock directory at $LOOPLOCK_DIR" >&2
     exit 2
 }
+# `exec {fd}>` against a read-only directory fails, and every device would then
+# look "held" — measured 2026-12-09T07:19Z inside odile-bench-register.service:
+# /var/lock is a symlink to /run/lock, ProtectSystem=strict mounted it read-only,
+# and the build answered "no free loop device after 900s" with ~200 idle devices.
+_probe=$LOOPLOCK_DIR/.odile-loop-write-test.$$
+( : > "$_probe" ) 2>/dev/null || {
+    echo "sealed-image: the loop lock directory $LOOPLOCK_DIR is not writable;" \
+         "the unit's ReadWritePaths= must name /run/lock" >&2
+    exit 2
+}
+rm -f "$_probe"
 loop_backing() {
     cat "/sys/block/$(basename "$1")/loop/backing_file" 2>/dev/null || true
 }

@@ -1393,6 +1393,8 @@ class ClaimWorkerUnitTests(unittest.TestCase):
         writable = [value.lstrip("-") for value in
                     self.directives(text, "ReadWritePaths")]
         self.assertIn("/run/cryptsetup", writable)
+        # The loop claim's flock lives in /run/lock (/var/lock is a symlink).
+        self.assertIn("/run/lock", writable)
         self.assertEqual(self.directives(text, "RuntimeDirectory"), ["cryptsetup"])
         self.assertEqual(self.directives(text, "RuntimeDirectoryPreserve"), ["yes"])
 

@@ -350,7 +350,11 @@ Environment=ODILE_SEALED_ROOTFS=/var/tmp/odile-build/sealed-rootfs
 # writable. /run is tmpfs, so the unit creates the directory itself:
 # a ReadWritePaths= path that does not exist is a 226/NAMESPACE start failure
 # after every reboot.
-ReadWritePaths={{STATE}} /var/lib/odile {{WORKER_HOME}} /var/tmp/bb /var/tmp/odile-build /srv/odile-releases /run/cryptsetup
+# ODL-1012 follow-up: the loop claim's per-device flock lives in /var/lock (a
+# symlink to /run/lock, the same file the suite uses), so /run/lock is writable
+# too; without it `exec {fd}>` fails on every device and the build reports
+# "no free loop device" with the whole host idle (measured 2026-12-09T07:19Z).
+ReadWritePaths={{STATE}} /var/lib/odile {{WORKER_HOME}} /var/tmp/bb /var/tmp/odile-build /srv/odile-releases /run/cryptsetup /run/lock
 RuntimeDirectory=cryptsetup
 RuntimeDirectoryPreserve=yes
 """
