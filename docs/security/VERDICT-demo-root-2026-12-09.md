@@ -134,8 +134,12 @@ showed exactly one key, created 2026-11-27; after it, one key, created
   reaches a local listener instead of the tenant.
 - **F5 — `seed.json` carries the shared mail-relay secret** (a placeholder). A
   public-root demo should carry no other tenant's secret.
-- **F6 — a public listener on `0.0.0.0:39451`** runs from `/tmp` on the demo
-  since 2026-12-02 (an old team probe). Not part of this incident; remove it.
+- **F6 — a public listener on `0.0.0.0:39451`** ran from `/tmp` on the demo (an
+  old team probe; the sweep at 05:16Z caught the process at 7 days 7 hours of
+  age, and the script's own header names 2026-12-02). It is gone: by 06:16Z the
+  process and `/tmp/i2016_listener.py` were both absent, with no reboot (uptime
+  14 days), and `ss -ltn` at 06:40Z shows no 39451 listener. Not part of this
+  incident; measured closed, nothing to remove.
 - **F7 — the 2026-12-09 03:04Z snapshot includes the attacker's session row** in
   `state.db`. A rebuild that restores it would restore the session too.
 
@@ -159,7 +163,8 @@ showed exactly one key, created 2026-11-27; after it, one key, created
    shell. This is the tenant access model — the Product Lead's, with Savio for
    the irreversible part.
 3. **Revoke the old shared key in the account that owns it** (F2).
-4. **Remove the HQ host-file pin and the demo's 39451 listener** (F4, F6).
+4. **Remove the HQ host-file pin** (F4). The 39451 listener (F6) needs nothing:
+   it was already gone by 06:16Z, before this verdict shipped.
 
 ## 8. Residual risks
 
