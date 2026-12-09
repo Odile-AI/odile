@@ -135,11 +135,11 @@ showed exactly one key, created 2026-11-27; after it, one key, created
 - **F5 — `seed.json` carries the shared mail-relay secret** (a placeholder). A
   public-root demo should carry no other tenant's secret.
 - **F6 — a public listener on `0.0.0.0:39451`** ran from `/tmp` on the demo (an
-  old team probe; the sweep at 05:16Z caught the process at 7 days 7 hours of
-  age, and the script's own header names 2026-12-02). It is gone: by 06:16Z the
-  process and `/tmp/i2016_listener.py` were both absent, with no reboot (uptime
-  14 days), and `ss -ltn` at 06:40Z shows no 39451 listener. Not part of this
-  incident; measured closed, nothing to remove.
+  old team probe; the 05:16Z sweep caught the process 7 d 7 h old — started
+  2026-12-02T22:13Z — running a `/tmp` script last written 2026-12-01 22:29). It
+  is gone: by 06:16Z the process and `/tmp/i2016_listener.py` were both absent,
+  with no reboot (uptime 14 days), and `ss -ltn` at 06:40Z shows no 39451
+  listener. Not part of this incident; measured closed, nothing to remove.
 - **F7 — the 2026-12-09 03:04Z snapshot includes the attacker's session row** in
   `state.db`. A rebuild that restores it would restore the session too.
 
