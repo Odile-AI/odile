@@ -12,7 +12,7 @@ This script re-derives the chain from the tree and re-signs it with the HQ key:
     /usr/bin/python3 tools/recut_release.py            # cut and sign
     /usr/bin/python3 tools/recut_release.py --check     # verify only
 
-It writes four files and four signatures:
+It writes four files, four signatures, and one field:
 
     installer/odile_install.py.sig      over the installer
     release/odile_install.py            a byte copy of the installer
@@ -23,6 +23,32 @@ It writes four files and four signatures:
     release/manifest.json.sig
     release/release.json                manifest sha256, artefact size + sha256
     release/release.json.sig
+    odile-verify.pin                    `provision_release` = release.json's
+                                        `release`, and
+                                        `provision_release_sha256` = that
+                                        document's SHA-256; every other byte
+                                        untouched
+
+The last line is the reason a cut exists as one command. `release/release.json`
+is the one source of truth for the release a build bakes: the sealed image
+derives its measured line's `bb.release=` from it, and the pool's recycle
+passes the pin's `provision_release` into that line and refuses a build whose
+release differs (`odilectl/recycle.build_pair`). A cut that moved the document
+and not the pin left the two disagreeing for two dozen releases, and every
+drawn machine refused to build (2026-12-09). The cut now writes the pin from
+the document, and `--check` fails when they disagree, so `make check` sees a
+tree cut by hand.
+
+The id is written *with* the document's hash because the id does not move on a
+re-cut: `release/release.json` said `2026.12.07-2` before and after the 19:53Z
+installer re-cut on 8 December and after the 03:25Z manifest merge on 9
+December, with a different installer and manifest each time. An equality on the
+id alone would pass while the build baked other bytes.
+
+The attestation fields beside it are a different thing and are only ever
+additive: `releases` is keyed by the Servury image release a tenant may still
+be booting, and `--print-pin` merges a refreshed demo record into this same
+file. The writer here touches `provision_release` alone.
 
 It does **not** touch deploy/image/tenant-image.pin: that pin is produced by the
 image build (deploy/image/uki.sh) from built artefacts, so re-deriving it needs
@@ -43,10 +69,138 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 KEY = pathlib.Path("/root/.odile/installer-signing.pem")
 PIN = ROOT / "deploy" / "image" / "tenant-image.pin"
 HOOK = ROOT / "spike" / "sealed-unlock" / "initramfs" / "bb-sealed-unlock"
+RELEASE_DOCUMENT = pathlib.Path("release") / "release.json"
+RELEASE_PIN = pathlib.Path("odile-verify.pin")
+
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+# The release-id shape is one rule with one definition (`odilectl.state`), so a
+# cut cannot write a pin the control plane would refuse to order from.
+from odilectl.state import RELEASE_ID_RE  # noqa: E402
 
 
 def sha256(path: pathlib.Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def release_document(root: pathlib.Path) -> dict:
+    """The tree's own name for the release it bakes, or `ValueError`."""
+    try:
+        document = json.loads((pathlib.Path(root) / RELEASE_DOCUMENT).read_text(encoding="utf-8"))
+    except OSError as error:
+        raise ValueError(f"no {RELEASE_DOCUMENT} in {root}: {error.strerror}") from None
+    except ValueError as error:
+        raise ValueError(f"{pathlib.Path(root) / RELEASE_DOCUMENT} is not JSON: {error}") from None
+    if not isinstance(document, dict):
+        raise ValueError(f"{pathlib.Path(root) / RELEASE_DOCUMENT} is not a JSON object")
+    return document
+
+
+def release_document_sha256(root: pathlib.Path) -> str:
+    """The bytes the pin's identity names: `release/release.json` as cut."""
+    path = pathlib.Path(root) / RELEASE_DOCUMENT
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError as error:
+        raise ValueError(f"no {RELEASE_DOCUMENT} in {root}: {error.strerror}") from None
+
+
+def pin_drift(root: pathlib.Path = ROOT,
+              pin_path: pathlib.Path | None = None) -> str | None:
+    """`None` when the pin names the release the tree bakes; else the sentence.
+
+    Two comparisons, because the release id alone is not an identity: a re-cut
+    moves the bytes and keeps the id (`release/release.json` said
+    `2026.12.07-2` before and after the 19:53Z installer re-cut on 8 December
+    and after the 03:25Z manifest merge on 9 December, with a different
+    installer and manifest each time). So the pin carries the document's SHA-256
+    beside the id, and a tree whose document moved without the cut's write is a
+    drift — as is a pin that predates the field.
+
+    Used by `--check` and by the repository's own test, so a hand cut reds
+    `make check` instead of stopping the next pool draw at build time.
+    """
+    root = pathlib.Path(root)
+    path = pathlib.Path(pin_path) if pin_path else root / RELEASE_PIN
+    try:
+        baked = release_document(root).get("release")
+        baked_sha = release_document_sha256(root)
+    except ValueError as error:
+        return f"{error}; the pin at {path} cannot be checked against it"
+    if not isinstance(baked, str) or not baked.strip():
+        return f"{RELEASE_DOCUMENT} in {root} has no release key"
+    try:
+        pin = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        return f"no pin at {path}: {error.strerror}"
+    except ValueError as error:
+        return f"the pin at {path} is not JSON: {error}"
+    if not isinstance(pin, dict):
+        return f"the pin at {path} is not a JSON object"
+    named = pin.get("provision_release")
+    if not isinstance(named, str) or not named.strip():
+        return (
+            f"the pin at {path} has no provision_release; the build bakes "
+            f"{baked} and the pin must name it (run tools/recut_release.py)"
+        )
+    if named.strip() != baked.strip():
+        return (
+            f"the pin at {path} names provision_release {named.strip()!r}, but "
+            f"{RELEASE_DOCUMENT} bakes {baked.strip()!r}; a drawn build would refuse "
+            f"(run tools/recut_release.py)"
+        )
+    recorded_sha = pin.get("provision_release_sha256")
+    if not isinstance(recorded_sha, str) or not recorded_sha.strip():
+        return (
+            f"the pin at {path} has no provision_release_sha256; the release id "
+            f"does not move on a re-cut, so the pin must name the document's bytes "
+            f"(run tools/recut_release.py)"
+        )
+    if recorded_sha.strip() != baked_sha:
+        return (
+            f"the pin at {path} names provision_release_sha256 "
+            f"{recorded_sha.strip()!r}, but {RELEASE_DOCUMENT} hashes to "
+            f"{baked_sha!r} under the same release id {baked.strip()!r}: the tree "
+            f"was re-cut without writing the pin (run tools/recut_release.py)"
+        )
+    return None
+
+
+def write_provision_release(root: pathlib.Path = ROOT,
+                             pin_path: pathlib.Path | None = None) -> str:
+    """Make the pin name the release the tree bakes; nothing else moves.
+
+    The one field a cut owns in this file. The `releases` map is additive and
+    `--print-pin` refreshes the demo record beside it, so the write re-serialises
+    the document exactly as `odile-verify --print-pin` does and leaves every
+    other value — and its order — alone: the pin's bytes outside this one field
+    are the pin's history.
+    """
+    root = pathlib.Path(root)
+    path = pathlib.Path(pin_path) if pin_path else root / RELEASE_PIN
+    baked = release_document(root).get("release")
+    if not isinstance(baked, str) or not RELEASE_ID_RE.match(baked.strip()):
+        raise ValueError(f"{RELEASE_DOCUMENT} in {root} names {baked!r}, not a release id")
+    baked = baked.strip()
+    baked_sha = release_document_sha256(root)
+    try:
+        pin = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise ValueError(f"no pin at {path}: {error.strerror}") from None
+    except ValueError as error:
+        raise ValueError(f"the pin at {path} is not JSON: {error}") from None
+    if not isinstance(pin, dict):
+        raise ValueError(f"the pin at {path} is not a JSON object")
+    if (pin.get("provision_release") == baked
+            and pin.get("provision_release_sha256") == baked_sha):
+        return baked
+    pin["provision_release"] = baked
+    # The id survives a re-cut; the bytes are the identity. Written beside it so
+    # a build can name the exact document it baked (the CoS measured three
+    # different 2026.12.07-2 builds on 7-9 December).
+    pin["provision_release_sha256"] = baked_sha
+    path.write_text(json.dumps(pin, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return baked
 
 
 def sign(path: pathlib.Path, key: pathlib.Path) -> None:
@@ -97,6 +251,16 @@ def check() -> int:
     same("installer size", str(installer.stat().st_size), str(release["artifacts"]["installer"]["size"]))
     same("manifest", sha256(ROOT / "release" / "manifest.json"), release["manifest"]["sha256"])
     same("installer copy", sha256(ROOT / "installer" / "odile_install.py"), sha256(installer))
+    # The pin names the release the build bakes. One field, one comparison:
+    # `pin_drift` is the same function the repository's test calls, so a tree
+    # cut by hand reds `make check` and this check names the same sentence.
+    drift = pin_drift(ROOT)
+    if drift is None:
+        print(f"  ok    pin provision_release {release['release']} "
+              f"(document {release_document_sha256(ROOT)[:16]}…)")
+    else:
+        print(f"  FAIL  {drift}")
+        ok = False
     # The programs the installer embeds are the ones the release manifest names
     # (the handoff audit, t_87943990; the tenant backup, t_e0475dba). A row that
     # disagrees with the installer this document names is the mismatch the row
@@ -167,12 +331,18 @@ def cut(key: pathlib.Path) -> int:
     release["artifacts"]["installer"]["sha256"] = installer_hash
     release["artifacts"]["installer"]["size"] = release_installer.stat().st_size
     release_path.write_text(json.dumps(release, indent=2, sort_keys=True) + "\n")
+    # The pin follows the document in the same cut: the sealed image derives
+    # its measured `bb.release=` from release.json and the recycle passes the
+    # pin's value into that line, so a cut that moved one and not the other
+    # left every drawn machine refusing to build (2026-12-09).
+    named = write_provision_release(ROOT)
 
     for target in (release_installer, manifest_path, release_path, installer):
         sign(target, key)
         print(f"signed {target.relative_to(ROOT)}")
     print(f"installer {installer_hash}")
     print(f"manifest  {manifest_hash}")
+    print(f"pin       provision_release {named}")
     return 0
 
 

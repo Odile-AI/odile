@@ -494,6 +494,96 @@ def _release_stamp(root: Path) -> str:
     return str(stated)
 
 
+def build_root_release(config) -> tuple[Path, str]:
+    """`(build root, the release that root bakes)`, from `release/release.json`.
+
+    The one source of truth for the release a build bakes: `sealed-image.sh`
+    reads its measured `bb.release=` from this same document, so the line the
+    recycle composes carries it. The pin's `provision_release` mirrors it —
+    `tools/recut_release.py` writes it at every cut and `make check` fails on
+    a tree where the two differ — so a caller that was handed the pin's value
+    compares it with this one before anything is built.
+    """
+    root = _build_root(config)
+    return root, _release_stamp(root)
+
+
+def release_document_sha256(root: Path) -> str:
+    """The bytes a release id names: `release/release.json` as the cut wrote it."""
+    path = Path(root) / "release" / "release.json"
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        raise RecycleError("build", f"no {path} in the build root {root}") from None
+
+
+def pinned_document_sha256(config, release: str | None = None) -> str | None:
+    """The pin's `provision_release_sha256`, when the pin speaks about `release`.
+
+    The release id alone is not an identity: `release/release.json` said
+    `2026.12.07-2` before and after the 19:53Z installer re-cut on 8 December
+    and after the 03:25Z manifest merge on 9 December, with a different
+    installer and manifest each time. The cut writes the document's hash beside
+    the id; a pin cut before the field existed carries none, and then the id
+    check stands alone (as it did).
+
+    `release` is the id the caller is building. A pin that names another id
+    belongs to another tree (a reviewed head built beside the running package),
+    and its hash says nothing about this document — the id equality has already
+    spoken. A pin with no `provision_release` at all is the same case.
+    """
+    from .provision import DEFAULT_PIN
+
+    path = Path(config.path_value("release_pin", DEFAULT_PIN) or DEFAULT_PIN).expanduser()
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(document, dict):
+        return None
+    if release is not None:
+        named = document.get("provision_release")
+        if not isinstance(named, str) or named.strip() != release:
+            return None
+    value = document.get("provision_release_sha256")
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def require_baked_release(config, release: str,
+                          release_sha256: str | None = None) -> tuple[Path, str]:
+    """Refuse a build whose release the root does not bake, naming both.
+
+    Called by `build_pair` before the first build step and available to a
+    caller that wants the refusal earlier (a dry run names the same numbers). A
+    drifted pin is not a fallback: building the root's release while the tenant
+    row records the pin's would make the two disagree on the machine, which is
+    exactly what the equality exists to stop.
+
+    Two equalities, not one: the id the line carries, and — when the pin names
+    it — the SHA-256 of the release document the build root bakes. A re-cut
+    moves the second and keeps the first.
+    """
+    root, stated = build_root_release(config)
+    if stated != release:
+        raise RecycleError(
+            "build",
+            f"the build root {root} bakes release {stated}, not {release}; "
+            "the pin's provision_release and release/release.json have drifted "
+            "(run tools/recut_release.py)",
+        )
+    if release_sha256 is not None:
+        baked_sha = release_document_sha256(root)
+        if release_sha256 != baked_sha:
+            raise RecycleError(
+                "build",
+                f"the pin names release document {release_sha256!r}, but "
+                f"{root}/release/release.json hashes to {baked_sha!r} under the "
+                f"same release id {stated}: the tree was re-cut without writing "
+                "the pin (run tools/recut_release.py)",
+            )
+    return root, stated
+
+
 def _snpreport() -> Path:
     """The real chip-derived binary, pinned to the release's hash."""
     chroot = Path(os.environ.get("ODILE_BLACKBOX_CHROOT") or DEFAULT_CHROOT)
@@ -522,14 +612,10 @@ def _step_run(argv, step: str, env=None):
         raise RecycleError(step, error.reason) from None
 
 
-def build_pair(config, *, line, release, out, env=None) -> Pair:
+def build_pair(config, *, line, release, out, env=None,
+               release_sha256: str | None = None) -> Pair:
     """Build the sealed disk and UKI for this machine's line, and hash them."""
-    root = _build_root(config)
-    stated = _release_stamp(root)
-    if stated != release:
-        raise RecycleError(
-            "build", f"the build root is release {stated}, not {release}"
-        )
+    root, _stated = require_baked_release(config, release, release_sha256)
     chroot = Path(os.environ.get("ODILE_BLACKBOX_CHROOT") or DEFAULT_CHROOT)
     source = Path(os.environ.get("ODILE_BLACKBOX_SOURCE") or DEFAULT_SOURCE)
     snp = _snpreport()
@@ -693,7 +779,8 @@ def _console_argv(root: Path, server_id: str) -> list[str]:
     )
 
 
-def recycle(config, *, lease, public_key, token, release, out=print) -> RecycleResult:
+def recycle(config, *, lease, public_key, token, release, out=print,
+            release_sha256: str | None = None) -> RecycleResult:
     """Recycle one leased machine into `lease.slug`'s pair, and prove it answers.
 
     The whole order of ADR-009 §5, with the lease renewed at every phase so its
@@ -767,8 +854,13 @@ def recycle(config, *, lease, public_key, token, release, out=print) -> RecycleR
             )
 
             lease = pool.touch(connection, lease, now=None)
+            # The document the pin named: a caller that read the pin passes its
+            # hash; one that did not (the claim path) gets it read here, so no
+            # path builds bytes the pin never saw.
+            pinned_sha = (release_sha256 if release_sha256 is not None
+                          else pinned_document_sha256(config, release))
             pair = build_pair(config, line=line_path, release=release,
-                              out=build_dir, env=env)
+                              release_sha256=pinned_sha, out=build_dir, env=env)
             out(
                 redact(
                     f"recycle {slug}: snpreport {SNPRREPORT_PIN_SHOWN}"

@@ -37,6 +37,7 @@ import argparse
 import base64
 import hashlib
 import ipaddress
+import json
 import re
 import subprocess
 import sys
@@ -52,10 +53,24 @@ SIGNING_KEY = ROOT / "installer" / "odile-signing-key.pub"
 SEED_SIGNING_KEY = ROOT / "deploy" / "seed" / "seed-key.pub"
 SEED_CERT = ROOT / "deploy" / "seed" / "seed-key.crt"
 
-# The release and plan the kit is written for. ODL-398 makes the release per
-# tenant; until then this is the release the ADR pins and the runbooks use, and
-# the Plus plan has 4 vCPUs. A caller that knows better overrides them.
-DEFAULT_RELEASE = "2026.11.1"
+# The release and plan a hand render is written for. ODL-398 makes the release
+# per tenant and `odilectl claim` always passes the row's value; this default
+# answers the one caller that passes nothing. It reads the tree's own release
+# document — the id `deploy/image/sealed-image.sh` derives the measured line's
+# `bb.release=` from and the pin's `provision_release` follows — because the
+# hard-coded 2026.11.1 it replaces was Servury's image id and had not been the
+# release this tree bakes since ODL-974 (t_ed25f572). The Plus plan has 4 vCPUs.
+def _tree_release() -> str:
+    try:
+        document = json.loads(
+            (ROOT / "release" / "release.json").read_text(encoding="utf-8"))
+        release = document.get("release") if isinstance(document, dict) else None
+    except (OSError, ValueError):
+        return "2026.11.1"
+    return release.strip() if isinstance(release, str) and release.strip() else "2026.11.1"
+
+
+DEFAULT_RELEASE = _tree_release()
 DEFAULT_VCPUS = 4
 
 # The installer's own grammar (installer/odile_install.py:SLUG_RE/TOKEN_RE/
@@ -65,7 +80,14 @@ DEFAULT_VCPUS = 4
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 TOKEN_RE = re.compile(r"^[0-9a-f]{64}$")
 INSTANCE_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
-RELEASE_RE = re.compile(r"^[0-9]{4}\.[0-9]{2}(?:\.[0-9]+)?$")
+# The release the machine boots is Odile's own release id — `bb.release=`, from
+# `release/release.json` (ODL-974 follow-up), e.g. 2026.12.07-2. Servury's image
+# ids (2026.11.1) are the pin's `releases` keys, a different namespace; the kit
+# used to accept only that shape and dropped every recycled machine's release
+# (found when the pin began naming the build's release, t_ed25f572). Same
+# grammar as `odilectl/state.RELEASE_ID_RE`, asserted once in
+# `tests/test_release_pin.py`.
+RELEASE_RE = re.compile(r"^[0-9]{4}\.[0-9]{2}(?:\.[0-9]+)?(?:-[0-9]+)?$")
 MEASUREMENT_RE = re.compile(r"^[0-9a-f]{96}$")
 
 BLOCK_RE = re.compile(r"{{#([a-z0-9_]+)}}(.*?){{/\1}}", re.S)
@@ -184,7 +206,10 @@ def build_values(args: argparse.Namespace) -> dict[str, object]:
     measurement = validate(args.measurement, "measurement", MEASUREMENT_RE,
                            "96 lowercase hex characters")
     if not RELEASE_RE.match(args.release):
-        raise BadInput(f"release must look like 2026.11.1, got {args.release!r}")
+        raise BadInput(
+            f"release must be a release id like 2026.11.1 or 2026.12.07-2, "
+            f"got {args.release!r}"
+        )
     if args.vcpus < 1 or args.vcpus > 128:
         raise BadInput(f"vcpus must be between 1 and 128, got {args.vcpus}")
     try:
