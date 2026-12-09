@@ -245,6 +245,23 @@ class UnitRenderTests(unittest.TestCase):
         self.assertIn("Unit=odile-bench-register", timer)
         self.assertIn("WantedBy=timers.target", timer)
 
+    def test_the_register_unit_can_write_the_cryptsetup_lock_directory(self) -> None:
+        """Measured 2026-12-09T04:27:53Z: `Cannot format device /dev/loop0p3.`
+
+        `ProtectSystem=strict` mounts `/run` read-only, and cryptsetup 2.x takes
+        a per-device lock file under `/run/cryptsetup`. The recycle's
+        `luksFormat` therefore refused the draw's disk twice, and a sandbox
+        probe reproduced it green with only that path writable. The directory
+        does not survive a reboot (`/run` is tmpfs) and a `ReadWritePaths=`
+        path that does not exist is a 226/NAMESPACE start failure, so the unit
+        owns it as a `RuntimeDirectory=`.
+        """
+        unit = parse_unit_text(deploy.render_unit(deploy.WORKER_SERVICE))
+        self.assertIn("/run/cryptsetup", unit["Service"]["ReadWritePaths"][0].split())
+        self.assertEqual(unit["Service"].get("RuntimeDirectory"), ["cryptsetup"])
+        self.assertEqual(unit["Service"].get("RuntimeDirectoryPreserve"), ["yes"])
+        self.assertIn("ProtectSystem=strict", deploy.render_unit(deploy.WORKER_SERVICE))
+
     def test_the_register_unit_can_rotate_the_near_credential(self) -> None:
         # ODL-242 rotates the management credential in place: `keys.py` writes a
         # `.near-account.*` temp file beside it and `os.replace`s it. The
@@ -1827,6 +1844,77 @@ class ReleaseRecordTests(unittest.TestCase):
         self.assertTrue(changed)
         self.assertIn("would refresh", out.getvalue())
         self.assertEqual(record_path.read_text(encoding="utf-8"), before)
+
+
+class ReleaseHookTests(unittest.TestCase):
+    """A release cut from a checkout carries the HQ-only sealed-unlock hook.
+
+    Measured 2026-12-09T04:24:55Z: `sealed-initrd.sh exited 2: sealed-initrd:
+    missing hook /opt/odile-test/releases/<id>/spike/sealed-unlock/initramfs/
+    bb-sealed-unlock`. The hook lives under `/spike`, which `.git/info/exclude`
+    keeps out of the repository, and a release copy is `git ls-files` — so the
+    release never carried the file both `sealed-initrd.sh` and
+    `sealed-image.sh` install. The bench worked around it with a host-only
+    `pool_recycle_root`; this test makes the release carry the bytes instead.
+    """
+
+    HOOKS = ("spike/sealed-unlock/initramfs/bb-sealed-unlock",
+             "spike/sealed-unlock/initramfs/check-sealed-boot.sh")
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name)
+        self.saved = deploy.RELEASES
+        deploy.RELEASES = self.base / "releases"
+        self.source = self.base / "checkout"
+        (self.source / "seed").mkdir(parents=True)
+        (self.source / "seed" / "seed.py").write_text("print('seed')\n", encoding="utf-8")
+        (self.source / "app.py").write_text("print('app')\n", encoding="utf-8")
+        git_fixture(self.source)
+        # The hook is HQ-only: it exists in the source tree and in no commit.
+        for relative in self.HOOKS:
+            path = self.source / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("# %s\n" % Path(relative).name, encoding="utf-8")
+
+    def tearDown(self) -> None:
+        deploy.RELEASES = self.saved
+        self.tmp.cleanup()
+
+    def test_a_release_copies_the_hook_the_image_builders_install(self) -> None:
+        self.assertNotIn("spike/sealed-unlock/initramfs/bb-sealed-unlock",
+                         subprocess.run(["git", "-C", str(self.source), "ls-files"],
+                                        capture_output=True, text=True).stdout)
+        with contextlib.redirect_stdout(io.StringIO()):
+            digest, changed = deploy.ensure_release(False, self.source)
+        self.assertTrue(changed)
+        for relative in self.HOOKS:
+            copied = deploy.RELEASES / digest / relative
+            self.assertTrue(copied.is_file(),
+                            "%s is missing from the release (%s)" % (relative, copied))
+            self.assertEqual(copied.read_bytes(), (self.source / relative).read_bytes())
+
+    def test_a_changed_hook_makes_a_new_release(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()):
+            first, _ = deploy.ensure_release(False, self.source)
+        hook = self.source / self.HOOKS[0]
+        hook.write_text("# a new hook\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            second, changed = deploy.ensure_release(False, self.source)
+        self.assertTrue(changed)
+        self.assertNotEqual(first, second,
+                            "the release id ignored the hook's bytes")
+
+    def test_a_source_without_the_hook_still_deploys(self) -> None:
+        # A fixture tree (and a public checkout) has no /spike; the release is
+        # the tracked tree plus whatever the source carries, so this stays a
+        # deploy and not a refusal.
+        for relative in self.HOOKS:
+            (self.source / relative).unlink()
+        with contextlib.redirect_stdout(io.StringIO()):
+            digest, changed = deploy.ensure_release(False, self.source)
+        self.assertTrue(changed)
+        self.assertTrue((deploy.RELEASES / digest / "app.py").is_file())
 
 
 if __name__ == "__main__":

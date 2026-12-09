@@ -280,6 +280,18 @@ EXCLUDE_DIRS = {".git", ".worktrees", "__pycache__", "build", ".fresh-clone",
 EXCLUDE_PREFIXES = ("docs/growth/",)
 EXCLUDE_FILES = {"IDEA.md", "PROJECT.md"}
 
+#: Files a release must carry although no commit names them. The sealed-unlock
+#: hook is HQ-only (`/spike/` is in `.git/info/exclude`) and both
+#: `deploy/image/sealed-initrd.sh` and `deploy/image/sealed-image.sh` install
+#: it, so a release cut from `git ls-files` silently dropped it and the draw's
+#: first live recycle died with `sealed-initrd: missing hook …` after six
+#: minutes of debootstrap (measured 2026-12-09T04:24:55Z). Copied when the
+#: source tree carries them, so a public checkout still deploys.
+EXTRA_SOURCE_FILES = (
+    "spike/sealed-unlock/initramfs/bb-sealed-unlock",
+    "spike/sealed-unlock/initramfs/check-sealed-boot.sh",
+)
+
 #: The registration worker (ODL-341). A oneshot that drains the confirmed
 #: account queue: the web app runs as `odile` and the provider, DNS, NEAR and
 #: seed credentials are root-only, so the order happens here, on a two-minute
@@ -331,7 +343,16 @@ Environment=ODILE_SEALED_ROOTFS=/var/tmp/odile-build/sealed-rootfs
 # ADR-009 adds the fence and its sidecars (directly in /root/.odile, so the
 # directory is named, never the sidecars), the bound chroot/scratch and the
 # published pair.
-ReadWritePaths={{STATE}} /var/lib/odile {{WORKER_HOME}} /var/tmp/bb /var/tmp/odile-build /srv/odile-releases
+# ODL-1012 follow-up: the recycle's `cryptsetup luksFormat` takes its
+# per-device lock at /run/cryptsetup/<lock>, and ProtectSystem=strict mounts
+# /run read-only — measured 2026-12-09T04:27:53Z and 04:39:39Z "Cannot format
+# device /dev/loop0p3.", reproduced green in a sandbox with only that path
+# writable. /run is tmpfs, so the unit creates the directory itself:
+# a ReadWritePaths= path that does not exist is a 226/NAMESPACE start failure
+# after every reboot.
+ReadWritePaths={{STATE}} /var/lib/odile {{WORKER_HOME}} /var/tmp/bb /var/tmp/odile-build /srv/odile-releases /run/cryptsetup
+RuntimeDirectory=cryptsetup
+RuntimeDirectoryPreserve=yes
 """
 
 WORKER_TIMER = """[Unit]
@@ -723,16 +744,23 @@ def source_files(source: Path) -> list[str]:
     A checkout is read through `git ls-files`, so the release is the public
     tree even when the working directory carries host-local files. A plain
     directory (a fixture in the tests) is walked with the same exclusions.
+    `EXTRA_SOURCE_FILES` adds the HQ-only files the image builders install but
+    no commit names; each is copied only when the source tree carries it.
     """
     result = subprocess.run(["git", "-C", str(source), "ls-files", "-z"],
                             capture_output=True, env=git_env())
     if result.returncode == 0:
         paths = [item.decode("utf-8") for item in result.stdout.split(b"\0") if item]
-        return [rel for rel in paths
-                if (source / rel).is_file()
-                and not rel.startswith(EXCLUDE_PREFIXES)
-                and rel not in EXCLUDE_FILES]
-    return _walk_files(source)
+        paths = [rel for rel in paths
+                 if (source / rel).is_file()
+                 and not rel.startswith(EXCLUDE_PREFIXES)
+                 and rel not in EXCLUDE_FILES]
+    else:
+        paths = _walk_files(source)
+    for relative in EXTRA_SOURCE_FILES:
+        if relative not in paths and (source / relative).is_file():
+            paths.append(relative)
+    return paths
 
 
 def release_digest(source: Path) -> tuple[str, int, int]:

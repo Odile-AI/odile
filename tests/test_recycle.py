@@ -483,6 +483,8 @@ class RecycleOrderTests(unittest.TestCase):
         self.calls: list[list[str]] = []
         self.envs: list[dict | None] = []
         self.lines: list[str] = []
+        # Every composed line this run handed to the panel or the builder.
+        self.cmdlines: list[str] = []
         self.dns_calls: list[tuple[str, str]] = []
         RecordingFence.instances = []
         self.seed_row()
@@ -514,6 +516,13 @@ class RecycleOrderTests(unittest.TestCase):
         self.calls.append([str(item) for item in argv])
         self.envs.append(env)
         name = Path(str(argv[0])).name
+        if "--cmdline-file" in argv:
+            try:
+                self.cmdlines.append(
+                    Path(str(argv[argv.index("--cmdline-file") + 1])).read_text(
+                        encoding="utf-8"))
+            except OSError:
+                pass
         out = Path(str(argv[argv.index("--out") + 1])) if "--out" in argv else None
         if name == "sealed-image.sh" and out is not None:
             (out / "odile-tenant-sealed.raw").write_bytes(b"disk bytes")
@@ -628,6 +637,41 @@ class RecycleOrderTests(unittest.TestCase):
             line for line in self.lines if "FAILED at line:" in line
         ))
         self.assertFalse(any("--recycle" in argv for argv in self.calls))
+
+    def test_the_provider_s_boot_image_payload_is_read_under_boot_image(self) -> None:
+        """Measured 2026-12-09T04:22:04Z: `line: no network facts: ipv4 is missing`.
+
+        `providers/servury.boot_image()` answers the API's `data` object,
+        `{"boot_image": {"network": …}, "server": …}` (the adapter returns
+        `payload["data"]`; the live GET carries the previous tenant's
+        `image.cmdline` beside it). The recycle read `data["network"]`, found
+        nothing, and refused every drawn machine at `line` — the first live use
+        of the draw path. The line must be composed from the nested object.
+        """
+        payload = {"boot_image": {"network": NETWORK},
+                   "server": {"id": SERVER, "hostname": "odl-old"}}
+        result = self.run_recycle(
+            provider=lambda config, action, server_id: payload)
+        self.assertEqual(result.server_id, SERVER)
+        composed = next(line for line in self.cmdlines if "bb.ip4=" in line)
+        self.assertIn("bb.ip4=203.0.113.87", composed)
+        self.assertIn("bb.gw4=203.0.113.1", composed)
+        # The previous tenant's image command line never reaches the new line.
+        self.assertNotIn("odl-old:ens18:off", composed)
+
+    def test_the_flat_network_shape_is_still_read_beside_the_nested_one(self) -> None:
+        # The seam's own tests and any older capture hand `PROVIDER_GET` the
+        # flat `{"network": …}` object; the adapter's real shape wins when both
+        # are present, so a future payload carrying both cannot pick the stale.
+        flat = self.run_recycle(
+            provider=lambda config, action, server_id: {"network": NETWORK})
+        self.assertIn("bb.ip4=203.0.113.87",
+                      next(line for line in self.cmdlines if "bb.ip4=" in line))
+        self.cmdlines.clear()
+        stale = {key: value for key, value in NETWORK.items() if key != "ipv4"}
+        both = self.run_recycle(provider=lambda config, action, server_id: {
+            "network": stale, "boot_image": {"network": NETWORK}})
+        self.assertEqual(both.server_id, SERVER)
 
     def test_a_busy_fence_releases_without_a_failure_count(self) -> None:
         # A second run holds the lock: the machine is ours, not the machine's.

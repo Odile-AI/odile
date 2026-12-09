@@ -62,7 +62,8 @@ sys.path.insert(0, str(ROOT))
 
 import app  # noqa: E402
 import seed.seed as seed  # noqa: E402
-from odilectl import keys, provision  # noqa: E402
+from odilectl import keys, pool, provision  # noqa: E402
+from odilectl import recycle as recycle_module  # noqa: E402
 from odilectl.config import Config  # noqa: E402
 from odilectl.errors import ProviderError  # noqa: E402
 from odilectl.providers.base import Machine  # noqa: E402
@@ -1304,6 +1305,26 @@ class FakeProvider:
         return self.machines
 
 
+class DrawingProvider(FakeProvider):
+    """A provider that owns one released machine the worker may draw.
+
+    `rename` is the draw's first write (ADR-009 §4): the machine takes the
+    account's slug, and the settle's rename-back is the other half this fixture
+    records. The machine is a Nano (plan 138) so the draw admits it.
+    """
+
+    def __init__(self, pool_server: str) -> None:
+        super().__init__(machines=[
+            Machine(server_id=pool_server, hostname="odl-old", state="active",
+                    ipv4="203.0.113.9", plan_id=138, expires_at=1797000000)])
+        self.renamed: list[tuple[str, str]] = []
+
+    def rename(self, server_id, hostname):
+        self.renamed.append((server_id, hostname))
+        return Machine(server_id=server_id, hostname=hostname, state="active",
+                       ipv4="203.0.113.9", plan_id=138, expires_at=1797000000)
+
+
 class WorkerTests(unittest.TestCase):
     """The root half: the queue becomes a machine, once."""
 
@@ -1510,6 +1531,63 @@ class WorkerTests(unittest.TestCase):
         self.assertIn("build failed", account["provision_reason"])
         self.assertIsNone(account["server_id"])
         self.assertIsNone(tenant["server_id"])
+
+    def test_a_recycle_refusal_fails_the_row_and_puts_the_pool_name_back(self):
+        """Measured 2026-12-09: a `RecycleError` escaped and the row stayed `building`.
+
+        `_provision_one` caught only `ProviderError/UsageError/StateError`; the
+        draw's own refusal (04:22:04Z `line: no network facts`, 04:27:53Z and
+        04:39:39Z `Cannot format device /dev/loop0p3`) propagated out of
+        `provision_queue`, the unit exited 1, and the account sat at
+        `building` with no server id until an operator reset it by hand. The
+        same failure left the drawn machine named for the account, so every
+        later run refused `2 machines are named …` (04:23:47Z, 04:40:05Z):
+        settle must rename it back to the pool's own name.
+        """
+        pool_server = "srv-pool"
+        connection = sqlite3.connect(self.db)
+        try:
+            pool.ensure(connection)
+            connection.execute(
+                "INSERT INTO machine_pool (server_id, ipv4, hostname, released_at,"
+                " state) VALUES (?, ?, ?, ?, 'available')",
+                (pool_server, "203.0.113.9", "odl-old", "2026-12-01T00:00:00Z"),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        provider = DrawingProvider(pool_server)
+        refusal = recycle_module.RecycleError(
+            "build", "sealed-image.sh exited 1: Cannot format device /dev/loop0p3.")
+        with mock.patch.object(provision.keys, "issue", return_value=self.issued()), \
+                mock.patch.object(provision, "_ensure_dns", return_value="same"), \
+                mock.patch.object(recycle_module, "recycle", side_effect=refusal):
+            results = provision.provision_queue(
+                self.load_config(), apply=True, provider_factory=lambda _c: provider,
+                guest_probe=no_answer)
+        self.assertEqual(len(results), 1, results)
+        self.assertFalse(results[0]["ok"], results)
+        self.assertIn("Cannot format device", results[0]["reason"])
+        # A drawn machine is settled, never terminated.
+        self.assertEqual(provider.terminated, [])
+        connection = sqlite3.connect(self.db)
+        connection.row_factory = sqlite3.Row
+        try:
+            account = connection.execute("SELECT * FROM accounts WHERE id = ?",
+                                         (self.account_id,)).fetchone()
+            drawn = connection.execute(
+                "SELECT * FROM machine_pool WHERE server_id = ?",
+                (pool_server,)).fetchone()
+        finally:
+            connection.close()
+        self.assertEqual(account["provision_state"], "failed",
+                         "the row was left building after the recycle refused")
+        self.assertIn("build:", account["provision_reason"])
+        self.assertEqual(drawn["state"], "available")
+        self.assertEqual(drawn["failures"], 1)
+        self.assertEqual(provider.renamed,
+                         [(pool_server, self.slug), (pool_server, "odl-old")],
+                         "the failed draw kept the account's name on the machine")
 
     def test_a_retry_after_a_failure_orders_one_machine(self):
         failing = FakeProvider(fail_poll=True)
