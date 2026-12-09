@@ -18403,6 +18403,24 @@ def mobile_tree_digest(root: Path) -> str:
     return sha256("\n".join(lines).encode("utf-8"))
 
 
+def mobile_payload_digest() -> str:
+    """`mobile_tree_digest` over the embedded payload, in memory.
+
+    `ensure_mobile_plugin` writes exactly these bytes, so a converged install
+    hashes to this value. `--mobile status` compares the installed tree to it
+    rather than to `MOBILE_TREE_SHA256`, which is only the number the embed
+    tool wrote the last time it ran: the sentence it prints is then true by
+    construction, not by a promise kept somewhere else.
+    """
+    payload = mobile_payload()
+    lines: list[str] = []
+    for path in sorted(Path(name) for name in payload):
+        if path.name == "UPSTREAM" or "__pycache__" in path.parts:
+            continue
+        lines.append(f"{sha256(payload[path.as_posix()])}  {path.as_posix()}")
+    return sha256("\n".join(lines).encode("utf-8"))
+
+
 def _ensure_tree_dir(path: Path, uid: int, gid: int, dry: bool) -> None:
     if path.is_dir():
         return
@@ -18598,8 +18616,18 @@ def mobile_mode(args: argparse.Namespace) -> int:
         print(f"mobile       {MOBILE_FLAG_PATH}={'true' if enabled else 'false'}")
         print(f"loader       {loader}")
         print(f"span         {mobile_span_variant(layout.caddyfile)}")
-        print(f"plugin       {plugin} tree sha256 {digest}"
-              + (" (matches the manifest)" if digest == MOBILE_TREE_SHA256 else ""))
+        # The row ADR-010 §3 names is the release manifest's
+        # `plugins.hermes-mini`, which this file does not carry; what it can
+        # prove on its own is that the tree is the payload it embeds. The
+        # manifest row is pinned to this payload by tools/recut_release.py and
+        # tests/test_mobile_route.py:ReleasePinTests, so the printed hash is
+        # the signed one too.
+        verdict = ""
+        if plugin.is_dir():
+            embedded = mobile_payload_digest()
+            verdict = (" (matches the embedded payload)" if digest == embedded
+                       else f" (drifted from the embedded payload {embedded[:16]}…)")
+        print(f"plugin       {plugin} tree sha256 {digest}{verdict}")
         if layout.mode == "tenant" and not args.dry_run:
             expected = 200 if loader.startswith("enabled") else 404
             status, _ = http_probe_until(layout.webapp_port, MOBILE_ASSET_PROBE, expected)

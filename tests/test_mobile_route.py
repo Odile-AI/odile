@@ -450,6 +450,71 @@ class VendorPinTests(InstallerModule):
         self.assertIn(f"tree sha256 {self.installer.MOBILE_TREE_SHA256}", result.stdout)
 
 
+class ReleasePinTests(InstallerModule):
+    """ADR-010 §9 row 1: the signed manifest names the tree the installer ships.
+
+    Three documents can name this tree — the release manifest's
+    `plugins.hermes-mini` row (what a user compares after `sha256sum -r` over
+    `$HERMES_HOME/plugins/hermes-mini`, §3), the installer's own `--manifest`
+    record, and `deploy/image/hermes-mini/UPSTREAM` — and nothing compared the
+    first to the other two. A re-embed (the face fix's commit `18a91eb8`) moved
+    the tree, re-signed the manifest and left the row behind, so a converged
+    install reported drift against the signed document while every assertion
+    here stayed green.
+    """
+
+    RELEASE_MANIFEST = ROOT / "release" / "manifest.json"
+
+    def released_row(self) -> str:
+        return json.loads(self.RELEASE_MANIFEST.read_text(encoding="utf-8"))[
+            "plugins"]["hermes-mini"]
+
+    def test_the_release_manifest_names_the_tree_the_installer_ships(self):
+        result = subprocess.run([sys.executable, str(INSTALLER), "--manifest"],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        shipped = json.loads(result.stdout)["mobile_plugin_sha256"]
+        self.assertEqual(self.released_row(), shipped,
+                         "release/manifest.json's plugins.hermes-mini names a tree "
+                         "the signed installer does not ship")
+
+    def test_the_release_manifest_names_the_tree_the_image_carries(self):
+        upstream = re.search(r"^tree_sha256: ([0-9a-f]{64})$",
+                            (TREE / "UPSTREAM").read_text(encoding="utf-8"), re.M)
+        if upstream is None:
+            self.fail("UPSTREAM carries no tree_sha256 row")
+        self.assertEqual(self.released_row(), upstream.group(1),
+                         "release/manifest.json's plugins.hermes-mini names a tree "
+                         "deploy/image/hermes-mini does not carry")
+
+    def test_status_prints_the_signed_row_and_its_sentence_is_true(self):
+        tmp = Path(tempfile.mkdtemp(prefix="odile-release-pin-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        layout = self.layout(tmp / "root")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.installer.ensure_mobile_plugin(layout, False)
+        args = self.installer.build_parser().parse_args(
+            ["--root", str(tmp / "root"), "--user", "odiletest", "--port", "9140",
+             "--slug", "odl-test", "--mobile", "status"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(self.installer.mobile_mode(args), 0)
+        printed = out.getvalue()
+        self.assertIn(f"tree sha256 {self.released_row()}", printed,
+                      "--mobile status does not print the row the manifest names")
+        self.assertIn("(matches the embedded payload)", printed)
+        # The parenthetical must be falsifiable: one drifted byte drops it.
+        plugin = self.installer.mobile_plugin_dir(layout)
+        (plugin / "plugin.yaml").write_text("name: hermes-mini\n", encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(self.installer.mobile_mode(args), 0)
+        drifted = out.getvalue()
+        self.assertNotIn("(matches the embedded payload)", drifted)
+        self.assertIn(f"(drifted from the embedded payload {self.released_row()[:16]}…)",
+                      drifted)
+
+
 class PluginInstallTests(InstallerModule):
     """C10/idempotency: one writer, by content, inside its own directory."""
 
