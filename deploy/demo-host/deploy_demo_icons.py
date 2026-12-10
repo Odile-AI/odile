@@ -345,8 +345,11 @@ def console_scope(password: str) -> Iterator[Callable[[], tenant_console.Console
     a test leaves no session*). `close_sessions()` sends the fenced `DELETE`
     and requires each row's own `GET` to answer 404 — a 200 delete is not the
     proof — and a survivor raises `SessionLeak`, which `main` turns into exit
-    status 3. There is no `keep`: a deploy that leaves a row is the defect this
-    lifecycle exists to prevent.
+    status 3 when the body returned normally. When the body itself raised, the
+    survivor is printed on stderr and the body's exception keeps its own status
+    (the same contract as `tenant_console.session_scope()`). There is no
+    `keep`: a deploy that leaves a row is the defect this lifecycle exists to
+    prevent.
     """
     opened: list[tenant_console.Console] = []
 
