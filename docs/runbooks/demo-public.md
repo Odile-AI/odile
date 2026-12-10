@@ -1108,13 +1108,12 @@ scratch tree is `/home/tenant/odile-demo-public-dryrun` for the same reason.
 whose unit allows escalation (a bench with `NoNewPrivileges=no`); it is the
 only way a `sudo` reaches `shell.exec`.
 
-**Two programs still carry their `sudo` over the Webapp console**, so on this
-machine they stop at their first root step with the NNP sentence above until
-they get the same wiring: `deploy/demo-host/deploy_demo_icons.py` (its
-`sudo sha256sum` / `sudo install` steps) and `deploy/demo-host/check_demo_host.sh
---tenant` (its `sudo systemd-run` leg). Both already call `console.run()`, so
-each needs the two lines the deploy has in §2 — open `serial_console.connect()`
-and `tenant_console.set_root()` before its first write — and nothing else.
+**The same split covers the other two writers.** `deploy/demo-host/deploy_demo_icons.py`
+and `check_demo_host.sh --tenant` open the serial transport once before their
+first write and close it in a `finally`, so a `sudo` in either runs where the
+two programs above run theirs. Both need the same two HQ pieces named above; a
+missing panel session or id stops them with exit 2 before they touch the
+machine.
 
 **A session the gateway reaped is replaced, not reused.** Hermes evicts an idle
 runtime (LRU / idle TTL), and a `shell.exec` on the evicted id then answers

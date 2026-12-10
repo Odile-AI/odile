@@ -360,6 +360,23 @@ class ServerIdTests(unittest.TestCase):
     def test_the_flag_wins(self) -> None:
         self.assertEqual(self.module.server_id(" 11112222 "), "11112222")
 
+    def test_console_server_is_an_alias_for_the_server_flag(self) -> None:
+        """The runbook's by-hand command and the error message say
+        `--console-server`; the deploy and the check already take it. The CLI
+        must accept the same spelling or the sentence points at a flag that
+        exits 2 (measured on main: `unrecognized arguments: --console-server`)."""
+        seen: list[str] = []
+
+        def connect(server: str = "", **kwargs):
+            seen.append(server)
+            raise self.module.SerialError("stop here")
+
+        with unittest.mock.patch.object(self.module, "connect", connect), \
+                contextlib.redirect_stderr(io.StringIO()):
+            code = self.module.main(["--console-server", "11112222", "--run", "true"])
+        self.assertEqual(seen, ["11112222"])
+        self.assertEqual(code, 1)
+
     def test_the_file_is_read_when_no_flag_is_given(self) -> None:
         with unittest.mock.patch.object(self.module, "SERVER_ID_FILE",
                                         self._file("11112222\n")):
@@ -554,6 +571,93 @@ class ReapedSessionTests(unittest.TestCase):
         self.assertEqual(console.open_session(), "local-one")
         self.assertEqual(console.open_session(), "local-two")
         self.assertEqual(opened, ["local-one", "local-two"])
+
+
+class DeployIconsRootTests(unittest.TestCase):
+    """The icons deploy attaches the serial root before its first write.
+
+    With `NoNewPrivileges=true` the icons deploy used to stop at its first
+    `sudo sha256sum` (the demo's shape from 2026-12-08). What a caller observes
+    is asserted here: the root transport is opened before any console exists,
+    the first `sudo` reaches it, and it is closed on the way out even when the
+    body raises.
+    """
+
+    def setUp(self) -> None:
+        self.tenant = console_module()
+        self.tenant.ROOT["console"] = None
+        self.addCleanup(self.tenant.ROOT.update, {"console": None})
+        self.icons = load("deploy_demo_icons", DEMO / "deploy_demo_icons.py")
+
+    def test_root_is_opened_before_the_first_write_and_closed(self) -> None:
+        tenant = self.tenant
+        events: list[tuple[str, str]] = []
+        closed: list[bool] = []
+
+        class Stop(Exception):
+            pass
+
+        root = unittest.mock.Mock()
+        root.server, root.relay = "test-console-server", "sv-test"
+
+        def root_run(command, check=False, **kwargs):
+            events.append(("root", command))
+            raise Stop
+
+        root.run = root_run
+        root.close = lambda: closed.append(True)
+
+        class FakeConsole:
+            def __init__(self, base):
+                self.base = base
+                self.sessions = []
+
+            def connect(self, user, password):
+                events.append(("console", user))
+
+            def open_session(self):
+                self.sessions.append("local-test")
+                return "local-test"
+
+            def run(self, command, check=True):
+                if tenant.root_console() is root:
+                    return root.run(command, check=check)
+                events.append(("webapp", command))
+                return {"stdout": "", "stderr": "", "code": 0}
+
+        def open_root(*args, **kwargs):
+            events.append(("open", "serial"))
+            return root
+
+        with unittest.mock.patch.object(self.icons.serial_console, "connect", open_root), \
+                unittest.mock.patch.object(self.icons.tenant_console, "Console", FakeConsole):
+            with self.assertRaises(Stop):
+                self.icons.main([])
+
+        self.assertEqual(events[0], ("open", "serial"))
+        self.assertIn(("console", "judge"), events)
+        self.assertEqual(
+            events[-1],
+            ("root", f"sudo install -d -m 0755 -o root -g root {self.icons.ICON_ROOT}"))
+        self.assertEqual(closed, [True])
+
+    def test_a_missing_root_transport_stops_before_the_console(self) -> None:
+        opened: list[str] = []
+
+        class FakeConsole:
+            def __init__(self, base):
+                opened.append(base)
+
+        reason = self.icons.serial_console.SerialError("no panel session")
+        error = io.StringIO()
+        with unittest.mock.patch.object(self.icons.serial_console, "connect",
+                                        side_effect=reason), \
+                unittest.mock.patch.object(self.icons.tenant_console, "Console", FakeConsole), \
+                contextlib.redirect_stderr(error):
+            code = self.icons.main([])
+        self.assertEqual(code, 2)
+        self.assertEqual(opened, [])
+        self.assertIn("no panel session", error.getvalue())
 
 
 class PutStagingTests(unittest.TestCase):

@@ -750,7 +750,8 @@ class BaselineCrashTests(unittest.TestCase):
                 unittest.mock.patch.object(module, "http", fake_http), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             code = module.main(["--password-file", self.password_file,
-                                "--target", "203.0.113.87"])
+                                "--target", "203.0.113.87",
+                                "--root-transport", "webapp"])
 
         self.assertEqual(code, 1, "the baseline failure is still a failure")
         self.assertEqual(store, {}, "the console session this run opened survived")

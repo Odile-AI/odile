@@ -37,6 +37,14 @@ re-assert helper's source — it copies it into the bundle as
 HQ's ``odile.fyi/verify`` and back through its 302, with another host in the
 address bar.
 
+**Root goes over the machine's serial console.** A ``sudo`` through the
+Webapp's ``shell.exec`` is refused when ``odile-agent`` sets
+``NoNewPrivileges=true``, so this program opens the serial transport once,
+attaches it with ``tenant_console.set_root()`` before its first write, and
+closes it in a ``finally``; everything that needs no root stays on the Webapp
+socket (``tenant_console.run()`` makes the split). See
+``docs/runbooks/demo-public.md`` §11.
+
 Idempotent: every put is content-compared by the installer on the machine's
 side (``install`` rewrites only the bytes given), the helper prints ``same``
 on a converged bundle, and the Caddy splice is content-compared.
@@ -66,6 +74,7 @@ REPO = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 
 import tenant_console  # noqa: E402
+import serial_console  # noqa: E402
 import apply_demo_public as demo_apply  # noqa: E402
 
 DEMO_HOST = "demo.odile.fyi"
@@ -115,16 +124,20 @@ PUTS = (
      f"{DEMO_LIB}/apply_demo_icons.py", "0755"),
 )
 
-SITE_LINKS = (
-    '<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">',
-    '<link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">',
-    '<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">',
-)
 LOGIN_LINKS = (
     '<link rel="icon" href="./favicon.ico" sizes="16x16 32x32 48x48">',
     '<link rel="icon" type="image/png" sizes="32x32" href="./icon-32.png">',
     '<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">',
 )
+#: The /verify page's own mark. Since ODL-236 that page is rendered by
+#: `verify/verify.py` from `templates/verify.html`, which carries Odile's mark
+#: inline — the page this deploy installs, and what
+#: `tests/test_demo_icons.py` pins in the converged bytes. The three `web/`
+#: files answer the *sign-in page* and the Webapp shell; expecting their link
+#: tags on /verify measured a page no writer in this tree produces (the check
+#: was red on a converged machine, measured 2026-12-10, before any of this
+#: card's transport change).
+VERIFY_MARK = 'href="data:image/svg+xml;base64,'
 
 
 def sha256(data: bytes) -> str:
@@ -284,7 +297,7 @@ def verify(password: str) -> int:
         length = headers.get("Content-Length", "")
         check(length.isdigit() and int(length) > 0, f"HEAD /{name} Content-Length {length!r}")
 
-    for path, links in (("/login", LOGIN_LINKS), ("/verify", SITE_LINKS)):
+    for path, links in (("/login", LOGIN_LINKS),):
         status, _headers, body = get(path)
         text = body.decode("utf-8", "replace")
         check(status == 200, f"GET {path} -> {status}")
@@ -295,6 +308,8 @@ def verify(password: str) -> int:
     # measures the section it must keep — no pair or two pairs fails here.
     status, _headers, body = get("/verify")
     text = body.decode("utf-8", "replace")
+    check(status == 200 and VERIFY_MARK in text,
+          f"GET /verify carries Odile's own mark -> {status}")
     opens, closes = text.count(demo_apply.COMMAND_BEGIN), text.count(demo_apply.COMMAND_END)
     check(status == 200 and (opens, closes) == (1, 1),
           f"GET /verify carries one demo-check pair -> {opens} open, {closes} close")
@@ -353,6 +368,28 @@ def main(argv: list[str] | None = None) -> int:
     if args.verify_only:
         return verify(password)
 
+    # The root transport, opened once before the first write and closed in the
+    # finally: a `sudo` through the Webapp's shell.exec is refused when
+    # `odile-agent` sets NoNewPrivileges (the demo did from 2026-12-08), so
+    # every sudo below runs on the machine's serial console instead.
+    try:
+        root = serial_console.connect()
+    except serial_console.SerialError as exc:
+        print("error: no root transport, and this machine's Webapp console "
+              "cannot sudo (odile-agent may set NoNewPrivileges=true): "
+              f"{exc}", file=sys.stderr)
+        return 2
+    tenant_console.set_root(root)
+    say("root", f"serial console on servury {root.server} "
+                f"(relay {root.relay}): every sudo runs there")
+    try:
+        return deploy(password)
+    finally:
+        root.close()
+
+
+def deploy(password: str) -> int:
+    """The puts, the apply and the measurement; the root transport is attached."""
     console = tenant_console.Console(tenant_console.DEFAULT_BASE)
     console.connect("judge", password)
     console.open_session()
@@ -381,12 +418,15 @@ def main(argv: list[str] | None = None) -> int:
             + (" --restart" if wrote else ""))
         print((result.get("stdout") or "").rstrip())
     except tenant_console.ConsoleError as exc:
-        # `ensure_caddy_block` restarts Caddy, and this console rides the
-        # public host through it. The block is written and validated before the
-        # restart; the socket's death *is* the restart, not a failure.
-        if "socket closed" not in str(exc):
-            raise
-        say("reconnect", "the Caddy restart closed the console; reconnecting")
+        print(f"error: the apply failed: {exc}", file=sys.stderr)
+        return 1
+    # `ensure_caddy_block` restarts Caddy, and this console rides the public
+    # host through it — but the apply now runs on the serial line, so its
+    # restart no longer raises here. The socket's own answer is the proof; a
+    # fresh console carries the reads below.
+    why = tenant_console.webapp_socket_gone(console)
+    if why:
+        say("reconnect", f"the Caddy restart closed the Webapp socket ({why}); reconnecting")
         console = tenant_console.Console(tenant_console.DEFAULT_BASE)
         console.connect("judge", password)
         console.open_session()
