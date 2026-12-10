@@ -2343,7 +2343,7 @@ def run(ctx: Context, args) -> Report:
         pool_connection.row_factory = sqlite3.Row
         try:
             pool.ensure(pool_connection)
-            pool.reap(pool_connection, now=_stamp())
+            pool.reap(pool_connection, now=_stamp(), provider=ctx.provider)
         finally:
             pool_connection.close()
         pool.log(
@@ -2993,8 +2993,12 @@ def provision_queue(config, *, apply: bool = True, slug: str | None = None,
             return results
         # ADR-009 §4.5: the worker's tick reaps expired leases before it draws.
         # The reaper defers while a recycle holds the lock, so this is cheap.
+        # It gets a provider so an expired draw's own name goes back with the
+        # lease: this tick runs before the draw, and the account's retry would
+        # otherwise rename a second machine to the same slug (t_1739c99d).
         pool.ensure(connection)
-        pool.reap(connection, now=_stamp())
+        pool.reap(connection, now=_stamp(),
+                  provider=(provider_factory or _build_provider)(config))
         for row in rows[:limit] if limit else rows:
             stamp = _stamp()
             if not _claim_queued(connection, int(row["id"]), stamp):
