@@ -213,30 +213,28 @@ class TenantAuxiliaryVisionTest(TempRoot):
         self.assertIn(f"model: {self.VISION}",
                       settings_of(self.mod, self.blocks["auxiliary"]))
 
-    def test_the_block_carries_the_vision_pin_and_the_narration_route(self) -> None:
-        # The vision model and the app's narration task share the tenant's own
-        # NEAR route; a later Hermes default cannot move either to another
-        # provider (ODL-1027 C12).
+    def test_the_block_carries_the_vision_pin_and_nothing_the_retired_plugin(self) -> None:
+        # The retired renderer's narration pin went with the plugin (ODL-1040);
+        # the vision pin is the block's only setting.
         self.assertEqual(settings_of(self.mod, self.blocks["auxiliary"]),
-                         ["auxiliary:", "vision:", f"model: {self.VISION}",
-                          "hermes_mini_narration:", "provider: custom",
-                          "model: deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated",
-                          "base_url: https://cloud-api.near.ai/v1"])
+                         ["auxiliary:", "vision:", f"model: {self.VISION}"])
+        self.assertNotIn("hermes_mini_narration", self.text)
 
     def test_auxiliary_is_a_managed_block(self) -> None:
         self.assertIn("auxiliary", self.mod.MANAGED_KEYS)
 
     def test_plugins_is_a_managed_block(self) -> None:
-        # ADR-010 §3: a new managed block, so the two plugin lists are written
-        # by the installer and survive every re-run; the catalog is never used.
-        # Hermes is opt-in: the off state is an empty allow-list plus the one
-        # deny entry, or the plugin would never have loaded in the first place.
+        # A managed block, so both lists are written by the installer and an
+        # owner's entries survive every re-run; the catalog is never used. No
+        # plugin ships since ODL-1040 retired the vendored one, so the template
+        # writes two empty lists and the retired name never comes back.
         self.assertIn("plugins", self.mod.MANAGED_KEYS)
         self.assertIn("plugins", self.blocks)
         self.assertEqual(settings_of(self.mod, self.blocks["plugins"]),
                          ["plugins:", "auto_apply: false",
                           "auto_update_check_hours: 0", "enabled: []",
-                          "disabled: [hermes-mini]"])
+                          "disabled: []"])
+        self.assertNotIn("hermes-mini", self.text)
 
     def test_the_header_comment_names_every_managed_block(self) -> None:
         # The header rides the `_config_version` block once rendered (the first
@@ -272,8 +270,9 @@ class TenantAuxiliaryVisionTest(TempRoot):
         merged = self.mod.merge_config(old, self.text)
         self.assertIsNotNone(merged)
         _, blocks = self.mod.split_blocks(merged)
-        vision = blocks["auxiliary"][:blocks["auxiliary"].index("  hermes_mini_narration:")]
-        self.assertIn(f"model: {self.VISION}", settings_of(self.mod, vision))
+        vision = [line.split(":", 1)[1].strip().strip('"')
+                  for line in blocks["auxiliary"] if line.startswith("    model:")]
+        self.assertEqual(vision, [self.VISION])
         self.assertNotIn("claude-haiku", merged)
         self.assertIn("    enabled: true", merged)
 
@@ -675,16 +674,14 @@ class InstallerVerifySurfaceTest(unittest.TestCase):
         self.assertNotIn("handle /verify", self.installer.CADDY_FIRST_VISIT_HANDLE)
         block = self.installer.CADDY_SITE_TEMPLATE.format(
             begin="odile-odl-test", fqdn="odl-test.odile.fyi", user="odile",
-            webapp_port=9120, var=Path("/var/lib/odile"), first_visit_handle=handles,
-            mobile_span=self.installer.MOBILE_SPAN_OFF)
+            webapp_port=9120, var=Path("/var/lib/odile"), first_visit_handle=handles)
         self.assertLess(block.index("handle /attestation"),
                         block.index("handle /verify {"))
         self.assertLess(block.index("handle /verify {"),
                         block.index("handle {\n\t\treverse_proxy 127.0.0.1:9120"))
         classic = self.installer.CADDY_SITE_TEMPLATE.format(
             begin="odile-odl-test", fqdn="odl-test.odile.fyi", user="odile",
-            webapp_port=9120, var=Path("/var/lib/odile"), first_visit_handle="",
-            mobile_span=self.installer.MOBILE_SPAN_OFF)
+            webapp_port=9120, var=Path("/var/lib/odile"), first_visit_handle="")
         self.assertNotIn("handle /verify", classic)
 
 

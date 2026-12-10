@@ -44,8 +44,6 @@ COPY install-stack.sh config.yaml tenant.service bench-heartbeat.sh \
      odile-webapp-brand.conf webapp-brand.js \
      webapp-chrome.css webapp-chrome.js /usr/local/lib/odile-image/
 
-# Odile Mobile (ODL-1029): the vendored plugin tree, read by install-stack.sh.
-COPY hermes-mini /usr/local/lib/odile-image/hermes-mini
 
 # The container's network namespace is the boundary, so the Webapp binds all
 # interfaces *inside* the namespace; podman publishes it on 127.0.0.1 only.
