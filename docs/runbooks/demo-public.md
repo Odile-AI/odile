@@ -432,8 +432,8 @@ there once the ids it opened are subtracted, the report's count is a floor
 opened is gone (…): []`). The run's last gate asks `GET /api/sessions/<id>`
 about every id it created and fails naming any that answers other than 404; a
 judge's session appearing mid-run is not in that set, so it neither fails the
-gate nor is deleted. A judge's session appearing mid-run is expected: the
-verifier's 2026-11-14 run had 82 before, 83 after, and all 8 opened ids gone.
+gate nor is deleted. The verifier's 2026-11-14 run had 82 before, 83 after,
+and all 8 opened ids gone.
 
 It also asserts there is **no `odile-demo-*` unit file and no `odile-demo-*`
 timer** on the machine: `systemctl list-unit-files` and `systemctl list-timers`

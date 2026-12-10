@@ -371,8 +371,8 @@ def delete_session(cookie: str, session_id: str, *,
     A session is a row only once a client opens it, and Hermes's fenced delete
     needs that row's own revision and generation, so they are read back from
     ``/api/sessions`` first — what the SPA sends. A storage hiccup answers 503
-    (measured 2026-11-14), so the delete is retried; whether the row still
-    exists is decided by the machine's own report, never by this list.
+    (measured 2026-11-14), so the delete is retried. A 200 ``ok:true`` is not
+    the proof: the row's own ``GET`` must answer 404.
     """
     code, text = 0, ""
     for attempt in range(attempts):
