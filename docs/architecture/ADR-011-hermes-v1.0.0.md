@@ -40,13 +40,14 @@ stamp (§3.4.1). Nothing Odile built is thrown away, and nothing upstream is
 re-implemented: every conflict is either "take upstream, re-apply one hunk" or "take
 upstream's file and put Odile's hunk in the function upstream moved it to".
 
-**The finding behind the urgency.** HQ is running **vanilla** v1.0.0:
+**The finding behind the urgency.** HQ was running **vanilla** v1.0.0 from 05:49Z until
+the interim restore at 09:29:13Z (§3.6); on that checkout:
 `git rev-parse odile/v1.0.0-hq` is the v1.0.0 commit itself, zero commits on top, clean
 tree, and `grep -c resume_after_restart cron/jobs.py` is `0`. All three tracked patches
 under `deploy/hermes-gateway/patches/` fail `git apply --check` against it (3 of 3
 conflict). So the upgrade did not "carry" Odile's behaviour into v1.0.0 — it dropped it,
-and the artifact that was supposed to carry it no longer applies. Until this ADR's child
-card lands, HQ has: a 402 billing wall requeued as a throttle without counting a failure
+and the artifact that was supposed to carry it no longer applies. A v1.0.0 HQ without the
+artifacts has: a 402 billing wall requeued as a throttle without counting a failure
 (D-944 dead), a cut cron occurrence never re-fired (ADR-008 I6 dead), a supervised start
 that does not take over a stale console owner (ADR-008 I2 dead), a stranded person turn
 that waits for `/discard` after every hard cut (boot sweep dead), and `/discard` copy
@@ -72,12 +73,12 @@ now on this host.
 3. **I3 — a provider wall is counted, a throttle is not** (D-944). A `billing`-classified
    failure exits 1 so the dispatcher counts it and parks the card on the second
    consecutive death with the provider's own sentence; a `rate_limit` exits 75 and is
-   requeued uncounted. **False on HQ today**: `hermes_cli/turn_exit.py:8` still lists
+   requeued uncounted. **False on the v1.0.0 checkout**: `hermes_cli/turn_exit.py:8` still lists
    `billing`, and a probe of `turn_exit_code({'failed': True, 'failure_reason':
    'billing'}, kanban_worker=True)` returns 75 on the v1.0.0 tree.
 4. **I4 — a stranded turn is settled at boot, on every lane, never replayed** (boot
    sweep), and **`/discard` means a turn fenced `unknown` inside a live owner**, not a
-   turn lost to a restart. **False on HQ today**: v1.0.0 settles only *unattended*
+   turn lost to a restart. **False on the v1.0.0 checkout**: v1.0.0 settles only *unattended*
    admissions (`gateway/session_unattended_unknown.py:42-61`), and a person's unknown
    still pauses its queue until the user's `/discard`
    (`gateway/session_local_recovery.py:545-546`).
@@ -103,8 +104,10 @@ mechanical answer to each.
 
 ## 2. What was measured
 
-All commands ran on this host on 2026-12-10 against `/root/.hermes/hermes-agent`
-(`HEAD` = v1.0.0 commit 2e0157dd93) and the Odile tree at `main` `c7baf41d`.
+All commands ran on this host on 2026-12-10 against `/root/.hermes/hermes-agent` while
+it was checked out at the v1.0.0 commit `2e0157dd93` (05:49Z–09:29:13Z, §3.6), and the
+Odile tree at `main` commit `c7baf41d`. The interim restore does not change any value here
+table; it changes which tree HQ serves.
 
 | Fact | Measured | Source |
 |---|---|---|
@@ -434,6 +437,17 @@ So until the replay lands:
   the working tree. No ref moves: `odile/pre-v1.0.0-hq` stays at `84548ee6ff` (the
   replay's merge input) and `odile/v1.0.0-hq` stays at `2e0157dd93` (the upgrade's
   evidence), so the move is one checkout to undo.
+* **The upgrade's HQ half is rolled back, not upgraded — and the receipts say so.** The
+  09:17:48Z update completed (`update_receipts/update_20261210_091748_*.json`, outcome
+  `success`) and checked HQ out at `2e0157dd93`; the restore at 09:29:13Z put it back on
+  `7deab5b227` plus the three artifacts. Measured now: `hermes --version` reads
+  `v0.23.3+14.g7deab5b.dirty` and `hermes update --plan` reads
+  `Install: git (v0.23.3 @ 7deab5b2)`. The gateway (pid 1148651, started 09:10:42) serves
+  the commit `7deab5b2`; `hermes-serve` (pid 544116, started 07:02:40) is the one service the CLI
+  still flags restart-pending. So the running state is **v0.23.3**, the upgrade's HQ half
+  is a rollback that carries a *success* receipt, and an implementation card that trusts
+  the receipt without the reflog will believe HQ is on v1.0.0. The two refs stay intact:
+  `odile/v1.0.0-hq` @ `2e0157dd93`, `odile/pre-v1.0.0-hq` @ `84548ee6ff`.
 * **`make check` is green again on HQ's tree**, which is what every card's acceptance and
   every merge gate measures; the board-wide freeze the product lead measured at 07:56Z
   ends there. The red is *attributed to this ADR and closed by this move*, not carried
@@ -545,8 +559,9 @@ So the mobile re-cut's input is:
 | The ADR number (§ header) | **two-way** — a rename | the first citation of ADR-011 in another doc |
 
 Nothing here is a one-way door. The only genuinely expensive thing in this ADR is *not*
-deciding: every day HQ runs vanilla v1.0.0 is a day the board books a billing wall as a
-throttle and loses a cut occurrence.
+deciding: every day the replay is not landed is a day HQ runs a pinned fork plus three
+patch artifacts, and every day it ran vanilla v1.0.0 (05:49Z–09:29:13Z) was a day the
+board booked a billing wall as a throttle and lost a cut occurrence.
 
 ---
 
@@ -596,6 +611,15 @@ throttle and loses a cut occurrence.
   itself and "exactly one" reads as two.
 * **A rollback that assumes a downgrade.** The stores move forward; the rollback is a
   rebuild with the old pin, and the tolerant-reader check in §3.7 row 7 is the proof.
+* **A v1.0.0 worker cannot save a conversation on the 35 store — the re-cut's first
+  test.** Measured 09:26–09:30Z on the 09:17:48Z v1.0.0 checkout: two managed workers
+  died mid-turn with "No reply: Hermes couldn't save this conversation", the update's
+  drain then recorded `Gateway draining: update_paused`, and the dispatcher gave up at two
+  attempts. The replay's **first** test is therefore a worker turn on the migrated store:
+  the turn saves, is re-read, and `hermes sessions list` shows it — before any drain or
+  cron test, because a build that cannot persist a turn makes every other replay test
+  meaningless. Until that is green, the `state.db` write path under v1.0.0's schema is
+  the suspect, not the drain hand-off.
 
 ---
 
@@ -646,10 +670,10 @@ throttle and loses a cut occurrence.
 
 ## 8. Consequences and risks
 
-* HQ is running without Odile's behaviours **today**, on vanilla v1.0.0 — measured, not
-  suspected — and that is why every card's gate is red (§3.6). §3.6's interim move (the
-  pin shape, one checkout plus the three artifacts) closes it; the child card is the
-  repair that makes the artifacts unnecessary.
+* HQ ran without Odile's behaviours from 05:49Z to 09:29:13Z on vanilla v1.0.0 —
+  measured, not suspected — and that is why every card's gate was red (§3.6). §3.6's
+  interim move (the pin shape, restored at 09:29:13Z) closes it for now; the child card
+  is the repair that makes the artifacts unnecessary.
 * The fork is now a maintained downstream of every upstream release, not a one-off. The
   next bump will conflict again; the seam this ADR creates (`session_stranded_unknown.py`,
   the `resume_after_restart` block, the takeover helpers) is what a future bump has to
