@@ -175,7 +175,7 @@ one thing the installer's own fence exists to catch).
 |---|---|---|
 | `HERMES_REPO_URL` | `https://github.com/Odile-AI/hermes-agent.git` | unchanged |
 | `HERMES_BRANCH` | `odile/main` | `odile/v1.0.0` |
-| `HERMES_COMMIT` (installer, 40 hex) | `e89b13c77b17e260204b900a4cbba8fd446d6565` | the head of `odile/v1.0.0` after the replay; read it with `git rev-parse odile/v1.0.0` **in the same commit that writes the constant** |
+| `HERMES_COMMIT` (installer, 40 hex) | `e89b13c77b17e260204b900a4cbba8fd446d6565` | `3b7b27ab49e5fe24a79a0445bafbac07777e903a` — the head of `odile/v1.0.0` the replay produced (`git rev-parse odile/v1.0.0`, pushed 2026-12-10), written in the same commit as the constant |
 | `HERMES_VERSION_PREFIX` | `Hermes Agent v0.23.3` | `Hermes Agent v1.0.0` |
 | `install-stack.sh EXPECTED_VERSION` | `Hermes Agent v0.23.3` | `Hermes Agent v1.0.0` |
 | `install-stack.sh HERMES_BRANCH` / `HERMES_COMMIT` | `odile/main` / `e89b13c77b` | `odile/v1.0.0` / the same 40-hex head (the short form is fine here; `install.sh` accepts both) |

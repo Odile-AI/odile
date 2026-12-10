@@ -586,6 +586,12 @@ The behaviour change is a patch to the Hermes checkout, following the
 `t_0284f0cf` practice: edit the checkout, save the diff as a tracked patch
 artifact, and re-apply it after an update if the autostash conflicts.
 
+**Retired 10 December 2026 (`t_6e5d4367`, ADR-011 §3.4.5).** The three rows
+below that name `patches/0001`–`0003` and the `apply-patches.sh` row no longer
+ship: the files are deleted, the behaviours ride the fork branch
+`odile/v1.0.0`'s commits, and `check-takeover.py` asserts their symbols instead
+of a patch that applies. The rows stay for the history of who owned each hunk.
+
 | Artifact | Owner card | Touches |
 |---|---|---|
 | `deploy/hermes-gateway/restart.conf` | `t_542ba140` | the one unit directive |

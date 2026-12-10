@@ -333,12 +333,13 @@ if [ -z "${DNS_SKIP:-}" ]; then
 fi
 
 # Which Hermes build a new box can actually get. A recorded commit is usable
-# only when it is published: HQ ran a local build on 2026-11-26 (five commits
-# past v0.23.3, on no remote, 422 from GitHub), and a fresh clone cannot fetch
-# that object. The backup records the nearest published ref beside it. Since
-# 2026-11-28 that lineage is published on Odile's fork (Odile-AI/hermes-agent,
-# branch odile/main), so a backup taken after the fork's first fetch records
-# hermes_commit_fetchable=true and this fallback stays for older snapshots.
+# only when it is published: HQ once ran a local build five commits past
+# v0.23.3 on no remote (422 from GitHub), and a fresh clone cannot fetch that
+# object. The backup records the nearest published ref beside it. The lineage is
+# published on Odile's fork (Odile-AI/hermes-agent), whose pin since ADR-011 is
+# the odile/v1.0.0 branch, so a backup taken after the fork's first fetch
+# records hermes_commit_fetchable=true and this fallback stays for older
+# snapshots.
 if [ -n "${HERMES_COMMIT:-}" ] && [ "${HERMES_FETCHABLE:-}" = true ]; then
   HERMES_PLAN=$HERMES_COMMIT
   HERMES_PLAN_WHY="the commit the backup recorded, which a new box can fetch"

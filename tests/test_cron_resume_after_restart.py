@@ -12,7 +12,9 @@ The funnel is ``cron/jobs.py::mark_job_run`` — the single place every failed f
 (the scheduler crash path, ``scheduler_worker_failure.record_unknown_worker_outcome``, and
 shutdown's ``mark_running_jobs_interrupted``). These tests drive that funnel against the live
 Hermes checkout with a throwaway cron store, so they pin the behaviour and not a mock of it.
-They skip cleanly when the checkout is absent (a public clone, or a sibling card's worktree).
+They skip cleanly when the checkout is absent (a public clone); a checkout that is present but
+does not carry the re-fire is a **failure**, not a skip — after ADR-011 §3.4.5 the checkout is
+the pin, and a behaviour that is optional is the drift that let HQ run without it.
 
 Interval schedules are used here, not cron expressions: ``croniter`` is a dependency of the
 gateway runtime, not of this repository's test interpreter, so an interval schedule keeps the
@@ -33,9 +35,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy" / "hermes-gateway"
-PATCH = DEPLOY / "patches" / "0003-cron-resume-after-restart.patch"
 CHECK_TOOL = DEPLOY / "check-takeover.py"
-APPLY_TOOL = DEPLOY / "apply-patches.sh"
 CHECKOUT = Path(os.environ.get("HERMES_CHECKOUT", "/root/.hermes/hermes-agent"))
 
 
@@ -57,14 +57,20 @@ def run_tool(*args: str) -> subprocess.CompletedProcess:
     )
 
 
-def checkout_carries_patch() -> bool:
-    if not have_checkout() or not PATCH.is_file():
-        return False
-    done = subprocess.run(
-        ["git", "-C", str(CHECKOUT), "apply", "--reverse", "--check", str(PATCH)],
-        capture_output=True, text=True, env=clean_env(),
-    )
-    return done.returncode == 0
+def resume_symbols_missing() -> list[str]:
+    """Officer symbols the pinned branch's commits must carry. Empty means the checkout is the pin.
+
+    ADR-011 §3.4.5 retires the patch artifacts: after the replay the checkout *is* the pin, so a
+    behaviour that is absent is a failure, never a skip. Only a checkout that is not there at all
+    (a public clone) may skip.
+    """
+    if not have_checkout():
+        return ["cron/jobs.py is not in the checkout"]
+    text = (CHECKOUT / "cron" / "jobs.py").read_text(encoding="utf-8")
+    missing = [name for name in ("_plan_resume", "_settle_resume") if f"def {name}(" not in text]
+    if "resume_after_restart" not in text:
+        missing.append("resume_after_restart")
+    return missing
 
 
 @unittest.skipUnless(have_checkout(), "needs the live Hermes checkout")
@@ -73,6 +79,11 @@ class ResumeAfterRestartTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
+        missing = resume_symbols_missing()
+        if missing:
+            raise AssertionError(
+                "the checkout is not the odile/v1.0.0 pin: resume_after_restart is absent "
+                f"({', '.join(missing)}; checkout: {CHECKOUT})")
         sys.path.insert(0, str(CHECKOUT))
         from cron import jobs  # the live module, not a stub
         cls.jobs = jobs
@@ -397,61 +408,24 @@ class ResumeAfterRestartTests(unittest.TestCase):
         self.assertIn('"resume_after_restart": true', raw)
 
 
-@unittest.skipUnless(have_checkout() and PATCH.is_file(), "needs the checkout and patch 0003")
-class PatchArtifactTests(unittest.TestCase):
-    """The artifact applies, is idempotent and reverses — and the checker accepts its path."""
+@unittest.skipUnless(have_checkout(), "needs the live Hermes checkout")
+class PinnedCheckoutTests(unittest.TestCase):
+    """The checkout is the pin (ADR-011 §3.4.5): a missing behaviour is a failure, not a skip."""
 
-    def test_apply_patches_round_trip(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="odile-resume-patch-") as tmp:
-            checkout = Path(tmp) / "checkout"
-            (checkout / "cron").mkdir(parents=True)
-            shutil.copyfile(CHECKOUT / "cron" / "jobs.py", checkout / "cron" / "jobs.py")
-            git = ["git", "-C", str(checkout), "-c", "user.email=t@example.invalid",
-                   "-c", "user.name=t"]
-            env = clean_env()
-            subprocess.run(["git", "init", "-q", str(checkout)], check=True, env=env)
-            # The deployed copy carries the patch; reverse it so the fixture starts pristine.
-            subprocess.run(["git", "-C", str(checkout), "apply", "--reverse", str(PATCH)],
-                           check=True, env=env)
-            subprocess.run([*git, "add", "."], check=True, env=env)
-            subprocess.run([*git, "commit", "-qm", "pre-patch"], check=True, env=env)
+    def test_the_checkout_carries_the_re_fire(self) -> None:
+        missing = resume_symbols_missing()
+        self.assertEqual(
+            [], missing,
+            "the checkout does not carry resume_after_restart; it is not the odile/v1.0.0 pin "
+            f"(missing: {', '.join(missing)}; checkout: {CHECKOUT})",
+        )
 
-            tool = Path(tmp) / "deploy" / "hermes-gateway"
-            shutil.copytree(DEPLOY, tool)
-            for other in (tool / "patches").glob("*.patch"):
-                if other.name != PATCH.name:
-                    other.unlink()
-            before = (checkout / "cron" / "jobs.py").read_bytes()
-
-            dry = subprocess.run([str(tool / "apply-patches.sh"), "--checkout", str(checkout),
-                                  "--dry-run"], capture_output=True, text=True, timeout=120, env=env)
-            self.assertEqual(0, dry.returncode, dry.stderr)
-            self.assertIn("would apply", dry.stdout)
-            self.assertEqual(before, (checkout / "cron" / "jobs.py").read_bytes())
-
-            first = subprocess.run([str(tool / "apply-patches.sh"), "--checkout", str(checkout)],
-                                   capture_output=True, text=True, timeout=120, env=env)
-            self.assertEqual(0, first.returncode, first.stderr)
-            self.assertIn("applied", first.stdout)
-            second = subprocess.run([str(tool / "apply-patches.sh"), "--checkout", str(checkout)],
-                                    capture_output=True, text=True, timeout=120, env=env)
-            self.assertEqual(0, second.returncode, second.stderr)
-            self.assertIn("already applied", second.stdout)
-            self.assertEqual((CHECKOUT / "cron" / "jobs.py").read_bytes(),
-                             (checkout / "cron" / "jobs.py").read_bytes())
-
-            revert = subprocess.run([str(tool / "apply-patches.sh"), "--checkout", str(checkout),
-                                     "--reverse"], capture_output=True, text=True, timeout=120, env=env)
-            self.assertEqual(0, revert.returncode, revert.stderr)
-            self.assertEqual(before, (checkout / "cron" / "jobs.py").read_bytes())
-
-    def test_the_checker_accepts_the_new_path_row(self) -> None:
+    def test_the_checker_accepts_the_resume_row(self) -> None:
         done = run_tool("--checkout", "/nonexistent/hermes-agent")
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
         self.assertIn("SKIP checkout", done.stdout)
-        self.assertIn("cron/jobs.py", done.stdout)
+        self.assertIn("resume_after_restart", done.stdout)
 
-    @unittest.skipUnless(checkout_carries_patch(), "needs the checkout carrying patch 0003")
     def test_the_checker_is_green_on_the_deployed_checkout(self) -> None:
         done = run_tool()
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
