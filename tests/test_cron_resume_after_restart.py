@@ -85,8 +85,24 @@ class ResumeAfterRestartTests(unittest.TestCase):
                 "the checkout is not the odile/v1.0.0 pin: resume_after_restart is absent "
                 f"({', '.join(missing)}; checkout: {CHECKOUT})")
         sys.path.insert(0, str(CHECKOUT))
+        # The checkout's own `tools` package must win here: `cron/jobs.py` reaches
+        # `tools.context` through `gateway.outbound`, and this repository's `tools/` is a
+        # namespace package that a full-suite run has already bound (test_brand imports it at
+        # module load). Bind the checkout's copy for this class's lifetime and hand the
+        # collector's binding back when the class is done.
+        cls._collector_tools = {name: module for name, module in list(sys.modules.items())
+                                if name == "tools" or name.startswith("tools.")}
+        for name in cls._collector_tools:
+            sys.modules.pop(name, None)
         from cron import jobs  # the live module, not a stub
         cls.jobs = jobs
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        for name in [name for name in sys.modules
+                     if name == "tools" or name.startswith("tools.")]:
+            sys.modules.pop(name, None)
+        sys.modules.update(cls._collector_tools)
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory(prefix="odile-resume-")

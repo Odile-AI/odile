@@ -15,10 +15,11 @@ What it asserts:
 * the lock-held start hook is in the checkout: the unit's own process is recognised (MainPID, not
   just an inherited INVOCATION_ID), it takes a provable foreign owner over, and an unprovable one
   exits 78 with `gateway_takeover_refused` — never 1, never a blind SIGTERM;
-* the exit contract is intact: `gateway/restart.py` still numbers the transient exit 75 and the
-  permanent exit 78, and the generated unit still installs `RestartForceExitStatus=<75>` and
-  `RestartPreventExitStatus=<78>`; the tracked `restart.conf` sets `Restart=on-failure` and leaves
-  those two lists to the base unit;
+* the exit contract is intact: the transient exit is 75 and the permanent exit is 78 — the first
+  stays in `gateway/restart.py`, the second moved to `hermes_constants.py` in v1.0.0 and is
+  re-exported through `getattr`, so both homes are read — and the generated unit still installs
+  `RestartForceExitStatus=<75>` and `RestartPreventExitStatus=<78>`; the tracked `restart.conf`
+  sets `Restart=on-failure` and leaves those two lists to the base unit;
 * a `hermes` client still starts a stopped unit that systemd marked `failed` — ADR-008 §4 state
   `S`: the probe must answer it with `start`, not with `service_failed`;
 * the checkout's commits carry ADR-011 §3.3/§3.4's behaviours, by symbol: the supervised
@@ -231,6 +232,13 @@ def check_checkout(checkout: Path, report: Report) -> None:
     restart_tree = ast.parse(restart.read_text(encoding="utf-8"), filename=str(restart))
     transient = _int_constant(restart_tree, "GATEWAY_SERVICE_RESTART_EXIT_CODE")
     permanent = _int_constant(restart_tree, "GATEWAY_FATAL_CONFIG_EXIT_CODE")
+    # v1.0.0 moved the permanent exit into `hermes_constants` and re-exports it here through
+    # `getattr(..., 78)`, so the restart module no longer holds an int literal. Follow the move
+    # rather than fail a pin that carries the contract.
+    moved = checkout / "hermes_constants.py"
+    if permanent is None and moved.is_file():
+        moved_tree = ast.parse(moved.read_text(encoding="utf-8"), filename=str(moved))
+        permanent = _int_constant(moved_tree, "GATEWAY_FATAL_CONFIG_EXIT_CODE")
     report.check("exit contract: 75 is transient, 78 is permanent",
                  transient == 75 and permanent == 78,
                  f"GATEWAY_SERVICE_RESTART_EXIT_CODE={transient}, "
