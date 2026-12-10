@@ -46,12 +46,13 @@ on a converged bundle, and the Caddy splice is content-compared.
     ./deploy/demo-host/deploy_demo_icons.py --verify-only
 
 Exit codes: 0 converged and measured, 1 a failed apply or measurement, 2 bad
-input.
+input, 3 a console session this run minted survived its delete.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import http.cookiejar
 import json
@@ -59,6 +60,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -331,6 +333,50 @@ def bundle_head(console) -> str:
     return result.get("stdout") or ""
 
 
+@contextlib.contextmanager
+def console_scope(password: str) -> Iterator[Callable[[], tenant_console.Console]]:
+    """One run's judge consoles: every session minted is deleted on exit.
+
+    `main` opens a console before its writes and a second one when the Caddy
+    restart in `apply_demo_icons.py` closes the socket. Both are recorded here
+    and closed through `tenant_console.close_sessions()` in a `finally`, so the
+    success path, the raise path and the reconnect all leave no row in the
+    judge's sidebar (ODL-1042 follow-up; `docs/ops/OPERATING.md` § *Demo host —
+    a test leaves no session*). `close_sessions()` sends the fenced `DELETE`
+    and requires each row's own `GET` to answer 404 — a 200 delete is not the
+    proof — and a survivor raises `SessionLeak`, which `main` turns into exit
+    status 3. There is no `keep`: a deploy that leaves a row is the defect this
+    lifecycle exists to prevent.
+    """
+    opened: list[tenant_console.Console] = []
+
+    def connect() -> tenant_console.Console:
+        console = tenant_console.Console(tenant_console.DEFAULT_BASE)
+        # Recorded before the mint: a console whose sign-in or session.create
+        # half-failed is still closed, and `close_sessions()` is a no-op when
+        # it minted nothing.
+        opened.append(console)
+        console.connect("judge", password)
+        console.open_session()
+        return console
+
+    failure: BaseException | None = None
+    try:
+        yield connect
+    except BaseException as exc:
+        failure = exc
+        raise
+    finally:
+        survivors: list[str] = []
+        for console in opened:
+            survivors.extend(console.close_sessions())
+        if survivors:
+            message = "session survived (" + ", ".join(survivors) + ")"
+            if failure is None:
+                raise tenant_console.SessionLeak(message)
+            print(message, file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Put ODL-505's icon set on the live demo machine.")
@@ -353,60 +399,61 @@ def main(argv: list[str] | None = None) -> int:
     if args.verify_only:
         return verify(password)
 
-    console = tenant_console.Console(tenant_console.DEFAULT_BASE)
-    console.connect("judge", password)
-    console.open_session()
-    say("console", f"judge on {tenant_console.DEFAULT_BASE}")
-
-    console.run(f"sudo install -d -m 0755 -o root -g root {ICON_ROOT}")
-    wrote = False
-    for source, remote, mode in PUTS:
-        current = console.run(f"sudo sha256sum {remote}", check=False).get("stdout", "").split()
-        wanted = sha256(source.read_bytes())
-        if current and current[0] == wanted:
-            say("same", f"{remote} ({wanted[:16]}…)")
-            continue
-        console.put(str(source), remote, mode=mode)
-        wrote = True
-        after = console.run(f"sudo sha256sum {remote}", check=False).get("stdout", "").split()
-        if not after or after[0] != wanted:
-            raise SystemExit(f"error: {remote} did not take {wanted}")
-        say("write", f"{remote} ({wanted[:16]}…)")
-
-    wrote = converge_verify_template(console, say) or wrote
-
     try:
-        result = console.run(
-            f"sudo /usr/bin/python3 {DEMO_LIB}/apply_demo_icons.py"
-            + (" --restart" if wrote else ""))
-        print((result.get("stdout") or "").rstrip())
-    except tenant_console.ConsoleError as exc:
-        # `ensure_caddy_block` restarts Caddy, and this console rides the
-        # public host through it. The block is written and validated before the
-        # restart; the socket's death *is* the restart, not a failure.
-        if "socket closed" not in str(exc):
-            raise
-        say("reconnect", "the Caddy restart closed the console; reconnecting")
-        console = tenant_console.Console(tenant_console.DEFAULT_BASE)
-        console.connect("judge", password)
-        console.open_session()
-    for command in ("systemctl is-active caddy",
-                    "systemctl is-active odile-first-visit",
-                    "systemctl is-active odile-verify"):
-        result = console.run(f"sudo {command}", check=False)
-        say("state", f"{command}: {(result.get('stdout') or '').strip()}")
-    block = console.run("sudo grep -c '@tabicons path /favicon.ico' /etc/caddy/Caddyfile",
-                        check=False).get("stdout", "").strip()
-    if block != "1":
-        raise SystemExit("error: the Caddyfile does not carry the static tab-icon route")
+        with console_scope(password) as connect:
+            console = connect()
+            say("console", f"judge on {tenant_console.DEFAULT_BASE}")
 
-    head = bundle_head(console)
-    if head:
-        print(head.rstrip())
-    if head.count('href="./odile-favicon.ico"') != 2:
-        raise SystemExit("error: the bundle head does not carry the three Odile links")
+            console.run(f"sudo install -d -m 0755 -o root -g root {ICON_ROOT}")
+            wrote = False
+            for source, remote, mode in PUTS:
+                current = console.run(f"sudo sha256sum {remote}", check=False).get("stdout", "").split()
+                wanted = sha256(source.read_bytes())
+                if current and current[0] == wanted:
+                    say("same", f"{remote} ({wanted[:16]}…)")
+                    continue
+                console.put(str(source), remote, mode=mode)
+                wrote = True
+                after = console.run(f"sudo sha256sum {remote}", check=False).get("stdout", "").split()
+                if not after or after[0] != wanted:
+                    raise SystemExit(f"error: {remote} did not take {wanted}")
+                say("write", f"{remote} ({wanted[:16]}…)")
 
-    return verify(password)
+            wrote = converge_verify_template(console, say) or wrote
+
+            try:
+                result = console.run(
+                    f"sudo /usr/bin/python3 {DEMO_LIB}/apply_demo_icons.py"
+                    + (" --restart" if wrote else ""))
+                print((result.get("stdout") or "").rstrip())
+            except tenant_console.ConsoleError as exc:
+                # `ensure_caddy_block` restarts Caddy, and this console rides the
+                # public host through it. The block is written and validated before the
+                # restart; the socket's death *is* the restart, not a failure.
+                if "socket closed" not in str(exc):
+                    raise
+                say("reconnect", "the Caddy restart closed the console; reconnecting")
+                console = connect()
+            for command in ("systemctl is-active caddy",
+                            "systemctl is-active odile-first-visit",
+                            "systemctl is-active odile-verify"):
+                result = console.run(f"sudo {command}", check=False)
+                say("state", f"{command}: {(result.get('stdout') or '').strip()}")
+            block = console.run("sudo grep -c '@tabicons path /favicon.ico' /etc/caddy/Caddyfile",
+                                check=False).get("stdout", "").strip()
+            if block != "1":
+                raise SystemExit("error: the Caddyfile does not carry the static tab-icon route")
+
+            head = bundle_head(console)
+            if head:
+                print(head.rstrip())
+            if head.count('href="./odile-favicon.ico"') != 2:
+                raise SystemExit("error: the bundle head does not carry the three Odile links")
+
+            return verify(password)
+    except tenant_console.SessionLeak as exc:
+        print(f"session cleanup: {exc}", file=sys.stderr)
+        return 3
 
 
 if __name__ == "__main__":
