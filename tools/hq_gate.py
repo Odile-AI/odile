@@ -42,6 +42,11 @@ This tool closes the gap. It:
    deleted; and a path `main` deleted while the branch left it at the base bytes
    is removed from the preview, so the gate cannot run — or red on — a document
    the merge will never produce (the ODL-941 shape in the deletion direction).
+   The directories a removal empties are pruned with it, bounded by the
+   preview's root, so a rule that asks whether a retired tree is gone reads the
+   merge's answer rather than `Path.exists()` on an empty directory (measured
+   2026-12-10, t_1739c99d: `main` retired 144 files and every older card's
+   `check-hq` reded on a module its diff never touched).
    Unless HQ's own checkout still carries that path: the private machinery is
    *ignored*, so `main` `7ce0f2b` deleted `docs/craft/*.md` from the tree while
    HQ's disk kept them, and the preview must keep HQ's bytes too — the merge
@@ -441,14 +446,61 @@ def stage_overlay(destination: Path, files: list[str]) -> None:
 
 
 def remove_paths(destination: Path, files: list[str]) -> list[str]:
-    """Delete `files` from the throwaway tree; return the paths removed."""
+    """Delete `files` from the throwaway tree, and the directories they leave empty.
+
+    `Path.unlink()` takes the file and leaves its parent directories, and
+    `Path.exists()` is true for an empty directory: an HQ-only rule that asks
+    whether a retired tree is gone (`assertFalse(TREE.exists())`) then reds on a
+    preview nobody's merge produces — measured 2026-12-10 (t_1739c99d), where
+    the ODL-1040 merge `89b329f1` retired 144 files under `deploy/image/hermes-mini` and
+    every card cut before that merge reded `check-hq` on a module its diff never
+    touched. So the removal is the file *and* the directories it empties.
+    """
     removed: list[str] = []
     for relative in files:
         target = destination / relative
         if target.is_symlink() or target.exists():
             target.unlink()
             removed.append(relative)
+    prune_empty_dirs(destination, removed)
     return removed
+
+
+def prune_empty_dirs(destination: Path, files: list[str]) -> list[str]:
+    """Remove the directories `files` left empty, bounded by `destination`.
+
+    The walk climbs from each path's parent towards `destination` and stops at
+    the first directory `rmdir` refuses: a non-empty one still holds a file an
+    overlay put there (or one `main` kept), and that file is the merge's, not
+    the deletion's. `destination` itself is never removed — the preview tree has
+    to exist — and a symlinked component stops the walk too: `rmdir` through it
+    would empty a directory outside the preview. `rmdir` is the test, so a
+    directory that is already gone (a nested path whose parent was pruned for an
+    earlier entry) is not an error.
+    """
+    pruned: list[str] = []
+    for relative in files:
+        parent = (destination / relative).parent
+        while parent != destination and parent.is_relative_to(destination):
+            if symlinked_component(destination, parent):
+                break
+            try:
+                parent.rmdir()
+            except OSError:  # not empty, already pruned, or not a directory
+                break
+            pruned.append(parent.relative_to(destination).as_posix())
+            parent = parent.parent
+    return pruned
+
+
+def symlinked_component(destination: Path, parent: Path) -> bool:
+    """True when the path from `destination` down to `parent` crosses a symlink."""
+    cursor = destination
+    for part in parent.relative_to(destination).parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            return True
+    return False
 
 
 def unstage_paths(destination: Path, files: list[str]) -> None:
@@ -751,7 +803,7 @@ def main(argv: list[str] | None = None) -> int:
           f"from {hq} ({len(hq_files)} HQ-only, {len(main_files)} from main's side "
           f"of the merge, {len(staged)} staged at HQ); {len(changed)} path(s) both "
           f"sides changed; {len(main_deleted)} path(s) main deleted removed from "
-          f"the preview, {len(kept)} kept from HQ")
+          f"the preview (with the directories they leave empty), {len(kept)} kept from HQ")
 
     tmp_parent = Path(os.environ.get("ODILE_HQ_GATE_TMP") or DEFAULT_TMP)
     tmp_parent.mkdir(parents=True, exist_ok=True)
