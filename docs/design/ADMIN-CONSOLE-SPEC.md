@@ -449,6 +449,11 @@ on an input.
   there is one, is kept 30 days, then deleted. Odile can delete it, not read
   it.`; the backup line (`Last backup …` / `No backup recorded`); one field
   `The account's email, typed exactly`; the secondary `Delete the account`.
+  The field is **empty on GET** — the shipped `{{DELETE_EMAIL}}` slot — and a
+  failed destroy re-renders the typed value (`detail-delete-error`, the page
+  line above the button); `detail-long-email` types the 254-character address
+  so the field's own scroll is visible. A prefilled field would turn the typed
+  confirmation into one click, so the comp's base states leave it empty.
   There is **no** `backup_choice` field and no second radio: the one action is
   `keep30`. A failed destroy is the page-level line above the button; a second
   delete says `Already deleted.`
@@ -567,7 +572,7 @@ are the `<meta name="reference">` pair each file carries.
 | Detail, failed order | `detail-failed` | `— · order failed`, no machine | Vercel · Tailscale |
 | Detail, not bound | `detail-not-bound` | `<id> · not bound` | Tailscale · Vercel |
 | Detail, unconfirmed | `detail-unconfirmed` | `Unconfirmed` + waiting | Stripe · Linear |
-| Detail, delete (backup) | `detail-delete` | the typed email, the button, `Last backup …` | Stripe · GitHub |
+| Detail, delete (backup) | `detail-delete` | the empty typed-email field, the button, `Last backup …` | Stripe · GitHub |
 | Detail, delete (no backup) | `detail-delete-no-backup` | `No backup recorded` | Stripe · Tailscale |
 | Detail, destroy failed | `detail-delete-error` | the page-level destroy line above the button | Stripe · Vercel |
 | Detail, re-point error | `detail-repoint-error` | the field error and the ARIA pair | Stripe · Linear |

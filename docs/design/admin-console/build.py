@@ -1073,8 +1073,10 @@ def build_states():
     out["detail-failed"] = detail_page("detail-failed", failed)
     out["detail-not-bound"] = detail_page("detail-not-bound", notbound)
     out["detail-unconfirmed"] = detail_page("detail-unconfirmed", unconfirmed)
-    out["detail-delete"] = detail_page(
-        "detail-delete", ready, delete_values={"delete_email": ready["email"]})
+    # The delete field is empty on GET (the shipped `{{DELETE_EMAIL}}` slot);
+    # `detail-delete-error` keeps the typed value, and `detail-long-email`
+    # types the long address to show it scrolls inside the field.
+    out["detail-delete"] = detail_page("detail-delete", ready)
     out["detail-delete-no-backup"] = detail_page(
         "detail-delete-no-backup", dict(notbound, backup=None))
     out["detail-delete-error"] = detail_page(
