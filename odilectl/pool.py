@@ -515,6 +515,12 @@ def acquire(
             slug=slug, machine=machine,
         )
         if provider is not None:
+            # The provider's own name for the box, before the draw takes it.
+            # A failed draw must put this back (see `_restore_name`), or the
+            # machine keeps the account's name and every later run refuses
+            # `2 machines are named <slug>` (measured 2026-12-09T04:23:47Z and
+            # 04:40:05Z).
+            pool_name = lease.hostname or ""
             try:
                 fresh = provider.rename(server_id, slug)
             except Exception as error:  # a rename is idempotent; try the next box
@@ -524,6 +530,15 @@ def acquire(
                 continue
             machine = fresh
             lease = replace(lease, machine=machine, hostname=machine.hostname)
+            if pool_name and pool_name != slug:
+                conn.execute(
+                    "UPDATE machine_pool"
+                    "   SET detail = json_set(COALESCE(detail, '{}'),"
+                    "                        '$.previous_hostname', ?)"
+                    " WHERE server_id = ?",
+                    (pool_name, server_id),
+                )
+                conn.commit()
             lease = touch(conn, lease, now=now)
         out("pool: draw %s %s reserved until %s (plan %s, released %s)"
             % (server_id, slug, lease.reserved_until,
@@ -598,19 +613,28 @@ def bind(conn: sqlite3.Connection, server_id: str, *, out=log) -> bool:
 
 
 def settle(conn: sqlite3.Connection, lease: Lease, *, reason: str = "",
-           now: Any = None, out=log) -> dict[str, Any] | None:
-    """The idempotent finally of a drawn branch.
+           now: Any = None, provider: Provider | None = None,
+           out=log) -> dict[str, Any] | None:
+    """The idempotent finally of a drawn branch, including the machine's name.
 
     A tenant row naming the machine means the record landed: the pool row is
     dropped. Otherwise the lease returns to `available` with `failures + 1`.
     A row already `available` (a recycle that released it) is left alone, so a
     settle after a release does not count the failure twice.
+
+    The draw renames the machine to the account's slug, so a failed draw leaves
+    it named for an account that never got it; every later run then refuses
+    `2 machines are named <slug>` (measured 2026-12-09T04:23:47Z and
+    04:40:05Z). `provider` is the seam that puts the pool's own name back. The
+    pending name lives in `detail.previous_hostname` ('' once restored), so a
+    settle without a provider -- every caller before this card -- leaves it for
+    the next one instead of forgetting it.
     """
     found = row(conn, lease.server_id)
     if found is None:
         return None
     if found.get("state") == "available":
-        return found
+        return _restore_name(conn, found, provider=provider, out=out)
     holder = _holder(conn, lease.server_id)
     if holder:
         conn.execute("DELETE FROM machine_pool WHERE server_id = ?",
@@ -618,8 +642,61 @@ def settle(conn: sqlite3.Connection, lease: Lease, *, reason: str = "",
         conn.commit()
         out("pool: settle %s dropped (recorded by %s)" % (lease.server_id, holder))
         return None
-    return release(conn, lease, reason=reason or "settle", failed=True,
-                   now=now, out=out)
+    released = release(conn, lease, reason=reason or "settle", failed=True,
+                       now=now, out=out)
+    if released is None:
+        return None
+    return _restore_name(conn, released, provider=provider, out=out)
+
+
+def _restore_name(conn: sqlite3.Connection, found: dict[str, Any], *,
+                  provider: Provider | None = None, out=log) -> dict[str, Any]:
+    """Put the pool's name back on a machine the draw renamed, once.
+
+    The name to restore is `detail.previous_hostname`, recorded at the draw.
+    A row reserved before this ran carries none, so its own `hostname` column
+    (the name it was released under) is the fallback. An empty remembered name
+    means "already restored" and nothing happens. A refused rename keeps the
+    name pending so the next settle retries; a settle without a provider
+    attempts nothing and forgets nothing.
+    """
+    server_id = str(found["server_id"])
+    detail = _detail(found)
+    if "previous_hostname" in detail:
+        previous = str(detail.get("previous_hostname") or "")
+    else:
+        previous = str(found.get("hostname") or "")
+    if not previous:
+        return found
+    if str(detail.get("previous_hostname") or "") != previous:
+        conn.execute(
+            "UPDATE machine_pool"
+            "   SET detail = json_set(COALESCE(detail, '{}'),"
+            "                        '$.previous_hostname', ?)"
+            " WHERE server_id = ?",
+            (previous, server_id),
+        )
+        conn.commit()
+    if provider is None:
+        return row(conn, server_id) or found
+    try:
+        provider.rename(server_id, previous)
+    except Exception as error:  # keep the name pending; the next settle retries
+        out("pool: settle %s is back in the pool but still named for the "
+            "account; renaming it %s failed: %s"
+            % (server_id, previous, str(error)[:200]))
+        return row(conn, server_id) or found
+    conn.execute(
+        "UPDATE machine_pool"
+        "   SET hostname = ?,"
+        "       detail = json_set(COALESCE(detail, '{}'),"
+        "                         '$.previous_hostname', '')"
+        " WHERE server_id = ?",
+        (previous, server_id),
+    )
+    conn.commit()
+    out("pool: settle %s renamed back to %s" % (server_id, previous))
+    return row(conn, server_id) or found
 
 
 def _lock():

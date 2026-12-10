@@ -137,13 +137,34 @@ def RUN(argv, env=None):
     return result
 
 
+def network_facts(data: dict) -> dict:
+    """The provider's network facts, out of the API's `data` object.
+
+    `providers/servury.boot_image()` answers the API's `data`:
+    `{"boot_image": {"network": {...}, "image": {...}}, "server": {...}}`.
+    Reading `data["network"]` found nothing on the draw path's first live use,
+    and every drawn machine was refused with `line: no network facts: ipv4 is
+    missing` (measured 2026-12-09T04:22:04Z). The nested object wins when both
+    shapes are present; the flat one stays for the seams that hand this
+    function a bare network object.
+    """
+    nested = data.get("boot_image")
+    if isinstance(nested, dict):
+        network = nested.get("network")
+        if isinstance(network, dict) and network:
+            return network
+    flat = data.get("network")
+    return flat if isinstance(flat, dict) else {}
+
+
 def PROVIDER_GET(config, action, server_id):
     """The provider's `data` object for one action; the network facts live in it.
 
-    Only `data["network"]` is ever read downstream: `data["boot_image"]` holds
-    the previous tenant's `image.cmdline`, and logging it would leak their line.
-    The adapter is built through the provider package, so the vendor's name and
-    URL stay in the one file that knows them (the boundary test's rule).
+    Only `data["boot_image"]["network"]` (or a flat `data["network"]`) is read
+    downstream: `data["boot_image"]["image"]` holds the previous tenant's
+    `image.cmdline`, and logging it would leak their line. The adapter is built
+    through the provider package, so the vendor's name and URL stay in the one
+    file that knows them (the boundary test's rule).
     """
     from .providers import build
 
@@ -811,9 +832,9 @@ def recycle(config, *, lease, public_key, token, release, out=print,
 
             lease = pool.touch(connection, lease, now=None)
             data = PROVIDER_GET(config, "boot-image", server_id)
-            # Only `network`: `boot_image.image.cmdline` is the last tenant's
-            # line and must never reach a log (ADR-009 §5 step 1).
-            network = data.get("network") or {}
+            # Only the network half: `boot_image.image.cmdline` is the last
+            # tenant's line and must never reach a log (ADR-009 §5 step 1).
+            network = network_facts(data)
             zone = dns.tenant_zone(config)
             seed_url = config.get("seed_url") or f"https://{zone}/seed"
             public_url = f"https://{slug}.{zone}"

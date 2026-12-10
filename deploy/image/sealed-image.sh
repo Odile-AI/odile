@@ -106,6 +106,13 @@ FIRSTBOOT_SEAL=${ODILE_FIRSTBOOT_SEAL:-0}
 TENANT_DNS=${ODILE_TENANT_DNS:-1.1.1.1 9.9.9.9}
 TENANT_IP=${ODILE_TENANT_IP:-10.0.2.15}
 MNT=${ODILE_SEALED_ROOTFS:-/var/tmp/odile-sealed-rootfs}
+# The host-wide per-device loop lock (ODL-1012 follow-up). Named here because
+# the dry run's plan names it; the claim below explains the lock.
+LOOPLOCK_DIR=${ODILE_LOOP_LOCK_DIR:-/var/lock}
+LOOPLOCK_FD=""
+# How long the build waits for a loop device a concurrent build or `make check`
+# holds; the suite's own claim waits 900 s, so a transient hold is not a failure.
+LOOP_WAIT=${ODILE_LOOP_CLAIM_WAIT:-900}
 
 usage() {
     cat <<'EOF'
@@ -268,6 +275,7 @@ if [ "$DRY_RUN" = 1 ]; then
     say_mirror
     say release "$RELEASE_ID (the measured line's bb.release, from release/release.json)"
     say would "truncate $SIZE $RAW and write GPT: bios-boot, 512 MiB ext4 boot, LUKS2 root"
+    say would "claim one loop device under the host lock $LOOPLOCK_DIR/odile-loop-<name>.lock and hold it until the disk is built"
     say would "cryptsetup luksFormat the root with a random 64-byte V, then debootstrap $SUITE from that mirror"
     say would "run install-stack.sh twice under chroot ($([ "$GUEST_SMOKE" = 1 ] && echo 'with guest smoke' || echo 'no guest smoke'))"
     if [ "$PRODUCTION" = 1 ]; then
@@ -300,7 +308,7 @@ fi
     exit 2
 }
 [ -x "$HERE/install-stack.sh" ] || { echo "sealed-image: install-stack.sh is not executable" >&2; exit 2; }
-for tool in debootstrap sfdisk losetup mkfs.ext4 mount chroot cryptsetup blkid \
+for tool in debootstrap sfdisk losetup flock mkfs.ext4 mount chroot cryptsetup blkid \
             ssh-keygen base64 shred rsync; do
     command -v "$tool" >/dev/null 2>&1 || { echo "sealed-image: missing $tool" >&2; exit 2; }
 done
@@ -481,6 +489,13 @@ cleanup() {
         if losetup "$LOOP" >/dev/null 2>&1; then
             echo "sealed-image: note: $LOOP still attached; it releases with this process" >&2
         fi
+        # The claim's flock is the ownership token: detach first, then release
+        # it, so a sibling build cannot take the device mid-detach.
+        if [ -n "$LOOPLOCK_FD" ]; then
+            flock -u "$LOOPLOCK_FD" 2>/dev/null || true
+            exec {LOOPLOCK_FD}>&-
+            LOOPLOCK_FD=""
+        fi
     fi
     # Never `rm -rf` through a live mount: that is what deleted the host's
     # /dev/loop* nodes on every build before 2026-11-10. $leftover is 1 only
@@ -508,7 +523,78 @@ if [ -d "$MNT" ] && [ -n "$(ls -A "$MNT" 2>/dev/null)" ]; then
     fi
 fi
 
-LOOP=$(losetup -Pf --show "$RAW")
+LOOP=""
+# One device, claimed under a host-wide per-device flock.
+#
+# `losetup -Pf --show` reserves nothing: the kernel answers a free number, and
+# any process may detach it or bind that number before the attach. Measured
+# 2026-12-09T04:27Z: a concurrent `make check` re-key test detached loop0 by
+# path while this build was formatting `${LOOP}p3` (`Cannot format device
+# /dev/loop0p3`), and a pinned /dev/loop100 then answered `cannot attach
+# /dev/loop100` (04:47:15Z) because a killed run still held it. The lock file
+# is the suite's own (`/var/lock/odile-loop-<name>.lock`,
+# tests/test_sealed_image.py), so the suite skips a device this build holds and
+# this build skips one the suite holds. A bound device with no owner whose
+# backing file is gone is a leaked loop: it is detached and reused.
+[ -d "$LOOPLOCK_DIR" ] || {
+    echo "sealed-image: no loop lock directory at $LOOPLOCK_DIR" >&2
+    exit 2
+}
+# `exec {fd}>` against a read-only directory fails, and every device would then
+# look "held" — measured 2026-12-09T07:19Z inside odile-bench-register.service:
+# /var/lock is a symlink to /run/lock, ProtectSystem=strict mounted it read-only,
+# and the build answered "no free loop device after 900s" with ~200 idle devices.
+_probe=$LOOPLOCK_DIR/.odile-loop-write-test.$$
+( : > "$_probe" ) 2>/dev/null || {
+    echo "sealed-image: the loop lock directory $LOOPLOCK_DIR is not writable;" \
+         "the unit's ReadWritePaths= must name /run/lock" >&2
+    exit 2
+}
+rm -f "$_probe"
+loop_backing() {
+    cat "/sys/block/$(basename "$1")/loop/backing_file" 2>/dev/null || true
+}
+claim_loop() {
+    local device name descriptor backing
+    for device in /dev/loop[0-9] /dev/loop[0-9][0-9] /dev/loop[0-9][0-9][0-9]; do
+        [ -b "$device" ] || continue
+        name=${device##*/}
+        descriptor=""
+        exec {descriptor}>"$LOOPLOCK_DIR/odile-loop-$name.lock" || continue
+        if ! flock -n "$descriptor"; then
+            exec {descriptor}>&-
+            continue
+        fi
+        backing=$(loop_backing "$device")
+        if [ -n "$backing" ] && [ ! -e "${backing% (deleted)}" ]; then
+            say leak "$device was bound to $backing, which is gone; detaching it"
+            losetup -d "$device" 2>/dev/null || true
+            backing=$(loop_backing "$device")
+        fi
+        if [ -z "$backing" ] && losetup -P "$device" "$RAW"; then
+            LOOP=$device
+            LOOPLOCK_FD=$descriptor
+            return 0
+        fi
+        exec {descriptor}>&-
+    done
+    return 1
+}
+if ! claim_loop; then
+    # A concurrent build or `make check` may hold every device for its whole
+    # run (the suite's own claim waits up to 900 s for one). Failing at once
+    # would refuse the draw for a transient hold; the unit's TimeoutStartSec is
+    # an hour, so wait bounded, then name the reason.
+    say wait "no free loop device; waiting up to ${LOOP_WAIT}s for one under $LOOPLOCK_DIR"
+    deadline=$((SECONDS + LOOP_WAIT))
+    until claim_loop; do
+        [ "$SECONDS" -ge "$deadline" ] && {
+            echo "sealed-image: no free loop device after ${LOOP_WAIT}s: every /dev/loop* is bound or held" >&2
+            exit 2
+        }
+        sleep 1
+    done
+fi
 say loop "$LOOP"
 for _ in $(seq 1 40); do
     [ -b "${LOOP}p3" ] && break

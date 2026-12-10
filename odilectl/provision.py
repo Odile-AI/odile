@@ -1981,7 +1981,7 @@ def _provision_drawn(ctx: Context, spec: CreateSpec, lease, connection,
         # and a failure after the recycle returns an unbound lease.
         try:
             pool.settle(connection, lease, reason=str(error)[:500],
-                        now=_stamp())
+                        now=_stamp(), provider=ctx.provider)
         except Exception:
             pass
         raise
@@ -2394,11 +2394,14 @@ def run(ctx: Context, args) -> Report:
         # ADR-009 §4.6: settle is the finally of everything between the draw
         # and the bind — the key mint included, not only the recycle. It is
         # idempotent: the recycle already released a failed run and `pool.bind`
-        # already deleted the row on success.
+        # already deleted the row on success. The provider seam is what undoes
+        # the draw's rename: the mint refuses before `_provision_drawn` ever
+        # runs, and without it the box stays named for an account that never
+        # got it (`2 machines are named <slug>`, measured 2026-12-09T04:23:47Z).
         if lease is not None:
             try:
                 pool.settle(pool_connection, lease, reason=str(error)[:500],
-                            now=_stamp())
+                            now=_stamp(), provider=ctx.provider)
             except Exception:  # a settle failure must not hide the cause
                 pass
         raise
@@ -2750,6 +2753,10 @@ def _provision_one(connection: sqlite3.Connection, config, row: sqlite3.Row, *,
     key label/first characters are written back on success, and a failure
     terminates anything this run created before the reason is stored.
     """
+    # A drawn machine's refusal is the recycle's own exception, not one of the
+    # provider's: the worker must catch it here or the row stays `building`.
+    from .recycle import RecycleError
+
     slug = row["slug"]
     tenant = connection.execute(
         "SELECT ssh_public_key FROM tenants WHERE slug = ?", (slug,)
@@ -2770,7 +2777,12 @@ def _provision_one(connection: sqlite3.Connection, config, row: sqlite3.Row, *,
     )
     try:
         report = run(ctx, args)
-    except (ProviderError, UsageError, StateError) as error:
+    except (ProviderError, UsageError, StateError, RecycleError) as error:
+        # A draw's own refusal is a failed order, not a crashed worker: the
+        # first live use of the draw path let `RecycleError` escape, the unit
+        # exited 1, and the row stayed `building` with no server id until an
+        # operator reset it (measured 2026-12-09T04:22:04Z, 04:27:53Z,
+        # 04:39:39Z). `str(error)` names the phase ("build: …").
         reason = str(error).strip()[:MAX_REASON] or error.__class__.__name__
         terminated = False
         for machine in recorder.created:

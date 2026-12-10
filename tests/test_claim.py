@@ -1378,6 +1378,26 @@ class ClaimWorkerUnitTests(unittest.TestCase):
             self.assertNotIn(".resting", value)
             self.assertNotIn(".trimmed", value)
 
+    def test_the_unit_can_write_the_cryptsetup_lock_directory(self) -> None:
+        """Measured 2026-12-09T04:27:53Z: the draw's `luksFormat` was refused.
+
+        The claim worker's recycle builds the tenant disk under
+        `ProtectSystem=strict`, so `/run` is read-only and cryptsetup 2.x cannot
+        take its per-device lock at `/run/cryptsetup/<lock>`. A sandbox probe
+        failed with `Cannot format device /dev/loop0p3.` and passed with only
+        that path writable. `/run` is tmpfs, so the unit creates the directory
+        itself (`RuntimeDirectory=`), or a boot with an empty `/run` would hit
+        a 226/NAMESPACE start failure from the `ReadWritePaths=` path.
+        """
+        text = self.UNIT.read_text(encoding="utf-8")
+        writable = [value.lstrip("-") for value in
+                    self.directives(text, "ReadWritePaths")]
+        self.assertIn("/run/cryptsetup", writable)
+        # The loop claim's flock lives in /run/lock (/var/lock is a symlink).
+        self.assertIn("/run/lock", writable)
+        self.assertEqual(self.directives(text, "RuntimeDirectory"), ["cryptsetup"])
+        self.assertEqual(self.directives(text, "RuntimeDirectoryPreserve"), ["yes"])
+
     def test_deploy_creates_the_recycle_scratch_before_starting_the_unit(self) -> None:
         lines = self.DEPLOY.read_text(encoding="utf-8").splitlines()
         start = next(index for index, line in enumerate(lines)

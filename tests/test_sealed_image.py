@@ -5593,5 +5593,240 @@ class UkiPinTests(unittest.TestCase):
         self.assertIn("leave the pin outside the disk", result.stdout)
 
 
+class LoopClaimTests(unittest.TestCase):
+    """The builder claims one loop device under the suite's own host lock.
+
+    Measured 2026-12-09T04:27Z: `losetup -Pf --show` answered a free number,
+    and a concurrent `make check` re-key test detached that device by path
+    while the build was formatting `${LOOP}p3` — `Cannot format device
+    /dev/loop0p3`, and the 9.5 GB build died 20 minutes in. The canary's
+    answer, pinning `/dev/loop100`, then met a leaked loop and printed
+    `cannot attach /dev/loop100` (04:47:15Z). The build therefore takes the
+    same per-device flock the suite uses (`/var/lock/odile-loop-<name>.lock`),
+    holds it from the attach to the detach, and sweeps a leaked loop whose
+    backing file is gone. These tests run the real script and kill it at its
+    `loop` line, so the claim and the cleanup after a SIGTERM are observed on
+    real devices.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if os.geteuid() != 0:
+            raise unittest.SkipTest("sealed-image.sh claims a loop as root")
+        if not shutil.which("unshare"):
+            raise unittest.SkipTest("the build re-execs through unshare")
+        cls.devices = [f"/dev/{entry.name}" for entry in pathlib.Path("/dev").iterdir()
+                       if re.fullmatch(r"loop[0-9]+", entry.name)]
+        if len(cls.devices) < 2:
+            raise unittest.SkipTest("fewer than two loop devices on this host")
+
+    def setUp(self) -> None:
+        self.base = pathlib.Path(tempfile.mkdtemp(prefix="odile-loop-claim-"))
+        self.addCleanup(shutil.rmtree, self.base, True)
+        self.locks = self.base / "locks"
+        self.locks.mkdir()
+        self.children: list[subprocess.Popen] = []
+
+    def tearDown(self) -> None:
+        for child in self.children:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=120)
+            for stream in (child.stdout, child.stderr):
+                if stream is not None:
+                    stream.close()
+
+    @staticmethod
+    def _backing(device: str) -> str:
+        try:
+            return pathlib.Path(
+                f"/sys/block/{pathlib.Path(device).name}/loop/backing_file"
+            ).read_text().strip()
+        except OSError:
+            return ""
+
+    def _lock(self, device: str) -> int | None:
+        path = self.locks / f"odile-loop-{pathlib.Path(device).name}.lock"
+        descriptor = os.open(path, os.O_CREAT | os.O_RDWR, 0o666)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(descriptor)
+            return None
+        return descriptor
+
+    @staticmethod
+    def _drop(descriptor: int) -> None:
+        # Idempotent: a test may release a device it also registered a cleanup
+        # for, and the cleanup runs again at teardown.
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        try:
+            os.close(descriptor)
+        except OSError:
+            pass
+
+    def _out(self, name: str) -> pathlib.Path:
+        out = self.base / name
+        boot = out / "boot"
+        boot.mkdir(parents=True)
+        (boot / "vmlinuz").write_bytes(b"kernel bytes\n")
+        (boot / "initrd.img").write_bytes(b"initramfs bytes\n")
+        snp = out / "bench-snpreport"
+        snp.write_text("#!/bin/sh\nexit 0\n")
+        snp.chmod(0o755)
+        return out
+
+    def _spawn(self, name: str,
+               env_extra: dict | None = None) -> tuple[subprocess.Popen, pathlib.Path]:
+        out = self._out(name)
+        env = dict(os.environ, ODILE_LOOP_LOCK_DIR=str(self.locks),
+                   **(env_extra or {}))
+        child = subprocess.Popen(
+            ["bash", str(IMAGE / "sealed-image.sh"), "--out", str(out),
+             "--rootfs", str(self.base / f"rootfs-{name}")],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+        self.children.append(child)
+        return child, out / "odile-tenant-sealed.raw"
+
+    def _read_until(self, child: subprocess.Popen, pattern: str,
+                    seconds: float = 300) -> tuple[str, list[str]]:
+        """Read the child's lines until `pattern` matches; return (line, printed)."""
+        printed: list[str] = []
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            ready, _, _ = select.select([child.stdout], [], [], 1.0)
+            if not ready:
+                if child.poll() is not None:
+                    break
+                continue
+            line = child.stdout.readline()
+            if not line:
+                break
+            printed.append(line)
+            if re.match(pattern, line):
+                return line, printed
+        child.kill()
+        out_err = child.communicate(timeout=120)[1]
+        self.fail("the builder never printed %r:\n%s\n%s"
+                  % (pattern, "".join(printed), out_err))
+
+    def _start(self, name: str) -> tuple[subprocess.Popen, str, pathlib.Path]:
+        child, raw = self._spawn(name)
+        line, _printed = self._read_until(child, r"^loop\s+(/dev/loop\d+)\s*$")
+        return child, re.match(r"^loop\s+(/dev/loop\d+)", line).group(1), raw
+
+    def _stop(self, child: subprocess.Popen) -> None:
+        child.send_signal(signal.SIGTERM)
+        child.communicate(timeout=300)
+
+    def _detached(self, device: str, raw: pathlib.Path, seconds: float = 60.0) -> bool:
+        """True when `device` no longer carries this build's raw file.
+
+        A concurrent suite may re-claim the device the moment the build detaches
+        it, so "sysfs is empty" is not the property; "it is not our image" is.
+        """
+        expected = os.path.realpath(str(raw))
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            current = self._backing(device)
+            if not current:
+                return True
+            try:
+                now = os.path.realpath(current.removesuffix(" (deleted)"))
+            except OSError:
+                now = current
+            if now != expected:
+                return True
+            time.sleep(0.1)
+        current = self._backing(device)
+        return not current or os.path.realpath(
+            current.removesuffix(" (deleted)")) != expected
+
+    def _leak(self, device: str) -> None:
+        subprocess.run(["losetup", "-d", device], capture_output=True, text=True)
+
+    def test_the_build_holds_the_suite_s_lock_and_releases_both_on_exit(self) -> None:
+        child, device, raw = self._start("one")
+        self.addCleanup(self._leak, device)
+        self.assertIn(device, self.devices)
+        self.assertTrue(self._backing(device))
+        self.assertIsNone(self._lock(device),
+                          "the build did not hold the device's host lock")
+        # A sibling claim must skip it: the lock is the ownership token.
+        other = next(name for name in self.devices if name != device)
+        descriptor = self._lock(other)
+        self.assertIsNotNone(descriptor)
+        self._drop(descriptor)
+        self._stop(child)
+        self.assertTrue(self._detached(device, raw),
+                        f"{device} survived the builder's exit")
+        descriptor = self._lock(device)
+        self.assertIsNotNone(descriptor, "the device's lock survived the build")
+        self._drop(descriptor)
+
+    def test_a_build_waits_for_the_device_a_sibling_holds(self) -> None:
+        """Measured 2026-12-09T06:52Z: a full gate held every loop for minutes.
+
+        The claim must not refuse the draw for a transient hold, and it must not
+        steal a held device. It waits (the suite's own claim waits 900 s), then
+        claims the one the sibling released.
+        """
+        free = [device for device in self.devices if not self._backing(device)]
+        if not free:
+            self.skipTest("every loop device is bound on this host")
+        held: dict[str, int] = {}
+        for device in free:
+            descriptor = self._lock(device)
+            if descriptor is not None:
+                held[device] = descriptor
+        for descriptor in held.values():
+            self.addCleanup(self._drop, descriptor)
+        if not held:
+            self.skipTest("no loop device could be locked")
+        child, raw = self._spawn("wait-one", {"ODILE_LOOP_CLAIM_WAIT": "90"})
+        line, printed = self._read_until(
+            child, r"^(wait\s+no free loop device|loop\s+/dev/loop\d+)",
+            seconds=120)
+        if line.startswith("wait"):
+            # Release one device the builder can use; it must take exactly that
+            # one and carry on to the build.
+            released = next(device for device in held
+                            if not self._backing(device))
+            self.addCleanup(self._leak, released)
+            self._drop(held.pop(released))
+            line, _printed = self._read_until(
+                child, r"^loop\s+(/dev/loop\d+)\s*$", seconds=120)
+            self.assertEqual(
+                re.match(r"^loop\s+(/dev/loop\d+)", line).group(1), released)
+        else:
+            released = re.match(r"^loop\s+(/dev/loop\d+)", line).group(1)
+            self.addCleanup(self._leak, released)
+        self.assertTrue(self._backing(released),
+                        "the builder claimed the device but attached nothing")
+        self._stop(child)
+        self.assertTrue(self._detached(released, raw))
+
+    def test_two_builders_take_two_devices_and_never_one(self) -> None:
+        first, left, left_raw = self._start("left")
+        self.addCleanup(self._leak, left)
+        second, right, right_raw = self._start("right")
+        self.addCleanup(self._leak, right)
+        self.assertNotEqual(left, right,
+                            "two builders attached the same loop device")
+        self.assertIsNone(self._lock(left))
+        self.assertIsNone(self._lock(right))
+        for child in (first, second):
+            self._stop(child)
+        for device, raw in ((left, left_raw), (right, right_raw)):
+            self.assertTrue(self._detached(device, raw),
+                            f"{device} survived the builder's exit")
+            descriptor = self._lock(device)
+            self.assertIsNotNone(descriptor)
+            self._drop(descriptor)
+
+
 if __name__ == "__main__":
     unittest.main()

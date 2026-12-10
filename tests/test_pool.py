@@ -340,6 +340,95 @@ class LeaseTests(PoolBase):
         self.assertTrue(pool.bind(self.connection, "srv-a"))
         self.assertIsNone(pool.row(self.connection, "srv-a"))
 
+    def test_settle_renames_a_failed_draw_back_to_the_pool_s_own_name(self) -> None:
+        """Measured 2026-12-09: a failed draw left a pool machine named `odl-69f886`.
+
+        The draw renames the machine to the account's slug; when the recycle
+        refuses, settle returns it to `available` but the machine kept the
+        slug, and every later run refused with `2 machines are named
+        odl-69f886` (04:23:47Z and 04:40:05Z). Settle must put the name back,
+        and only a settle that could rename may drop the remembered name.
+        """
+        self.insert("srv-a", "2026-12-01T00:00:00Z", hostname="odl-old")
+        provider = RenamingProvider()
+        lease = pool.acquire(self.connection, [machine("srv-a")], slug="odl-new",
+                            now=NOW, provider=provider)
+        self.assertEqual(provider.renamed, [("srv-a", "odl-new")])
+        self.assertEqual(pool.row(self.connection, "srv-a")["state"], "reserved")
+
+        pool.settle(self.connection, lease, reason="recycle failed: build",
+                    now=NOW, provider=provider)
+        self.assertEqual(provider.renamed,
+                         [("srv-a", "odl-new"), ("srv-a", "odl-old")])
+        row = pool.row(self.connection, "srv-a")
+        self.assertEqual((row["state"], row["hostname"]), ("available", "odl-old"))
+        self.assertEqual(json.loads(row["detail"])["previous_hostname"], "",
+                         "the restored name was left pending")
+        # Idempotent: a second settle renames nothing and counts nothing twice.
+        pool.settle(self.connection, lease, reason="again", now=NOW,
+                    provider=provider)
+        self.assertEqual(len(provider.renamed), 2)
+        self.assertEqual(pool.row(self.connection, "srv-a")["failures"], 1)
+
+    def test_settle_restores_the_recorded_name_after_the_recycle_already_released(self) -> None:
+        # The recycle's own failure path calls `release` first, so settle sees
+        # `available`; it must still rename back (the row keeps the draw's name
+        # in `detail` until a settle with a provider has put the name back).
+        self.insert("srv-a", "2026-12-01T00:00:00Z", hostname="odl-old")
+        provider = RenamingProvider()
+        lease = pool.acquire(self.connection, [machine("srv-a")], slug="odl-new",
+                            now=NOW, provider=provider)
+        pool.release(self.connection, lease, reason="build: refused", failed=True,
+                     out=lambda line: None)
+        self.assertEqual(pool.row(self.connection, "srv-a")["state"], "available")
+        pool.settle(self.connection, lease, reason="build: refused", now=NOW,
+                    provider=provider)
+        self.assertEqual(provider.renamed[-1], ("srv-a", "odl-old"))
+
+    def test_a_resumed_lease_settles_back_to_the_pool_row_s_own_hostname(self) -> None:
+        # A row reserved before a crash has no remembered name; the pool's own
+        # `hostname` column is the name it was released under.
+        self.insert("srv-a", "2026-12-01T00:00:00Z", state="reserved",
+                    reserved_by="odl-new", reserved_until=SOON, hostname="odl-old")
+        provider = RenamingProvider()
+        lease = pool.acquire(self.connection, [machine("srv-a")], slug="odl-new",
+                            now=NOW, provider=provider)
+        self.assertEqual(lease.server_id, "srv-a")
+        pool.settle(self.connection, lease, reason="crashed", now=NOW,
+                    provider=provider)
+        self.assertEqual(provider.renamed, [("srv-a", "odl-old")])
+
+    def test_a_refused_rename_back_keeps_the_name_pending_for_the_next_settle(self) -> None:
+        self.insert("srv-a", "2026-12-01T00:00:00Z", hostname="odl-old")
+        provider = RenamingProvider()
+        lease = pool.acquire(self.connection, [machine("srv-a")], slug="odl-new",
+                            now=NOW, provider=provider)
+        refusing = RenamingProvider(fail=True)
+        out: list[str] = []
+        pool.settle(self.connection, lease, reason="build: refused", now=NOW,
+                    provider=refusing, out=out.append)
+        row = pool.row(self.connection, "srv-a")
+        self.assertEqual(json.loads(row["detail"])["previous_hostname"], "odl-old")
+        self.assertTrue(any("odl-old" in line for line in out), out)
+        working = RenamingProvider()
+        pool.settle(self.connection, lease, reason="retry", now=NOW,
+                    provider=working)
+        self.assertEqual(working.renamed, [("srv-a", "odl-old")])
+        self.assertEqual(
+            json.loads(pool.row(self.connection, "srv-a")["detail"])["previous_hostname"],
+            "")
+
+    def test_settle_without_a_provider_leaves_the_name_alone(self) -> None:
+        # Every existing caller passes no provider; the row must not gain a
+        # half-applied rename it can never finish.
+        self.insert("srv-a", "2026-12-01T00:00:00Z", hostname="odl-old")
+        lease = pool.Lease(server_id="srv-a", slug="odl-new")
+        pool.settle(self.connection, lease, reason="build: refused", now=NOW)
+        row = pool.row(self.connection, "srv-a")
+        self.assertEqual(row["state"], "available")
+        self.assertEqual(json.loads(row["detail"]).get("previous_hostname"),
+                         "odl-old")
+
 
 class ReaperTests(PoolBase):
     def test_an_expired_unbound_lease_returns_available_with_one_failure(self) -> None:
