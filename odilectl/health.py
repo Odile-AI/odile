@@ -1307,7 +1307,7 @@ def _validated_facts(facts: dict[str, Any]) -> None:
         release = boot.get("release")
         if not isinstance(release, str) or not state.RELEASE_ID_RE.match(release.strip()):
             raise HeartbeatRejected(
-                "facts.boot.release must look like 2026.11.1", 400
+                "facts.boot.release must be an Odile release id (2026.12.07-2)", 400
             )
         measurement = boot.get("measurement")
         if not isinstance(measurement, str) or not re.fullmatch(
@@ -1334,7 +1334,9 @@ def _validated_upgrade(upgrade: Any) -> None:
         raise HeartbeatRejected("facts.upgrade must be an object", 400)
     release = upgrade.get("release")
     if not isinstance(release, str) or not state.RELEASE_ID_RE.match(release.strip()):
-        raise HeartbeatRejected("facts.upgrade.release must look like 2026.12.1", 400)
+        raise HeartbeatRejected(
+            "facts.upgrade.release must be an Odile release id (2026.12.07-2)", 400
+        )
     window = upgrade.get("window")
     if not isinstance(window, str) or not UPGRADE_WINDOW_RE.match(window):
         raise HeartbeatRejected(

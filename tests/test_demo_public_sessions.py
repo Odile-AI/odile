@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import http.server
 import importlib.util
+import io
 import json
 import os
 import shlex
@@ -34,6 +35,25 @@ ROOT = Path(__file__).resolve().parent.parent
 APPLY = ROOT / "deploy" / "demo-host" / "apply_demo_public.py"
 CHECK = ROOT / "deploy" / "demo-host" / "check_demo_public.py"
 CHECK_HOST = ROOT / "deploy" / "demo-host" / "check_demo_host.sh"
+CONSOLE = ROOT / "deploy" / "demo-host" / "tenant_console.py"
+
+
+def console_module():
+    """Load tenant_console once, under a name of its own.
+
+    `check_demo_public.py` imports `tenant_console` when `check_module()`
+    runs; a second module object keeps this file's monkeypatching of `fetch`
+    away from any other test's.
+    """
+    name = "odile_tenant_console_lifecycle"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, CONSOLE)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def apply_module():
@@ -323,7 +343,7 @@ class CheckCleanupTests(unittest.TestCase):
             session_id = ""
             on_session = None
 
-            def open_session(self) -> str:
+            def create_session(self) -> str:
                 self.session_id = "local-" + "c0" * 32
                 if self.on_session is not None:
                     self.on_session(self.session_id)
@@ -342,7 +362,7 @@ class CheckCleanupTests(unittest.TestCase):
             opened = 0
             on_session = None
 
-            def open_session(self) -> str:
+            def create_session(self) -> str:
                 self.opened += 1
                 self.session_id = f"local-{self.opened}"
                 if self.on_session is not None:
@@ -373,17 +393,19 @@ class CheckCleanupTests(unittest.TestCase):
 
             @staticmethod
             def http(url, *, method="GET", body=None, headers=None, cookie=""):
+                if url.endswith("/api/sessions"):
+                    return 200, json.dumps({"sessions": [
+                        {"id": session_id, "runtime_revision": 0, "runtime_generation": 0}
+                        for session_id in rows]}).encode(), {}
+                session_id = url.split("/api/sessions/", 1)[1].split("?", 1)[0]
                 if method == "DELETE":
-                    session_id = url.split("/api/sessions/", 1)[1].split("?", 1)[0]
                     if session_id not in rows:
                         return 404, b'{"ok": false}', {}
                     if delete_works:
                         rows.pop(session_id)
                     Machine.deleted.append(session_id)
                     return 200, b'{"ok": true}', {}
-                return 200, json.dumps({"sessions": [
-                    {"id": session_id, "runtime_revision": 0, "runtime_generation": 0}
-                    for session_id in rows]}).encode(), {}
+                return (200 if session_id in rows else 404), b'{}', {}
 
         return Console(), Machine()
 
@@ -402,7 +424,8 @@ class CheckCleanupTests(unittest.TestCase):
         """The negative control: a 200 that leaves the row must fail the check."""
         console, machine = self._machine("local-console", ["local-a"], delete_works=False)
         self.module.OPENED.extend(["local-a", "local-console"])
-        with unittest.mock.patch.object(self.module, "http", machine.http):
+        with unittest.mock.patch.object(self.module, "http", machine.http), \
+                unittest.mock.patch.object(self.module.time, "sleep", lambda *_: None):
             _, survivors = self.module.sweep_sessions(console, "password", "cookie")
         self.assertEqual(survivors, ["local-a"])
 
@@ -411,12 +434,17 @@ class CheckCleanupTests(unittest.TestCase):
                         (200, b'{"ok": true}')])
         calls: list[str] = []
 
+        exists = {"local-a"}
         def fake_http(url, *, method="GET", body=None, headers=None, cookie=""):
+            if url.endswith("/api/sessions"):
+                return 200, b'{"sessions": [{"id": "local-a", "runtime_revision": 0}]}', {}
             if method == "DELETE":
                 calls.append("delete")
                 code, text = next(answers)
+                if code == 200:
+                    exists.clear()
                 return code, text, {}
-            return 200, b'{"sessions": [{"id": "local-a", "runtime_revision": 0}]}', {}
+            return (200 if "local-a" in exists else 404), b'{}', {}
 
         with unittest.mock.patch.object(self.module, "http", fake_http), \
                 unittest.mock.patch.object(self.module.time, "sleep", lambda *_: None):
@@ -424,6 +452,309 @@ class CheckCleanupTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(code, 200)
         self.assertEqual(calls, ["delete", "delete"])
+
+    def test_a_row_already_gone_is_a_success(self) -> None:
+        """A second cleanup pass must not retry a dead id for twelve seconds."""
+        calls: list[str] = []
+
+        def fake_http(url, *, method="GET", body=None, headers=None, cookie=""):
+            calls.append(method)
+            return 404, b'{"detail":"Session not found"}', {}
+
+        with unittest.mock.patch.object(self.module, "http", fake_http):
+            ok, code, text = self.module.delete_session("cookie", "local-a")
+        self.assertTrue(ok)
+        self.assertEqual(code, 404)
+        self.assertEqual(text, "already gone")
+        self.assertEqual(calls, ["GET"])
+
+    def test_an_unreadable_report_still_deletes_the_row(self) -> None:
+        """A `--report` that cannot run is not evidence the row is gone.
+
+        Measured live 2026-12-10: `sudo: The "no new privileges" flag is set`
+        made every `--report` answer empty, and `if not row.get("exists")`
+        read that as "already gone" — so the sweep skipped the delete. The
+        fenced delete's own GET 404 is the proof that does not need the report.
+        """
+        rows = {"local-a": True, "local-console": True}
+
+        class Console:
+            session_id = "local-console"
+
+            def run(self, command: str, check: bool = True) -> dict:
+                return {"code": 1, "stderr": "sudo: The \"no new privileges\" flag is set",
+                        "stdout": ""}
+
+        def fake_http(url, *, method="GET", body=None, headers=None, cookie=""):
+            if url.endswith("/api/sessions"):
+                return 200, json.dumps({"sessions": [
+                    {"id": key, "runtime_revision": 0, "runtime_generation": 0}
+                    for key in rows]}).encode(), {}
+            session_id = url.split("/api/sessions/", 1)[1].split("?", 1)[0]
+            if method == "DELETE":
+                if session_id not in rows:
+                    return 404, b'{"ok": false}', {}
+                rows.pop(session_id)
+                return 200, b'{"ok": true}', {}
+            return (200 if session_id in rows else 404), b'{}', {}
+
+        self.module.OPENED.extend(["local-a", "local-console"])
+        with unittest.mock.patch.object(self.module, "http", fake_http), \
+                unittest.mock.patch.object(self.module.time, "sleep", lambda *_: None):
+            _, survivors = self.module.sweep_sessions(Console(), "password", "cookie")
+        self.assertEqual(survivors, [])
+        self.assertEqual(rows, {"local-console": True})
+
+
+class ProbeMachine:
+    """A fake tenant: `session.create` mints a row, the fence deletes it.
+
+    The store carries the two rows the demo always keeps — the seed and the
+    2026-12-08 incident — so a cleanup that deletes more than its own row is
+    visible here. `fetch` is the dashboard API `tenant_console.fetch` talks
+    to: the row's own revision/generation fence, and a 404 after the delete.
+    """
+
+    def __init__(self) -> None:
+        self.rows: dict[str, dict] = {
+            "local-seed": {"runtime_revision": 1, "runtime_generation": 2,
+                           "first_prompt": "Start here"},
+            "local-incident": {"runtime_revision": 6, "runtime_generation": 6,
+                               "first_prompt": "Run sshx install"},
+        }
+        self.created = 0
+        self.deleted: list[str] = []
+        self.queries: list[dict[str, str]] = []
+        self.delete_codes: list[int] = []
+
+    def call(self, method: str, params: dict, *, timeout: float | None = None) -> dict:
+        if method != "session.create":
+            raise AssertionError(f"unexpected rpc {method}")
+        self.created += 1
+        session_id = f"local-probe-{self.created}"
+        self.rows[session_id] = {
+            "runtime_revision": 7 + self.created,
+            "runtime_generation": 3,
+            "first_prompt": "Reply with exactly: ok",
+        }
+        return {"result": {"session_id": session_id}}
+
+    def fetch(self, url: str, *, method: str = "GET",
+              cookie: str = "") -> tuple[int, str]:
+        path, _, query = url.partition("?")
+        session_id = path.rsplit("/", 1)[-1]
+        if method == "DELETE":
+            self.queries.append(dict(part.split("=", 1)
+                                     for part in query.split("&") if part))
+            if session_id not in self.rows:
+                return 404, '{"detail":"Session not found"}'
+            if self.delete_codes:
+                code = self.delete_codes.pop(0)
+                if code != 200:
+                    return code, '{"detail":"storage_unavailable"}'
+            self.rows.pop(session_id)
+            self.deleted.append(session_id)
+            return 200, '{"ok": true}'
+        if session_id in self.rows:
+            return 200, json.dumps({"id": session_id, **self.rows[session_id]})
+        return 404, '{"detail":"Session not found"}'
+
+
+class ConsoleSessionLifecycleTests(unittest.TestCase):
+    """One probe's session lifecycle: mint, record, delete, prove 404.
+
+    The subject is `tenant_console.Console` and its `session_scope`, driven
+    against `ProbeMachine` — no socket, no live tenant. The properties are the
+    caller's: every minted id is deleted with the row's own fence, the row
+    answers 404 afterwards, and a body that raises still gets the delete.
+    """
+
+    def setUp(self) -> None:
+        self.module = console_module()
+        self.machine = ProbeMachine()
+        self.console = self.module.Console("https://demo.example")
+        self.console.call = self.machine.call
+        patcher = unittest.mock.patch.object(self.module, "fetch", self.machine.fetch)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        sleeper = unittest.mock.patch.object(self.module.time, "sleep", lambda *_: None)
+        sleeper.start()
+        self.addCleanup(sleeper.stop)
+
+    def prompt_rows(self) -> list[str]:
+        return [session_id for session_id, row in self.machine.rows.items()
+                if row.get("first_prompt") == "Reply with exactly: ok"]
+
+    def test_a_normal_probe_deletes_with_the_rows_own_fence(self) -> None:
+        with self.module.session_scope(self.console) as session_id:
+            self.assertEqual(session_id, "local-probe-1")
+        self.assertEqual(self.machine.deleted, ["local-probe-1"])
+        self.assertEqual(self.machine.queries[0]["expected_revision"], "8")
+        self.assertEqual(self.machine.queries[0]["expected_generation"], "3")
+        self.assertEqual(len(self.machine.queries[0]["request_id"]), 32)
+        self.assertEqual(set(self.machine.rows), {"local-seed", "local-incident"})
+        self.assertEqual(self.prompt_rows(), [], "a check-prompt row survived")
+
+    def test_a_probe_that_raises_after_create_still_deletes(self) -> None:
+        class ProbeKilled(RuntimeError):
+            pass
+
+        with self.assertRaises(ProbeKilled):
+            with self.module.session_scope(self.console):
+                self.assertEqual(self.console.session_id, "local-probe-1")
+                raise ProbeKilled("killed after the answer")
+        self.assertEqual(self.machine.deleted, ["local-probe-1"])
+        self.assertNotIn("local-probe-1", self.machine.rows)
+        self.assertEqual(self.prompt_rows(), [])
+
+    def test_every_id_the_console_mints_is_deleted(self) -> None:
+        with self.module.session_scope(self.console):
+            self.console.create_session()
+            self.console.open_session()  # the alias still records
+        self.assertEqual(self.machine.deleted,
+                         ["local-probe-1", "local-probe-2", "local-probe-3"])
+        self.assertEqual(self.console.close_sessions(), [], "a second close is a no-op")
+        self.assertEqual(self.machine.deleted, ["local-probe-1", "local-probe-2",
+                                                "local-probe-3"])
+
+    def test_keep_is_the_only_opt_out(self) -> None:
+        with self.module.session_scope(self.console, keep=True) as session_id:
+            pass
+        self.assertEqual(self.machine.deleted, [])
+        self.assertIn(session_id, self.machine.rows)
+
+    def test_a_200_that_leaves_the_row_is_a_leak(self) -> None:
+        """The proof is the GET, not the delete's status: a survivor raises."""
+        self.machine.delete_codes = [503] * 8
+        with self.assertRaises(self.module.SessionLeak) as caught:
+            with self.module.session_scope(self.console):
+                pass
+        self.assertIn("local-probe-1", str(caught.exception))
+        self.assertIn("local-probe-1", self.machine.rows)
+
+
+class CreatedSessionGateTests(unittest.TestCase):
+    """The check's last gate: every id *the run created* answers GET 404.
+
+    A judge's own session can appear while the check runs and is not the
+    check's to delete, so the gate is a set of ids the run minted — never the
+    store's count, never a row the run found. The seed and the incident row
+    are in neither set.
+    """
+
+    def setUp(self) -> None:
+        self.module = check_module()
+
+    @staticmethod
+    def http_for(rows: set[str]):
+        def fake_http(url, *, method="GET", body=None, headers=None, cookie=""):
+            if method != "GET":
+                raise AssertionError("the gate must not delete anything")
+            session_id = url.split("/api/sessions/", 1)[1].split("?", 1)[0]
+            if session_id in rows:
+                return 200, b'{"id": "x"}', {}
+            return 404, b'{"detail":"Session not found"}', {}
+        return fake_http
+
+    def test_a_judge_session_present_does_not_fail_the_gate(self) -> None:
+        rows = {"local-seed", "local-incident", "local-judge-opened-midrun"}
+        with unittest.mock.patch.object(self.module, "http", self.http_for(rows)):
+            self.assertEqual(
+                self.module.leftover_sessions("cookie", ["local-probe", "local-console"]),
+                [])
+
+    def test_a_leftover_fails_with_its_id(self) -> None:
+        rows = {"local-probe"}
+        with unittest.mock.patch.object(self.module, "http", self.http_for(rows)):
+            leftovers = self.module.leftover_sessions(
+                "cookie", ["local-probe", "local-console"])
+        self.assertEqual(len(leftovers), 1)
+        self.assertIn("local-probe", leftovers[0])
+        self.assertIn("200", leftovers[0])
+
+    def test_the_gate_is_the_last_check_after_the_console_session(self) -> None:
+        text = CHECK.read_text(encoding="utf-8")
+        gate = text.index("every session this run created answers GET 404")
+        self.assertLess(text.index("DELETE the check's own console session"), gate)
+        self.assertLess(gate, text.index("demo public check: {'PASS'"))
+
+
+class BaselineCrashTests(unittest.TestCase):
+    """A baseline reader that dies must not cost the run its own row.
+
+    Measured live 2026-12-10: `tenant_session_ids()` failed on `sudo: The
+    "no new privileges" flag is set` *before* the check's try block, so the
+    console session it had opened was never swept and the run ended on a
+    traceback. The baseline now sits inside the try, and the post-run readers
+    are best-effort: the delete and the by-id gate run either way.
+    """
+
+    def setUp(self) -> None:
+        self.module = check_module()
+        self.module.PASSED = 0
+        self.module.FAILED = 0
+        self.module.OPENED.clear()
+        self.addCleanup(self.module.OPENED.clear)
+        handle = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False)
+        handle.write("demo-password-for-the-tests")
+        handle.close()
+        self.addCleanup(Path(handle.name).unlink)
+        self.password_file = handle.name
+
+    def test_a_baseline_reader_that_dies_still_deletes_and_gates(self) -> None:
+        module = self.module
+        store = {"local-console": True}
+
+        class Console:
+            session_id = "local-console"
+
+            def create_session(self) -> str:
+                self.session_id = "local-console"
+                return self.session_id
+
+        console = Console()
+
+        def fake_connect(*args, **kwargs):
+            module.OPENED.append("local-console")
+            return console
+
+        def fake_state(client, password=""):
+            return {}, client
+
+        def fake_ids(client, password=""):
+            # The real reader reconnects on failure; each reconnect mints a
+            # console session *after* the sweep has run (the live defect).
+            session_id = f"local-reconnect-{len(module.OPENED)}"
+            module.OPENED.append(session_id)
+            store[session_id] = True
+            raise module.tenant_console.ConsoleError(
+                'sudo: The "no new privileges" flag is set')
+
+        def fake_sweep(client, password, cookie):
+            return client, []
+
+        def fake_delete(cookie, session_id, attempts=6):
+            store.pop(session_id, None)
+            return True, 200, '{"ok": true}'
+
+        def fake_http(url, *, method="GET", body=None, headers=None, cookie=""):
+            session_id = url.split("/api/sessions/", 1)[1].split("?", 1)[0]
+            return (200 if session_id in store else 404), b"{}", {}
+
+        with unittest.mock.patch.object(module, "public_checks", lambda *a: "cookie"), \
+                unittest.mock.patch.object(module, "connect", fake_connect), \
+                unittest.mock.patch.object(module, "tenant_state", fake_state), \
+                unittest.mock.patch.object(module, "tenant_session_ids", fake_ids), \
+                unittest.mock.patch.object(module, "sweep_sessions", fake_sweep), \
+                unittest.mock.patch.object(module, "delete_session", fake_delete), \
+                unittest.mock.patch.object(module, "http", fake_http), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            code = module.main(["--password-file", self.password_file,
+                                "--target", "203.0.113.87"])
+
+        self.assertEqual(code, 1, "the baseline failure is still a failure")
+        self.assertEqual(store, {}, "the console session this run opened survived")
+        self.assertIn("ok   every session this run created answers GET 404", out.getvalue())
 
 
 class SharedDemoConcurrencyTests(unittest.TestCase):

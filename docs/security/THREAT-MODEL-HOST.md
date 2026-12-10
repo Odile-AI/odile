@@ -112,6 +112,12 @@ kill the gateway. That is the tenant's own access, not a new privilege: it adds
 no operator key, no HQ login and no escrow. What it adds is code Odile did not
 write running where the tenant's secrets live.
 
+> **Retired 2026-12-10 (ODL-1040, `DECISION-odile-mobile` §12):** no tenant
+> ships the plugin any more (`/m…` is a `302 /`), so the residual below is the
+> record of an adopted risk, not a live one. The five conditions that survive
+> for ODL-1041's push half are named in `docs/security/hermes-mini.md`'s dated
+> header.
+
 The boundary sentence: **the plugin is tenant-user-equivalent inside the guest,
 never at HQ.** Its evidence, egress map, conditions and the supply-chain pin are
 `docs/security/hermes-mini.md` (ODL-1027). The residual — third-party in-process

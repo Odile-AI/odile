@@ -28,7 +28,7 @@ page a judge should be sent to. It does not demonstrate a user-held key.
 | Caddy block | `deploy/caddy/demo-tenant-site.caddy`, sha256 `4ee4e9c87bd547cb3a8934950cc26be938c39519902cf570d32e6e4883846184`, 4,641 B; no mutation matcher and no self-update matcher — every write reaches Hermes (§4) |
 | Report refresh | `odile-attest-refresh.timer` on the tenant: every five minutes, root runs `/usr/local/lib/odile/attest.py` into `/var/lib/odile/attestation.json` (atomic rename). This is the row's "refreshes every five minutes" made true (t_145ca49c); the check fails any served `fetched_at` older than ten minutes |
 | Seeded session | `Start here — Odile demo`, pinned, two messages, id `local-931d9e32…` (the identity the tenant's seeded row carries; `/judge` is a 301 since ODL-901 and no longer reads it); written **once**, when the row is absent, and never rewritten. A delete of it does not stick — this is one shared demo and the seed is every visitor's front door, so the next apply puts it back; it is the only session an apply ever writes, and until an apply runs, a live check reports the seed missing. Every password run's own apply — the deploy-changes-no-session leg of `check_demo_public.py` (§4) — writes it back, so the next run is green. `Sessions` below is about a judge's own sessions, not this seed |
-| Sessions | every session a judge opens persists across deploys and reboots; a deploy writes no session and deletes none |
+| Sessions | **a judge's own** sessions persist across deploys and reboots; a deploy writes no session and deletes none. Every R&D or testing session the team creates is deleted after use — `docs/ops/OPERATING.md` § *Demo host — a test leaves no session* — so the sidebar carries only the seed, the incident row and judges' own sessions |
 | Meter | none in the path: model route is Near AI direct, `.env` carries one key; on this machine the meter is **removed** (unit not installed, no key file, user gone — t_e237e261), so nothing masks or starts it |
 | HQ copy | **retired 2026-11-13; code deleted 2026-11-14** (t_9d7ee536): no account, home, unit or Caddy block on HQ, and this tree carries no deployer for one; the record still switches with one command, but HQ no longer serves the Host without a restore |
 
@@ -288,8 +288,13 @@ measures exactly that.
 
 The provider fallback / spare key is Savio's to set up in Hermes settings; the
 tenant `.env` carries exactly one inference key. There is no daily spend check
-and no daily reset and no prune: sessions persist across deploys and reboots,
-and the seeded session is written once.
+and no daily reset and no prune: **a judge's own sessions** persist across
+deploys and reboots, and the seeded session is written once. A session the team
+opens for R&D or testing is not a judge's and is deleted after use — the
+cleanup is mechanical (`tenant_console.py`'s `create_session()` records every
+id, `close_sessions()` / `session_scope()` deletes each and proves the `GET`
+404), and `docs/ops/OPERATING.md` § *Demo host — a test leaves no session* is
+the rule.
 
 The provider row's **label** is owned here too: the release installer's one
 run writes `name: Odile Meter`, so `apply_demo_public.py` renames the row to
@@ -437,9 +442,11 @@ session, which Hermes keeps as a row too. Existence is the machine's own
 cleanup compares the **set of session ids**: every id it found before is still
 there once the ids it opened are subtracted, the report's count is a floor
 (`after >= before`), and the leak gate stays by id (`every session the check
-opened is gone (…): []`). A judge's session appearing mid-run is expected and
-does not turn the check red — the verifier's 2026-11-14 run: 82 before, 83
-after, all 8 opened ids gone.
+opened is gone (…): []`). The run's last gate asks `GET /api/sessions/<id>`
+about every id it created and fails naming any that answers other than 404; a
+judge's session appearing mid-run is not in that set, so it neither fails the
+gate nor is deleted. The verifier's 2026-11-14 run had 82 before, 83 after,
+and all 8 opened ids gone.
 
 It also asserts there is **no `odile-demo-*` unit file and no `odile-demo-*`
 timer** on the machine: `systemctl list-unit-files` and `systemctl list-timers`

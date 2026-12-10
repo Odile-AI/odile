@@ -653,10 +653,6 @@ for f in config.yaml tenant.service odile-bench-smoke.service \
          odile-access-report-user.conf; do
     install -m 0644 "$HERE/$f" "$MNT/usr/local/lib/odile-image/$f"
 done
-# Odile Mobile (ODL-1029): the vendored plugin tree, installed at its image
-# path. install-stack.sh reads $HERE/hermes-mini and places it at
-# /usr/local/lib/odile/hermes-mini; the signed installer carries the same tree.
-cp -a "$HERE/hermes-mini" "$MNT/usr/local/lib/odile-image/hermes-mini"
 # The first-visit page and service (ODL-457), the /verify page and the two
 # programs that write and read its report (ODL-473), and the boot-report
 # transformer (ODL-397). They are installed only into the image root; the

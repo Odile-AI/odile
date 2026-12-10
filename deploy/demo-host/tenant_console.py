@@ -21,8 +21,11 @@ Hermes keeps a row per session, and the console's `shell.exec` runs in one, so
 the CLI deletes the session it opened before it returns — a leaked row is an
 untitled, empty session in the judge's sidebar. The delete is Hermes's fenced
 `DELETE /api/sessions/<id>` (the revision and generation the API lists, then a
-`GET` that must answer 404). `--keep-session` leaves the row for a probe that
-wants to look at it.
+`GET` that must answer 404). A probe uses the same lifecycle —
+`create_session()` records every id, `close_sessions()` deletes each and proves
+the 404, and `session_scope()` does it from a `finally` so a probe that raises
+after `session.create` still cleans up. `--keep-session` / `keep=True` is the
+explicit opt-out.
 
 Standard library only: the socket is a WebSocket the way RFC 6455 describes
 one, and the frames are the same JSON-RPC frames the Webapp sends.
@@ -34,10 +37,9 @@ through `shell.exec` dies with *The "no new privileges" flag is set, which
 prevents sudo from running as root* — measured 2026-12-10. (The shipped unit
 sets none, and the demo now runs that copy; the split below does not depend on
 the flag, which is the point: a machine that sets it is the one this transport
-exists for.) The Webapp stays the
-transport for everything else: the RPC (`session.create`, `prompt.submit`), the
-tenant's own staging directory, and `shell.exec` for a command that needs no
-root.
+exists for.) The Webapp stays the transport for everything else: the RPC
+(`session.create`, `prompt.submit`), the tenant's own staging directory, and
+`shell.exec` for a command that needs no root.
 A command that invokes `sudo` is handed to the root transport attached with
 `set_root()` — `serial_console.SerialConsole`, the machine's serial port driven
 through Servury's panel console, where the getty's `tenant` session is outside
@@ -48,6 +50,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import http.cookiejar
 import json
 import os
@@ -86,6 +89,10 @@ STAGE = "/home/tenant/.odile-stage"
 
 class ConsoleError(RuntimeError):
     pass
+
+
+class SessionLeak(ConsoleError):
+    """A session this module minted survived its own cleanup."""
 
 
 #: A WebSocket URL's scheme and the HTTP origin the handshake announces.
@@ -274,10 +281,18 @@ class Console:
         self.ready: dict = {}
         #: Per-console root transport; the process-wide one is the default.
         self.root = None
-        #: Called with every session id this console opens. A caller that has
-        #: to delete the rows it leaves (the CLI, the deploy, the check) sets
-        #: it, so a session replaced after a reap cannot leak into the judge’s
-        #: sidebar (`shell()` reopens one, it does not keep the old id).
+        #: Every session this console minted, in order. `close_sessions()`
+        #: deletes each one and proves the row gone; a probe that raises after
+        #: `create_session()` still runs it from `session_scope()`'s finally.
+        #: `shell()` records a session it reopens after a reap here too.
+        self.sessions: list[str] = []
+        #: The ids `close_sessions()` has already proved gone.
+        self.closed: list[str] = []
+        #: Called with every session id this console mints — the first one and
+        #: a replacement after the gateway reaps an idle one (`shell()`). A
+        #: caller that deletes the rows it leaves (the CLI, the deploy, the
+        #: check) sets it; `sessions` records the same ids for a caller that
+        #: instead closes the console's whole set.
         self.on_session: Callable[[str], None] | None = None
 
     # -- auth ------------------------------------------------------------
@@ -342,14 +357,54 @@ class Console:
                 return message
         raise ConsoleError(f"{method}: no reply")
 
-    def open_session(self) -> str:
+    def create_session(self) -> str:
+        """Mint one session and record its id for this console's one cleanup.
+
+        Every id is kept in `sessions`, so `close_sessions()` deletes *all*
+        of them even when a probe opened more than one — a reconnect, a
+        fourth-session probe, or a session `shell()` reopened after the
+        gateway reaped the previous one — not only the last one.
+        """
         reply = self.call("session.create", {"source": "gui", "profile": "default"})
-        self.session_id = ((reply.get("result") or {}).get("session_id") or "")
-        if not self.session_id:
+        session_id = ((reply.get("result") or {}).get("session_id") or "")
+        if not session_id:
             raise ConsoleError(f"session.create -> {json.dumps(reply)[:300]}")
+        if session_id not in self.sessions:
+            self.sessions.append(session_id)
+        self.session_id = session_id
         if self.on_session is not None:
-            self.on_session(self.session_id)
-        return self.session_id
+            self.on_session(session_id)
+        return session_id
+
+    def open_session(self) -> str:
+        """Alias kept for the callers that predate `create_session()`."""
+        return self.create_session()
+
+    def close_sessions(self, *, keep: bool = False) -> list[str]:
+        """Delete every session this console minted; return the survivors.
+
+        Each id goes through `delete_session()`, which sends the row's own
+        revision and generation and requires the row's `GET` to answer 404 —
+        a 200 delete is not the proof. `keep=True` is the one explicit
+        opt-out; without it a survivor is a leak the caller must report.
+        """
+        pending = [session_id for session_id in dict.fromkeys(self.sessions)
+                   if session_id not in self.closed]
+        if keep:
+            for session_id in pending:
+                print(f"session kept: {session_id}")
+            return []
+        survivors: list[str] = []
+        for session_id in pending:
+            ok, code, text = delete_session(self, session_id)
+            if ok:
+                self.closed.append(session_id)
+                print(f"session deleted: {session_id}")
+            else:
+                survivors.append(session_id)
+                print(f"session cleanup: {session_id} survived ({text or code})",
+                      file=sys.stderr)
+        return survivors
 
     def shell(self, command: str, *, timeout: float = SHELL_TIMEOUT + 30) -> dict:
         """Run one command as the tenant. Returns {stdout, stderr, code}.
@@ -359,8 +414,9 @@ class Console:
         sat idle (an LRU / idle-TTL eviction; Hermes's
         `tui_gateway/session_registry.py` is the shape). The command was not
         run, so it is safe to open a fresh session and send it once more; a
-        second 4001 is the truth and is raised. The new id goes through
-        `on_session`, which is how the caller's cleanup learns it.
+        second 4001 is the truth and is raised. The new id is recorded in
+        `sessions` by `create_session()`, which is how the caller's cleanup
+        learns it.
         """
         for attempt in (0, 1):
             if not self.session_id:
@@ -556,6 +612,37 @@ def close_session(console: "Console", session_id: str, *,
     return ok, code, text
 
 
+@contextlib.contextmanager
+def session_scope(console: "Console", *, keep: bool = False):
+    """One probe's session lifecycle: mint one, delete every id on exit.
+
+    Yields the session id. The cleanup is a `finally`, so a probe that raises
+    after `session.create` — a killed `turn*.py`, a failed assertion — still
+    deletes its row and proves the `GET` 404. `keep=True` is the only opt-out.
+    A survivor is a `SessionLeak`: the CLI turns it into exit status 3, and a
+    probe sees it as an exception. When the body itself raised, the leak is
+    reported on stderr and the body's exception keeps its own traceback.
+    """
+    session_id = console.open_session()
+    failure: BaseException | None = None
+    try:
+        yield session_id
+    except BaseException as exc:
+        failure = exc
+        raise
+    finally:
+        if hasattr(console, "close_sessions"):
+            survivors = console.close_sessions(keep=keep)
+        else:
+            ok, code, text = close_session(console, session_id, keep=keep)
+            survivors = [] if ok else [session_id]
+        if survivors:
+            message = "session survived (" + ", ".join(survivors) + ")"
+            if failure is None:
+                raise SessionLeak(message)
+            print(message, file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run one command on the tenant over its Webapp.")
     parser.add_argument("--base", default=DEFAULT_BASE)
@@ -571,34 +658,29 @@ def main(argv: list[str] | None = None) -> int:
     with open(args.password_file, encoding="utf-8") as handle:
         password = handle.read().strip()
     console = Console(args.base)
-    opened: list[str] = []
-    # Every session this CLI opens is deleted again — including one the
-    # console opens in `shell()` after the gateway reaps an idle session.
-    console.on_session = opened.append
     console.connect(args.user, password)
     ready = (console.ready.get("params") or {}).get("type", "?")
-    session_id = console.open_session()
-    print(f"ready: {ready}  session: {session_id}")
-    cleaned: list[tuple[bool, int, str]] = []
     try:
-        for pair in args.put:
-            local, _, remote = pair.partition(":")
-            console.put(local, remote)
-            print(f"put  {local} -> {remote}")
-        for command in args.run:
-            result = console.shell(command)
-            print(f"$ {command}\n[code {result.get('code')}]")
-            if result.get("stdout"):
-                print(result["stdout"].rstrip("\n"))
-            if result.get("stderr"):
-                print("stderr:", result["stderr"].rstrip("\n"))
-        if args.get:
-            sys.stdout.buffer.write(console.read(args.get))
-            sys.stdout.buffer.flush()
-    finally:
-        cleaned = [close_session(console, session_id, keep=args.keep_session)
-                   for session_id in opened]
-    return 0 if all(ok for ok, _code, _text in cleaned) else 3
+        with session_scope(console, keep=args.keep_session) as session_id:
+            print(f"ready: {ready}  session: {session_id}")
+            for pair in args.put:
+                local, _, remote = pair.partition(":")
+                console.put(local, remote)
+                print(f"put  {local} -> {remote}")
+            for command in args.run:
+                result = console.shell(command)
+                print(f"$ {command}\n[code {result.get('code')}]")
+                if result.get("stdout"):
+                    print(result["stdout"].rstrip("\n"))
+                if result.get("stderr"):
+                    print("stderr:", result["stderr"].rstrip("\n"))
+            if args.get:
+                sys.stdout.buffer.write(console.read(args.get))
+                sys.stdout.buffer.flush()
+    except SessionLeak as exc:
+        print(f"session cleanup: {exc}", file=sys.stderr)
+        return 3
+    return 0
 
 
 if __name__ == "__main__":

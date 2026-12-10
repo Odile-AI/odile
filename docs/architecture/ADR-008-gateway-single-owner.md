@@ -27,6 +27,10 @@ the shutdown bound, and the longest job declares the flag in `t_69f6e778`. Imple
 **Answers:** ODL-355 — after a boot or `systemctl --user restart hermes-gateway`,
 which process serves the host gateway; what a `hermes` CLI call does when the unit
 is stopped; and what `ExecStart` must do when the host lock is held by another pid.
+**Amended:** 10 December 2026 · card `t_ea583962` · §6's patch route is superseded for
+this tree by ADR-011: the three patch files no longer apply to v1.0.0 (measured: 3 of 3
+conflict) and the behaviours now ride the fork branch `odile/v1.0.0`, so `apply-patches.sh`
+is a no-op here and `check-takeover.py` asserts commits rather than patches.
 **Short answer:** the unit owns the gateway, and only the unit starts one. A
 `hermes` CLI that needs a gateway starts `hermes-gateway.service` and waits for it;
 it never spawns a detached gateway while a unit is installed. A supervised

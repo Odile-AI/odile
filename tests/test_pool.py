@@ -51,6 +51,9 @@ class RenamingProvider(Provider):
     def __init__(self, *, fail: bool = False) -> None:
         self.renamed: list[tuple[str, str]] = []
         self.fail = fail
+        # The machine's current name at the provider, so a test can count the
+        # boxes a slug would collide with instead of trusting a call list.
+        self.named: dict[str, str] = {}
 
     def create(self, spec):  # pragma: no cover - the pool never creates
         raise AssertionError("the pool must not create a machine")
@@ -71,6 +74,7 @@ class RenamingProvider(Provider):
         self.renamed.append((server_id, hostname))
         if self.fail:
             raise RuntimeError("provider refused the rename")
+        self.named[server_id] = hostname
         return machine(server_id, hostname=hostname)
 
 
@@ -441,6 +445,127 @@ class ReaperTests(PoolBase):
         self.assertEqual(row["failures"], 1)
         self.assertEqual(json.loads(row["detail"])["last_failure"]["step"],
                          "lease expired")
+
+    def test_reap_renames_an_expired_draw_back_to_the_pool_s_own_name(self) -> None:
+        """A worker killed mid-draw leaves `reserved`; reap must put the name back.
+
+        `pool.acquire` renames the machine to the account's slug as its first
+        write (ADR-009 §4). When the worker dies before settle, the reaper is
+        the only caller between the draw and the next order, and every later
+        order refuses `2 machines are named <slug>` (measured 2026-12-09T04:23:47Z
+        and 04:40:05Z). Reap renames once, clears the pending name, and says so
+        the way settle does.
+        """
+        self.insert("srv-a", "2026-12-01T00:00:00Z", hostname="odl-old")
+        provider = RenamingProvider()
+        pool.acquire(self.connection, [machine("srv-a")], slug="odl-new",
+                     now=NOW, provider=provider)
+        self.assertEqual(provider.renamed, [("srv-a", "odl-new")])
+        # The worker is killed: nothing renews the lease, and it expires.
+        self.connection.execute(
+            "UPDATE machine_pool SET reserved_until = ? WHERE server_id = ?",
+            ("2026-12-07T10:00:00Z", "srv-a"),
+        )
+        self.connection.commit()
+        out: list[str] = []
+        actions = pool.reap(self.connection, now=NOW, apply=True,
+                            provider=provider, out=out.append)
+        self.assertEqual([item["action"] for item in actions], ["available"])
+        row = pool.row(self.connection, "srv-a")
+        self.assertEqual((row["state"], row["failures"]), ("available", 1))
+        self.assertEqual(row["hostname"], "odl-old")
+        self.assertEqual(json.loads(row["detail"])["previous_hostname"], "",
+                         "the restored name was left pending")
+        self.assertEqual(provider.renamed,
+                         [("srv-a", "odl-new"), ("srv-a", "odl-old")])
+        self.assertTrue(any("renamed back to odl-old" in line for line in out), out)
+
+    def test_reap_without_a_provider_keeps_the_name_pending_in_detail(self) -> None:
+        """The worker's top-of-run reap has no provider: it must not forget.
+
+        `provision_queue` reaps before it builds a provider. The pool row has
+        to carry the name it must put back — `detail.previous_hostname` — so a
+        later settle (or the next draw's failure) finishes the rename.
+        """
+        self.insert("srv-a", "2026-12-01T00:00:00Z", hostname="odl-old")
+        lease = pool.acquire(self.connection, [machine("srv-a")], slug="odl-new",
+                             now=NOW)
+        self.connection.execute(
+            "UPDATE machine_pool SET reserved_until = ? WHERE server_id = ?",
+            ("2026-12-07T10:00:00Z", "srv-a"),
+        )
+        self.connection.commit()
+        pool.reap(self.connection, now=NOW, apply=True)
+        row = pool.row(self.connection, "srv-a")
+        self.assertEqual((row["state"], row["failures"]), ("available", 1))
+        self.assertEqual(json.loads(row["detail"])["previous_hostname"], "odl-old")
+        # The pending name is not forgotten: a later settle with a provider
+        # puts it back even though the row is already `available`.
+        provider = RenamingProvider()
+        pool.settle(self.connection, lease, reason="retry", now=NOW,
+                    provider=provider)
+        self.assertEqual(provider.renamed, [("srv-a", "odl-old")])
+        self.assertEqual(
+            json.loads(pool.row(self.connection, "srv-a")["detail"])["previous_hostname"],
+            "")
+
+    def test_a_refused_rename_at_reap_keeps_the_name_pending_for_the_next_settle(self) -> None:
+        self.insert("srv-a", "2026-12-01T00:00:00Z", hostname="odl-old")
+        provider = RenamingProvider()
+        lease = pool.acquire(self.connection, [machine("srv-a")], slug="odl-new",
+                             now=NOW, provider=provider)
+        self.connection.execute(
+            "UPDATE machine_pool SET reserved_until = ? WHERE server_id = ?",
+            ("2026-12-07T10:00:00Z", "srv-a"),
+        )
+        self.connection.commit()
+        refusing = RenamingProvider(fail=True)
+        out: list[str] = []
+        pool.reap(self.connection, now=NOW, apply=True, provider=refusing,
+                  out=out.append)
+        row = pool.row(self.connection, "srv-a")
+        self.assertEqual((row["state"], row["failures"]), ("available", 1))
+        self.assertEqual(json.loads(row["detail"])["previous_hostname"], "odl-old")
+        self.assertTrue(any("still named for the account" in line for line in out), out)
+        working = RenamingProvider()
+        pool.settle(self.connection, lease, reason="retry", now=NOW,
+                    provider=working)
+        self.assertEqual(working.renamed, [("srv-a", "odl-old")])
+        self.assertEqual(
+            json.loads(pool.row(self.connection, "srv-a")["detail"])["previous_hostname"],
+            "")
+
+    def test_a_reaped_name_never_collides_with_the_next_draw(self) -> None:
+        """The measured refusal: two draws of one slug, one queue.
+
+        A killed draw leaves `srv-a` named for the account; its pool row is
+        still `reserved`. The retry's reap returns it to `available` with
+        `failures + 1`, so the FCFS order picks `srv-b` first and renames that
+        one to the same slug. If reap forgets `srv-a`'s own name, two machines
+        are now named for the account and the next order refuses to guess.
+        """
+        slug = "odl-dead"
+        self.insert("srv-a", "2026-12-01T00:00:00Z", state="reserved",
+                    reserved_by=slug, reserved_until="2026-12-07T10:00:00Z",
+                    hostname="odl-old-a")
+        self.insert("srv-b", "2026-12-01T01:00:00Z", hostname="odl-old-b")
+        self.connection.execute(
+            "UPDATE machine_pool SET detail = ? WHERE server_id = 'srv-a'",
+            (json.dumps({"previous_hostname": "odl-old-a"}),),
+        )
+        self.connection.commit()
+        provider = RenamingProvider()
+        provider.named.update({"srv-a": slug, "srv-b": "odl-old-b"})
+        lease = pool.acquire(
+            self.connection,
+            [machine("srv-a", hostname="odl-old-a"),
+             machine("srv-b", hostname="odl-old-b")],
+            slug=slug, now=NOW, provider=provider,
+        )
+        self.assertEqual(lease.server_id, "srv-b", "the failed machine was drawn first")
+        self.assertEqual([server_id for server_id, name in provider.named.items()
+                          if name == slug], ["srv-b"],
+                         "two machines are named %s" % slug)
 
     def test_an_expired_bound_lease_drops_the_row_not_the_machine(self) -> None:
         self.tenants()

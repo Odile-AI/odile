@@ -21,8 +21,10 @@ session this check opens — the console's included — is recorded and deleted 
 the end; existence is the machine's own `--report --session-id` (the
 `/api/sessions` endpoint is a 20-row window). The demo is shared, so the
 cleanup compares *ids*, not a global count: every session the check found must
-still be in the store, and every session it opened must be gone. The seed's
-turn is a judge's own turn.
+still be in the store, and every session it opened must be gone. The last gate
+asks `GET /api/sessions/<id>` about every id the run created and fails naming a
+leftover; a judge's own session is never in that set. The seed's turn is a
+judge's own turn.
 
     ./deploy/demo-host/check_demo_public.py --password-file /path/to/demo-password
     ./deploy/demo-host/check_demo_public.py            # the public half only
@@ -378,11 +380,17 @@ def delete_session(cookie: str, session_id: str, *,
     A session is a row only once a client opens it, and Hermes's fenced delete
     needs that row's own revision and generation, so they are read back from
     ``/api/sessions`` first — what the SPA sends. A storage hiccup answers 503
-    (measured 2026-11-14), so the delete is retried; whether the row still
-    exists is decided by the machine's own report, never by this list.
+    (measured 2026-11-14), so the delete is retried. A 200 ``ok:true`` is not
+    the proof: the row's own ``GET`` must answer 404.
     """
     code, text = 0, ""
     for attempt in range(attempts):
+        # Idempotent: a row already gone answers its own GET 404, and that is
+        # success — a second cleanup pass must not retry a dead id for 12 s.
+        row_code, _row_body, _ = http(DEMO + "/api/sessions/" + session_id,
+                                      cookie=cookie)
+        if row_code == 404:
+            return True, 404, "already gone"
         _, body, _ = http(DEMO + "/api/sessions", cookie=cookie)
         row: dict = {}
         try:
@@ -401,7 +409,11 @@ def delete_session(cookie: str, session_id: str, *,
         except ValueError:
             deleted = False
         if code == 200 and deleted:
-            return True, code, text
+            # A 200 `ok:true` is not the proof: the row's own GET must answer
+            # 404, or the row is still in the judge's sidebar.
+            if http(DEMO + "/api/sessions/" + session_id, cookie=cookie)[0] == 404:
+                return True, code, text
+            text = f"DELETE -> {code}; the row still answers"
         if attempt + 1 < attempts:
             time.sleep(2)
     return False, code, text
@@ -416,7 +428,7 @@ def connect(username: str, password: str,
     sidebar. Open it here and record it, so the check can delete it again.
     """
     console = tenant_console.connect_any(username, password, bases)
-    # Every session this console opens is recorded, including a replacement
+    # Every session this console mints is recorded, including a replacement
     # after the gateway reaps an idle one (`Console.shell`), so none leaks.
     console.on_session = OPENED.append
     open_session(console)
@@ -424,8 +436,16 @@ def connect(username: str, password: str,
 
 
 def open_session(console: tenant_console.Console) -> str:
-    """Create a session through the console; `on_session` records it."""
-    return console.open_session()
+    """Create a session through the console and remember it for the cleanup.
+
+    `Console.create_session()` records its own id in `sessions` and calls
+    `on_session`; `OPENED` is the aggregate across reconnects (each one is a
+    new Console), and the final gate reads it.
+    """
+    session_id = console.create_session()
+    if session_id not in OPENED:
+        OPENED.append(session_id)
+    return session_id
 
 
 def judge_delete_a_session(password: str, cookie: str, console=None) -> None:
@@ -979,11 +999,16 @@ def sweep_sessions(console, password: str,
             except tenant_console.ConsoleError:
                 console = connect("judge", password)
                 row, console = session_report(console, password, session_id)
-            if not row.get("exists"):
+            # `{}` is an unreadable report, not a gone row: a transport that
+            # cannot run `--report` (measured 2026-12-10: `sudo: The "no new
+            # privileges" flag is set`) must not make the sweep skip deletes.
+            # Only an explicit `exists: false` says the row is gone.
+            if row.get("exists") is False:
                 continue
-            delete_session(cookie, session_id)
-            row, console = session_report(console, password, session_id)
-            if row.get("exists"):
+            # The fenced delete proves the row gone with its own GET 404; that
+            # proof does not depend on the report reader.
+            deleted, _code, _text = delete_session(cookie, session_id)
+            if not deleted:
                 survivors.append(session_id)
     survivors.extend(session_id for session_id in dict.fromkeys(OPENED)
                      if session_id not in done and session_id != console.session_id)
@@ -1110,6 +1135,38 @@ def deploy_changes_no_session(console, password: str,
     return console
 
 
+def clear_created_sessions(cookie: str, opened: list[str]) -> list[str]:
+    """Delete every id this run created; return the ones the delete misses.
+
+    `delete_session()` proves each with its own `GET` 404 and is idempotent,
+    so an id already gone is a success. This is the cleanup behind the gate:
+    the gate itself only judges, it never deletes.
+    """
+    survivors: list[str] = []
+    for session_id in dict.fromkeys(opened):
+        ok, _code, _text = delete_session(cookie, session_id)
+        if not ok:
+            survivors.append(session_id)
+    return survivors
+
+
+def leftover_sessions(cookie: str, opened: list[str]) -> list[str]:
+    """The ids this run created whose row still answers anything but 404.
+
+    The gate is by id, never by the store's count: a judge's own session may
+    appear at any moment and is not the check's to delete. Neither the seed
+    nor the 2026-12-08 incident row is ever in `opened`, so neither is judged
+    or touched here.
+    """
+    leftovers: list[str] = []
+    for session_id in dict.fromkeys(opened):
+        code, _body, _headers = http(DEMO + "/api/sessions/" + session_id,
+                                     cookie=cookie)
+        if code != 404:
+            leftovers.append(f"{session_id} -> {code}")
+    return leftovers
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check the demo's definition of done.")
     parser.add_argument("--password-file", default="", help="the published judge password")
@@ -1163,16 +1220,19 @@ def _check(args, password: str) -> int:
         except tenant_console.ConsoleError as exc:
             check(False, f"the tenant console as judge: {exc}")
         else:
-            # The baseline is the tenant's own store, read once, as ids: a
-            # judge's session can appear while the check runs (t_693bc8eb), and
-            # the report's `session_count` includes the console's own row —
-            # which now lives or dies on the gateway's eviction timer rather
-            # than on how much work the check sends it, so a count taken at one
-            # moment and a set taken at another can differ by exactly that row.
-            # One read answers both facts.
-            before_ids, console = tenant_session_ids(console, password)
-            before = len(before_ids) if before_ids is not None else None
+            # The baseline is the tenant's own store, read through the console
+            # whose row is the one the count includes and the cleanup keeps
+            # until last. The demo is shared, so the *ids* are the baseline: a
+            # judge's session can appear while the check runs (t_693bc8eb).
+            # The baseline sits *inside* the try: a transport that dies while
+            # reading it must still sweep the sessions this run opened.
+            before: int | None = None
+            before_ids: set[str] | None = None
             try:
+                state, console = tenant_state(console, password)
+                before = state.get("session_count")
+                before = before - 1 if isinstance(before, int) else None
+                before_ids, console = tenant_session_ids(console, password)
                 console = tenant_checks(console, password)
                 judge_delete_a_session(password, cookie)
                 console = deploy_changes_no_session(console, password, cookie)
@@ -1181,10 +1241,32 @@ def _check(args, password: str) -> int:
                     console = persistence_check(console, password)
                 if args.sessions:
                     console = fourth_session_check(console)
+            except tenant_console.ConsoleError as exc:
+                # A transport that dies mid-check is one named failure; the
+                # cleanup below still deletes this run's rows and runs the gate.
+                check(False, f"the tenant checks: {exc}")
             finally:
-                console, survivors = sweep_sessions(console, password, cookie)
-                after_ids, console = tenant_session_ids(console, password)
-                after = len(after_ids) if after_ids is not None else None
+                survivors: list[str] = []
+                try:
+                    console, survivors = sweep_sessions(console, password, cookie)
+                except tenant_console.ConsoleError as exc:
+                    # The sweep's own reconnects can fail; every id it did not
+                    # reach is named a survivor, and the by-id gate below is
+                    # the second proof.
+                    print(f"sweep        {exc}", file=sys.stderr)
+                    survivors = [session_id for session_id in dict.fromkeys(OPENED)
+                                 if session_id != console.session_id]
+                after: int | None = None
+                after_ids: set[str] | None = None
+                try:
+                    state, console = tenant_state(console, password)
+                    after = state.get("session_count")
+                    after = after - 1 if isinstance(after, int) else None
+                    after_ids, console = tenant_session_ids(console, password)
+                except tenant_console.ConsoleError as exc:
+                    # A machine-side reader that fails is a failure of the two
+                    # checks below, never a reason to skip the delete + gate.
+                    print(f"post-run     {exc}", file=sys.stderr)
                 problem = session_ids_problem(before_ids, after_ids, OPENED)
                 check(problem == "",
                       f"every session the check found is still there "
@@ -1193,15 +1275,25 @@ def _check(args, password: str) -> int:
                 check(before is not None and after is not None and after >= before,
                       f"the check leaves at least the sessions it found "
                       f"({before} before, {after} after, {len(OPENED)} session(s) opened)")
-                check(not survivors,
-                      f"every session the check opened is gone "
-                      f"({len(OPENED)} opened): {survivors}")
                 primary = console.session_id
                 deleted, code, body = delete_session(cookie, primary)
                 check(deleted and http(DEMO + "/api/sessions/" + primary,
                                        cookie=cookie)[0] == 404,
                       f"DELETE the check's own console session ({primary[:20]}…) -> {code} "
                       f"{body[:60]}")
+                # A post-run reader may have reconnected (each reconnect is a
+                # new console session in OPENED), and a broken `--report` may
+                # have hidden one from the sweep. Clear every id the run
+                # created; `delete_session` is idempotent (a 404 is success).
+                survivors.extend(session_id for session_id in clear_created_sessions(cookie, OPENED)
+                                 if session_id not in survivors)
+                check(not survivors,
+                      f"every session the check opened is gone "
+                      f"({len(OPENED)} opened): {survivors}")
+                leftovers = leftover_sessions(cookie, OPENED)
+                check(not leftovers,
+                      f"every session this run created answers GET 404 "
+                      f"({len(dict.fromkeys(OPENED))} created): {leftovers[:3]}")
     else:
         print("-- no --password-file: the tenant half skipped")
 
