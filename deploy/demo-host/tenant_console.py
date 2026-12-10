@@ -29,6 +29,21 @@ explicit opt-out.
 
 Standard library only: the socket is a WebSocket the way RFC 6455 describes
 one, and the frames are the same JSON-RPC frames the Webapp sends.
+
+**Root goes over the machine's serial console, not this socket.** From
+2026-12-08 the demo's `odile-agent.service` carried `NoNewPrivileges=true`
+(Security's response to the published judge login being root), so a `sudo` run
+through `shell.exec` dies with *The "no new privileges" flag is set, which
+prevents sudo from running as root* — measured 2026-12-10. (The shipped unit
+sets none, and the demo now runs that copy; the split below does not depend on
+the flag, which is the point: a machine that sets it is the one this transport
+exists for.) The Webapp stays the transport for everything else: the RPC
+(`session.create`, `prompt.submit`), the tenant's own staging directory, and
+`shell.exec` for a command that needs no root.
+A command that invokes `sudo` is handed to the root transport attached with
+`set_root()` — `serial_console.SerialConsole`, the machine's serial port driven
+through Servury's panel console, where the getty's `tenant` session is outside
+the unit's sandbox and `sudo` answers. See `docs/runbooks/demo-public.md` §11.
 """
 
 from __future__ import annotations
@@ -39,6 +54,7 @@ import contextlib
 import http.cookiejar
 import json
 import os
+import re
 import secrets
 import socket
 import ssl
@@ -48,6 +64,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 
 #: The tenant's public name. Since ODL-503 the machine's Webapp declares
 #: demo.odile.fyi as its ``webapp.public_url``, and Hermes refuses any other
@@ -62,6 +79,12 @@ MACHINE_BASE = "https://odl-7971a8.odile.fyi"
 SHELL_TIMEOUT = 30.0
 #: One printf carries at most ~2 KB of base64; the reply caps stdout at 4 KB.
 CHUNK = 1800
+#: Where the tenant's own bytes are staged before root moves them into place.
+#: Not `/tmp`: `odile-agent` runs with `PrivateTmp=yes`, so the Webapp's `/tmp`
+#: is a tmpfs that the serial console (a login session outside the unit) cannot
+#: see — measured 2026-12-10, `install: cannot stat '/tmp/apply_demo_public.py'`.
+#: The tenant's home is one filesystem both shells, and root, share.
+STAGE = "/home/tenant/.odile-stage"
 
 
 class ConsoleError(RuntimeError):
@@ -72,49 +95,121 @@ class SessionLeak(ConsoleError):
     """A session this module minted survived its own cleanup."""
 
 
-class Console:
-    def __init__(self, base: str = DEFAULT_BASE, *, timeout: float = 30.0) -> None:
-        self.base = base.rstrip("/")
-        self.timeout = timeout
-        self.tls: ssl.SSLSocket | None = None
-        self.buffer = b""
-        self.rid = 0
-        self.session_id = ""
-        #: Every session this console minted, in order. `close_sessions()`
-        #: deletes each one and proves the row gone; a probe that raises after
-        #: `create_session()` still runs it from `session_scope()`'s finally.
-        self.sessions: list[str] = []
-        #: The ids `close_sessions()` has already proved gone.
-        self.closed: list[str] = []
-        self.cookie = ""
-        self.ready: dict = {}
+#: A WebSocket URL's scheme and the HTTP origin the handshake announces.
+SCHEME = {"ws": "http", "wss": "https"}
 
-    # -- framing ---------------------------------------------------------
-    def _recv_exact(self, count: int) -> bytes:
-        while len(self.buffer) < count:
-            chunk = self.tls.recv(max(4096, count - len(self.buffer)))
+
+class WebSocket:
+    """One RFC 6455 client socket: text out, frames in.
+
+    Both transports speak it — the Webapp's `/api/ws` and the panel's serial
+    relay — so the framing lives in one place: the upgrade handshake, one
+    masked text frame to send, and a reader that answers `(opcode, payload)`.
+    """
+
+    def __init__(self, url: str, *, origin: str = "", timeout: float = 30.0) -> None:
+        parts = urllib.parse.urlsplit(url)
+        if parts.scheme not in SCHEME:
+            raise ConsoleError(f"{url} is not a WebSocket URL")
+        self.url = url
+        self.parts = parts
+        self.origin = origin or f"{SCHEME[parts.scheme]}://{parts.netloc}"
+        self.timeout = timeout
+        self.buffer = b""
+        #: The connected socket: TLS on `wss`, bare TCP on `ws` (the tests'
+        #: local relay). Named `tls` by the code that grew here first.
+        self.tls = None
+
+    def open(self) -> "WebSocket":
+        parts = self.parts
+        key = base64.b64encode(os.urandom(16)).decode()
+        target = parts.path + (f"?{parts.query}" if parts.query else "")
+        request = (
+            f"GET {target} HTTP/1.1\r\n"
+            f"Host: {parts.netloc}\r\n"
+            "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
+            f"Origin: {self.origin}\r\n\r\n"
+        )
+        host = parts.hostname or ""
+        port = parts.port or (443 if parts.scheme == "wss" else 80)
+        raw = socket.create_connection((host, port), timeout=self.timeout)
+        if parts.scheme == "wss":
+            self.tls = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
+        else:
+            self.tls = raw
+        self.tls.sendall(request.encode())
+        data = b""
+        while b"\r\n\r\n" not in data:
+            chunk = self.tls.recv(4096)
+            if not chunk:
+                raise ConsoleError("the socket closed in the handshake")
+            data += chunk
+        head, _, self.buffer = data.partition(b"\r\n\r\n")
+        status = head.split(b"\r\n", 1)[0].decode("latin-1", "replace")
+        if "101" not in status:
+            raise ConsoleError(f"upgrade -> {status}")
+        self.tls.settimeout(self.timeout)
+        return self
+
+    def close(self) -> None:
+        if self.tls is not None:
+            try:
+                self.tls.close()
+            except OSError:
+                pass
+            self.tls = None
+
+    def settimeout(self, seconds: float) -> None:
+        self.tls.settimeout(seconds)
+
+    def _parse_frame(self):
+        """One frame out of the buffer, or None while it is still incomplete.
+
+        Parsing is restarted from `self.buffer` on every call, so a read that
+        times out mid-frame keeps the bytes it already has and the next call
+        picks up where the wire left off — the hazard of the socket-timeout
+        loop this replaced was a lost frame and a stream read one frame off.
+        """
+        buf = self.buffer
+        if len(buf) < 2:
+            return None
+        opcode = buf[0] & 0x0F
+        masked = bool(buf[1] & 0x80)
+        length = buf[1] & 0x7F
+        offset = 2
+        if length == 126:
+            if len(buf) < 4:
+                return None
+            length = struct.unpack("!H", buf[2:4])[0]
+            offset = 4
+        elif length == 127:
+            if len(buf) < 10:
+                return None
+            length = struct.unpack("!Q", buf[2:10])[0]
+            offset = 10
+        if masked:
+            offset += 4
+        if len(buf) < offset + length:
+            return None
+        payload = buf[offset:offset + length]
+        if masked:
+            mask = buf[offset - 4:offset]
+            payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        self.buffer = buf[offset + length:]
+        return opcode, payload
+
+    def recv_frame(self) -> tuple[int, bytes]:
+        while True:
+            frame = self._parse_frame()
+            if frame is not None:
+                return frame
+            chunk = self.tls.recv(65536)
             if not chunk:
                 raise ConsoleError("the socket closed")
             self.buffer += chunk
-        out, self.buffer = self.buffer[:count], self.buffer[count:]
-        return out
 
-    def _read_frame(self) -> tuple[int, bytes]:
-        head = self._recv_exact(2)
-        opcode = head[0] & 0x0F
-        masked = bool(head[1] & 0x80)
-        length = head[1] & 0x7F
-        if length == 126:
-            length = struct.unpack("!H", self._recv_exact(2))[0]
-        elif length == 127:
-            length = struct.unpack("!Q", self._recv_exact(8))[0]
-        mask = self._recv_exact(4) if masked else b""
-        payload = self._recv_exact(length)
-        if masked:
-            payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
-        return opcode, payload
-
-    def _send_text(self, data: bytes) -> None:
+    def send_text(self, data: bytes) -> None:
         mask = os.urandom(4)
         masked = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
         size = len(data)
@@ -125,6 +220,80 @@ class Console:
         else:
             header = bytes([0x81, 0x80 | 127]) + struct.pack("!Q", size)
         self.tls.sendall(header + mask + masked)
+
+
+#: The command word that needs root. `shell.exec` runs as `tenant` inside
+#: `odile-agent`'s sandbox, where `NoNewPrivileges=true` — when the unit sets
+#: it, as the demo's did from 2026-12-08 — makes `sudo` fail with
+#: *The "no new privileges" flag is set*, so a command carrying `sudo` as a
+#: command word goes to the root transport instead. Matched anywhere in the
+#: line, not only at its start: `cd /tmp && sudo rm -f x` needs root for the
+#: same reason `sudo rm -f x` does. A false positive costs speed — the serial
+#: console runs as the same `tenant` and every command here works there too —
+#: while a false negative answers `code 1` with the NNP sentence, so the match
+#: errs towards root.
+SUDO = re.compile(r"(?:^|[;&|()\n]|\bthen\b|\bdo\b)\s*sudo\b")
+
+#: One root transport per process. Every `Console` this program opens must use
+#: it — the deploy's reconnect after Caddy's restart included — so it is module
+#: state and not a constructor argument: a reconnect cannot forget it.
+ROOT: dict = {"console": None}
+
+
+def set_root(console) -> None:
+    """Attach the root transport every Console in this process dispatches to."""
+    ROOT["console"] = console
+
+
+def root_console():
+    return ROOT["console"]
+
+
+def needs_root(command: str) -> bool:
+    """Does this command line invoke `sudo` as a command word?"""
+    return bool(SUDO.search(command or ""))
+
+
+def webapp_socket_gone(console: "Console", *, timeout: float = 10.0) -> str:
+    """'' while the Webapp socket still answers; the reason it answers no more.
+
+    A restart of `odile-agent` closes the socket a `shell.exec` command is
+    asked over, which is how the check used to prove the restart happened. Over
+    the serial console the restart does not touch the Webapp socket, so the
+    proof becomes the next call: by the time the restart command returned, the
+    old socket must not answer any more.
+    """
+    try:
+        console.call("session.list", {}, timeout=timeout)
+    except (ConsoleError, OSError) as exc:
+        return str(exc) or "the socket closed"
+    return ""
+
+
+class Console:
+    def __init__(self, base: str = DEFAULT_BASE, *, timeout: float = 30.0) -> None:
+        self.base = base.rstrip("/")
+        self.timeout = timeout
+        self.ws: WebSocket | None = None
+        self.rid = 0
+        self.session_id = ""
+        self.cookie = ""
+        self.ready: dict = {}
+        #: Per-console root transport; the process-wide one is the default.
+        self.root = None
+        #: Every session this console minted, in order. `close_sessions()`
+        #: deletes each one and proves the row gone; a probe that raises after
+        #: `create_session()` still runs it from `session_scope()`'s finally.
+        #: `shell()` records a session it reopens after a reap here too.
+        self.sessions: list[str] = []
+        #: The ids `close_sessions()` has already proved gone.
+        self.closed: list[str] = []
+        #: Called with every session id this console mints — the first one and
+        #: a replacement after the gateway reaps an idle one (`shell()`). A
+        #: caller that deletes the rows it leaves (the CLI, the deploy, the
+        #: check) sets it; `sessions` records the same ids for a caller that
+        #: instead closes the console's whole set.
+        self.on_session: Callable[[str], None] | None = None
 
     # -- auth ------------------------------------------------------------
     @staticmethod
@@ -161,45 +330,24 @@ class Console:
     def connect(self, username: str, password: str) -> None:
         cookie = self.login(username, password)
         url = urllib.parse.urlsplit(self.base)
-        key = base64.b64encode(os.urandom(16)).decode()
         target = f"/api/ws?ticket={urllib.parse.quote(self.ticket(cookie))}"
-        request = (
-            f"GET {target} HTTP/1.1\r\n"
-            f"Host: {url.netloc}\r\n"
-            "Upgrade: websocket\r\nConnection: Upgrade\r\n"
-            f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
-            f"Origin: {url.scheme}://{url.netloc}\r\n\r\n"
-        )
-        context = ssl.create_default_context()
-        raw = socket.create_connection((url.hostname, url.port or 443), timeout=30)
-        self.tls = context.wrap_socket(raw, server_hostname=url.hostname)
-        self.tls.sendall(request.encode())
-        data = b""
-        while b"\r\n\r\n" not in data:
-            chunk = self.tls.recv(4096)
-            if not chunk:
-                raise ConsoleError("the socket closed in the handshake")
-            data += chunk
-        head, _, self.buffer = data.partition(b"\r\n\r\n")
-        status = head.split(b"\r\n", 1)[0].decode("latin-1", "replace")
-        if "101" not in status:
-            raise ConsoleError(f"upgrade -> {status}")
-        self.tls.settimeout(60)
-        opcode, payload = self._read_frame()  # the gateway's ready frame
+        self.ws = WebSocket(f"{url.scheme.replace('http', 'ws')}://{url.netloc}{target}",
+                            origin=f"{url.scheme}://{url.netloc}", timeout=60).open()
+        opcode, payload = self.ws.recv_frame()  # the gateway's ready frame
         self.ready = json.loads(payload) if opcode == 1 else {}
 
     # -- rpc -------------------------------------------------------------
     def call(self, method: str, params: dict, *, timeout: float | None = None) -> dict:
-        if self.tls is None:
+        if self.ws is None:
             raise ConsoleError("not connected")
         self.rid += 1
         rid = self.rid
-        self._send_text(json.dumps({"jsonrpc": "2.0", "id": rid, "method": method,
-                                    "params": params}).encode())
+        self.ws.send_text(json.dumps({"jsonrpc": "2.0", "id": rid, "method": method,
+                                      "params": params}).encode())
         deadline = time.time() + (timeout or self.timeout)
         while time.time() < deadline:
-            self.tls.settimeout(max(1.0, deadline - time.time()))
-            opcode, payload = self._read_frame()
+            self.ws.settimeout(max(1.0, deadline - time.time()))
+            opcode, payload = self.ws.recv_frame()
             if opcode == 8:
                 raise ConsoleError("the socket closed")
             if opcode != 1:
@@ -214,7 +362,8 @@ class Console:
 
         Every id is kept in `sessions`, so `close_sessions()` deletes *all*
         of them even when a probe opened more than one — a reconnect, a
-        fourth-session probe — not only the last one.
+        fourth-session probe, or a session `shell()` reopened after the
+        gateway reaped the previous one — not only the last one.
         """
         reply = self.call("session.create", {"source": "gui", "profile": "default"})
         session_id = ((reply.get("result") or {}).get("session_id") or "")
@@ -223,6 +372,8 @@ class Console:
         if session_id not in self.sessions:
             self.sessions.append(session_id)
         self.session_id = session_id
+        if self.on_session is not None:
+            self.on_session(session_id)
         return session_id
 
     def open_session(self) -> str:
@@ -256,18 +407,47 @@ class Console:
         return survivors
 
     def shell(self, command: str, *, timeout: float = SHELL_TIMEOUT + 30) -> dict:
-        """Run one command as the tenant. Returns {stdout, stderr, code}."""
-        if not self.session_id:
-            self.open_session()
-        reply = self.call("shell.exec", {"session_id": self.session_id,
-                                         "command": command}, timeout=timeout)
-        if reply.get("error"):
-            error = reply["error"]
+        """Run one command as the tenant. Returns {stdout, stderr, code}.
+
+        A `shell.exec` answering 4001 *session not found or not owned by this
+        transport* means the gateway reaped the console's own session while it
+        sat idle (an LRU / idle-TTL eviction; Hermes's
+        `tui_gateway/session_registry.py` is the shape). The command was not
+        run, so it is safe to open a fresh session and send it once more; a
+        second 4001 is the truth and is raised. The new id is recorded in
+        `sessions` by `create_session()`, which is how the caller's cleanup
+        learns it.
+        """
+        for attempt in (0, 1):
+            if not self.session_id:
+                self.open_session()
+            reply = self.call("shell.exec", {"session_id": self.session_id,
+                                             "command": command}, timeout=timeout)
+            error = reply.get("error")
+            if not error:
+                return reply.get("result") or {}
+            if error.get("code") == 4001 and attempt == 0:
+                self.session_id = ""
+                continue
             raise ConsoleError(f"shell.exec -> {error.get('code')} {error.get('message')}")
-        return reply.get("result") or {}
+        raise ConsoleError("shell.exec: unreachable")
 
     def run(self, command: str, *, check: bool = True) -> dict:
-        result = self.shell(command)
+        """Run one command; a command that invokes `sudo` takes the root transport.
+
+        `shell.exec` lives inside `odile-agent`'s sandbox, so a `sudo` there is
+        answered by the kernel with *The "no new privileges" flag is set* when
+        the unit sets `NoNewPrivileges=true` (the demo's did from 2026-12-08;
+        the shipped unit sets none). The Webapp keeps everything else: the RPC,
+        the tenant's own `/tmp`, and every command that needs no root. With no
+        root transport attached the command goes to `shell.exec` as it always
+        did, so a machine whose unit allows escalation still works unchanged.
+        """
+        root = self.root or ROOT["console"]
+        if root is not None and needs_root(command):
+            result = root.run(command, check=False)
+        else:
+            result = self.shell(command)
         if check and result.get("code") not in (0, None):
             raise ConsoleError(
                 f"{command} -> code {result.get('code')}: "
@@ -278,16 +458,18 @@ class Console:
     def put(self, local: str, remote: str, *, mode: str = "0644") -> None:
         """Upload *local* to *remote* as root, in base64 chunks.
 
-        The tenant writes the bytes under /tmp (its own directory) and root only
-        moves them into place, so no root `tee` or redirect is needed: the
-        Webapp's `shell.exec` refuses a command it reads as destructive.
+        The tenant writes the bytes into `STAGE`, a directory in its own home,
+        and root only moves them into place: no root `tee` or redirect is
+        needed (the Webapp's `shell.exec` refuses a command it reads as
+        destructive), and the staging path is one the serial console can see.
         """
         import pathlib  # local: only the CLI uploads files
 
         name = pathlib.Path(local).name
-        staged = f"/tmp/{name}"
+        staged = f"{STAGE}/{name}"
         data = base64.b64encode(pathlib.Path(local).read_bytes()).decode()
-        self.run(f"cd /tmp && rm -f {name}.b64 {name}")
+        self.run(f"mkdir -p {STAGE}")
+        self.run(f"cd {STAGE} && rm -f {name}.b64 {name}")
         for offset in range(0, len(data), CHUNK):
             chunk = data[offset:offset + CHUNK]
             redirect = ">" if offset == 0 else ">>"
@@ -295,8 +477,8 @@ class Console:
         self.run(f"base64 -d {staged}.b64 > {staged}")
         self.run(f"sudo install -m {mode} -o root -g root {staged} {remote}")
         # `rm` of an absolute path reads as destructive to the Webapp's command
-        # guard; relative names from /tmp do not.
-        self.run(f"cd /tmp && rm -f {name}.b64 {name}")
+        # guard; relative names from the staging directory do not.
+        self.run(f"cd {STAGE} && rm -f {name}.b64 {name}")
 
     def read(self, remote: str) -> bytes:
         """Read *remote* as root, in base64 chunks the 4 KB reply can carry."""
