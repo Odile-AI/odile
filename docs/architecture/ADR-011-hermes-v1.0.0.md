@@ -122,11 +122,11 @@ All commands ran on this host on 2026-12-10 against `/root/.hermes/hermes-agent`
 | The gateway still serves the tenant Webapp | `hermes_cli/webapp_access.py:3`; `gateway/webapp_listener.py:95-125` still requires `webapp.public_url` when `webapp.enabled` and still refuses with a named reason | v1.0.0 tree |
 | The sign-in env contract is unchanged | `HERMES_DASHBOARD_BASIC_AUTH_{USERNAME,PASSWORD,PASSWORD_HASH}` (plus `_SECRET`, `_TTL_SECONDS`) are read by `plugins/dashboard_auth/basic/__init__.py` and `hermes_cli/dashboard_password.py:13,29-30` | v1.0.0 tree |
 | v1.0.0 adds a second gate nobody asked for | `dashboard.session_token_auth.enabled` defaults to `true` (`hermes_cli/config_defaults.py:1038`): a provisioned `HERMES_DASHBOARD_SESSION_TOKEN` authorizes the gated dashboard. Harmless when unset; a standing credential if set | v1.0.0 tree |
-| Platform adapters are plugins now | `plugins/platforms/<name>/plugin.yaml` with `kind: platform` (e.g. `plugins/platforms/matrix/plugin.yaml`); valid kinds are `standalone|backend|exclusive|platform|model-provider` (`hermes_cli/plugins_manifest.py:28`) | v1.0.0 tree |
+| Platform adapters are plugins now | `plugins/platforms/<name>/plugin.yaml` with `kind: platform` (e.g. `plugins/platforms/matrix/plugin.yaml`); valid kinds are `standalone\|backend\|exclusive\|platform\|model-provider` (`hermes_cli/plugins_manifest.py:28`) | v1.0.0 tree |
 | The mobile plugin's contract still holds | `hermes-mini` is `kind: standalone`, `manifest_version: 2`, `requires_hermes: ">=0.23.0"`; all six hooks it provides are still registered (`hermes_cli/plugins.py`, `hermes_cli/plugins_activation.py`); `/dashboard-plugins/{plugin}/{path}` is still served (`hermes_cli/web_routers/dashboard_ui.py:405,412`); `plugins.enabled`/`disabled` still gate loading (`hermes_cli/plugins_discovery.py:116-133`) | both trees |
 | The kanban schema moves by one additive column | `tasks.scheduled_until` (`hermes_cli/kanban_db.py:883`); added at connect under a savepoint (`hermes_cli/kanban_db_connect.py:915,1156-1169`), and the first add arms parks made before it existed. Tool names are byte-identical between the two trees | both trees |
 | `state.db` moves 33 → 35, forward only | `persistence/sqlite/_schema_ddl.py:124` (35) vs the fork's 33; `_run_data_migrations` gates every step on `current_version < N` (`_schema.py:1211-1308`) and an unknown newer layout is never stamped down (`_schema.py:1176`) | both trees |
-| The remote-VCS guard blocks four classes plus three flags | `approval/detection/remote_vcs.py:88-106`, applied at `approval/gate.py:878-903` (unattended, mode deny): `gh pr merge`, `gh release create|delete|edit`, `gh api` writes, `git push` to main/master, and `git push --all|--mirror|--branches`. `git push origin feature-branch` and a local `git merge` are **not** matched — measured by import: `detect_remote_writes('git push origin feature-branch') == []` | v1.0.0 tree |
+| The remote-VCS guard blocks four classes plus three flags | `approval/detection/remote_vcs.py:88-106`, applied at `approval/gate.py:878-903` (unattended, mode deny): `gh pr merge`, `gh release create\|delete\|edit`, `gh api` writes, `git push` to main/master, and `git push --all\|--mirror\|--branches`. `git push origin feature-branch` and a local `git merge` are **not** matched — measured by import: `detect_remote_writes('git push origin feature-branch') == []` | v1.0.0 tree |
 | The served `install.sh` has moved off its pin | served twice today: 71,922 B, `834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39`, byte-identical to `scripts/install.sh` in the v1.0.0 tree; the installer pins `c73dad4dcf7c…` (68,015 B at cut time) | `curl` + `sha256sum`; `docs/runbooks/install.md:549` |
 | The 390 evidence is a compressed desktop shell | `webapp-390.png`: empty chat, two floating controls (menu left, panel right), one composer, **no bottom navigation**; `webapp-390-nav.png` is not a drawer-open shot (same empty chat with the model label); `webapp-1440.png`: three-column shell, `Chats · Agents · Connections · Hermes Market · Library · Routines`, a "What moved" card and a "Switch back to classic" action | the evidence PNGs |
 
@@ -142,8 +142,11 @@ as history; a rebase would take the same 11 conflicts fifteen times with a diffe
 base each round, and the fork's commits are interdependent (the boot sweep's tests, then
 the copy that describes it, then the message wording).
 
-`odile/main` does not move. It stays at `e89b13c77b17e260204b900a4cbba8fd446d6565` as the
-rollback pin for every image already built.
+`odile/main` does not move. `refs/heads/odile/main` on the `odile` remote stays at
+`e89b13c77b17e260204b900a4cbba8fd446d6565` (read it with
+`git ls-remote --heads odile \| grep odile/main`; the local branch of that name reads
+`774a456f7a`, seven commits ahead, and is not the pin) as the rollback pin for every
+image already built.
 
 **The wip commit is split on replay.** `84548ee6ff` is a 700-line "wip:" commit that
 carries three unrelated behaviours. Replaying it as one commit makes a revert of any one
@@ -212,7 +215,7 @@ hunk survives.
 | 3 | `gateway/run_bootstrap.py` | **Both.** Ours added `STOP_PATH_MODULES` + `preload_stop_path_modules()` (preload at boot so a stop after an in-place upgrade reads from memory, `#159067`). Theirs changed `_start_gateway_replace_existing_instance` to take `*, drain_wait_s: float = 10.0` and added the takeover helpers. Keep ours' module tuple verbatim and add theirs' parameter + helpers; the tuple stays because a stop path that imports late is exactly the failure a takeover's drain would hit. | `tests/gateway/test_stop_path_preload.py` (ours) and a lifted `tests/gateway/test_supervised_takeover.py` (theirs' drill, re-cut to v1.0.0's helper names). |
 | 4 | `gateway/run_shutdown.py` | **Both, twice.** (a) `_drain_work_counts`: ours counts every managed turn and adds the restart-safe cron count; theirs subtracts kanban turns via `kanban_turn_count`. Combine: `managed = max(0, managed_turn_count(self) - kanban_turn_count(self))`, keep the restart-safe cron branch, return the five-tuple. (b) ours wraps the stop phases in `with disarm_after_teardown(...)` (`:2108`); theirs has a `try:` with the hand-out window before `_stop_begin_teardown`. Keep ours' `with` and nest theirs' `_settle_cron_before_the_hard_drain` call inside it, plus the single line that clears `_external_drain_hold` in `_stop_begin_teardown`. | `tests/gateway/test_cron_shutdown_drain.py`, `test_clean_shutdown_marker.py`, `test_cron_drain_floor.py` (ours) and the lifted drain-handoff test. |
 | 5 | `hermes_cli/commands.py` | **Theirs' description and flags, ours' registry shape.** After the boot sweep, "Drop a turn lost when Hermes restarted" is false; the live-owner wording is true. Set the description to theirs' sentence, `gateway_only=True`, and drop `desktop="terminal"` — the command needs a live owner, and v1.0.0's own docs give the CLI form as `/discard <admission_id>`. | `tests/hermes_cli/test_commands.py` (registry + Slack parity) and `tests/hermes_cli/test_sessions_discard.py`. |
-| 6 | `hermes_cli/commands_platforms.py` | **Ours, plus one entry.** v1.0.0's Slack demotion set gained `topup`, `egress`, `heartbeat` and renamed `platforms`→`platform`. Keep ours' set exactly and add `discard` with theirs' comment line; take a merge on the set and the parity test fails. | `tests/hermes_cli/test_commands.py` (it reads `_SLACK_VIA_HERMES_ONLY`). |
+| 6 | `hermes_cli/commands_platforms.py` | **Ours' set, theirs' comment.** Three-way (`caafe5389a` base / `2e0157dd93` ours / `84548ee6ff` theirs): v1.0.0 **dropped** `topup`, `egress` and `heartbeat`, **renamed** `platform`→`platforms` and **added** `billing`; the fork's set is the base's, and it changed only the `discard` comment. Keep ours' set exactly (it already carries `discard`) and take theirs' comment line — a merge on the set re-adds three commands upstream retired and drops `billing`. | `tests/hermes_cli/test_commands.py` (it reads `_SLACK_VIA_HERMES_ONLY`). |
 | 7 | `hermes_cli/kanban_db_dispatch.py` | **Ours verbatim.** v1.0.0 moved `check_respawn_guard` out to `hermes_cli/kanban_db_respawn_guard.py` and its `_blocker_evidence` reader is stronger than the fork's tuple. Do not re-apply the tuple here; the D-944 hunks land in `kanban_db.py` and `turn_exit.py` instead (§3.4.1). | `tests/hermes_cli/test_kanban_respawn_guard.py` (ours) + the new review-lifecycle test. |
 | 8 | `website/docs/developer-guide/hosted-profile-owners.md` | **Ours' structure, theirs' subject.** Replace "Unknown work offers confirmed Discard" with theirs' "A turn fenced `unknown` inside the live owner offers confirmed Discard, never Retry". One sentence, same paragraph. | doc re-read; `rg -n "live owner" website/docs/developer-guide/hosted-profile-owners.md` finds exactly one. |
 | 9 | `website/docs/reference/slash-commands.md` | **Ours' table, theirs' `/discard` row** and ours' `/status`, `/stop` rows untouched. Ours' rows are newer (the recap block, the `/stop` scope); theirs' `/discard` sentence is the one that becomes true after the sweep. | doc re-read; `rg -n "settled interrupted at the next start"` finds the row once. |
@@ -227,7 +230,7 @@ two that go red otherwise.
 
 ### 3.4 What survives, what is obsolete, what is re-implemented
 
-#### 3.4.1 D-944, billing-wall accounting (5 commits) — keep, one hunk obsolete
+#### 3.4.1 D-944, billing-wall accounting (5 commits: `04ed82c09a`, `506dcf9028`, `945198beff`, `45e4d37767`, `edc8a222a8`) — keep, one hunk obsolete
 
 | Hunk | v1.0.0 state | Disposition |
 |---|---|---|
@@ -266,7 +269,7 @@ The invariant the sweep must not break is *never replays*: terminal `interrupted
 (`persistence/sqlite/authority/_admission_owner.py:156-200`). And it must skip a session
 with a stored viewer close, which owns its own resolution.
 
-#### 3.4.3 `/discard` (3 commits) — re-implement as copy, same commit as the sweep
+#### 3.4.3 `/discard` (3 commits: `346665fd03`, `45b354ddb1`, `aa7dc0e4e6`) — re-implement as copy, same commit as the sweep
 
 v1.0.0 has `/discard` (`gateway/slash_commands_session.py:168-188,280-295`,
 `hermes_cli/sessions_discard.py:66-72`) and its copy still teaches "a turn lost in a
@@ -394,12 +397,67 @@ gated on `current_version < N`, and an unrecognised newer layout is never stampe
 That makes an in-place downgrade *tolerable* but not *supported* — see I8 and §3.7's
 rollback.
 
-### 3.6 HQ
+### 3.6 HQ — one pin, and what it runs until the replay lands
 
-HQ moves to the same pin as tenants: `git checkout` the `odile/v1.0.0` head, then
-`systemctl --user restart hermes-gateway`. One tree, one pin (I7).
+The end state is unchanged: HQ checks out the `odile/v1.0.0` head at the child card's
+landing, then `systemctl --user restart hermes-gateway`. One tree, one pin (I7).
 
-Two consequences the implementation card owns:
+**The interim is a decision, not an inheritance.** HQ moved to vanilla v1.0.0 at 05:49Z
+today and the board's gate has been red ever since — the newest READY acceptance stamp on
+the board is 05:42:46Z, and the only stamp since the move is a NOT READY at 07:11:35Z.
+The two modules that drive the patch artifacts were measured against four checkout shapes,
+because "check the preserved fork branch out" is not the shape that works:
+
+| HQ checkout | HEAD | working tree | `apply --reverse --check` | patch applies at `HEAD` | `check-takeover.py` | the two modules |
+|---|---|---|---|---|---|---|
+| today: vanilla v1.0.0 | `2e0157dd93` | clean | no (3/3 conflict) | no | red | 10 red (5F+5E) |
+| `odile/pre-v1.0.0-hq`, clean | `84548ee6ff` | clean | yes | no (3/3 conflict) | red | 2 red, both `PatchArtifactTests` |
+| published pin + patches | `e89b13c77b` | the three patches | yes | yes | green | green |
+| **the pin shape (chosen)** | `7deab5b227` | the three patches | yes | yes | green | green |
+
+The table is the whole argument, and row 2 is the trap. `checkout_carries_patch()`
+(`tests/test_gateway_drain_reclaim.py:67-77`) reads the **working tree**
+(`git apply --reverse --check`); `PatchArtifactTests.test_the_patch_applies_to_the_measured_checkout`
+reads **`HEAD`** (`git show HEAD:<path>` into a temp tree, then `git apply --check`). Only
+a checkout whose HEAD is pre-patch and whose working tree carries the patches satisfies
+both — and that is not a trick: it is the deployed shape `apply-patches.sh` already
+produces. Applying the three artifacts to `7deab5b227` reproduces `84548ee6ff`'s tree
+byte-for-byte on all seven files (measured, per file: seven `same`), so the shape carries
+every one of the fifteen commits' behaviours *and* satisfies the artifacts' contract.
+
+So until the replay lands:
+
+* **HQ runs the pin shape**: `git -C /root/.hermes/hermes-agent checkout --detach
+  7deab5b227`, then `deploy/hermes-gateway/apply-patches.sh --checkout
+  /root/.hermes/hermes-agent` — the last committed fork head plus the three artifacts in
+  the working tree. No ref moves: `odile/pre-v1.0.0-hq` stays at `84548ee6ff` (the
+  replay's merge input) and `odile/v1.0.0-hq` stays at `2e0157dd93` (the upgrade's
+  evidence), so the move is one checkout to undo.
+* **`make check` is green again on HQ's tree**, which is what every card's acceptance and
+  every `merge_card` measures; the board-wide freeze the product lead measured at 07:56Z
+  ends there. The red is *attributed to this ADR and closed by this move*, not carried
+  forward as a standing exception.
+* **The behaviours ride the artifacts, not the commits.** I1–I6 hold on HQ's tree because
+  the three patches are the deployed form of the same code the commits carry (§3.4.5), and
+  they hold in the *process* at the restart: the running gateway is still v1.0.0 in
+  memory. So the checkout makes the tree right and the restart makes the process right,
+  and both are named steps rather than an assumption. The restart cuts any card mid-turn,
+  because the *running* shutdown is v1.0.0's and has no hand-off; after it, ADR-008 §3.3's
+  hand-back is live again and the next restart is the safe one.
+* **The red is not re-cut away.** See §4's row: re-cutting the three patches against
+  `2e0157dd93` is the product lead's 07:56Z ask, and it *would* make the same deployed
+  shape green on v1.0.0 — but it is the same three hunks a third time, and §3.4.5 deletes
+  it within days. Their **green criterion is adopted**: the replay card does not close
+  until `tests.test_cron_resume_after_restart` and `tests.test_gateway_drain_reclaim` are
+  green on the replayed pin.
+* **The store is read, never downgraded.** The checkout does not touch `state.db`: HQ's
+  store stays at 35, the fork's `_run_data_migrations` gates every step on
+  `current_version < N` (false at 35) and its stamp write is gated on
+  `current_version < SCHEMA_VERSION` (`_schema.py:1292`), so a 35 store is read and left
+  at 35 — the tolerant-reader rule §3.5.5 records, exercised on HQ rather than assumed.
+
+Two consequences the implementation card owns after the replay:
+
 * **`hermes update` may leave the branch.** It follows the checkout's upstream; HQ's
   branch must either carry no upstream or the update cadence must be a deliberate
   `git fetch && git checkout <pin>` plus the restart. After every update,
@@ -408,9 +466,10 @@ Two consequences the implementation card owns:
   behaviours": the three patch files no longer apply to v1.0.0 (measured), so
   `apply-patches.sh` becomes a no-op for this tree and `check-takeover.py` asserts the
   commits instead of the patches.
-* **HQ's own behaviours come back only when the replay lands.** Until then, the board
-  runs with I1–I4 false. That is the cost of the upgrade landing ahead of the replay and
-  is the reason this card gates the child rather than the other way round.
+* **HQ moves to `odile/v1.0.0` in the commit that lands the replay** — the same commit
+  retires the three artifacts and re-cuts their tests (§3.4.5), so the tree is never
+  "committed behaviour plus a patch that still applies". At that point the checkout is
+  clean, `apply-patches.sh` is gone, and `check-takeover.py` asserts symbols.
 
 ### 3.7 Image, bench, canary, rollback
 
@@ -419,6 +478,7 @@ card's evidence.
 
 | Step | Command / check | Pass |
 |---|---|---|
+| 0. HQ's gate (§3.6) | `git -C /root/.hermes/hermes-agent checkout --detach 7deab5b227` and `deploy/hermes-gateway/apply-patches.sh --checkout /root/.hermes/hermes-agent`, then `make check` | `git rev-parse HEAD` is `7deab5b227`; `apply-patches.sh --check` prints "applied"; `check-takeover.py` exits 0; `make check` green |
 | 1. Branch green | the replayed branch's own suites: the eleven conflict files' modules, the boot-sweep suites, `tests/cron/test_resume_after_restart.py`, the drain/takeover suites | all green on the branch |
 | 2. Pin the installer | §3.2's table + the `--self-test` fence + `make check` in the Odile tree | `installer/odile_install.py --self-test` prints the new pin and no warning names `v0.23.3` |
 | 3. Rebuild the disk image | `deploy/image/mkdisk.sh` (or `Containerfile`), then `deploy/image/smoke.sh container`, then `deploy/image/bench.py` | `EXPECTED_VERSION` matches; the smoke suite passes; the bench's `hermes --version` line starts with `Hermes Agent v1.0.0` |
@@ -462,6 +522,7 @@ So the mobile re-cut's input is:
 | The pin (§3.2) | **two-way** until a tenant boots from the new image; then one rebuild per tenant | the first tenant booted from the rebuilt image (the stores have moved forward, I8) |
 | The replay branch (§3.1) | **two-way** — a ref can be deleted and the merge redone; the three-way wip split is a squash away from being one commit | the first reviewer's round on a tree that cites the split |
 | `dashboard.sessions: gateway` (§3.5.1) | **two-way** — one managed config key | never; it is a config line |
+| The interim HQ shape (§3.6) | **two-way** — one `git checkout` back to `odile/v1.0.0-hq` and a restart; no ref moves, and `state.db` is untouched (the fork reads 35 and leaves it at 35) | the child's landing, when HQ moves forward and the three artifacts retire |
 | Retiring the patch files (§3.4.5) | **two-way** — git history keeps them; the two driving tests can be re-cut back | the first fleet update that relies on `check-takeover.py`'s new assertions |
 | The ADR number (§ header) | **two-way** — a rename | the first citation of ADR-011 in another doc |
 
@@ -476,7 +537,7 @@ throttle and loses a cut occurrence.
 | Alternative | Why it loses |
 |---|---|
 | Rebase the 15 commits onto v1.0.0 | the same 11 conflicts, fifteen times, with an interdependent series (sweep → tests → copy) re-resolved in a different order each round; a merge is one pass and keeps the commits |
-| Keep HQ on upstream v1.0.0 and re-cut the three patch files | the fork already carries the same behaviours as commits, so this keeps two copies of one behaviour (a patch and a commit) that drift; and `apply-patches.sh` on every update is exactly the fragility that produced the current state — all three patches already fail against v1.0.0 |
+| Keep HQ on upstream v1.0.0 and re-cut the three patch files | rejected as the *shape*, and it is the product lead's 07:56Z ask. It would work mechanically — patches re-cut against `2e0157dd93`, applied to HQ's working tree, HEAD unpatched, is the same deployed shape row 4 of §3.6 measures green — but it is the same hunks a third time (the branch's commits, the v0.23.3 artifacts, and now a v1.0.0 copy) and §3.4.5 deletes it within days, which is the drift that produced the incident. The ask's *criterion* is adopted instead: the replay card closes only on those two modules being green (§3.6) |
 | Pin upstream v1.0.0 and apply a patch series at install | the installer would run `git apply` on a tenant, adding a failure mode inside the one path that must be boring; and `install.sh`'s own ancestry check already makes branch+commit the natural pin |
 | Ship vanilla v1.0.0 and drop Odile's behaviours | drops D-944 (a 402 parks nothing and retries forever), ADR-008 I2/I6 (a supervised start attaches; a cut occurrence is lost) and the boot sweep (every hard cut strands a chat behind `/discard`). That is a product regression, not an upgrade |
 | Do not split the wip commit | one 700-line commit with three unrelated behaviours; reverting the checkpoint reverts the takeover |
@@ -524,10 +585,10 @@ throttle and loses a cut occurrence.
 
 | DoD bullet | Check | Pass |
 |---|---|---|
-| The ADR names what survives and what is obsolete | `rg -n "^#### 3\.4" docs/architecture/ADR-011-hermes-v1.0.0.md`; every fork commit appears once in §3.4 | 15 commits, 14 keep, 1 hunk obsolete |
+| The ADR names what survives and what is obsolete | `for sha in $(git -C /root/.hermes/hermes-agent log --format=%h caafe5389a..84548ee6ff); do grep -q "$sha" docs/architecture/ADR-011-hermes-v1.0.0.md \|\| echo "missing $sha"; done` | prints nothing — 15 shas, 14 keep, 1 hunk obsolete |
 | Every conflict has a resolution and a test | `rg -c '^\| [0-9]+ \|' docs/architecture/ADR-011-hermes-v1.0.0.md` | 11 |
-| The pin is exact | `rg -n "odile/v1\.0\.0|Hermes Agent v1\.0\.0" installer/odile_install.py deploy/image/install-stack.sh deploy/image/bench.py deploy/image/firstboot-fixture.py` after the child lands | every row of §3.2 present, no `v0.23.3` |
-| HQ runs one tree | `git -C /root/.hermes/hermes-agent rev-parse HEAD` equals the installer's `HERMES_COMMIT` | equal |
+| The pin is exact | `rg -n "odile/v1\.0\.0\|Hermes Agent v1\.0\.0" installer/odile_install.py deploy/image/install-stack.sh deploy/image/bench.py deploy/image/firstboot-fixture.py` after the child lands | every row of §3.2 present, no `v0.23.3` |
+| HQ runs one tree | **now (interim, §3.6)**: `git -C /root/.hermes/hermes-agent rev-parse HEAD` = `7deab5b227` and `deploy/hermes-gateway/apply-patches.sh --check /root/.hermes/hermes-agent` prints applied; **after the child lands**: that `rev-parse HEAD` equals the installer's `HERMES_COMMIT` | as stated |
 | The tenant gate is unchanged | `curl -s -o /dev/null -w '%{http_code}' https://<slug>.odile.fyi/api/sessions` → 401; a foreign Host → 400; `/` → 200 | as stated |
 | `/m/` survives | `curl -s -o /dev/null -w '%{http_code} %{redirect_url}' https://<slug>.odile.fyi/m` → 302; `/m/` → 302 to the shell; `/m/index.html` → 200 | as stated |
 | No second gateway | `pgrep -c -f '[g]ateway run'` before and after one `hermes serve` | 1, then 1 |
@@ -554,6 +615,12 @@ throttle and loses a cut occurrence.
 * **No new provider, path or credential.** The only env addition is
   `dashboard.sessions: gateway` in the tenant config; `HERMES_DASHBOARD_SESSION_TOKEN`
   stays unset.
+* **HQ's interim shape is the pin shape, not `odile/pre-v1.0.0-hq`.** The clean branch
+  checkout reds the two `PatchArtifactTests` and refreezes every card's gate (§3.6,
+  measured in four shapes). A card that "tidies" HQ to a clean checkout is a regression.
+* **HQ moves forward exactly once**, in the commit that lands the replay; that commit also
+  retires the three artifacts, so the tree is never committed behaviour plus a patch that
+  still applies (§3.4.5).
 * **The image keeps v0.23.3 until the bench and the canary are in the handoff.** The pin
   moves on evidence, not on the branch being green.
 
@@ -561,8 +628,10 @@ throttle and loses a cut occurrence.
 
 ## 8. Consequences and risks
 
-* HQ is running without Odile's behaviours until the replay lands — measured, not
-  suspected, and the largest single risk this ADR records. The child card is the repair.
+* HQ is running without Odile's behaviours **today**, on vanilla v1.0.0 — measured, not
+  suspected — and that is why every card's gate is red (§3.6). §3.6's interim move (the
+  pin shape, one checkout plus the three artifacts) closes it; the child card is the
+  repair that makes the artifacts unnecessary.
 * The fork is now a maintained downstream of every upstream release, not a one-off. The
   next bump will conflict again; the seam this ADR creates (`session_stranded_unknown.py`,
   the `resume_after_restart` block, the takeover helpers) is what a future bump has to
