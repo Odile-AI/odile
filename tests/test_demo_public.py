@@ -409,6 +409,42 @@ class DeployAndCheckTests(unittest.TestCase):
             self.assertIn("beside the deploy program", deploy.apply_problem())
 
 
+class DryRunCleanupTests(unittest.TestCase):
+    """A dry run leaves the tenant as it found it, by its own command.
+
+    Measured 2026-12-10 (verifier of t_e295e9b1): the dry run exited 0 and
+    left a root-owned `odile-start-here.service` in
+    `~/odile-demo-public-dryrun`. `UPLOADS` grew the seed's boot step
+    (t_54a85d4b) while `cleanup_dry_run` kept its own hand-written tuple, so
+    the `rmdir` silently failed and every later run inherited the leftovers.
+    The behaviour under test is the command the deploy sends, not its source:
+    every name the dry run uploads must appear in what it deletes.
+    """
+
+    class _Console:
+        """Records the commands; the deploy only reads their exit codes."""
+
+        def __init__(self):
+            self.commands: list[str] = []
+
+        def run(self, command: str, check: bool = True) -> dict:
+            self.commands.append(command)
+            return {"code": 0, "stdout": "", "stderr": ""}
+
+    def test_the_cleanup_removes_every_file_the_dry_run_uploads(self):
+        deploy = load(DEMO / "deploy_demo_public.py", "demo_deploy_cleanup_test")
+        console = self._Console()
+        deploy.cleanup_dry_run(console)
+        removals = " ".join(command for command in console.commands
+                            if " sudo rm -f " in command
+                            and deploy.DRY_RUN_NAME in command)
+        self.assertTrue(removals, console.commands)
+        for name, _mode in deploy.UPLOADS:
+            self.assertIn(f"{deploy.DRY_RUN_NAME}/{name}", removals)
+        for name, _pin, _type in deploy.ICONS:
+            self.assertIn(f"{deploy.DRY_RUN_NAME}/{name}", removals)
+
+
 MATCH = "9f" * 48
 
 
