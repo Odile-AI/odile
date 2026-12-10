@@ -403,14 +403,15 @@ The end state is unchanged: HQ checks out the `odile/v1.0.0` head at the child c
 landing, then `systemctl --user restart hermes-gateway`. One tree, one pin (I7).
 
 **The interim is a decision, not an inheritance.** HQ moved to vanilla v1.0.0 at 05:49Z
-today and the board's gate has been red ever since — the newest READY acceptance stamp on
-the board is 05:42:46Z, and the only stamp since the move is a NOT READY at 07:11:35Z.
+today and the board's gate was red until the interim shape below was restored — the newest
+READY acceptance stamp on the board was 05:42:46Z, and the only stamp in between was a
+NOT READY at 07:11:35Z.
 The two modules that drive the patch artifacts were measured against four checkout shapes,
 because "check the preserved fork branch out" is not the shape that works:
 
 | HQ checkout | HEAD | working tree | `apply --reverse --check` | patch applies at `HEAD` | `check-takeover.py` | the two modules |
 |---|---|---|---|---|---|---|
-| today: vanilla v1.0.0 | `2e0157dd93` | clean | no (3/3 conflict) | no | red | 10 red (5F+5E) |
+| vanilla v1.0.0 (05:49Z–09:29Z) | `2e0157dd93` | clean | no (3/3 conflict) | no | red | 10 red (5F+5E) |
 | `odile/pre-v1.0.0-hq`, clean | `84548ee6ff` | clean | yes | no (3/3 conflict) | red | 2 red, both `PatchArtifactTests` |
 | published pin + patches | `e89b13c77b` | the three patches | yes | yes | green | green |
 | **the pin shape (chosen)** | `7deab5b227` | the three patches | yes | yes | green | green |
@@ -466,7 +467,7 @@ So until the replay lands:
   `current_version < SCHEMA_VERSION` (`_schema.py:1292`), so a 35 store is read and left
   at 35 — the tolerant-reader rule §3.5.5 records, exercised on HQ rather than assumed.
 
-Two consequences the implementation card owns after the replay:
+Two consequences the implementation card owns:
 
 * **`hermes update` leaves the branch — measured, not hypothetical.** The update started
   09:04:10Z autostashed the three artifacts (`stash@{0}`,
