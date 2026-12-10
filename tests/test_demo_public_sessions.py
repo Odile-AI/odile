@@ -321,9 +321,12 @@ class CheckCleanupTests(unittest.TestCase):
     def test_connect_opens_and_records_the_console_session(self) -> None:
         class FakeConsole:
             session_id = ""
+            on_session = None
 
             def open_session(self) -> str:
                 self.session_id = "local-" + "c0" * 32
+                if self.on_session is not None:
+                    self.on_session(self.session_id)
                 return self.session_id
 
         fake = FakeConsole()
@@ -337,13 +340,17 @@ class CheckCleanupTests(unittest.TestCase):
         class FakeConsole:
             session_id = ""
             opened = 0
+            on_session = None
 
             def open_session(self) -> str:
                 self.opened += 1
                 self.session_id = f"local-{self.opened}"
+                if self.on_session is not None:
+                    self.on_session(self.session_id)
                 return self.session_id
 
         fake = FakeConsole()
+        fake.on_session = self.module.OPENED.append   # what `connect` sets
         self.assertEqual(self.module.open_session(fake), "local-1")
         self.assertEqual(self.module.open_session(fake), "local-2")
         self.assertEqual(self.module.OPENED, ["local-1", "local-2"])
@@ -516,16 +523,17 @@ class SharedDemoConcurrencyTests(unittest.TestCase):
         # dangerous_command), so the query must travel as a file it runs.
         self.assertEqual(commands[0], f"sudo /usr/bin/python3 {remote}")
         self.assertNotIn(" -c ", commands[0])
-        # The staged copy is removed again, from /tmp, by a relative name —
-        # and as root: the console's upload installs it `-o root -g root`, so
-        # the tenant's own `rm` in sticky /tmp answers `Operation not
-        # permitted` (measured 2026-11-19: code 1, the file survived three
-        # runs). The Webapp's guard refuses an absolute `sudo rm`, so the
-        # working shape is `cd /tmp` plus the bare name, as the secret's own
-        # removal already does.
-        self.assertEqual(commands[-1],
-                         f"cd /tmp && sudo rm -f {self.module.SESSION_IDS_NAME}")
-        self.assertTrue(commands[-1].startswith("cd /tmp && sudo rm -f "),
+        # The staged copy is removed again, by a relative name — and as root:
+        # the console's upload installs it `-o root -g root`, so the tenant's
+        # own `rm` answers `Operation not permitted` (measured 2026-11-19: code
+        # 1, the file survived three runs). The Webapp's guard refuses an
+        # absolute `sudo rm`, so the working shape is `cd` plus the bare name,
+        # as the secret's own removal already does. It is staged in the
+        # tenant's home, not `/tmp`: the unit's `PrivateTmp=yes` hides its
+        # /tmp from the serial console that runs the root half.
+        stage = self.module.tenant_console.STAGE
+        self.assertEqual(commands[-1], f"cd {stage} && sudo rm -f {self.module.SESSION_IDS_NAME}")
+        self.assertTrue(commands[-1].startswith(f"cd {stage} && sudo rm -f "),
                         "the staged reader is root-installed; only root removes it")
 
     def test_an_answer_that_is_not_a_list_is_unreadable(self) -> None:
@@ -569,11 +577,15 @@ class CheckSurfaceTests(unittest.TestCase):
     def test_the_staged_session_id_reader_is_removed_as_root(self) -> None:
         """The console's upload installs it root-owned; a tenant `rm` fails."""
         text = CHECK.read_text(encoding="utf-8")
-        self.assertIn("cd /tmp && sudo rm -f {SESSION_IDS_NAME}", text)
-        self.assertNotIn("cd /tmp && rm -f {SESSION_IDS_NAME}", text)
+        self.assertIn("cd {tenant_console.STAGE} && sudo rm -f {SESSION_IDS_NAME}", text)
+        self.assertNotIn("cd {tenant_console.STAGE} && rm -f {SESSION_IDS_NAME}", text)
         # An absolute `sudo rm` is refused by the Webapp's dangerous_command
-        # guard, so the working shape is `cd` + the bare name.
+        # guard, so the working shape is `cd` + the bare name. The staging
+        # directory is the tenant's home: `odile-agent` has `PrivateTmp=yes`,
+        # so a file written under the Webapp's /tmp is invisible to the
+        # serial console that installs it as root (measured 2026-12-10).
         self.assertNotIn("sudo rm -f /tmp/", text)
+        self.assertNotIn("SESSION_IDS_REMOTE = \"/tmp/\"", text)
 
     def test_the_check_cleans_up_every_session_it_opens(self) -> None:
         text = CHECK.read_text(encoding="utf-8")

@@ -8,6 +8,14 @@ to the seeded session, writes one file in the workspace for `--persistence`,
 and runs the demo's own apply once (with `--no-restart`) to prove a deploy
 changes no session.
 
+**Every `sudo` this check runs goes over the machine's serial console**
+(`--root-transport serial`, the default): `odile-agent` may run its Webapp with
+`NoNewPrivileges=true` (the demo's did from 2026-12-08), and on such a machine
+`shell.exec` cannot escalate — measured 2026-12-10. The Webapp socket keeps the
+RPC and the tenant's own staging directory; the split is made by
+`tenant_console.run()`. `--root-transport webapp` is the old behaviour, for a
+machine whose unit allows escalation.
+
 Hermes keeps a row for a console's own `shell.exec` session too, so every
 session this check opens — the console's included — is recorded and deleted at
 the end; existence is the machine's own `--report --session-id` (the
@@ -59,6 +67,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import create_dns  # noqa: E402
+import serial_console  # noqa: E402
 import tenant_console  # noqa: E402
 
 DEMO_NAME = "demo.odile.fyi"
@@ -407,15 +416,16 @@ def connect(username: str, password: str,
     sidebar. Open it here and record it, so the check can delete it again.
     """
     console = tenant_console.connect_any(username, password, bases)
+    # Every session this console opens is recorded, including a replacement
+    # after the gateway reaps an idle one (`Console.shell`), so none leaks.
+    console.on_session = OPENED.append
     open_session(console)
     return console
 
 
 def open_session(console: tenant_console.Console) -> str:
-    """Create a session through the console and remember it for the cleanup."""
-    session_id = console.open_session()
-    OPENED.append(session_id)
-    return session_id
+    """Create a session through the console; `on_session` records it."""
+    return console.open_session()
 
 
 def judge_delete_a_session(password: str, cookie: str, console=None) -> None:
@@ -750,8 +760,12 @@ def seed_turn_check(console, password: str) -> tenant_console.Console:
 def persistence_check(console, password: str):
     """Write a file, restart the Webapp unit, and read the file back.
 
-    The restart kills the socket it is asked over, so the check reconnects and
-    returns the new console for the caller.
+    The restart kills the socket it is asked over when the command goes through
+    `shell.exec`, and the check used to stop right there. Over the serial
+    console the restart does not touch the Webapp socket, so the proof is the
+    next call: the old socket must have stopped answering by the time the
+    restart returned. Either way the check reconnects and returns the new
+    console for the caller.
     """
     print("== persistence")
     nonce = secrets.token_hex(8)
@@ -760,9 +774,14 @@ def persistence_check(console, password: str):
     console.run(f"printf %s {nonce} > {path}")
     try:
         console.run("sudo /usr/local/lib/odile-demo-public/restart-agent", check=False)
-        check(False, "the restart did not close the console's own socket")
+    except serial_console.SerialError as exc:
+        closed, why = False, f"the restart failed on the serial console: {exc}"
     except tenant_console.ConsoleError as exc:
-        check("socket closed" in str(exc), f"restart odile-agent over its own socket: {exc}")
+        closed, why = True, str(exc)
+    else:
+        why = tenant_console.webapp_socket_gone(console)
+        closed = bool(why)
+    check(closed, f"restart odile-agent leaves the old socket dead: {why}")
     # The gateway needs ~20-40 s to answer again (it serves this socket).
     fresh = None
     last: Exception | None = None
@@ -859,17 +878,18 @@ def session_report(console, password: str, session_id: str) -> tuple[dict, tenan
 
 #: The id-set reader the check stages on the machine. `shell.exec` refuses
 #: `python3 -c` ("script execution via -e/-c flag" is one of its dangerous
-#: patterns), so the query travels as a file: written under /tmp by the
-#: console's own upload, run by the machine's python, removed again. The
-#: upload installs it `-o root -g root`, so the removal is root's too — a
-#: tenant `rm` in sticky /tmp answers `Operation not permitted` (measured
-#: 2026-11-19: shell code 1, the file survived three runs). The Webapp's
-#: `dangerous_command` guard refuses an absolute `sudo rm`, so the working
-#: shape is `cd /tmp` plus the bare name, as the judge password's own removal
-#: already is. Only the store's path is interpolated; the query is one SELECT.
+#: patterns), so the query travels as a file: written into the tenant's staging
+#: directory by the console's own upload, run by the machine's python, removed
+#: again. The upload installs it `-o root -g root`, so the removal is root's
+#: too — a tenant `rm` of a root-owned file answers `Operation not permitted`
+#: (measured 2026-11-19: shell code 1, the file survived three runs). The
+#: Webapp's `dangerous_command` guard refuses an absolute `sudo rm`, so the
+#: working shape is `cd` plus the bare name, as the judge password's own
+#: removal already is. Only the store's path is interpolated; the query is one
+#: SELECT.
 SESSION_IDS_SOURCE_NAME = "odile-session-ids.src.py"
 SESSION_IDS_NAME = "odile-session-ids.py"
-SESSION_IDS_REMOTE = "/tmp/" + SESSION_IDS_NAME
+SESSION_IDS_REMOTE = f"{tenant_console.STAGE}/" + SESSION_IDS_NAME
 SESSION_IDS_SOURCE = (
     "import json, sqlite3\n"
     "con = sqlite3.connect('file:{db}?mode=ro', uri=True)\n"
@@ -894,9 +914,10 @@ def tenant_session_ids(console, password: str = "") -> tuple[set[str] | None, te
                              encoding="utf-8")
             client.put(str(local), SESSION_IDS_REMOTE)
         result = client.run(f"sudo /usr/bin/python3 {SESSION_IDS_REMOTE}", check=False)
-        # The upload installed it root-owned; in sticky /tmp only root removes
-        # it, and `sudo rm` needs a relative name behind the guard.
-        client.run(f"cd /tmp && sudo rm -f {SESSION_IDS_NAME}", check=False)
+        # The upload installed it root-owned; only root removes it, and
+        # `sudo rm` needs a relative name behind the guard.
+        client.run(f"cd {tenant_console.STAGE} && sudo rm -f {SESSION_IDS_NAME}",
+                   check=False)
         return result
 
     try:
@@ -1048,15 +1069,18 @@ def deploy_changes_no_session(console, password: str,
           f"the sampled sessions exist before the apply: "
           f"{[s for s in sample if not before[s].get('exists')]}")
 
-    console.run(f"printf %s {password} > /tmp/odile-judge-password")
-    console.run(f"sudo install -m 0600 -o root -g root /tmp/odile-judge-password "
-                f"{PASSWORD_REMOTE}")
-    console.run("cd /tmp && rm -f odile-judge-password")
+    console.run(f"printf %s {password} > {tenant_console.STAGE}/odile-judge-password")
+    console.run(f"sudo install -m 0600 -o root -g root "
+                f"{tenant_console.STAGE}/odile-judge-password {PASSWORD_REMOTE}")
+    console.run(f"cd {tenant_console.STAGE} && rm -f odile-judge-password")
     apply_command = (
         f"sudo PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 {APPLY} --write --no-restart "
         f"--password-file {PASSWORD_REMOTE}")
     try:
         result = console.run(apply_command, check=False)
+    except serial_console.SerialError as exc:
+        check(False, f"the apply runs on the machine: {exc}")
+        return console
     except tenant_console.ConsoleError as exc:
         # A non-converged machine's apply restarts Caddy, which drops the very
         # socket it runs over. Reconnect and run the now-converged apply once.
@@ -1098,10 +1122,40 @@ def main(argv: list[str] | None = None) -> int:
                         help="write a file and restart odile-agent (part of done)")
     parser.add_argument("--sessions", action="store_true",
                         help="measure that a fourth concurrent session runs")
+    parser.add_argument("--root-transport", choices=("serial", "webapp"), default="serial",
+                        help="where a `sudo` runs: the machine's serial console (default; "
+                             "the Webapp console's shell.exec refuses sudo under "
+                             "NoNewPrivileges) or the Webapp console itself (a machine "
+                             "whose odile-agent allows escalation)")
+    parser.add_argument("--console-server", default="",
+                        help="the Servury server id whose serial console runs the sudo "
+                             f"(default: the one in {serial_console.SERVER_ID_FILE})")
     args = parser.parse_args(argv)
 
     password = (Path(args.password_file).read_text(encoding="utf-8").strip()
                 if args.password_file else "")
+    if password and args.root_transport == "serial":
+        # Opened before the first write, and before the check signs in: a
+        # missing panel session is a missing prerequisite, not a failed row.
+        try:
+            root = serial_console.connect(args.console_server)
+        except serial_console.SerialError as exc:
+            print("error: no root transport, and this machine's Webapp console "
+                  "cannot sudo (odile-agent may set NoNewPrivileges=true): "
+                  f"{exc}", file=sys.stderr)
+            return 2
+        tenant_console.set_root(root)
+        print(f"-- root transport: serial console on servury {root.server} "
+              f"(relay {root.relay}; every sudo runs there)")
+    try:
+        return _check(args, password)
+    finally:
+        root = tenant_console.root_console()
+        if root is not None:
+            root.close()
+
+
+def _check(args, password: str) -> int:
     cookie = public_checks(password, args.target)
     if password:
         try:
@@ -1109,14 +1163,15 @@ def main(argv: list[str] | None = None) -> int:
         except tenant_console.ConsoleError as exc:
             check(False, f"the tenant console as judge: {exc}")
         else:
-            # The baseline is the tenant's own store, read through the console
-            # whose row is the one the count includes and the cleanup keeps
-            # until last. The demo is shared, so the *ids* are the baseline: a
-            # judge's session can appear while the check runs (t_693bc8eb).
-            state, console = tenant_state(console, password)
-            before = state.get("session_count")
-            before = before - 1 if isinstance(before, int) else None
+            # The baseline is the tenant's own store, read once, as ids: a
+            # judge's session can appear while the check runs (t_693bc8eb), and
+            # the report's `session_count` includes the console's own row —
+            # which now lives or dies on the gateway's eviction timer rather
+            # than on how much work the check sends it, so a count taken at one
+            # moment and a set taken at another can differ by exactly that row.
+            # One read answers both facts.
             before_ids, console = tenant_session_ids(console, password)
+            before = len(before_ids) if before_ids is not None else None
             try:
                 console = tenant_checks(console, password)
                 judge_delete_a_session(password, cookie)
@@ -1128,10 +1183,8 @@ def main(argv: list[str] | None = None) -> int:
                     console = fourth_session_check(console)
             finally:
                 console, survivors = sweep_sessions(console, password, cookie)
-                state, console = tenant_state(console, password)
-                after = state.get("session_count")
-                after = after - 1 if isinstance(after, int) else None
                 after_ids, console = tenant_session_ids(console, password)
+                after = len(after_ids) if after_ids is not None else None
                 problem = session_ids_problem(before_ids, after_ids, OPENED)
                 check(problem == "",
                       f"every session the check found is still there "

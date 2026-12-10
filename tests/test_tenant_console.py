@@ -83,6 +83,9 @@ class FakeConsole:
         self.opened = 0
         self.ready = {"params": {"type": "gateway.ready"}}
         self.commands: list[str] = []
+        #: The real Console reports every session it opens (a replacement after
+        #: a reap included); the fake carries the same contract.
+        self.on_session = None
 
     def connect(self, username: str, password: str) -> None:
         self.cookie = "__Host-odile-dashboard=x"
@@ -92,6 +95,8 @@ class FakeConsole:
     def open_session(self) -> str:
         self.opened += 1
         self.session_id = f"local-{self.opened}"
+        if self.on_session is not None:
+            self.on_session(self.session_id)
         return self.session_id
 
     def shell(self, command: str, *, timeout: float = 60) -> dict:
