@@ -831,6 +831,28 @@ class SharedDemoConcurrencyTests(unittest.TestCase):
             self.module.deploy_session_drift(["local-judge"], before, after, set()),
             ["local-judge: gone"])
 
+    def test_the_floor_survives_the_console_row_changing_between_snapshots(self) -> None:
+        """Measured 2026-12-10 on the demo, `NoNewPrivileges=yes`.
+
+        The check's own apply restarts `odile-agent`; the idle console row is
+        dropped or recreated by that restart, so the report's `session_count`
+        fell 3 → 2 while the id set held 3 both times and the run leaked
+        nothing. The floor is read from the id snapshots, so it stays 2 → 2.
+        """
+        before = {"local-seed", "local-incident", "local-console-1"}
+        after = {"local-seed", "local-incident", "local-console-2"}
+        opened = ["local-console-1", "local-console-2"]
+        self.assertEqual(self.module.session_ids_problem(before, after, opened), "")
+        self.assertEqual(self.module.found_floor(before, after, opened), (2, 2))
+
+    def test_the_floor_shrinks_when_a_found_session_is_lost(self) -> None:
+        self.assertEqual(
+            self.module.found_floor({"local-seed", "local-x"}, {"local-seed"}, []),
+            (2, 1))
+
+    def test_the_floor_is_unknown_when_a_snapshot_is_unreadable(self) -> None:
+        self.assertIsNone(self.module.found_floor(None, {"local-seed"}, []))
+
     def test_the_ids_come_from_the_machines_own_store(self) -> None:
         commands: list[str] = []
         uploads: list[tuple[str, str]] = []

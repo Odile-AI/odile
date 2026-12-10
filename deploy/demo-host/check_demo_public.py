@@ -974,6 +974,24 @@ def session_ids_problem(before: set[str] | None, after: set[str] | None,
     return f"gone: {gone[:3]}" if gone else ""
 
 
+def found_floor(before: set[str] | None, after: set[str] | None,
+                opened: list[str]) -> tuple[int, int] | None:
+    """(found before, found after) with the run's own ids subtracted.
+
+    The floor is measured on the same id snapshots as `session_ids_problem()`.
+    Hermes's `session_count` is not a second opinion it can use: the count
+    includes the console's own row, and that row is not in the store at every
+    instant of a run — the apply restarts `odile-agent`, which drops or
+    recreates the idle console's row (measured 2026-12-10: count 3 then 2
+    while the id set held 3 both times, on a run that leaked nothing). None
+    when either snapshot could not be read.
+    """
+    if before is None or after is None:
+        return None
+    own = set(opened)
+    return len(set(before) - own), len(set(after) - own)
+
+
 def sweep_sessions(console, password: str,
                    cookie: str) -> tuple[tenant_console.Console, list[str]]:
     """Delete every session the check opened except the live console's own.
@@ -1221,17 +1239,13 @@ def _check(args, password: str) -> int:
             check(False, f"the tenant console as judge: {exc}")
         else:
             # The baseline is the tenant's own store, read through the console
-            # whose row is the one the count includes and the cleanup keeps
-            # until last. The demo is shared, so the *ids* are the baseline: a
-            # judge's session can appear while the check runs (t_693bc8eb).
+            # whose row is the one the cleanup keeps until last. The demo is
+            # shared, so the *ids* are the baseline: a judge's session can
+            # appear while the check runs (t_693bc8eb).
             # The baseline sits *inside* the try: a transport that dies while
             # reading it must still sweep the sessions this run opened.
-            before: int | None = None
             before_ids: set[str] | None = None
             try:
-                state, console = tenant_state(console, password)
-                before = state.get("session_count")
-                before = before - 1 if isinstance(before, int) else None
                 before_ids, console = tenant_session_ids(console, password)
                 console = tenant_checks(console, password)
                 judge_delete_a_session(password, cookie)
@@ -1256,12 +1270,8 @@ def _check(args, password: str) -> int:
                     print(f"sweep        {exc}", file=sys.stderr)
                     survivors = [session_id for session_id in dict.fromkeys(OPENED)
                                  if session_id != console.session_id]
-                after: int | None = None
                 after_ids: set[str] | None = None
                 try:
-                    state, console = tenant_state(console, password)
-                    after = state.get("session_count")
-                    after = after - 1 if isinstance(after, int) else None
                     after_ids, console = tenant_session_ids(console, password)
                 except tenant_console.ConsoleError as exc:
                     # A machine-side reader that fails is a failure of the two
@@ -1272,9 +1282,15 @@ def _check(args, password: str) -> int:
                       f"every session the check found is still there "
                       f"({len(before_ids or [])} before, {len(after_ids or [])} after): "
                       f"{problem or 'none gone'}")
-                check(before is not None and after is not None and after >= before,
+                # The floor is measured on the same id snapshots as the gate
+                # above — see `found_floor()` for why the report's
+                # `session_count` cannot be the second opinion.
+                floor = found_floor(before_ids, after_ids, OPENED)
+                check(floor is not None and floor[1] >= floor[0],
                       f"the check leaves at least the sessions it found "
-                      f"({before} before, {after} after, {len(OPENED)} session(s) opened)")
+                      f"({floor[0] if floor else '?'} before, "
+                      f"{floor[1] if floor else '?'} after, "
+                      f"{len(OPENED)} session(s) opened)")
                 primary = console.session_id
                 deleted, code, body = delete_session(cookie, primary)
                 check(deleted and http(DEMO + "/api/sessions/" + primary,

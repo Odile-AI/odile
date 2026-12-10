@@ -440,8 +440,8 @@ concurrent ones, the one it deletes, and the console's own `shell.exec`
 session, which Hermes keeps as a row too. Existence is the machine's own
 `--report --session-id`, never the list endpoint (that window is 20 rows). The
 cleanup compares the **set of session ids**: every id it found before is still
-there once the ids it opened are subtracted, the report's count is a floor
-(`after >= before`), and the leak gate stays by id (`every session the check
+there once the ids it opened are subtracted (the found set never shrinks), and
+the leak gate stays by id (`every session the check
 opened is gone (…): []`). The run's last gate asks `GET /api/sessions/<id>`
 about every id it created and fails naming any that answers other than 404; a
 judge's session appearing mid-run is not in that set, so it neither fails the
