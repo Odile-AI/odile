@@ -484,15 +484,19 @@ So until the replay lands:
 Two consequences the implementation card owns:
 
 * **`hermes update` leaves the branch — measured, not hypothetical.** The update started
-  09:04:10Z autostashed the three artifacts (`stash@{0}`,
-  `hermes-update-autostash-20261210-090420`: the same seven files, 681 insertions), and
+  09:04:10Z autostashed the three artifacts (the autostash
+  `hermes-update-autostash-20261210-090420`: the same seven files, 681 insertions; the
+  read at the time is §1–2 of
+  `docs/ops/evidence/2026-12-10-hermes-v1.0.0/adr-011-round3-measurements.txt`), and
   the update that completed the interrupted one at 09:17:48Z checked out `2e0157dd93` and
   rebuilt the TUI and webapp. HQ sat on vanilla v1.0.0 with a clean `git status` from
   09:17:58Z until the shape was restored at 09:29:13Z. The interim shape is therefore not
   a fact an update preserves: **an update finishes by checking out a release commit and
   autostashing the artifacts**, and the restore is one `git checkout --detach 7deab5b227`
-  plus one `apply-patches.sh` (or `git stash pop`). Put that in the update runbook, not in
-  memory. After the replay lands the checkout's upstream must be deliberate:
+  plus one `apply-patches.sh` (or `git stash pop` — the §3.6 restore at 09:29:13Z popped
+  the autostash named above). `stash@{0}` is positional, so later updates reuse the name:
+  cite the autostash by its message, never by its index. Put that in the update runbook,
+  not in memory. After the replay lands the checkout's upstream must be deliberate:
   `git fetch && git checkout <pin>` plus the restart — and
   `python3 deploy/hermes-gateway/check-takeover.py` stays the post-update check, with its
   assertions changing from "the patch applies" to "the checkout's commits carry the

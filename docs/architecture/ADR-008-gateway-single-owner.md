@@ -29,8 +29,10 @@ which process serves the host gateway; what a `hermes` CLI call does when the un
 is stopped; and what `ExecStart` must do when the host lock is held by another pid.
 **Amended:** 10 December 2026 · card `t_ea583962` · §6's patch route is superseded for
 this tree by ADR-011: the three patch files no longer apply to v1.0.0 (measured: 3 of 3
-conflict) and the behaviours now ride the fork branch `odile/v1.0.0`, so `apply-patches.sh`
-is a no-op here and `check-takeover.py` asserts commits rather than patches.
+conflict). Until the replay lands, HQ runs the pin shape — `apply-patches.sh` is the
+mechanism and `check-takeover.py` still asserts patch paths (ADR-011 §3.6). When the
+replay lands, the behaviours ride the fork branch `odile/v1.0.0` and the checker asserts
+symbols instead.
 **Short answer:** the unit owns the gateway, and only the unit starts one. A
 `hermes` CLI that needs a gateway starts `hermes-gateway.service` and waits for it;
 it never spawns a detached gateway while a unit is installed. A supervised
