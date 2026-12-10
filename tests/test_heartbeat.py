@@ -601,6 +601,71 @@ class ReceiverTest(TempStoreMixin):
         self.assertIn("facts.boot.measurement", payload["error"])
         self.assertEqual(self.beats.heartbeat_count(), 0)
 
+    def test_a_malformed_release_names_the_field_and_the_odile_shape(self) -> None:
+        """A 400 teaches Odile's release id, not a retired Servury image id.
+
+        The reader matches `odilectl.state.RELEASE_ID_RE`, which has accepted
+        the `-N` cut suffix (`2026.12.07-2`) since ODL-947.  The refusal used to
+        quote Servury's `2026.11.1`/`2026.12.1`, a shape the reader no longer
+        requires, so a tenant that posted a genuinely malformed id was told to
+        send something else.  The field name stays in the message: a tenant's
+        log greps it.
+        """
+        malformed = {
+            "boot": {"release": "v2026.12.07", "measurement": "11" * 48},
+            "upgrade": {
+                "release": "v2026.12.07",
+                "window": "2026-12-01T03:10:00Z",
+                "origin": "click",
+                "request_id": "3f0c8ad2f0e14a8b9c6d5e4f3a2b1c0d",
+            },
+        }
+        for field, block in malformed.items():
+            with self.subTest(field=field):
+                body = json.dumps(
+                    {
+                        "slug": "odl-7f3a2c",
+                        "at": NOW,
+                        "facts": {field: block},
+                        "public_key": self.public_pem,
+                    },
+                    sort_keys=True,
+                ).encode()
+                signature = base64.b64encode(
+                    heartbeat.sign_ed25519(body, self.private)
+                ).decode()
+                status, payload = self._post(body, signature)
+                self.assertEqual(status, 400)
+                error = payload["error"]
+                self.assertIn(f"facts.{field}.release", error)
+                self.assertIn("Odile release id", error)
+                self.assertIn("2026.12.07-2", error)
+                # The retired refusal taught Servury's image ids.  Compare the
+                # whole phrase: "2026.12.1" alone is a substring of a future
+                # cut such as 2026.12.10-1.
+                for stale in (
+                    "must look like 2026.11.1",
+                    "must look like 2026.12.1",
+                ):
+                    self.assertNotIn(stale, error)
+        # The refusal leaves no half-registered key and no row behind: one
+        # valid beat after both malformed ones is accepted, and it is the only
+        # beat the store holds.
+        body = json.dumps(
+            {
+                "slug": "odl-7f3a2c",
+                "at": NOW,
+                "facts": facts(),
+                "public_key": self.public_pem,
+            },
+            sort_keys=True,
+        ).encode()
+        signature = base64.b64encode(heartbeat.sign_ed25519(body, self.private)).decode()
+        status, payload = self._post(body, signature)
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(self.beats.heartbeat_count(), 1)
+
     def test_a_recycled_machines_release_survives_collect_and_the_receiver(self) -> None:
         """The disk installed 2026.12.07-2; the beat HQ stores must say so.
 
