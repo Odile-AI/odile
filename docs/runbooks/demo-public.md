@@ -130,12 +130,12 @@ image's bench template: `webapp.public_url` went back to
 `demo.odile.fyi` answered `400 Invalid Host header` until this deploy (or the
 CoS's manual repair) re-set the name. Two changes stop that at the source, and
 neither is this deploy: the image installer renders `webapp.public_url` from
-the measured line (`odile.public_url`, else `<slug>.<the seed host>`) and keeps
-a converged value; and `odile-firstboot` records the install before the
-first-visit page probe, so a converged machine's next boot prints
-`odile-firstboot: same` instead of re-running the installer. The deploy below
-is still the way back if a key was rewritten — it writes `webapp.public_url`
-and the `.env` hash again.
+the measured line (`odile.public_url`, else `<slug>.<the seed host>`), keeps a
+converged value over that derived name, and `odile-firstboot` records the
+install before the first-visit page probe, so a converged machine's next boot
+prints `odile-firstboot: same` instead of re-running the installer. The deploy
+below is still the way back if a key was rewritten — it writes
+`webapp.public_url` and the `.env` hash again.
 
 ### The report refreshes every five minutes — measured
 
@@ -708,9 +708,12 @@ The fixes, all in the image:
 2. **The installer renders the tenant's own name, and keeps it.**
    `install-stack.sh --public-url` (passed by `odile-firstboot`: the measured
    `odile.public_url`, else `<slug>.<the seed endpoint's host>`) is rendered
-   into `webapp.public_url` and `dashboard.public_url`; a value the config
-   already carries that is not the bench name is kept, so a re-run cannot
-   demote a converged machine.
+   into `webapp.public_url` and `dashboard.public_url`. A value the config
+   already carries that is not the bench name wins over that boot-derived name,
+   so a re-run cannot demote a converged machine: the demo's
+   `https://demo.odile.fyi` stays `demo.odile.fyi` even though the boot derives
+   `https://<slug>.odile.fyi` from its seed host. The name is escaped
+   before it enters `sed`, so a URL carrying `&` or `|` is rendered literally.
 3. **The `/verify` pair is one release or it is not installed.**
    `install-stack.sh` runs `verify.py --check-template verify.html` (every slot
    the page carries is one the program fills) and, when the image carries

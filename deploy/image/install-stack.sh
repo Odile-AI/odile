@@ -260,10 +260,14 @@ fi
 # written was replaced, and every public Host was refused with 400 "Invalid
 # Host header". Three sources, in order:
 #
-#   1. --public-url (odile-firstboot passes `odile.public_url` from the
+#   1. the value the tenant's config already carries, when it is not the bench
+#      name: a converged machine's own name wins. A release or config write is
+#      the deliberate rename (ODL-503 moved the demo to demo.odile.fyi), while
+#      a boot only knows the name the seed/cmdline derives — the machine's own
+#      slug on this image — so letting the boot's value win would demote the
+#      demo to <slug>.odile.fyi and refuse every public Host again;
+#   2. --public-url (odile-firstboot passes `odile.public_url` from the
 #      measured line, else <slug>.<the seed endpoint's host>);
-#   2. the value the tenant's config already carries, when it is not the bench
-#      name: a converged machine's own name survives a re-run;
 #   3. nothing, and the image's bench name is rendered (a bench build).
 
 case "$PUBLIC_URL" in
@@ -302,12 +306,14 @@ is_bench_public_url() {  # 0 when the name is the image's own bench placeholder
     esac
 }
 
-if [ -z "$PUBLIC_URL" ]; then
-    kept=$(existing_public_url || true)
-    if [ -n "$kept" ] && ! is_bench_public_url "$kept"; then
-        PUBLIC_URL=$kept
-        say same "$HERMES_HOME/config.yaml's webapp.public_url $PUBLIC_URL (the tenant's own name; kept)"
+kept=$(existing_public_url || true)
+if [ -n "$kept" ] && ! is_bench_public_url "$kept"; then
+    if [ -n "$PUBLIC_URL" ] && [ "$PUBLIC_URL" != "$kept" ]; then
+        say same "$HERMES_HOME/config.yaml's webapp.public_url $kept (the tenant's own name; kept over $PUBLIC_URL)"
+    else
+        say same "$HERMES_HOME/config.yaml's webapp.public_url $kept (the tenant's own name; kept)"
     fi
+    PUBLIC_URL=$kept
 fi
 
 # --------------------------------------------------------------------------
@@ -323,14 +329,21 @@ else
 fi
 : "${CONFIG_VERSION:=52}"
 # The name the two public_url blocks carry (t_1b8fe0a4): the tenant's own when
-# this run resolved one, the image's bench placeholder otherwise.
+# this run resolved one, the image's bench placeholder otherwise. The value goes
+# through sed's replacement field, where `&` means the matched text and `|` ends
+# the delimiter; escape all three (`\`, `&`, `|`) so a measured URL is rendered
+# literally instead of leaving `__PUBLIC_URL__` in the config.
+sed_replacement() {  # a literal for echo "$1" | sed "s|…|$2|g"
+    printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'
+}
 RENDER_PUBLIC_URL=${PUBLIC_URL:-http://tenant.odile.test:$WEBAPP_PORT}
+RENDER_PUBLIC_URL_SED=$(sed_replacement "$RENDER_PUBLIC_URL")
 config_tmp=$(mktemp "$HERMES_HOME/.config.yaml.XXXXXX")
 {
     printf '_config_version: %s\n' "$CONFIG_VERSION"
     sed -e "s|__WEBAPP_HOST__|$WEBAPP_HOST|g" \
         -e "s|__WEBAPP_PORT__|$WEBAPP_PORT|g" \
-        -e "s|__PUBLIC_URL__|$RENDER_PUBLIC_URL|g" "$HERE/config.yaml"
+        -e "s|__PUBLIC_URL__|$RENDER_PUBLIC_URL_SED|g" "$HERE/config.yaml"
 } > "$config_tmp"
 if [ -f "$HERMES_HOME/config.yaml" ] && cmp -s "$config_tmp" "$HERMES_HOME/config.yaml"; then
     say same "$HERMES_HOME/config.yaml (public_url $RENDER_PUBLIC_URL)"

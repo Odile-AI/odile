@@ -92,7 +92,9 @@ The program's order (each step writes only after the previous one passed):
    gateway, installs the first-visit service/page/unit and starts it. The name
    is `odile.public_url` from the measured line, else
    `<slug>.<the seed endpoint's host>`, so the config carries the tenant's own
-   `webapp.public_url` rather than the image's bench name (t_1b8fe0a4);
+   `webapp.public_url` rather than the image's bench name (t_1b8fe0a4). A name
+   the config already carries that is not the bench placeholder wins over the
+   derived one, so a re-run cannot demote a converged machine to its slug;
 7. write the state `installed` **before** the page probe, then assert the
    first-visit page answers through loopback (`/health` 200 and the form 200),
    then write `ok` and print the line. The install is a fact of its own: a page

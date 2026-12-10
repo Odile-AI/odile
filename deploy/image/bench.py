@@ -207,11 +207,22 @@ def retry_call(fetch, *, attempts: int = 3, pause: float = 3.0):
     raise last
 
 
-def post_login(host: str, port: int, username: str, password: str, *, timeout: float = 30) -> Response:
+def post_login(host: str, port: int, username: str, password: str, *, timeout: float = 30,
+               host_header: str = "") -> Response:
+    """Sign in through the Webapp's gate.
+
+    ``host_header`` is the `Host:` the request carries while the socket still
+    connects to loopback. The Host gate is what the reboot broke on 2026-12-09
+    (t_1b8fe0a4): a probe that sends `127.0.0.1:9130` is accepted for *any*
+    ``public_url`` on a loopback bind, so it cannot see that regression.
+    """
     payload = json.dumps({"provider": "basic", "username": username, "password": password}).encode()
+    headers = {"Content-Type": "application/json", "Content-Length": str(len(payload))}
+    if host_header:
+        headers["Host"] = host_header
     return request(
         host, port, "POST", "/auth/password-login",
-        headers={"Content-Type": "application/json", "Content-Length": str(len(payload))},
+        headers=headers,
         body=payload,
         timeout=timeout,
     )
@@ -352,6 +363,71 @@ def check_gate(
         Check("gate-anonymous", anonymous_ok, anonymous_detail),
         Check("gate-session", session_ok, session_detail),
     ]
+
+
+VERIFY_NAME = "verify"
+PUBLIC_HOST_NAME = "public-host"
+
+
+def check_public_host(public_host: str, port: int, username: str, password: str, *,
+                      timeout: float = 60, attempts: int = 3, pause: float = 3.0) -> Check:
+    """The machine's own public name must pass the Webapp's Host gate.
+
+    The gate compares the request's `Host:` against the bound host and
+    ``webapp.public_url``. On a loopback bind any `127.0.0.1:port` Host is
+    accepted whatever ``public_url`` says, so the ordinary session check
+    (`check_gate`) cannot see a config whose public name was rewritten — that is
+    exactly how the 2026-12-09 reboot left the demo un-signable (t_1b8fe0a4).
+    This probe sends the tenant's own name: a correct config answers 200 (and
+    401 for a wrong password), the bench-name config answers 400
+    `Invalid Host header`.
+    """
+    def sign_in(candidate: str) -> Response:
+        return retry_call(
+            lambda: post_login("127.0.0.1", port, username, candidate,
+                               timeout=timeout, host_header=public_host),
+            attempts=attempts, pause=pause,
+        )
+
+    wrong = sign_in("definitely-not-the-password")
+    good = sign_in(password)
+    ok = wrong.status == 401 and good.status == 200
+    detail = (f"POST /auth/password-login Host: {public_host} -> {good.status} "
+              f"(wrong password -> {wrong.status})")
+    return Check(PUBLIC_HOST_NAME, ok, detail)
+
+
+def verify_page(port: int, timeout: float = 120) -> Check:
+    """The machine's own /verify page, through the host-forwarded port.
+
+    `bench.py --verify-port` forwards the guest's loopback verify service to
+    this host, but nothing ever requested it: a boot could carry a page its
+    renderer could not fill (500 `the template left {{REPORT_STATE}} unfilled`)
+    and the bench still printed PASS (t_1b8fe0a4). The page states its verdict
+    in the body (`state-pass` for PASS); require that, not just 200.
+    """
+    deadline = time.monotonic() + timeout
+    last = "no answer"
+    while time.monotonic() < deadline:
+        try:
+            response = request("127.0.0.1", port, "GET", "/verify", timeout=15)
+        except (OSError, http.client.HTTPException) as exc:
+            last = str(exc)
+            time.sleep(2)
+            continue
+        body = response.body
+        passed = b"state-pass" in body
+        if response.status == 200 and passed:
+            return Check(VERIFY_NAME, True,
+                         "GET /verify -> 200 (state-pass, %d bytes)" % len(body))
+        last = "GET /verify -> %d (state-pass: %s, %d bytes)" % (
+            response.status, "yes" if passed else "no", len(body))
+        if response.status == 200:
+            # A 200 without the verdict is this card's failure shape; retrying
+            # it only spends the boot.
+            break
+        time.sleep(2)
+    return Check(VERIFY_NAME, False, last)
 
 
 def check_shell() -> Check:
@@ -972,6 +1048,8 @@ def sealed(args: argparse.Namespace) -> int:
     firstboot: Check | None = None
     page: Check | None = None
     manifest: Check | None = None
+    verify: Check | None = None
+    public_host: Check | None = None
     try:
         ok, detail = wait_sealed(serial, args.expect, args.unlock_timeout)
         emit(Check(SEALED_NAME, ok, detail))
@@ -999,6 +1077,24 @@ def sealed(args: argparse.Namespace) -> int:
         guest_sealed = parse_guest_sealed(guest_text)
         # ODL-456: the first-boot line and the page are evidence from the same
         # boot, read from the boot serial (ttyS0), not the bench channel.
+        # t_1b8fe0a4: the two measured outcomes the plain gate cannot see.
+        # /verify through its forwarded port, and a sign-in whose Host is the
+        # tenant's own public name (not the loopback alias the gate accepts
+        # whatever public_url says). Independent of --expect-firstboot: a plain
+        # boot of a fresh image proves them too.
+        if args.verify_port:
+            verify = verify_page(args.verify_port, timeout=args.boot_timeout)
+            emit(verify)
+            if not verify.ok:
+                print(f"verify-bench: FAIL ({verify.detail})", flush=True)
+                return 1
+        if args.public_host:
+            public_host = check_public_host(args.public_host, args.port,
+                                            TENANT_USER, args.password)
+            emit(public_host)
+            if not public_host.ok:
+                print(f"public-host-bench: FAIL ({public_host.detail})", flush=True)
+                return 1
         if args.expect_firstboot:
             fb_ok, fb_detail = wait_firstboot(serial, args.expect_firstboot, args.firstboot_timeout)
             firstboot = Check("firstboot", fb_ok, fb_detail)
@@ -1052,14 +1148,20 @@ def sealed(args: argparse.Namespace) -> int:
               else f"sealed-unlock {guest_sealed.detail}")
     extra = ""
     if firstboot is not None:
-        extra = "; " + firstboot.detail
+        extra += "; " + firstboot.detail
         passed = passed and firstboot.ok
-        if page is not None:
-            extra += "; " + page.detail
-            passed = passed and page.ok
-        if manifest is not None:
-            extra += "; " + manifest.detail
-            passed = passed and manifest.ok
+    if page is not None:
+        extra += "; " + page.detail
+        passed = passed and page.ok
+    if manifest is not None:
+        extra += "; " + manifest.detail
+        passed = passed and manifest.ok
+    if verify is not None:
+        extra += "; " + verify.detail
+        passed = passed and verify.ok
+    if public_host is not None:
+        extra += "; " + public_host.detail
+        passed = passed and public_host.ok
     print(f"sealed-bench: {'PASS' if passed else 'FAIL'} "
           f"({unlock}; {good}/{len(CHECK_NAMES)} image checks{extra})", flush=True)
     return 0 if passed else 1
@@ -1178,6 +1280,9 @@ def build_parser() -> argparse.ArgumentParser:
                                help="host port forwarded to the guest's first-visit page")
     sealed_parser.add_argument("--verify-port", type=int, default=0,
                                help="host port forwarded to the guest's /verify page")
+    sealed_parser.add_argument("--public-host", default="",
+                               help="the public name this tenant serves; the sign-in "
+                                    "probe sends it as Host (t_1b8fe0a4)")
     sealed_parser.add_argument("--first-visit-token", default="",
                                help="the one-time token in the measured command line")
     sealed_parser.add_argument("--expect-firstboot", choices=FIRSTBOOT_EXPECT, default=None,
