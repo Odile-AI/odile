@@ -1332,7 +1332,7 @@
       "source_sha256": "03efd94d420bfdd70ea477a985c14fc56574e265e6e1a0f6cf601a33d07ec8af"
     }
   },
-  "installer_sha256": "2e968b25b1228beb686555780ddb4dbf07ea941ebd66a85b421cc893ada231ad",
+  "installer_sha256": "f747b06d921439790835bcc29e565f2121bd0b400940ae27cddf6220a67dcefd",
   "mode": "scratch",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated",
   "packages": {
@@ -1380,16 +1380,6 @@
         "digest": "f25b67ce4984de2e143d107d18123ba10c27d5fbeadea1a5dedc8f1663c683bc",
         "version": "0.13.5"
       }
-    }
-  },
-  "plugins": {
-    "hermes-mini": "4f71b7d1df2cd427d1fb5ede67968a658882f20e22b45b23492bd3b569a02a7e"
-  },
-  "plugins_upstream": {
-    "hermes-mini": {
-      "commit": "2e462f6904a09e8d9cac296457a6c8483570d860",
-      "license": "MIT",
-      "version": "0.4.3"
     }
   },
   "schema": 1,

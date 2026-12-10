@@ -44,8 +44,6 @@ webapp:
   host: __WEBAPP_HOST__
   port: __WEBAPP_PORT__
   public_url: "http://tenant.odile.test:__WEBAPP_PORT__"
-  mobile:
-    enabled: false
 
 # Hermes's own Desktop first-run chat is off, exactly as on a tenant (ODL-387).
 # The bench serves the same first screen a tenant gets; without this block the
@@ -62,18 +60,13 @@ onboarding:
 auxiliary:
   vision:
     model: "Qwen/Qwen3-VL-30B-A3B-Instruct"
-  hermes_mini_narration:
-    provider: "custom"
-    model: "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated"
-    base_url: "https://cloud-api.near.ai/v1"
 
-# The plugin manager never applies or checks by itself; Odile Mobile is
-# installed from the signed payload. Hermes is an opt-in loader: the allow-list
-# must name a user plugin or it never loads, and the deny-list wins over it
-# (ODL-1029; ADR-010 §3 as corrected in review). The bench keeps the default:
-# off — nothing allowed, the one plugin denied.
+# The plugin manager never applies or checks by itself. Hermes is an opt-in
+# loader: the allow-list must name a user plugin or it never loads, and the
+# deny-list wins over it. No plugin ships since ODL-1040 retired the vendored
+# renderer, so the bench keeps the default: nothing allowed, nothing denied.
 plugins:
   auto_apply: false
   auto_update_check_hours: 0
   enabled: []
-  disabled: [hermes-mini]
+  disabled: []
