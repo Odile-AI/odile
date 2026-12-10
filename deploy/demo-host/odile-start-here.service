@@ -1,0 +1,30 @@
+[Unit]
+# The seeded "Start here — Odile demo" session's one boot step (t_54a85d4b).
+#
+# The image's first boot runs the stack installer and never touches state.db;
+# the release setup converges once and the machine keeps the state its owner
+# leaves (t_ee5aac66). Nothing put the seed back at boot, so the 2026-12-09
+# boot left the demo without its front door for hours until a deploy ran.
+#
+# This unit is that one step and only that step: it runs the *installed* apply
+# program with `--session-only`, so the writer and its flags are one file and a
+# deploy replaces both together. The seed is written only when its row is
+# absent; a judge's sessions, the seed's later turns, its title and flags, and
+# the config's turn settings are untouched.
+#
+# The name avoids `odile-demo-*`: check_demo_host.sh asserts that retired
+# family is absent.
+Description=Odile demo — write the "Start here" session back when it is absent
+After=odile-firstboot.service odile-release-setup.service odile-agent.service
+Wants=odile-agent.service
+ConditionPathExists=/home/tenant/.hermes/state.db
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 /usr/local/lib/odile-demo-public/apply_demo_public.py --write --session-only
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

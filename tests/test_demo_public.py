@@ -31,6 +31,7 @@ import os
 import pwd
 import re
 import shutil
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -971,6 +972,106 @@ class CustomerRowTests(unittest.TestCase):
         flattened = re.sub(r"\s+", " ", wrapped)
         self.assertRegex(flattened, self.RETIRED)
         self.assertRegex(flattened, self.RETIRED_CLAUSE)
+
+
+class SeedBootStepTests(unittest.TestCase):
+    """The seed's one boot step: the installed program with --session-only.
+
+    t_54a85d4b measured the demo without its "Start here" session for hours
+    after the 2026-12-09 boot: the image's first boot never touches state.db
+    and the release setup converges once, so nothing but a deploy wrote it
+    back. The boot step is the installed program, and it can write the seed
+    and nothing else (t_ee5aac66's owner rule).
+    """
+
+    def setUp(self):
+        self.apply = load(DEMO / "apply_demo_public.py", "demo_apply_seed_boot_test")
+        self.tmp = Path(tempfile.mkdtemp(prefix="odile-seed-boot-"))
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.db = self.tmp / "state.db"
+        con = sqlite3.connect(self.db)
+        con.executescript(self.apply.SCHEMA)
+        con.commit()
+        con.close()
+        self.start = self.tmp / "start-here.md"
+        self.start.write_text("Welcome to the demo.\n", encoding="utf-8")
+        self.original = (self.apply.STATE_DB, self.apply.START_HERE)
+        setattr(self.apply, "STATE_DB", self.db)
+        setattr(self.apply, "START_HERE", self.start)
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        setattr(self.apply, "STATE_DB", self.original[0])
+        setattr(self.apply, "START_HERE", self.original[1])
+
+    def _run(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch("os.chown"):
+            code = self.apply.main(["--write", "--session-only"])
+        return code, out.getvalue()
+
+    def test_the_unit_runs_the_installed_program_and_only_the_seed(self):
+        unit = (DEMO / "odile-start-here.service").read_text(encoding="utf-8")
+        self.assertIn("ExecStart=/usr/bin/python3 /usr/local/lib/odile-demo-public/"
+                      "apply_demo_public.py --write --session-only", unit)
+        self.assertIn("WantedBy=multi-user.target", unit)
+        self.assertIn("ConditionPathExists=/home/tenant/.hermes/state.db", unit)
+        self.assertFalse(self.apply.SEED_UNIT_NAME.startswith("odile-demo-"),
+                         "check_demo_host.sh asserts the retired odile-demo-* family is absent")
+        self.assertEqual(self.apply.SEED_UNIT_TARGET,
+                         Path("/etc/systemd/system/odile-start-here.service"))
+
+    def test_the_deploy_uploads_the_unit_the_apply_installs(self):
+        deploy = load(DEMO / "deploy_demo_public.py", "demo_deploy_seed_boot_test")
+        self.assertEqual(deploy.SEED_UNIT_NAME, self.apply.SEED_UNIT_NAME)
+        self.assertIn((self.apply.SEED_UNIT_NAME, 0o644), deploy.UPLOADS)
+
+    def test_session_only_needs_no_password_and_writes_the_seed_once(self):
+        code, out = self._run()
+        self.assertEqual(code, 0, "the boot step must not need the published password")
+        self.assertIn("write", out)
+        con = sqlite3.connect(self.db)
+        try:
+            self.assertEqual(con.execute("SELECT count(*) FROM sessions WHERE id = ?",
+                                         (self.apply.SESSION_ID,)).fetchone()[0], 1)
+            self.assertEqual(con.execute("SELECT count(*) FROM messages WHERE session_id = ?",
+                                         (self.apply.SESSION_ID,)).fetchone()[0], 2)
+        finally:
+            con.close()
+        code, out = self._run()
+        self.assertEqual(code, 0)
+        self.assertIn("same", out)
+
+    def test_session_only_keeps_a_judge_session_and_the_seed_title_and_turns(self):
+        self._run()
+        other = "local-" + "a" * 64
+        con = sqlite3.connect(self.db)
+        try:
+            con.execute("INSERT INTO sessions (id, source, started_at, title) VALUES (?,?,?,?)",
+                        (other, "gui", 1.0, "judge's own"))
+            con.execute("UPDATE sessions SET title = ?, pinned = 0, archived = 1 WHERE id = ?",
+                        ("a judge renamed this", self.apply.SESSION_ID))
+            con.execute("INSERT INTO messages (session_id, role, content, timestamp, active,"
+                        " compacted) VALUES (?,?,?,?,1,0)",
+                        (self.apply.SESSION_ID, "user", "a later turn", 1500.0))
+            con.commit()
+        finally:
+            con.close()
+        code, out = self._run()
+        self.assertEqual(code, 0)
+        self.assertIn("same", out)
+        con = sqlite3.connect(self.db)
+        try:
+            self.assertEqual(
+                con.execute("SELECT title, pinned, archived FROM sessions WHERE id = ?",
+                            (self.apply.SESSION_ID,)).fetchone(),
+                ("a judge renamed this", 0, 1))
+            self.assertEqual(con.execute("SELECT count(*) FROM messages WHERE session_id = ?",
+                                         (self.apply.SESSION_ID,)).fetchone()[0], 3)
+            self.assertEqual(con.execute("SELECT count(*) FROM sessions WHERE id = ?",
+                                         (other,)).fetchone()[0], 1)
+        finally:
+            con.close()
 
 
 if __name__ == "__main__":

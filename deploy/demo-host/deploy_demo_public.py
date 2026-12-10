@@ -123,6 +123,10 @@ UPLOADS = (
     ("attest-refresh.sh", 0o644),
     ("odile-attest-refresh.service", 0o644),
     ("odile-attest-refresh.timer", 0o644),
+    # The seeded session's boot step (t_54a85d4b): the apply installs this
+    # unit from the copy uploaded beside it, so the installed program and the
+    # flags it runs with are replaced by one deploy.
+    ("odile-start-here.service", 0o644),
 )
 #: The receipt template lives in the reviewed demo seed (moved here from the
 #: retired demo workspace tree, t_9d7ee536).
@@ -133,6 +137,10 @@ RECEIPT_SOURCE = REPO / "deploy/demo-host/seed/session-receipt.json"
 #: a config key the owner changed.
 RELEASE_SETUP_SOURCE = REPO / "deploy/image/odile-release-setup.sh"
 RELEASE_SETUP_REMOTE = "/usr/local/lib/odile-image/odile-release-setup.sh"
+#: The seeded session's boot step (t_54a85d4b). The apply installs and
+#: enables the unit from the copy uploaded beside it; this deploy starts it
+#: once so the command a boot will run is proven today.
+SEED_UNIT_NAME = "odile-start-here.service"
 #: The release page the signed installer embeds and writes at first boot. The
 #: image on the demo host predates ODL-929's cut, and the release setup
 #: converges once, so the page and its rollback copy would keep the retired
@@ -552,6 +560,33 @@ def ensure_release_setup(console, dry: bool) -> bool:
     return True
 
 
+def exercise_seed_unit(console, dry: bool = False) -> bool:
+    """Run the seed's boot step once and read systemd's verdict.
+
+    The apply installed and enabled `odile-start-here.service`; a deploy that
+    only wrote it would leave its first real run to the next boot. Starting it
+    runs the installed program with `--session-only` — the seed is present
+    now, so the expected line is `same` and nothing changes — and a unit that
+    fails is this deploy's error, not a reboot's surprise.
+    """
+    if dry:
+        print(f"would start  {SEED_UNIT_NAME} (the seeded session's boot step)")
+        return True
+    started = console.run(f"sudo systemctl start {SEED_UNIT_NAME}", check=False)
+    state = console.run(f"sudo systemctl show --value -p Result {SEED_UNIT_NAME}",
+                        check=False)
+    result = (state.get("stdout") or "").strip()
+    if result != "success":
+        print(f"error: {SEED_UNIT_NAME} result {result or 'unknown'}: "
+              f"{(started.get('stderr') or started.get('stdout') or '').strip()[-300:]}",
+              file=sys.stderr)
+        return False
+    enabled = console.run(f"sudo systemctl is-enabled {SEED_UNIT_NAME}", check=False)
+    print(f"ok   {SEED_UNIT_NAME} enabled={(enabled.get('stdout') or '').strip()} "
+          f"result={result} (the seed's boot step ran; the row was already there)")
+    return True
+
+
 def self_test() -> int:
     """The pure parts, plus the tenant program's own self-test."""
     failures = 0
@@ -612,6 +647,14 @@ def self_test() -> int:
     check(RELEASE_SETUP_SOURCE.is_file()
           and "release-setup.done" in RELEASE_SETUP_SOURCE.read_text(encoding="utf-8"),
           "the release setup script this deploy installs writes its done marker once")
+    seed_unit = HERE / SEED_UNIT_NAME
+    seed_text = seed_unit.read_text(encoding="utf-8") if seed_unit.is_file() else ""
+    check((SEED_UNIT_NAME, 0o644) in UPLOADS
+          and not SEED_UNIT_NAME.startswith("odile-demo-")
+          and "apply_demo_public.py --write --session-only" in seed_text
+          and "WantedBy=multi-user.target" in seed_text,
+          "the deploy ships the seed's one boot step: the installed program, "
+          "--session-only, enabled at boot")
     release_page = RELEASE_PAGE_SOURCE.read_text(encoding="utf-8")
     check(("verify.html", 0o644) in UPLOADS
           and CUSTOMER_SENTENCE in release_page
@@ -783,6 +826,7 @@ def _run(argv: list[str] | None = None) -> int:
         return 1
     if args.dry_run:
         ensure_release_setup(console, dry=True)
+        exercise_seed_unit(console, dry=True)
         cleanup_dry_run(console)
         print("dry run: DNS planned, the tenant's own dry run above; nothing applied")
         return 0
@@ -823,6 +867,12 @@ def _run(argv: list[str] | None = None) -> int:
     # config this deploy just converged.
     print("-- release setup --")
     ensure_release_setup(console, dry=False)
+
+    # The seed's boot step (t_54a85d4b): the apply installed and enabled it;
+    # run its own command once now, so the boot is not its first test.
+    print("-- seed boot step --")
+    if not exercise_seed_unit(console):
+        return 1
 
     # 3. restart the gateway the new settings need, then reconnect as judge
     print("-- restart --")
