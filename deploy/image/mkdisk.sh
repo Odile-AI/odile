@@ -200,10 +200,6 @@ for f in config.yaml tenant.service odile-bench-smoke.service \
          webapp-chrome.css webapp-chrome.js; do
     install -m 0644 "$HERE/$f" "$MNT/usr/local/lib/odile-image/$f"
 done
-# Odile Mobile (ODL-1029): the vendored plugin tree, installed at its image
-# path. install-stack.sh reads $HERE/hermes-mini and places it at
-# /usr/local/lib/odile/hermes-mini; the signed installer carries the same tree.
-cp -a "$HERE/hermes-mini" "$MNT/usr/local/lib/odile-image/hermes-mini"
 # The release the image carries (t_1b8fe0a4): install-stack.sh's /verify pair
 # guard reads the release document and the release's own installer from $HERE to
 # prove the page and the program are one release's pair. sealed-image.sh copies

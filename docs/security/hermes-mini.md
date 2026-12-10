@@ -1,5 +1,24 @@
 # Odile Mobile — the pinned Hermes Mini plugin at `/m/`: Security's verdict
 
+> Superseded 2026-12-10 (t_eb52d186, DECISION-odile-mobile §12)
+>
+> The tree this verdict audited is retired by ODL-1040: no tenant ships it, the
+> plugin embed and the per-tenant flag are gone, and `GET /m` and every path
+> under it answer `302 /` with `Cache-Control: no-store`. The verdict is kept,
+> not deleted.
+>
+> **Surviving rows** — C4 (a push payload names a kind and ids, never a
+> message, command, question or reply), C5 (sign-out revokes the subscription
+> and clears the store), C6 (iOS always shows the notification), C7 (the `/m/`
+> headers and the CSP: `frame-ancestors 'none'`, `nosniff`, `no-referrer`) and
+> C11 (PWA and service-worker scope stay under `/m/`). They are the bar
+> ODL-1041 must meet for the push half, and its DoD names all five; nothing
+> here assumes them. The auth/denial rows this verdict shares with ADR-010 §2
+> and §5.3 — one session cookie, one sign-in, one same-origin `next`, and no
+> `/m*` glob that would swallow `/manifest` — are unchanged and still true.
+> **Retired with the tree:** C1, C2, C3, C8, C9, C10 and C12 (the plugin's own
+> routes, patches, referrer leaks, GET writes and narration pin).
+
 **Card:** `t_6b247887` (ODL-1027) · **Date:** 2026-12-07 · **Seat:** Security
 **Subject:** adopting the community Hermes Mini plugin in an Odile tenant as the
 phone surface at `/m/`, per `docs/product/DECISION-odile-mobile.md` §7.

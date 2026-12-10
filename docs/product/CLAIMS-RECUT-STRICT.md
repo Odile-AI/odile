@@ -146,7 +146,7 @@ verifier bundle, from your laptop:
 
 ```sh
 curl -fsSLO https://odile.fyi/odile-verify.tar.gz
-echo '729744afdafb8fabcb0df4d5e6c30d0c7e00eb831882af57898150f0a787d6dc  odile-verify.tar.gz' | sha256sum -c -
+echo '4ed28383af1886308208f835fd065696b08902395393423c5e49fdf5418a9e45  odile-verify.tar.gz' | sha256sum -c -
 tar xzf odile-verify.tar.gz
 cd odile-verify && ./odile-verify --expect <measurement from your recovery kit> https://<slug>.odile.fyi
 ```

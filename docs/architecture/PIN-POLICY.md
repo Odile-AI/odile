@@ -283,6 +283,12 @@ so the app layer carries the boot it was installed on (ODL-396).
 
 ### 4.5 The app-layer pin — the Odile Mobile plugin (7 December 2026)
 
+> **Retired 2026-12-10 (ODL-1040, `DECISION-odile-mobile` §12).** The plugin no
+> longer ships, `release/manifest.json` carries no `plugins` or
+> `plugins_upstream` row, and `installer/embed_mobile.py` is gone. This section
+> is kept as the record of how an app-layer pin was written; nothing in it is a
+> check to run today.
+
 The app layer is not a measurement input (§2, and `docs/CLAIMS.md` §3 gap 1),
 so its pin is not this file. The Odile Mobile plugin
 (`ieatcode4breakfast/hermes-mini` at

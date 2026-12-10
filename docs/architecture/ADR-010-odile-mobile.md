@@ -1,5 +1,32 @@
 # ADR-010 — Odile Mobile: one tenant origin, `/` desktop, `/m/` mobile
 
+> Superseded 2026-12-10 (t_eb52d186, DECISION-odile-mobile §12)
+>
+> The renderer this ADR specifies is retired by ODL-1040. Hermes v1.0.0's
+> webapp is the phone shell (`DECISION-odile-mobile` §12.1), so the vendored
+> Hermes Mini tree, the plugin embed, the per-tenant flag and the surface
+> cookie are gone: `/` is the phone surface, and `GET /m` and every path under
+> it answer `302 /` with `Cache-Control: no-store`. The record is kept, not
+> deleted.
+>
+> **Still true, and now the whole contract:** §0's invariants 1 (one tenant,
+> one origin, one agent), 2 (nothing reaches a tenant from HQ), 4 (never a 500,
+> a partial shell or a loop — reduced to the 302), 5 (the app layer is not a
+> boot input; no plugin is measured) and 6 (the login `next` cannot leave the
+> origin); §1's one origin and its `/m` routing row; §2's auth rows — the same
+> session cookie, the same sign-in, one same-origin `next`; §5.3's "`/m*` is
+> never a glob" (`/m` and `/m/*` stay separate, so `/manifest` and
+> `/manifest.sig` keep their routes); §5.4's `reverse_proxy == 1` assertion;
+> §7's backup coverage of `plugins/`; and §9's two rows — `/m…` → `302 /`,
+> `/` → `200`.
+>
+> **Retired with the tree:** §3 (packaging and the plugin pin), §4 (the flag),
+> §5.1–§5.2 (the on-span's evaluation order, the surface cookie and the
+> user-agent rule), §5.3's vendor-asset block and PWA-scope rows, §10's
+> `--mobile` commands and §12's on/off probe matrix. §6's desktop brand shim is
+> unchanged: it is the brand's, not this ADR's, and its phone-width link now
+> lands on the one responsive shell.
+
 **Status:** Accepted · 7 December 2026 · Architect
 **Answers:** ODL-1026 (board `t_d992e543`), from the decision on ODL-1025
 (`docs/product/DECISION-odile-mobile.md`, decided 2026-12-07).
