@@ -1442,7 +1442,7 @@ def _provision_pooled(
     and the adoption cannot read two different answers.
     """
     pool_module.ensure(con)
-    pool_module.reap(con, now=moment)
+    pool_module.reap(con, now=moment, provider=provider)
     named = tenant["server_id"]
     if named:
         for listed in machines:

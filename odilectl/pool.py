@@ -483,7 +483,7 @@ def acquire(
     always passes one.
     """
     ensure(conn)
-    reap(conn, now=now, out=out)
+    reap(conn, now=now, provider=provider, out=out)
     resumed = _resume(conn, slug, now, out)
     if resumed is not None:
         return resumed
@@ -650,7 +650,8 @@ def settle(conn: sqlite3.Connection, lease: Lease, *, reason: str = "",
 
 
 def _restore_name(conn: sqlite3.Connection, found: dict[str, Any], *,
-                  provider: Provider | None = None, out=log) -> dict[str, Any]:
+                  provider: Provider | None = None, out=log,
+                  verb: str = "settle") -> dict[str, Any]:
     """Put the pool's name back on a machine the draw renamed, once.
 
     The name to restore is `detail.previous_hostname`, recorded at the draw.
@@ -658,7 +659,7 @@ def _restore_name(conn: sqlite3.Connection, found: dict[str, Any], *,
     (the name it was released under) is the fallback. An empty remembered name
     means "already restored" and nothing happens. A refused rename keeps the
     name pending so the next settle retries; a settle without a provider
-    attempts nothing and forgets nothing.
+    attempts nothing and forgets nothing. `verb` names the caller in the log.
     """
     server_id = str(found["server_id"])
     detail = _detail(found)
@@ -682,9 +683,9 @@ def _restore_name(conn: sqlite3.Connection, found: dict[str, Any], *,
     try:
         provider.rename(server_id, previous)
     except Exception as error:  # keep the name pending; the next settle retries
-        out("pool: settle %s is back in the pool but still named for the "
+        out("pool: %s %s is back in the pool but still named for the "
             "account; renaming it %s failed: %s"
-            % (server_id, previous, str(error)[:200]))
+            % (verb, server_id, previous, str(error)[:200]))
         return row(conn, server_id) or found
     conn.execute(
         "UPDATE machine_pool"
@@ -695,7 +696,7 @@ def _restore_name(conn: sqlite3.Connection, found: dict[str, Any], *,
         (previous, server_id),
     )
     conn.commit()
-    out("pool: settle %s renamed back to %s" % (server_id, previous))
+    out("pool: %s %s renamed back to %s" % (verb, server_id, previous))
     return row(conn, server_id) or found
 
 
@@ -723,13 +724,20 @@ def _unlock(descriptor: int | None) -> None:
 
 
 def reap(conn: sqlite3.Connection, *, now: Any, machines: Iterable[Machine] | None = None,
-         apply: bool = True, out=log) -> list[dict[str, Any]]:
+         provider: Provider | None = None, apply: bool = True,
+         out=log) -> list[dict[str, Any]]:
     """Return expired leases to the pool, or drop the ones a tenant owns.
 
     Defers while a recycle holds `/var/lib/odile/recycle.lock`, so a
     slow-but-live run is never reaped. `machines` is passed only by
     `odilectl pool reap --apply`, which also prunes an `available` row whose
     machine has been gone for a day; the workers have no list at the top.
+
+    A killed worker's last write may be the draw's rename to the account's
+    slug, so an expired lease is returned to `available` *and* renamed back to
+    the pool's own name. `provider` is the seam that does it; a reap without
+    one records the name in `detail.previous_hostname` so a later settle (or
+    the next draw's failure) finishes the job instead of forgetting it.
     """
     if not _has_table(conn, "machine_pool"):
         return []
@@ -776,6 +784,14 @@ def reap(conn: sqlite3.Connection, *, now: Any, machines: Iterable[Machine] | No
                 conn.commit()
             out("pool: reap %s available (lease expired at %s)"
                 % (server_id, found["reserved_until"]))
+            if apply:
+                # The draw's rename is undone before the row can be drawn
+                # again; a reap with no provider records the name and leaves
+                # the rename to the next settle (or the next draw's failure).
+                released_row = row(conn, server_id)
+                if released_row is not None:
+                    _restore_name(conn, released_row, provider=provider,
+                                  out=out, verb="reap")
             actions.append({"server_id": server_id, "action": "available",
                             "expired_at": found["reserved_until"]})
         if machines is not None:
@@ -865,6 +881,7 @@ def run(ctx: Context, args) -> Report:
             now = _stamp(None)
             machines = ctx.provider.list() if ctx.mutate else None
             actions = reap(connection, now=now, machines=machines,
+                           provider=ctx.provider if ctx.mutate else None,
                            apply=ctx.mutate)
             lines = ["pool: %d lease(s) %s"
                      % (len(actions), "reaped" if ctx.mutate else "would be reaped")]
