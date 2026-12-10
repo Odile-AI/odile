@@ -434,16 +434,26 @@ So until the replay lands:
   replay's merge input) and `odile/v1.0.0-hq` stays at `2e0157dd93` (the upgrade's
   evidence), so the move is one checkout to undo.
 * **`make check` is green again on HQ's tree**, which is what every card's acceptance and
-  every `merge_card` measures; the board-wide freeze the product lead measured at 07:56Z
+  every merge gate measures; the board-wide freeze the product lead measured at 07:56Z
   ends there. The red is *attributed to this ADR and closed by this move*, not carried
   forward as a standing exception.
 * **The behaviours ride the artifacts, not the commits.** I1–I6 hold on HQ's tree because
   the three patches are the deployed form of the same code the commits carry (§3.4.5), and
-  they hold in the *process* at the restart: the running gateway is still v1.0.0 in
-  memory. So the checkout makes the tree right and the restart makes the process right,
-  and both are named steps rather than an assumption. The restart cuts any card mid-turn,
-  because the *running* shutdown is v1.0.0's and has no hand-off; after it, ADR-008 §3.3's
-  hand-back is live again and the next restart is the safe one.
+  they hold in the *process* only after the restart: at the time of the move the running
+  gateway was still v1.0.0 in memory, and a tree alone is not a process. So the checkout
+  makes the tree right and the restart makes the process right, and both are named steps
+  rather than an assumption. The restart cuts any card mid-turn, because the *running*
+  shutdown is the pre-artifact one and has no hand-off; after it, ADR-008 §3.3's hand-back
+  is live again and the next restart is the safe one. **That restart is owed, and this card
+  defers it to the landing card.** The process running at 09:38Z is the one started at
+  09:10:42Z on the fork tree *without* the three artifacts (the 09:04:20Z update had
+  autostashed them before the start): it carries the fork's boot sweep but not the
+  artifacts' drain hand-off, so one restart before the landing loses one turn's hand-off,
+  which the boot sweep then settles. A restart now would cut every live card (nine managed
+  workers measured at 09:38Z) to buy only that hand-off for the next restart, and the
+  pending update restart or the landing restart is the same restart one step later. The
+  landing card takes it, and its acceptance asserts the process: `check-takeover.py` `ok`,
+  exactly one `gateway run`, and the two modules green on the landed tree.
 * **The red is not re-cut away.** See §4's row: re-cutting the three patches against
   `2e0157dd93` is the product lead's 07:56Z ask, and it *would* make the same deployed
   shape green on v1.0.0 — but it is the same three hunks a third time, and §3.4.5 deletes
@@ -458,14 +468,21 @@ So until the replay lands:
 
 Two consequences the implementation card owns after the replay:
 
-* **`hermes update` may leave the branch.** It follows the checkout's upstream; HQ's
-  branch must either carry no upstream or the update cadence must be a deliberate
-  `git fetch && git checkout <pin>` plus the restart. After every update,
-  `python3 deploy/hermes-gateway/check-takeover.py` is still the post-update check, but
-  its assertions change from "the patch applies" to "the checkout's commits carry the
+* **`hermes update` leaves the branch — measured, not hypothetical.** The update started
+  09:04:10Z autostashed the three artifacts (`stash@{0}`,
+  `hermes-update-autostash-20261210-090420`: the same seven files, 681 insertions), and
+  the update that completed the interrupted one at 09:17:48Z checked out `2e0157dd93` and
+  rebuilt the TUI and webapp. HQ sat on vanilla v1.0.0 with a clean `git status` from
+  09:17:58Z until the shape was restored at 09:29:13Z. The interim shape is therefore not
+  a fact an update preserves: **an update finishes by checking out a release commit and
+  autostashing the artifacts**, and the restore is one `git checkout --detach 7deab5b227`
+  plus one `apply-patches.sh` (or `git stash pop`). Put that in the update runbook, not in
+  memory. After the replay lands the checkout's upstream must be deliberate:
+  `git fetch && git checkout <pin>` plus the restart — and
+  `python3 deploy/hermes-gateway/check-takeover.py` stays the post-update check, with its
+  assertions changing from "the patch applies" to "the checkout's commits carry the
   behaviours": the three patch files no longer apply to v1.0.0 (measured), so
-  `apply-patches.sh` becomes a no-op for this tree and `check-takeover.py` asserts the
-  commits instead of the patches.
+  `apply-patches.sh` is a no-op for that tree and the checker reads symbols instead.
 * **HQ moves to `odile/v1.0.0` in the commit that lands the replay** — the same commit
   retires the three artifacts and re-cuts their tests (§3.4.5), so the tree is never
   "committed behaviour plus a patch that still applies". At that point the checkout is
