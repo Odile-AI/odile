@@ -24,6 +24,19 @@
 #     A machine that already holds a first-visit state keeps it: a spent page
 #     stays spent.
 #
+# The tenant's public name (t_1b8fe0a4): `--public-url` (odile-firstboot
+# passes `odile.public_url` from the measured line, else <slug>.<the seed
+# endpoint's host>) is rendered into `webapp.public_url` and
+# `dashboard.public_url`; a value the tenant's config already carries, that is
+# not the image's bench name, is kept. The bench name is a build artifact, not
+# a tenant's address: a boot that re-ran this script over a converged machine
+# once made the demo refuse every public Host with 400 "Invalid Host header".
+#
+# The /verify pair is installed only after the program proves it fills every
+# slot the page carries, and — on a sealed image — that both files are the pair
+# the release's own installer names (t_1b8fe0a4). A page from one tree and a
+# renderer from another is skipped, never installed.
+#
 # Idempotency: a second run prints `same` for every piece and changes
 # nothing. The generated .env keeps its scrypt hash and signing secret because
 # a marker records what produced them (the bench password, the seed's verifier,
@@ -75,6 +88,7 @@ STATE_DIR=/var/lib/odile-bench
 GUEST_SMOKE=0
 SEED_FILE=""
 FIRST_VISIT_TOKEN=""
+PUBLIC_URL=${ODILE_PUBLIC_URL:-}
 FIRST_VISIT_PORT=${ODILE_FIRST_VISIT_PORT:-8091}
 # The machine's own /verify page (t_4fcd465f): its own loopback program, root,
 # Caddy (or the bench stand-in) is the listener.
@@ -86,7 +100,7 @@ usage() {
 usage: install-stack.sh [--user NAME] [--password PW] [--webapp-host HOST]
                         [--webapp-port PORT] [--guest-smoke]
                         [--seed FILE --first-visit-token TOKEN]
-                        [--first-visit-port PORT]
+                        [--first-visit-port PORT] [--public-url URL]
 
   --user NAME       unprivileged tenant account (default: tenant, $ODILE_TENANT_USER)
   --password PW     bench Webapp password (default: a public bench fixture,
@@ -106,6 +120,10 @@ usage: install-stack.sh [--user NAME] [--password PW] [--webapp-host HOST]
                     Required with --seed; only its SHA-256 is written.
   --first-visit-port P
                     the loopback port the first-visit page binds (default 8091)
+  --public-url URL  the name this tenant serves (`odile.public_url`, else
+                    <slug>.<the seed host>); rendered into webapp.public_url
+                    and dashboard.public_url. Absent, the image's bench name
+                    is used, and an existing non-bench value is kept.
 EOF
 }
 
@@ -121,6 +139,7 @@ while [ $# -gt 0 ]; do
         --seed) SEED_FILE=$2; shift 2 ;;
         --first-visit-token) FIRST_VISIT_TOKEN=$2; shift 2 ;;
         --first-visit-port) FIRST_VISIT_PORT=$2; shift 2 ;;
+        --public-url) PUBLIC_URL=$2; shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "install-stack: unknown argument: $1" >&2; usage >&2; exit 2 ;;
     esac
@@ -233,6 +252,65 @@ if [ -n "$NODE_BIN" ]; then
 fi
 
 # --------------------------------------------------------------------------
+# 2b. the name this tenant serves (t_1b8fe0a4)
+#
+# The config this script renders used to carry the image's bench name
+# (`http://tenant.odile.test:9130`) on every run. The demo proved what that
+# costs: its boot re-ran this script, the tenant name the release setup had
+# written was replaced, and every public Host was refused with 400 "Invalid
+# Host header". Three sources, in order:
+#
+#   1. --public-url (odile-firstboot passes `odile.public_url` from the
+#      measured line, else <slug>.<the seed endpoint's host>);
+#   2. the value the tenant's config already carries, when it is not the bench
+#      name: a converged machine's own name survives a re-run;
+#   3. nothing, and the image's bench name is rendered (a bench build).
+
+case "$PUBLIC_URL" in
+    *" "*) PUBLIC_URL="" ;;
+    http://*|https://*) ;;
+    "") ;;
+    *) PUBLIC_URL="" ;;
+esac
+
+existing_public_url() {  # the tenant config's webapp.public_url, or nothing
+    local config=$HERMES_HOME/config.yaml
+    [ -f "$config" ] || return 0
+    /usr/bin/python3 - "$config" <<'PY'
+import re, sys
+try:
+    lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
+except OSError:
+    raise SystemExit(0)
+block = ""
+for line in lines:
+    top = re.match(r"^([A-Za-z_][A-Za-z0-9_]*):", line)
+    if top:
+        block = top.group(1)
+        continue
+    match = re.match(r"^\s+public_url:\s*\"?([^\"#\s]+)\"?", line)
+    if match and block == "webapp":
+        print(match.group(1))
+        break
+PY
+}
+
+is_bench_public_url() {  # 0 when the name is the image's own bench placeholder
+    case "$1" in
+        http://tenant.odile.test|http://tenant.odile.test:*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+if [ -z "$PUBLIC_URL" ]; then
+    kept=$(existing_public_url || true)
+    if [ -n "$kept" ] && ! is_bench_public_url "$kept"; then
+        PUBLIC_URL=$kept
+        say same "$HERMES_HOME/config.yaml's webapp.public_url $PUBLIC_URL (the tenant's own name; kept)"
+    fi
+fi
+
+# --------------------------------------------------------------------------
 # 3. config.yaml — the seven managed blocks (the installer's tenant template
 #    carries all seven; a bench that dropped one would not serve the profile a
 #    tenant gets), and the schema version Hermes itself seeded, so a future
@@ -244,19 +322,24 @@ else
     CONFIG_VERSION=""
 fi
 : "${CONFIG_VERSION:=52}"
+# The name the two public_url blocks carry (t_1b8fe0a4): the tenant's own when
+# this run resolved one, the image's bench placeholder otherwise.
+RENDER_PUBLIC_URL=${PUBLIC_URL:-http://tenant.odile.test:$WEBAPP_PORT}
 config_tmp=$(mktemp "$HERMES_HOME/.config.yaml.XXXXXX")
 {
     printf '_config_version: %s\n' "$CONFIG_VERSION"
-    sed -e "s|__WEBAPP_HOST__|$WEBAPP_HOST|g" -e "s|__WEBAPP_PORT__|$WEBAPP_PORT|g" "$HERE/config.yaml"
+    sed -e "s|__WEBAPP_HOST__|$WEBAPP_HOST|g" \
+        -e "s|__WEBAPP_PORT__|$WEBAPP_PORT|g" \
+        -e "s|__PUBLIC_URL__|$RENDER_PUBLIC_URL|g" "$HERE/config.yaml"
 } > "$config_tmp"
 if [ -f "$HERMES_HOME/config.yaml" ] && cmp -s "$config_tmp" "$HERMES_HOME/config.yaml"; then
-    say same "$HERMES_HOME/config.yaml"
+    say same "$HERMES_HOME/config.yaml (public_url $RENDER_PUBLIC_URL)"
     rm -f "$config_tmp"
 else
     chown "$TENANT_USER:$TENANT_USER" "$config_tmp"
     chmod 0644 "$config_tmp"
     mv "$config_tmp" "$HERMES_HOME/config.yaml"
-    say write "$HERMES_HOME/config.yaml"
+    say write "$HERMES_HOME/config.yaml (public_url $RENDER_PUBLIC_URL)"
 fi
 
 # --------------------------------------------------------------------------
@@ -858,11 +941,74 @@ install_file() {  # src dst mode label
     fi
 }
 
+verify_pair_check() {  # page program -> one line on stdout; a reason, rc 2
+    # One release's pair, or nothing (t_1b8fe0a4). The demo paired a page from
+    # one tree with a renderer from another and answered 500 "the template left
+    # {{REPORT_STATE}} unfilled". Two proofs, both before a byte is installed:
+    #
+    #   1. the program fills every slot the page carries
+    #      (`verify.py --check-template`);
+    #   2. on a sealed image both files are the pair the release's own installer
+    #      names (`verify_program_sha256` / `verify_template_sha256`), and the
+    #      release document names that installer. So the page and the program
+    #      carry one release id between them.
+    local page=$1 program=$2 release_json=$HERE/release.json installer=$HERE/odile_install.py
+    local detail
+    detail=$(/usr/bin/python3 "$program" --check-template "$page" 2>&1) || {
+        printf '%s' "$detail"
+        return 2
+    }
+    if [ ! -s "$release_json" ] || [ ! -s "$installer" ]; then
+        printf 'page %s program %s release none (no release document in %s: a build tree)' \
+            "$(sha256sum "$page" | cut -c1-12)" "$(sha256sum "$program" | cut -c1-12)" "$HERE"
+        return 0
+    fi
+    /usr/bin/python3 - "$release_json" "$installer" "$page" "$program" <<'PY' || return 2
+import hashlib, json, subprocess, sys
+release_json, installer, page, program = sys.argv[1:5]
+
+
+def sha(path):
+    with open(path, "rb") as handle:
+        return hashlib.sha256(handle.read()).hexdigest()
+
+
+try:
+    document = json.load(open(release_json, encoding="utf-8"))
+except (OSError, ValueError) as error:
+    print("the release document is unreadable: %s" % error)
+    raise SystemExit(2)
+release = document.get("release") or "unknown"
+named = ((document.get("artifacts") or {}).get("installer") or {}).get("sha256") or ""
+if named and named != sha(installer):
+    print("the release document names installer %s, this image carries %s"
+          % (named[:12], sha(installer)[:12]))
+    raise SystemExit(2)
+try:
+    listed = subprocess.run(["/usr/bin/python3", installer, "--manifest"],
+                            capture_output=True, text=True, timeout=120, check=True)
+    manifest = json.loads(listed.stdout)
+except (OSError, ValueError, subprocess.SubprocessError) as error:
+    print("the release installer's manifest is unreadable: %s" % error)
+    raise SystemExit(2)
+for path, key, what in ((page, "verify_template_sha256", "page"),
+                        (program, "verify_program_sha256", "program")):
+    if sha(path) != manifest.get(key):
+        print("the %s is %s, release %s's installer names %s"
+              % (what, sha(path)[:12], release, str(manifest.get(key))[:12]))
+        raise SystemExit(2)
+print("page %s program %s release %s" % (sha(page)[:12], sha(program)[:12], release))
+PY
+}
+
 if [ ! -f "$HERE/verify.html" ] || [ ! -f "$HERE/verify.py" ] \
         || [ ! -f "$HERE/access_report.sh" ] \
         || [ ! -f "$HERE/verify_and_unlock.sh" ]; then
     say skip "the /verify report surface (ODL-473 is not in this image)"
+elif ! verify_pair_detail=$(verify_pair_check "$HERE/verify.html" "$HERE/verify.py"); then
+    say skip "the /verify report surface ($verify_pair_detail)"
 else
+    say pair "$verify_pair_detail"
     install -d -m 0755 /usr/local/lib/odile
     # The units below run with ProtectSystem=strict and ReadWritePaths=/var/lib/odile;
     # systemd refuses to start them (226/NAMESPACE) when that path does not exist.
@@ -879,6 +1025,13 @@ else
     fi
     install_file "$HERE/verify.html" /usr/local/lib/odile/verify.html 0644
     install_file "$HERE/verify.py" /usr/local/lib/odile/verify.py 0755
+    # The pair's release, recorded beside it (t_1b8fe0a4): both files are the
+    # pair the release's own installer names, so a later reader can say which
+    # release this machine's /verify came from without guessing.
+    record_tmp=$(mktemp)
+    printf 'the /verify pair: %s\n' "$verify_pair_detail" > "$record_tmp"
+    install_file "$record_tmp" /usr/local/lib/odile/verify.release 0644
+    rm -f "$record_tmp"
     install_file "$HERE/access_report.sh" /usr/local/lib/odile/access_report.sh 0755
     install_file "$HERE/verify_and_unlock.sh" /usr/local/lib/odile/verify_and_unlock.sh 0755
     # The page's own loopback unit (t_4fcd465f). Root because the audit reads

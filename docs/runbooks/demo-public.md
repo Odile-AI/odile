@@ -122,6 +122,21 @@ marker` when it is absent. A refused tree changes nothing: no DNS call, no
 console, no upload. The same refusal covers a tree with no apply beside the
 deploy at all.
 
+**The deploy is the re-assert — but a boot must not need it (t_1b8fe0a4).**
+After Servury's Montreal reboot (2026-12-09 20:34:55Z) this machine's
+`odile-firstboot` re-ran `install-stack.sh`, which rendered the config from the
+image's bench template: `webapp.public_url` went back to
+`http://tenant.odile.test:9130`, and `POST /auth/password-login` on
+`demo.odile.fyi` answered `400 Invalid Host header` until this deploy (or the
+CoS's manual repair) re-set the name. Two changes stop that at the source, and
+neither is this deploy: the image installer renders `webapp.public_url` from
+the measured line (`odile.public_url`, else `<slug>.<the seed host>`) and keeps
+a converged value; and `odile-firstboot` records the install before the
+first-visit page probe, so a converged machine's next boot prints
+`odile-firstboot: same` instead of re-running the installer. The deploy below
+is still the way back if a key was rewritten — it writes `webapp.public_url`
+and the `.env` hash again.
+
 ### The report refreshes every five minutes — measured
 
 The claims row "The report refreshes every five minutes" (`docs/CLAIMS.md` §1
@@ -664,6 +679,51 @@ machine's own name, and the record propagates in a minute.
   after every boot) is removed by the apply and does not exist on the machine.
   Nothing re-asserts the demo config or the `/verify` lede at boot; the
   demo-public deploy is the one to run after a boot-time rewrite (§2).
+
+### The 2026-12-09 boot rewrote the tenant name and the `/verify` pair (t_1b8fe0a4)
+
+Measured on this machine after Servury's Montreal hardware upgrade restarted
+every VM (2026-12-09 20:34:55Z boot, `odile-agent` 20:37:29Z):
+
+- `/var/lib/odile/firstboot.json` still carried `ok: false` from the first
+  boot's fail-closed first-visit page probe (410). The re-run check read `ok`,
+  so the reboot ran `install-stack.sh` again; it wrote
+  `/home/tenant/.hermes/config.yaml` from the image's bench template
+  (`webapp.public_url: "http://tenant.odile.test:9130"`, mtime 20:35) and the
+  release setup's done marker meant nothing re-asserted the name.
+- Every public Host then answered `400 Invalid Host header`; only the loopback
+  bind was accepted.
+- `/verify` answered `500 the template left {{REPORT_STATE}} unfilled`: the
+  installed page came from one tree and `verify.py` from another (a release
+  that predates the slot).
+
+The fixes, all in the image:
+
+1. **The boot is idempotent for a converged tenant.** `odile-firstboot` writes
+   `installed: true` (and the seed hash) the moment `install-stack.sh` returns
+   0, before the page probe; `installed_already()` reads `installed` or the
+   older `ok`. A page that does not answer leaves `ok: false` and the reason
+   for the operator, but the next boot prints `odile-firstboot: same` and runs
+   no installer.
+2. **The installer renders the tenant's own name, and keeps it.**
+   `install-stack.sh --public-url` (passed by `odile-firstboot`: the measured
+   `odile.public_url`, else `<slug>.<the seed endpoint's host>`) is rendered
+   into `webapp.public_url` and `dashboard.public_url`; a value the config
+   already carries that is not the bench name is kept, so a re-run cannot
+   demote a converged machine.
+3. **The `/verify` pair is one release or it is not installed.**
+   `install-stack.sh` runs `verify.py --check-template verify.html` (every slot
+   the page carries is one the program fills) and, when the image carries
+   `release.json`, proves both files are the pair that release's own installer
+   names (`verify_template_sha256` / `verify_program_sha256`). It then writes
+   `/usr/local/lib/odile/verify.release` with the release id and both hashes.
+
+A machine still on the old image is repaired by: setting `webapp.public_url`
+back to its public name (or re-running the demo deploy, §2), replacing
+`/usr/local/lib/odile/verify.*` from one tree, restarting `odile-agent` and
+`odile-verify`, then re-running the deploy. The demo's repair on 2026-12-10
+(CoS, backups in `/var/tmp/odl-demo-config.pre-fix-20261210.yaml`) is in this
+card's evidence.
 
 ## 7. The seed's first turn (the part that is not obvious)
 

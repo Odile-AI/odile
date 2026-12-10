@@ -49,6 +49,8 @@ still read per request, and `--json`/`--out` never use the cache.
     /usr/bin/python3 verify/verify.py --json               # the same rows
     /usr/bin/python3 verify/verify.py --out /var/lib/odile/verify.html
     /usr/bin/python3 verify/verify.py --serve --port 8098  # Caddy's upstream
+    /usr/bin/python3 verify/verify.py --check-template templates/verify.html
+                                        # exit 0 if every slot is filled by this program
 
 On a bench, point it at a mounted machine root and the dump the audit uses:
 
@@ -1126,6 +1128,47 @@ def row_html(row: Row) -> str:
     return "".join(parts)
 
 
+#: Every slot this program fills. `--check-template` refuses a page that
+#: carries a name outside this set, and `render` asserts the set is exactly
+#: what it fills, so a page and a renderer from different trees can never be
+#: installed together — the demo answered 500 "the template left
+#: {{REPORT_STATE}} unfilled" after exactly that pairing (t_1b8fe0a4).
+RENDER_SLOTS = frozenset({
+    "TITLE", "ROBOTS", "STAMP", "MEASUREMENT", "FETCHED_AT", "REPORT_META",
+    "REPORT_STATE", "REPORT_LINE", "REPORT_SENTENCE", "REPORT_ACTION",
+    "REPORT_AT", "REPORT_TEXT", "ACCESS_CAUSE", "STATE_BLOCK", "HEAD",
+    "LAPTOP_ROWS", "MACHINE_ROWS",
+})
+SLOT_RE = re.compile(r"\{\{([A-Z_]+)\}\}")
+
+
+def template_slots(template: str) -> set[str]:
+    """The slot names a page carries."""
+    return set(SLOT_RE.findall(template))
+
+
+def check_template(path: Path) -> int:
+    """Exit 0 when this program fills every slot the page carries.
+
+    install-stack.sh runs this before it copies the pair: a page from one tree
+    with a renderer from another is visible here, before either byte lands.
+    """
+    try:
+        template = path.read_text(encoding="utf-8")
+    except OSError as error:
+        print("verify: cannot read %s: %s" % (path, error), file=sys.stderr)
+        return 2
+    missing = sorted(template_slots(template) - RENDER_SLOTS)
+    if missing:
+        print("verify: %s carries %s, which this program does not fill"
+              % (path.name, ", ".join("{{%s}}" % name for name in missing)),
+              file=sys.stderr)
+        return 2
+    print("verify: %s, %d slots, all filled"
+          % (path.name, len(template_slots(template))))
+    return 0
+
+
 def render(machine: Machine, template: str) -> str:
     """The page, with the card's one state and the machine's own access report.
 
@@ -1164,6 +1207,7 @@ def render(machine: Machine, template: str) -> str:
                             '<a href="/verify">Try again</a> in a minute.')
     body = VERIFY_BLOCK_RE.sub(
         lambda match: match.group(2) if match.group(1) in keep else "", template)
+    filled: set[str] = set()
     for name, value in (
         ("TITLE", "Verify \u2014 Odile"),
         ("ROBOTS", "noindex"),
@@ -1188,10 +1232,14 @@ def render(machine: Machine, template: str) -> str:
         ("MACHINE_ROWS", "".join(row_html(row) for row in machine.rows
                                  if row.tag == "machine")),
     ):
+        filled.add(name)
         body = body.replace("{{%s}}" % name, value)
-    leftover = re.search(r"\{\{[A-Z_]+\}\}", body)
+    if filled != RENDER_SLOTS:
+        raise AssertionError("RENDER_SLOTS drifted from render(): %s"
+                             % sorted(filled ^ RENDER_SLOTS))
+    leftover = sorted(template_slots(body))
     if leftover:
-        raise PageError("the template left %s unfilled" % leftover.group(0))
+        raise PageError("the template left {{%s}} unfilled" % leftover[0])
     return body
 
 
@@ -1320,11 +1368,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                              "under --serve (default %g)" % AUDIT_TTL)
     parser.add_argument("--template", default=str(TEMPLATE_PATH),
                         help="the page template (default %s)" % TEMPLATE_PATH)
+    parser.add_argument("--check-template", metavar="PAGE",
+                        help="exit 0 when every slot PAGE carries is one this "
+                             "program fills; install-stack.sh's guard")
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.check_template:
+        return check_template(Path(args.check_template).resolve())
     root = Path(args.root).resolve()
     if not root.is_dir():
         print("verify: --root is not a directory: %s" % root, file=sys.stderr)

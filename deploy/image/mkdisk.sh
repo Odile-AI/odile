@@ -204,6 +204,17 @@ done
 # path. install-stack.sh reads $HERE/hermes-mini and places it at
 # /usr/local/lib/odile/hermes-mini; the signed installer carries the same tree.
 cp -a "$HERE/hermes-mini" "$MNT/usr/local/lib/odile-image/hermes-mini"
+# The release the image carries (t_1b8fe0a4): install-stack.sh's /verify pair
+# guard reads the release document and the release's own installer from $HERE to
+# prove the page and the program are one release's pair. sealed-image.sh copies
+# the same bytes later; a builder that skipped them would let the guard's
+# release half pass as "a build tree" on a sealed disk.
+REPO=$(cd "$HERE/../.." && pwd)
+for pair in "release/odile_install.py:odile_install.py:0755" \
+            "release/release.json:release.json:0644"; do
+    src=${pair%%:*}; rest=${pair#*:}; dst=${rest%%:*}; mode=${rest##*:}
+    install -m "$mode" "$REPO/$src" "$MNT/usr/local/lib/odile-image/$dst"
+done
 
 ROOT_PARTUUID=$(blkid -s PARTUUID -o value "${LOOP}p2")
 CMDLINE="root=PARTUUID=$ROOT_PARTUUID ro console=ttyS0,115200 console=tty0 quiet systemd.show_status=1"
