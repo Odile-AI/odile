@@ -1,10 +1,15 @@
 #!/bin/sh
 # Apply (or revert) the tracked gateway patches on a Hermes checkout.
 #
-# ADR-008 §6: the behaviour change is a patch to the Hermes checkout, following the t_0284f0cf
-# practice — edit the checkout, save the diff as a tracked artifact, and re-apply it after an
-# `hermes update` if its autostash conflicts. The patches touch disjoint files, so name order is
-# the order (0001 first; 0002 may land before or after it).
+# ADR-008 §6: the behaviour change *was* a patch to the Hermes checkout, following the
+# t_0284f0cf practice — edit the checkout, save the diff as a tracked artifact, and re-apply it
+# after a `hermes update` if its autostash conflicts. The patches touched disjoint files, so name
+# order was the order (0001 first; 0002 could land before or after it).
+#
+# Retired 11 December 2026 (t_62997dfb, ADR-011 §3.4.5): the three behaviours ride the fork
+# branch `odile/v1.0.0`'s commits (b83ebb22834, fc41600a53d), and `patches/` is empty. This
+# script stays as the §6 deploy step because over an empty `patches/` it prints `no patches` and
+# exits 0, so the post-update sequence is safe to run; the pin card t_6e5d4367 deletes it.
 #
 # Every patch is checked with `git apply --check` before anything is written, and a patch that is
 # already applied is reported, not re-applied — running this twice is a no-op. `--dry-run` prints

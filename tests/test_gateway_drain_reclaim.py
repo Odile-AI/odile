@@ -36,8 +36,9 @@ The ledger half needs no edit: the clean-exit funnel (`gateway/run.py::_exit_aft
 
 The behavioural group drives the real modules in a child interpreter (the same shape as
 `test_gateway_unit_dropins.LockHeldStartPathTests`): a throwaway HERMES_HOME owns a real Kanban
-board, and a fake authority exposes one live managed worker. It skips without a Hermes checkout
-carrying the patch, so a public clone and a sibling card's worktree stay green.
+board, and a fake authority exposes one live managed worker. It skips only without a Hermes
+checkout (a public clone); a checkout that is present but does not carry the hand-off fails — after
+ADR-011 §3.4.5 the checkout is the pin, and a missing symbol is the drift that let HQ run without it.
 """
 
 from __future__ import annotations
@@ -52,14 +53,14 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PATCH = ROOT / "deploy" / "hermes-gateway" / "patches" / "0002-drain-and-reclaim.patch"
 CHECKOUT = Path(os.environ.get("HERMES_CHECKOUT", "/root/.hermes/hermes-agent"))
 
-#: ADR-008 §6: the only paths `0002` may touch.
-ADR_FILES = {
-    "gateway/run_shutdown.py",
-    "gateway/session_managed_worker.py",
-    "gateway/session_kanban.py",
+#: ADR-011 §3.4.5: the three files the retired 0002 artifact touched, and the symbols its
+#: behaviour is now carried by in the pinned branch's commits.
+HANDOFF_SYMBOLS = {
+    "gateway/run_shutdown.py": ("_hand_off_kanban_turns", "kanban_turn_count"),
+    "gateway/session_managed_worker.py": ("hand_off_kanban_turns", "kanban_turn_count"),
+    "gateway/session_kanban.py": ("record_drain_handoff",),
 }
 
 
@@ -70,52 +71,39 @@ def clean_env(**overrides: str) -> dict[str, str]:
     return env
 
 
-def patch_paths() -> set[str]:
-    return {
-        line.split(" b/", 1)[1].strip()
-        for line in PATCH.read_text(encoding="utf-8").splitlines()
-        if line.startswith("+++ b/")
-    }
+def have_checkout() -> bool:
+    return (CHECKOUT / "gateway" / "run_shutdown.py").is_file()
 
 
-def checkout_carries_patch() -> bool:
-    """The checkout exists and this patch is applied to it (the deployed state)."""
-    if not (CHECKOUT / "gateway" / "run_shutdown.py").is_file() or not PATCH.is_file():
-        return False
-    done = subprocess.run(
-        ["git", "-C", str(CHECKOUT), "apply", "--reverse", "--check", str(PATCH)],
-        capture_output=True, text=True, env=clean_env(),
-    )
-    return done.returncode == 0
+def handoff_symbols_missing() -> list[str]:
+    """Symbols the pinned branch must carry. A present checkout that lacks one is a failure.
+
+    ADR-011 §3.4.5 retired the patch artifacts: the checkout is the pin, so a missing hand-off
+    symbol is red, never a skip. Only an absent checkout (a public clone) may skip.
+    """
+    missing: list[str] = []
+    for rel, names in HANDOFF_SYMBOLS.items():
+        path = CHECKOUT / rel
+        if not path.is_file():
+            missing.append(f"{rel} (file)")
+            continue
+        text = path.read_text(encoding="utf-8")
+        missing.extend(f"{rel}::{name}" for name in names if f"def {name}(" not in text
+                       and name not in text)
+    return missing
 
 
-class PatchArtifactTests(unittest.TestCase):
-    def test_the_patch_touches_exactly_the_adr_files(self) -> None:
-        self.assertEqual(ADR_FILES, patch_paths())
+@unittest.skipUnless(have_checkout(), "needs the live Hermes checkout")
+class PinnedCheckoutTests(unittest.TestCase):
+    """The checkout is the pin (ADR-011 §3.4.5): a missing hand-off symbol is a failure."""
 
-    def test_the_patch_applies_to_the_measured_checkout(self) -> None:
-        if not (CHECKOUT / "gateway" / "run_shutdown.py").is_file():
-            self.skipTest("needs a Hermes checkout")
-        with tempfile.TemporaryDirectory(prefix="odile-drain-patch-") as tmp:
-            for rel in ADR_FILES:
-                done = subprocess.run(
-                    ["git", "-C", str(CHECKOUT), "show", f"HEAD:{rel}"],
-                    capture_output=True, env=clean_env(),
-                )
-                if done.returncode != 0:
-                    self.skipTest(f"{rel} is not at HEAD in the checkout")
-                target = Path(tmp) / rel
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(done.stdout)
-            done = subprocess.run(
-                ["git", "apply", "--check", str(PATCH)], cwd=tmp, capture_output=True, text=True,
-                env=clean_env(),
-            )
-            self.assertEqual(0, done.returncode, done.stdout + done.stderr)
-
-    def test_the_patch_does_not_edit_the_exit_funnel(self) -> None:
-        # ADR-008 §3.5: the ledger funnel is in gateway/run.py and needs no change.
-        self.assertNotIn("gateway/run.py", patch_paths())
+    def test_the_checkout_carries_the_drain_hand_off(self) -> None:
+        missing = handoff_symbols_missing()
+        self.assertEqual(
+            [], missing,
+            "the checkout does not carry the Kanban hand-off; it is not the odile/v1.0.0 pin "
+            f"(missing: {', '.join(missing)}; checkout: {CHECKOUT})",
+        )
 
 
 # The child drives the real modules (not mocks) in its own interpreter, under a throwaway
@@ -452,9 +440,17 @@ def driver_interpreter() -> str:
     return sys.executable if probe.returncode == 0 else ""
 
 
-@unittest.skipUnless(checkout_carries_patch(), "needs a Hermes checkout carrying the patch")
+@unittest.skipUnless(have_checkout(), "needs the live Hermes checkout")
 class DrainHandoffTests(unittest.TestCase):
     maxDiff = None
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        missing = handoff_symbols_missing()
+        if missing:
+            raise AssertionError(
+                "the checkout is not the odile/v1.0.0 pin: the drain hand-off is absent "
+                f"({', '.join(missing)}; checkout: {CHECKOUT})")
 
     def drive(self, mode: str) -> dict:
         home = tempfile.mkdtemp(prefix=f"odile-drain-{mode}-")
