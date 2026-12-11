@@ -5630,8 +5630,20 @@ class LoopClaimTests(unittest.TestCase):
     def tearDown(self) -> None:
         for child in self.children:
             if child.poll() is None:
-                child.kill()
-                child.wait(timeout=120)
+                # SIGTERM, not SIGKILL: the builder's EXIT trap is what closes
+                # its mapper and detaches its loop. Measured 2026-12-10
+                # (t_a7a1bac5): a test that skipped after its first builder had
+                # claimed a device left tearDown to SIGKILL that builder, no
+                # trap ran, and the mapper the build had just made held the
+                # loop; the same leak the MAPPER-before-luksOpen fix removes
+                # from the builder was still reachable from the test's own
+                # cleanup.
+                child.send_signal(signal.SIGTERM)
+                try:
+                    child.wait(timeout=300)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait(timeout=120)
             for stream in (child.stdout, child.stderr):
                 if stream is not None:
                     stream.close()
@@ -5708,19 +5720,56 @@ class LoopClaimTests(unittest.TestCase):
             printed.append(line)
             if re.match(pattern, line):
                 return line, printed
-        child.kill()
-        out_err = child.communicate(timeout=120)[1]
+        # SIGTERM lets the builder's EXIT trap release the device it may have
+        # claimed before this line; SIGKILL here would leak the mapping and the
+        # loop and poison the next run (see tearDown).
+        child.send_signal(signal.SIGTERM)
+        try:
+            out_err = child.communicate(timeout=300)[1]
+        except subprocess.TimeoutExpired:
+            child.kill()
+            out_err = child.communicate(timeout=120)[1]
         self.fail("the builder never printed %r:\n%s\n%s"
                   % (pattern, "".join(printed), out_err))
 
     def _start(self, name: str) -> tuple[subprocess.Popen, str, pathlib.Path]:
         child, raw = self._spawn(name)
-        line, _printed = self._read_until(child, r"^loop\s+(/dev/loop\d+)\s*$")
+        line, _printed = self._read_until(
+            child, r"^(?:loop\s+/dev/loop\d+|wait\s+no free loop device)")
+        if line.startswith("wait"):
+            # A sibling suite or another seat's rekey run owns every device on
+            # the host. The build claims only free ones and says so; that is the
+            # host's state, not this tree's, so skip instead of failing on the
+            # 300 s `_read_until` timeout (measured 2026-12-10, t_a7a1bac5: a
+            # verifier rekey run held loop0/loop1 in the same window).
+            self._stop(child)
+            self.skipTest("every loop device is bound or held: " + line.strip())
         return child, re.match(r"^loop\s+(/dev/loop\d+)", line).group(1), raw
 
     def _stop(self, child: subprocess.Popen) -> None:
+        """SIGTERM the build and require it to release its own mapping.
+
+        Measured 2026-12-10 (t_a7a1bac5): the build assigned `MAPPER` only
+        *after* `cryptsetup luksOpen`. A SIGTERM that lands while `luksOpen`
+        runs is handled at the next command boundary — before that assignment —
+        so the EXIT trap saw `MAPPER` empty, closed nothing, and the mapping
+        `luksOpen` had just made held `${LOOP}p3` open: `losetup -d` answers 0
+        (LO_FLAGS_AUTOCLEAR) and leaves the loop bound. The mapping is named
+        after the build's own pid, so a survivor is a leak this test can name
+        without knowing which device the build had.
+        """
         child.send_signal(signal.SIGTERM)
-        child.communicate(timeout=300)
+        try:
+            _out, err = child.communicate(timeout=300)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            _out, err = child.communicate(timeout=120)
+        mapper = f"/dev/mapper/odile-sealed-{child.pid}"
+        deadline = time.monotonic() + 60
+        while os.path.lexists(mapper) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        self.assertFalse(os.path.lexists(mapper),
+                         f"{mapper} survived the build's exit:\n{err}")
 
     def _detached(self, device: str, raw: pathlib.Path, seconds: float = 60.0) -> bool:
         """True when `device` no longer carries this build's raw file.

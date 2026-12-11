@@ -19,7 +19,9 @@ machine is touched, and what the machine must end up carrying:
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import json
 import re
 import shutil
@@ -195,6 +197,115 @@ class DemoVerifyTemplateTests(unittest.TestCase):
         self.assertIn("<!--tenant-->", wanted)
         self.assertEqual(apply.inject_lede(wanted, lede), wanted)
         self.assertNotEqual(wanted, release)
+
+
+class DemoVerifyIconMeasurementTests(unittest.TestCase):
+    """`verify()` measures `/verify` against the template the service renders.
+
+    `/verify` is not the Webapp's page: since ODL-236's follow-up (the commit
+    ``c2a06e84``) ``odile-verify.service`` renders ``templates/verify.html``
+    through ``verify/verify.py``, and that template carries its own ``data:``
+    tab icon. It never carried the three absolute site-path links, so the
+    deploy's old ``SITE_LINKS`` requirement measured a retired renderer and
+    reddened every icons run. The expectation now comes off the template, and
+    these tests pin the page the program serves — not a copy of it inside the
+    script: move the template's icon and the check moves with it (or reds for
+    the old page).
+    """
+
+    def setUp(self) -> None:
+        self.login = LOGIN_PAGE.read_text(encoding="utf-8")
+
+    def fake_get(self, page: str):
+        """Serve the two pages, the icons and the judge's shell the host answers."""
+        def get(path: str, *, head: bool = False, cookie: str = ""):
+            if path == "/login":
+                return 200, {}, self.login.encode("utf-8")
+            if path == "/verify":
+                return 200, {}, page.encode("utf-8")
+            if path == "/":
+                shell = ('<link rel="icon" href="./odile-favicon.ico">' * 2
+                         + '<link rel="apple-touch-icon" '
+                           'href="./odile-apple-touch-icon.png">')
+                return 200, {}, shell.encode("utf-8")
+            if path == "/odile-demo-chrome.js":
+                return 200, {}, (b"const VERIFY_HREF_DEMO = "
+                                 b"'https://demo.odile.fyi/verify'\n")
+            for name, _pin, content_type in deploy.ICONS:
+                if path == f"/{name}":
+                    data = (ROOT / "web" / name).read_bytes()
+                    headers = {
+                        "Content-Type": content_type,
+                        "Cache-Control": "public, max-age=31536000, immutable",
+                        "Content-Length": str(len(data)),
+                    }
+                    return 200, headers, b"" if head else data
+            return 404, {}, b""
+        return get
+
+    def run_verify(self, page: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with unittest.mock.patch.object(deploy, "get", self.fake_get(page)), \
+                unittest.mock.patch.object(deploy, "sign_in", lambda password: "judge-cookie"), \
+                contextlib.redirect_stdout(out):
+            code = deploy.verify("published-demo-password")
+        return code, out.getvalue()
+
+    def converged_page(self) -> str:
+        return deploy.template_bytes().decode("utf-8")
+
+    def test_the_measured_icon_is_the_one_the_template_carries(self) -> None:
+        text = VERIFY_PAGE.read_text(encoding="utf-8")
+        links = re.findall(r'<link rel="icon" href="([^"]+)">', text)
+        self.assertEqual(len(links), 1, "the /verify template carries one tab icon")
+        self.assertTrue(links[0].startswith("data:image/svg+xml;base64,"))
+        self.assertEqual(deploy.verify_icon_link(), links[0])
+        self.assertIn(deploy.verify_icon_link(), self.converged_page())
+
+    def test_the_retired_verify_expectation_is_gone(self) -> None:
+        # The three absolute links are the sign-in and first-visit pages' (and
+        # Caddy's page-root handle); /verify's template never carried them.
+        text = VERIFY_PAGE.read_text(encoding="utf-8")
+        found = [path for path in ("/favicon.ico", "/icon-32.png", "/apple-touch-icon.png")
+                 if f'href="{path}"' in text]
+        self.assertEqual(found, [], "the /verify template links site paths")
+        self.assertFalse(hasattr(deploy, "SITE_LINKS"),
+                         "the retired /verify link copy is back in the script")
+        for line in deploy.LOGIN_LINKS:
+            self.assertNotIn(line, text)
+
+    def test_the_page_the_program_serves_is_measured_ok(self) -> None:
+        code, output = self.run_verify(self.converged_page())
+        self.assertEqual(code, 0, output)
+        self.assertIn("ok   /login links", output)
+        self.assertIn("ok   GET /verify carries the data: tab icon", output)
+        self.assertIn("ok   GET /verify prints the --expect line", output)
+        self.assertNotIn("FAIL", output)
+
+    def test_a_page_that_lost_the_templates_icon_reds(self) -> None:
+        page = self.converged_page()
+        link = f'<link rel="icon" href="{deploy.verify_icon_link()}">'
+        self.assertIn(link, page)
+        code, output = self.run_verify(page.replace(link, ""))
+        self.assertEqual(code, 1, output)
+        self.assertIn("FAIL GET /verify carries the data: tab icon", output)
+
+    def test_moving_the_template_icon_moves_what_verify_demands(self) -> None:
+        # The mutation the card asks for: change the template's icon markup and
+        # the page the old template produced is no longer what verify() measures.
+        page = self.converged_page()
+        link = deploy.verify_icon_link()
+        for suffix in ("A", "B"):
+            tmp = Path(tempfile.mkdtemp(prefix="odile-verify-icon-"))
+            self.addCleanup(shutil.rmtree, tmp, True)
+            copy = tmp / "verify.html"
+            copy.write_text(VERIFY_PAGE.read_text(encoding="utf-8")
+                            .replace(link, link + suffix, 1), encoding="utf-8")
+            with unittest.mock.patch.object(deploy, "VERIFY_TEMPLATE", copy):
+                self.assertNotEqual(deploy.verify_icon_link(), link, "the mutant is read")
+                code, output = self.run_verify(page)
+            self.assertEqual(code, 1, output)
+            self.assertIn("FAIL GET /verify carries the data: tab icon", output)
 
 
 class DemoIconsKeepsVerifyCommandTests(unittest.TestCase):

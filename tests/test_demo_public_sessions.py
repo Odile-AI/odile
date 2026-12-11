@@ -679,6 +679,23 @@ class CreatedSessionGateTests(unittest.TestCase):
         self.assertLess(gate, text.index("demo public check: {'PASS'"))
 
 
+class FakeRootTransport:
+    """The serial console `main()` opens, with nothing on the wire.
+
+    `main()` names the transport it uses and closes it in a `finally`; those
+    three attributes are the whole surface this suite needs.
+    """
+
+    server = "e-srv-fake"
+    relay = "sv-fake-1"
+
+    def __init__(self) -> None:
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
+
+
 class BaselineCrashTests(unittest.TestCase):
     """A baseline reader that dies must not cost the run its own row.
 
@@ -687,6 +704,13 @@ class BaselineCrashTests(unittest.TestCase):
     console session it had opened was never swept and the run ended on a
     traceback. The baseline now sits inside the try, and the post-run readers
     are best-effort: the delete and the by-id gate run either way.
+
+    With `--password-file`, `main()` first opens the machine's *serial* console
+    (`--root-transport` defaults to `serial`), so that transport is faked here
+    too. Left real, the test reaches the live Servury panel and, when its
+    socket is cold, `main()` answers 2 at the "no root transport" branch
+    instead of the faked baseline's 1 (measured 2026-12-11: pass in 7.7 s with
+    the panel warm, `AssertionError: 2 != 1` in 22.2 s with it cold).
     """
 
     def setUp(self) -> None:
@@ -700,6 +724,30 @@ class BaselineCrashTests(unittest.TestCase):
         handle.close()
         self.addCleanup(Path(handle.name).unlink)
         self.password_file = handle.name
+        # The panel is a tripwire: a regression that lets the real `connect`
+        # run reds here in milliseconds with the reason, rather than waiting on
+        # a socket — or passing, whenever the socket happens to be warm.
+        panel = unittest.mock.patch.object(
+            self.module.serial_console, "ticket",
+            lambda *a, **k: self.fail("the test opened the live Servury panel"))
+        panel.start()
+        self.addCleanup(panel.stop)
+        self.serial_error: Exception | None = None
+        self.serial_servers: list[str] = []
+        self.root = FakeRootTransport()
+        connect = unittest.mock.patch.object(self.module.serial_console, "connect",
+                                             self.fake_serial_connect)
+        connect.start()
+        self.addCleanup(connect.stop)
+        # `main()` attaches the root transport process-wide; reset it so the
+        # next test does not inherit this one's fake.
+        self.addCleanup(self.module.tenant_console.set_root, None)
+
+    def fake_serial_connect(self, server: str = "", **kwargs) -> FakeRootTransport:
+        self.serial_servers.append(server)
+        if self.serial_error is not None:
+            raise self.serial_error
+        return self.root
 
     def test_a_baseline_reader_that_dies_still_deletes_and_gates(self) -> None:
         module = self.module
@@ -755,6 +803,37 @@ class BaselineCrashTests(unittest.TestCase):
         self.assertEqual(code, 1, "the baseline failure is still a failure")
         self.assertEqual(store, {}, "the console session this run opened survived")
         self.assertIn("ok   every session this run created answers GET 404", out.getvalue())
+        # The serial transport was opened once (faked), named, and closed again.
+        self.assertEqual(self.serial_servers, [""],
+                         "`--console-server` was not passed blank")
+        self.assertIn("-- root transport: serial console on servury e-srv-fake",
+                      out.getvalue())
+        self.assertTrue(self.root.closed, "main() left the serial console open")
+
+    def test_no_root_transport_is_rc_2_and_touches_no_tenant(self) -> None:
+        """The other branch: a panel that will not open is a prerequisite.
+
+        Pinned without a socket so the two outcomes of `main()`'s serial guard
+        are both covered: the faked baseline above answers 1, a transport that
+        raises `SerialError` answers 2 and never reaches the tenant half.
+        """
+        module = self.module
+        self.serial_error = module.serial_console.SerialError("the socket closed")
+        tenant = unittest.mock.patch.object(
+            module, "connect",
+            lambda *a, **k: self.fail("the tenant half ran with no root transport"))
+        tenant.start()
+        self.addCleanup(tenant.stop)
+        with contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            code = module.main(["--password-file", self.password_file,
+                                "--target", "203.0.113.87"])
+
+        self.assertEqual(code, 2, "a missing root transport is rc 2")
+        self.assertIn("no root transport", err.getvalue())
+        self.assertIn("the socket closed", err.getvalue())
+        self.assertEqual(module.OPENED, [], "a session was minted with no transport")
+        self.assertNotIn("demo public check:", out.getvalue())
 
 
 class SharedDemoConcurrencyTests(unittest.TestCase):
@@ -1089,6 +1168,32 @@ class HostCheckSessionLeakTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("sessions delete --yes local-e5", log.read_text(encoding="utf-8"))
         self.assertIn("PASS=0 FAIL=0", result.stdout)
+
+    def test_the_exit_trap_removes_the_scan_temp_files(self) -> None:
+        """The run's one EXIT trap owns the two scan files, not only the jar.
+
+        The old trap was armed before the backup block and then replaced by the
+        one before the sign-in leg, so every run left two empty files behind.
+        This runs the trap itself: the shell prints the paths it made, exits,
+        and the trap must have removed both.
+        """
+        directory = self.scratch()
+        result = self.run_functions(
+            directory,
+            'SCAN_FILE=$(mktemp); SCAN_NEW=$(mktemp); trap cleanup_on_exit EXIT;'
+            ' printf "%s\\n%s\\n" "$SCAN_FILE" "$SCAN_NEW"')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        scan, new = result.stdout.split()[:2]
+        self.assertFalse(Path(scan).exists(), f"the scan file survived the trap: {scan}")
+        self.assertFalse(Path(new).exists(), f"the scan-new file survived the trap: {new}")
+        # The trap that removes them is armed before either file exists: a run
+        # that dies inside the backup block leaves neither behind.
+        text = CHECK_HOST.read_text(encoding="utf-8")
+        self.assertLess(text.index("trap cleanup_on_exit EXIT"),
+                        text.index("SCAN_FILE=$(mktemp)"),
+                        "the EXIT trap is armed after the scan files are created")
+        self.assertEqual(text.count("\ntrap cleanup_on_exit EXIT\n"), 1,
+                         "the local half must arm cleanup_on_exit exactly once")
 
     def test_the_count_query_counts_only_the_checks_prompt_rows(self) -> None:
         """The fence's number is the store's own count, first user message only."""
@@ -1449,7 +1554,8 @@ class BackupRepoChoiceTests(unittest.TestCase):
     """
 
     FUNCTIONS = ("sftp_parts", "host_resolves", "landing_host", "seed_repo_url",
-                 "choose_backup_repo", "host_key_name", "known_host_entry")
+                 "choose_backup_repo", "host_key_name", "known_host_entry",
+                 "append_lines")
     LITERALS = ("LANDING_BACKUP_USER",)
 
     def arm(self, body: str, etc: Path, **env: str) -> subprocess.CompletedProcess:
@@ -1516,7 +1622,37 @@ class BackupRepoChoiceTests(unittest.TestCase):
                          "sftp://odile-backup@odile.fyi:2222/tenants/odl-test01\n"
                          "host=odile.fyi port=2222 path=/tenants/odl-test01"
                          " user=odile-backup")
-        self.assertNotIn("***@", repo)
+
+    def test_appending_a_key_to_a_pin_without_a_trailing_newline_starts_a_line(self) -> None:
+        """A hand-edited known_hosts may lack the last newline; two keys must not merge."""
+        directory, etc = self.make_etc()
+        pin = Path(directory.name) / "known_hosts"
+        scanned = Path(directory.name) / "scan"
+        pin.write_text("[odile.fyi]:2222 ssh-ed25519 AAAAold", encoding="utf-8")
+        scanned.write_text("[odile.fyi]:2222 ssh-ed25519 AAAAnew\n", encoding="utf-8")
+        body = ("append_lines %s %s\nprintf 'done\\n'\n"
+                % (shlex.quote(str(pin)), shlex.quote(str(scanned))))
+        result = self.arm(body, etc)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(pin.read_text(encoding="utf-8"),
+                         "[odile.fyi]:2222 ssh-ed25519 AAAAold\n"
+                         "[odile.fyi]:2222 ssh-ed25519 AAAAnew\n")
+
+    def test_appending_to_a_terminated_or_empty_pin_adds_no_blank_line(self) -> None:
+        directory, etc = self.make_etc()
+        scanned = Path(directory.name) / "scan"
+        scanned.write_text("[odile.fyi]:2222 ssh-ed25519 AAAAnew\n", encoding="utf-8")
+        for name, before in (("terminated", "[odile.fyi]:2222 ssh-ed25519 AAAAold\n"),
+                             ("empty", "")):
+            with self.subTest(name=name):
+                pin = Path(directory.name) / name
+                pin.write_text(before, encoding="utf-8")
+                body = ("append_lines %s %s\nprintf 'done\\n'\n"
+                        % (shlex.quote(str(pin)), shlex.quote(str(scanned))))
+                result = self.arm(body, etc)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(pin.read_text(encoding="utf-8"),
+                                 before + "[odile.fyi]:2222 ssh-ed25519 AAAAnew\n")
 
     def test_an_override_wins_over_a_resolving_live_file(self) -> None:
         _, etc = self.make_etc()

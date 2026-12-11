@@ -508,7 +508,7 @@ independent read-back 34 ok / 10 gaps over 44 rows. The throwaway was deleted
 | branch protection | `GET …/branches/main/protection` | five contexts (`check`, `publish-lint`, `history-secrets`, `fresh-check`, `demo-check`), strict, no force push, no deletion, conversation resolution required |
 | `enforce_admins` | same | `false` — **by design** (`public-open`: the publishing account is a repository admin and pushes `main` directly; binding admins would stop every publish) |
 | required PR reviews | same | `null` — same design |
-| required signed commits (main) | same | `false` — **gap, deferred** (below) |
+| required signed commits (main) | same | `true` — enabled 2026-12-10; was `false` at this measurement (§11.3) |
 | Actions policy | `GET …/actions/permissions` | `enabled: true`, `allowed_actions: selected`, `sha_pinning_required: true` |
 | Actions allowlist | `GET …/actions/permissions/selected-actions` | only `actions/checkout@*` and `github/codeql-action@*` |
 | artifact + log retention | `GET …/actions/permissions/artifact-and-log-retention` | `7` days (was 90) |
@@ -552,8 +552,27 @@ independent read-back 34 ok / 10 gaps over 44 rows. The throwaway was deleted
    push that introduced only a signed commit (local `%G?` = `G`, API
    `verified=true reason=valid`) and refused a tag push that introduced an
    unsigned commit, and one whose signed tip sat on an unsigned ancestor. The
-   enable step that remains is owned by **`t_476c7a6f`** (parented on ODL-231,
-   the last known unsigned branch) — not a missing mechanism.
+   enable step that remained was owned by **`t_476c7a6f`** — not a missing
+   mechanism.
+
+   **Closed 2026-12-10 by `t_476c7a6f`.** The rule is on:
+   `POST repos/Odile-AI/odile/branches/main/protection/required_signatures` at
+   06:12:54Z answered `{"enabled":true}`, and both reads agree —
+   `GET …/branches/main/protection` → `.required_signatures.enabled = true` and
+   `GET …/branches/main/protection/required_signatures` → `enabled: true`. The
+   POST changed no other field (checks, strict, force-push/deletion blocks,
+   conversation resolution, `enforce_admins: false` and `required PR reviews:
+   null` all read back as before). It was enabled only after the branches
+   drained: at `origin/main 7620f79e` (2026-12-09 10:37Z), 30 local heads were
+   ahead of main with 123 commit instances and **0** unsigned; every
+   `refs/remotes/origin/*` other than main was 0 ahead; `refs/remotes/legacy/`
+   was empty. The last unsigned commit, `6b87e8d8` on
+   `hq/finance-memo-2026-11-23`, was re-signed as `1f71a745` (2026-12-10
+   06:12:19Z) with an identical tree and blob. `tools/harden_repo.sh
+   Odile-AI/odile --profile=public-open` now prints
+   `ok required_signatures.main = true` — 38 ok / 9 gaps / 0 failures, the nine
+   being the two GHAS fields and the seven org-level rows below. Transcript:
+   `docs/ops/evidence/ODL-906-F4/required-signatures-2026-12-10.txt`.
 4. **The tag ruleset is real.** Deleting a tag answers `GH013 "Cannot delete
    this tag"`; moving one answers `GH013 "Cannot update this protected ref"` /
    `"Cannot force-push to this tag"`. A tag placed on a commit already on the
