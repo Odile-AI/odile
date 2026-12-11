@@ -1809,6 +1809,35 @@ the wordmark at display size, or the confirmation copy.
 
 ## Odile Mobile (the phone surface)
 
+> Superseded 2026-12-10 (t_eb52d186, DECISION-odile-mobile §12)
+>
+> The renderer this section specifies is retired by ODL-1040. The phone surface
+> is the v1.0.0 shell at `/` — one app, one origin, one agent — and `GET /m`
+> and every path under it answer `302 /` with `Cache-Control: no-store`; the
+> next layer at `/m/` is ODL-1041's installable + Web Push + branding layer,
+> with no vendor UI. The prose below is ODL-1028's cut, kept as the record, not
+> deleted, the way ADR-010 is kept.
+>
+> **Still true, and the rule for ODL-1041's layer:** the manifest
+> `theme_color` and `background_color` are `--paper` `#EADFC4`; light only —
+> no dark mode in alpha.0, the terminal the one dark surface; the one painted
+> head and the icon set — the `web/` set, `icon-maskable-512.png` at 75 % on
+> paper inside the 80 % safe circle, the 180 px `apple-touch-icon` with its
+> paper matte and the 64 px tab entry — with no second artwork; the install
+> and notification sheets' copy, and their shape (paper, one hairline, the
+> `1.34rem`/600 `h2`, one filled action and one quiet one, no artwork); and
+> the copy rule that "Hermes Mini" is never user-visible — not in the
+> manifest, the title, the application name, the notification or the delivery
+> target.
+>
+> **Retired with the renderer:** the plugin's header (the agent's name as the
+> `h1`, the status label, the chats and tools controls); the chat and the
+> composer; the 320 px `--card` drawer, its rows and its `Desktop version`
+> link; the handoff link's `/m/` target and the drawer's `Desktop version`
+> return (the desktop shim's phone-width link now lands on the one responsive
+> shell); the plugin's `/login` re-cut; and the viewport meta the plugin set —
+> the 200 % floor it stated is §Accessibility tokens' rule, not the renderer's.
+
 Odile Mobile is `/m/` on the tenant's own origin — the pinned plugin, branded
 as Odile. It is a product surface in the Webapp's role, not a fifth shell: the
 palette, type roles, targets and motion above apply whole. These are the
@@ -2015,6 +2044,7 @@ names the `docs/CLAIMS.md` row that moved with it.
 | 2026-12-07 | **Email, the sheet and the code prose name the recovery kit as the measurement's home.** Round 4 of `t_98bdc4fb` (the contract lens): §Email's one-action rule gains one sentence — “The measurement is the `Measurement:` line in the recovery kit attached to the message.” — and its alpha.0 fallback names the guide and the first-visit sign-in page's reset link where it named the reset page and the guide (ODL-1018 re-cuts the sign-in note to it); §Ready's prose names the kit's `Measurement:` line as the value the reader compares with `/verify` before signing in, calls the attached document the recovery kit, and says the recovery file is the download the first visit offers, a different file (`templates/recovery-kit.md`'s own note); `/verify` stays the page that prints the value. The Lexicon gains a `recovery kit` row beside `recovery file`. The code prose names the kit in `odilectl/claim.py` (the pin comment, `expected_measurement`'s docstring and the `ClaimError` string), `odilectl/health.py` (the guest-ready probe and `machine_measurement`) and `app.py` (`pinned_measurement`), and `docs/architecture/PIN-POLICY.md`'s ODL-398 closure row says the email's body prints neither value and the kit attached to the message prints both: comments, three docstrings, one error string, one lexicon row and one table cell, with no behaviour change. No palette, face, artwork or surface rule moved; no `docs/CLAIMS.md` sentence changed; the §Ready block and `templates/emails/ready.txt` are unchanged and still byte-equal. | Designer | verifier, ODL-1024 |
 | 2026-12-07 | **Odile Mobile (the phone surface)** is recorded: `/m/` is a product surface in the Webapp's role — light only on `#EADFC4`, one painted head (the `web/` set plus a maskable 512 at 75 % on paper), a flat paper header with the agent's name as the `h1`, an ink user block and assistant prose on paper, a paper composer with one filled `→` send, a 320 px `--card` drawer with `Desktop version` and `Install Odile on your phone`, paper install/notification sheets, the re-cut `/login` (no Nous wordmark, no amber, no card), and the quiet `Odile on your phone` handoff on `/`. The viewport drops `maximum-scale` and `user-scalable=no` so 200 % text is reachable. "Hermes Mini" is named as never user-visible in the manifest, title, application name, drawer, notification, login and delivery target; the login, install, push and switch copy is the Designer's microcopy. The comps, the probe (390/320, 200 %, safe areas, coarse pointer, targets, contrast, focus) and the asset hashes are `docs/design/mobile/` and `docs/brand/MOBILE.md`. No palette value, typeface, artwork or public sentence changed. | Designer | verifier, ODL-1028 |
 | 2026-12-09 | **The console becomes the first operator-app surface.** Five roles are added and no palette value, face or artwork moves: the **app-shell container** (1180 px stage, 760 px page column, 24 px wordmark, the 390 wrap), the **tab-nav role** (three 44 px links, the current one 600 weight with a 2 px ink underline and `aria-current`, never colour alone), the **data-table row-action role** (a visible caption, `scope`d headers, the first cell as the row link, one quiet 44 px secondary action in the last cell, and the table's own 42 rem stack at 390 and at 1440/200 % text), the **filter-bar role** (a plain-GET `--card` band, labels above 44 px controls, a secondary Filter and a quiet Clear) and the **chip role** (12.5 px mono, the state word as the signal, `--error` / `--soft` tone supplementary). The values, the exact strings and the 390/1440 stacking rules are `docs/design/ADMIN-CONSOLE-SPEC.md`; the comp is `docs/design/admin-console/` (42 states, `probe.json`, `vision/raw.json`, `references.json`). Measured on the comp at 1440×900, 390×844 and 320×640, DSF 1: 0 px horizontal overflow in every state, every control at least 44×44 px at 390 and 320, 0 scripts, every table captioned with one `scope` per column, every state's two references named, and the lowest role contrast 7.55:1 (`--soft` on paper). No public sentence moved; `docs/CLAIMS.md` is untouched. | Designer | verifier, ODL-1033 |
+| 2026-12-10 | **Odile Mobile: the section gains its dated supersede, and no value moves.** §Odile Mobile recorded ODL-1028's cut with `/m/` as the pinned Hermes Mini plugin; ODL-1040 (`DECISION-odile-mobile` §12) retires that renderer — `/m` and every path under it answer `302 /` with `Cache-Control: no-store`, and the next layer is ODL-1041's installable + Web Push + branding layer with no vendor UI — so the section now opens with `> Superseded 2026-12-10 (t_eb52d186, DECISION-odile-mobile §12)` and the two named lists ADR-010's header carries: **still true, and the rule for ODL-1041's layer** (the manifest `theme_color`/`background_color` `--paper` `#EADFC4`; light only; the one painted head and the icon set; the install and notification sheets' copy and shape; "Hermes Mini" never user-visible) and **retired with the renderer** (the plugin's header, chat, composer, 320 px drawer with `Desktop version`, the handoff link's `/m/` target, the plugin's `/login` re-cut, the viewport meta it set — the 200 % floor stays §Accessibility tokens'). The old prose is kept as the record, the way ADR-010 is kept, and `docs/design/mobile/README.md`'s opening sentence gains the same dated qualifier so its "`BRAND.md` §Odile Mobile is the rule" points at the surviving layer rules, not the retired renderer. No palette value, typeface, artwork or public sentence changed — nothing in `docs/CLAIMS.md` moves, and `make check`'s claims and brand lints stay green. | Designer | verifier, t_63f33052 |
 
 ## Do / Don't
 

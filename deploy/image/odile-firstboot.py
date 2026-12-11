@@ -44,9 +44,11 @@ What this program does, in order:
    verifying the pair before it writes (ODL-472). The placement is idempotent:
    a converged machine reads `same` for every byte in the installer's log;
 3. reads the state at /var/lib/odile/firstboot.json; a machine that already
-   installed and still holds the seed cache prints exactly `odile-firstboot:
-   same` and exits (a second boot does not reinstall and does not spend a
-   token);
+   installed (`installed`, or the older `ok`) and still holds the seed cache
+   prints exactly `odile-firstboot: same` and exits (a second boot does not
+   reinstall and does not spend a token). The installer having returned 0 is
+   recorded at once: a first-visit page that does not answer must not make the
+   next boot reinstall over a converged tenant (t_1b8fe0a4);
 4. without a token or an instance id it prints one fail-closed line and exits
    0 — the unit is oneshot, so the rest of the boot continues and the machine
    stays reachable;
@@ -62,7 +64,12 @@ What this program does, in order:
 6. writes the seed to /etc/odile/seed.json (0600, atomic), then runs the
    image's installer with the seed:
        install-stack.sh --seed /etc/odile/seed.json --first-visit-token <token>
-   The installer converges the stack (`same` for everything the build already
+                        --public-url <the name this tenant serves>
+   The name is `odile.public_url` from the measured line, else
+   `<slug>.<the seed endpoint's host>` — the same derivation the release setup
+   makes — so the config the installer writes carries the tenant's own public
+   name even when the release setup has already converged (t_1b8fe0a4). The
+   installer converges the stack (`same` for everything the build already
    did), hands the sign-in hash in the tenant .env to Hermes basic auth, writes
    /etc/odile/first-visit.json (the token's SHA-256, never the token) and
    starts the first-visit page;
@@ -98,6 +105,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
@@ -192,6 +200,9 @@ TOKEN_REDACTED = "<redacted>"
 INSTANCE_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 SEED_URL_RE = re.compile(r"^https?://[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]{1,512}$")
+# The public name a machine may be given in its measured line (t_1b8fe0a4):
+# the same shape `install-stack.sh --public-url` and the release setup accept.
+PUBLIC_URL_RE = re.compile(r"^https?://[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]{1,512}$")
 SIGNATURE_PREFIX = "ed25519="
 
 MAX_SEED_BYTES = 64 * 1024
@@ -258,8 +269,50 @@ def cmdline_facts(cmdline: str) -> dict[str, str]:
     token = tokens.get("odile.token", "").strip()
     seed_url = tokens.get("odile.seed_url", "").strip() or DEFAULT_SEED_URL
     hostname = tokens.get("bb.host", "").strip()
+    public_url = tokens.get("odile.public_url", "").strip()
     return {"instance_id": instance, "token": token, "seed_url": seed_url,
-            "hostname": hostname}
+            "hostname": hostname, "public_url": public_url}
+
+
+def public_name(facts: dict[str, str], slug: str) -> str:
+    """The name this tenant serves, from the measured line or the seed's host.
+
+    ``odile.public_url`` is the second environment's name for the machine
+    (ODL-340 follow-up); without it a tenant is ``<slug>.<the seed endpoint's
+    host>``, exactly the derivation ``installer.public_url_for`` makes. The
+    installer's own ``--public-url`` used to arrive only with the release
+    setup, which converges once; a boot that re-ran the image installer then
+    left the bench name in ``webapp.public_url`` and every public Host was
+    refused (t_1b8fe0a4, measured on the demo 2026-12-09). The line is
+    public, so the value is validated before it is passed on.
+    """
+    measured = facts.get("public_url") or ""
+    if PUBLIC_URL_RE.match(measured):
+        return measured
+    host = (urllib.parse.urlsplit(facts.get("seed_url") or "").hostname or "").lower()
+    if not host or not SLUG_RE.match(slug):
+        return ""
+    if host == "odile.fyi":
+        return "https://%s.odile.fyi" % slug
+    return "https://%s.%s" % (slug, host)
+
+
+def installed_already(state: dict, instance_id: str, seed_cache: str) -> bool:
+    """An install finished for this instance, with its seed still on disk.
+
+    ``installed`` is written the moment the image installer returns 0 — before
+    the first-visit page probe. The older spelling is ``ok``, which also
+    required the page to answer; a machine whose page answered 410 kept
+    ``ok: false`` and every reboot re-ran ``install-stack.sh`` over the tenant
+    config (t_1b8fe0a4). Both spellings count here, so a machine booted before
+    the key existed does not reinstall once more.
+    """
+    if state.get("instance_id") != instance_id:
+        return False
+    if state.get("installed") is not True and state.get("ok") is not True:
+        return False
+    raw = cached_seed_bytes(seed_cache, instance_id)
+    return raw is not None and sha256(raw) == state.get("seed_sha256")
 
 
 def rewrite_hosts(text: str, name: str, stale: str = "") -> str:
@@ -372,14 +425,6 @@ def write_atomic(path: str, data: bytes, mode: int) -> None:
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
-
-
-def installed_already(state: dict, instance_id: str, seed_cache: str) -> bool:
-    """A finished first boot for this instance, with its seed still on disk."""
-    if state.get("ok") is not True or state.get("instance_id") != instance_id:
-        return False
-    raw = cached_seed_bytes(seed_cache, instance_id)
-    return raw is not None and sha256(raw) == state.get("seed_sha256")
 
 
 def cached_seed_bytes(seed_cache: str, instance_id: str) -> bytes | None:
@@ -1346,7 +1391,7 @@ def fetch_seed(url: str, token: str, instance_id: str, pubkey_path: str) -> tupl
 # ---------------------------------------------------------------------- apply
 
 def run_installer(installer: str, seed_path: str, token: str, first_visit_port: int,
-                  log_path: str) -> int:
+                  log_path: str, public_url: str = "") -> int:
     """Run the image's installer with the seed; its output goes to the log.
 
     The setup token is a bearer while it lives, so the line that echoes the
@@ -1354,9 +1399,17 @@ def run_installer(installer: str, seed_path: str, token: str, first_visit_port: 
     (ADR-006 §5 defect 4, ODL-579). The log is also forced to 0600 — the unit
     sets ``UMask=0077``, but a file an older boot left 0644 must be narrowed,
     not appended to.
+
+    ``public_url`` is the tenant's own name (t_1b8fe0a4): the installer renders
+    ``webapp.public_url`` from it, so a re-run can never leave the image's
+    bench name in a tenant's config. It is public — the measured line carries
+    it — so it travels in the log too.
     """
     command = [installer, "--seed", seed_path, "--first-visit-token", token]
     logged = [installer, "--seed", seed_path, "--first-visit-token", TOKEN_REDACTED]
+    if public_url:
+        command += ["--public-url", public_url]
+        logged += ["--public-url", public_url]
     if first_visit_port:
         command += ["--first-visit-port", str(first_visit_port)]
         logged += ["--first-visit-port", str(first_visit_port)]
@@ -1421,6 +1474,7 @@ def print_state(state_path: str, seed_path: str) -> int:
     print("odile-firstboot %s" % VERSION)
     print("state        %s" % state_path)
     print("ok           %s" % state.get("ok"))
+    print("installed    %s" % state.get("installed"))
     print("instance     %s" % (state.get("instance_id") or "-"))
     print("slug         %s" % (state.get("slug") or seed.get("slug") or "-"))
     print("seed sha256  %s" % (state.get("seed_sha256") or "-"))
@@ -1610,9 +1664,24 @@ def main(argv: list[str] | None = None) -> int:
 
         started = time.monotonic()
         code = run_installer(args.installer, args.seed_cache, token,
-                             args.first_visit_port, args.log)
+                             args.first_visit_port, args.log,
+                             public_name(facts, seed["slug"]))
         if code != 0:
             raise Refusal("installer failed (rc %d)" % code)
+        # The stack is installed. Record that fact now, before the page probe:
+        # the boot's *state* is what the next boot reads, and a page that does
+        # not answer must not turn the machine into an uninstalled one. On
+        # 2026-12-09 the demo's page answered 410, its state kept ok:false, and
+        # the next reboot re-ran install-stack.sh — which rewrote
+        # webapp.public_url to the image's bench name and refused every public
+        # Host (t_1b8fe0a4). `installed` is the key the re-run check reads.
+        install_facts = {
+            "version": 1, "ok": False, "installed": True,
+            "instance_id": instance_id, "slug": seed["slug"],
+            "seed_sha256": sha256(body), "installed_at": utcnow(),
+            "first_boot_at": utcnow(), "reason": None,
+        }
+        save_state(args.state, install_facts)
         if args.first_visit_port and os.path.exists(args.first_visit_service):
             ok, detail = wait_first_visit(args.first_visit_port)
             if not ok:
@@ -1630,9 +1699,11 @@ def main(argv: list[str] | None = None) -> int:
         save_state(args.state, {
             "version": 1,
             "ok": True,
+            "installed": True,
             "instance_id": instance_id,
             "slug": seed["slug"],
             "seed_sha256": sha256(body),
+            "installed_at": install_facts["installed_at"],
             "first_boot_at": utcnow(),
             "reason": None,
             "boot_record": {

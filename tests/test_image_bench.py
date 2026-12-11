@@ -16,6 +16,7 @@ import io
 import json
 import pathlib
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -46,6 +47,12 @@ class GateStub(http.server.BaseHTTPRequestHandler):
 
     root_status = 302
     ws_status = 101
+    # t_1b8fe0a4: the Host gate, in miniature. A loopback Host is accepted for
+    # any public_url (the real gate's loopback alias), while the tenant's own
+    # name is only accepted when it is this stub's configured public host.
+    public_host = "odl-bench.test.odile.fyi"
+    verify_status = 200
+    verify_verdict = True
 
     def log_message(self, format, *args):  # noqa: A002 - http.server API
         return
@@ -76,6 +83,9 @@ class GateStub(http.server.BaseHTTPRequestHandler):
         cookie = self.headers.get("Cookie", "")
         if path == "/login":
             self._send(200, b"<html>login</html>")
+        elif path == "/verify":
+            body = b"<html>state-pass</html>" if self.verify_verdict else b"<html>PASS?</html>"
+            self._send(self.verify_status, body)
         elif path == "/api/sessions":
             self._send(401, b'{"detail": "Unauthorized"}')
         elif path == "/api/ws":
@@ -109,6 +119,10 @@ class GateStub(http.server.BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length))
         except json.JSONDecodeError:
             self._send(400, b"bad json")
+            return
+        host = self.headers.get("Host", "")
+        if host != type(self).public_host and not host.startswith("127.0.0.1:"):
+            self._send(400, b'{"detail": "Invalid Host header."}')
             return
         if payload.get("username") == "tenant" and payload.get("password") == "bench-pw":
             self._send(200, b'{"ok": true}', {"Set-Cookie": "hermes_session=stub; Path=/; HttpOnly"})
@@ -197,6 +211,51 @@ class GateTests(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             bench.check_gate("127.0.0.1", server.server_address[1], "tenant", "bench-pw",
                              timeout=0.3, attempts=2, pause=0.1)
+
+    def test_the_public_host_is_accepted_when_it_is_the_configured_name(self) -> None:
+        # t_1b8fe0a4: the reboot's failure is a Host the gate refuses. The probe
+        # has to send the tenant's own name, not the loopback alias.
+        port = self.start()
+        check = bench.check_public_host("odl-bench.test.odile.fyi", port,
+                                        "tenant", "bench-pw")
+        self.assertTrue(check.ok, check.detail)
+        self.assertEqual(check.name, bench.PUBLIC_HOST_NAME)
+        self.assertIn("Host: odl-bench.test.odile.fyi -> 200", check.detail)
+
+    def test_a_bench_name_configuration_fails_the_public_host_probe(self) -> None:
+        # The measured 2026-12-09 state: public_url back to tenant.odile.test,
+        # so the machine's own name answers 400 Invalid Host header.
+        handler = type("BenchName", (GateStub,), {"public_host": "tenant.odile.test:9130"})
+        server = QuietServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+        check = bench.check_public_host("odl-bench.test.odile.fyi", server.server_address[1],
+                                        "tenant", "bench-pw",
+                                        timeout=2, attempts=1, pause=0.1)
+        self.assertFalse(check.ok)
+        self.assertIn("-> 400", check.detail)
+
+    def test_verify_must_carry_the_verdict_not_just_200(self) -> None:
+        # A page whose 200 body has no state-pass is what a mismatched pair
+        # renders; 200 alone must not be a pass.
+        handler = type("NoVerdict", (GateStub,), {"verify_verdict": False})
+        server = QuietServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+        check = bench.verify_page(server.server_address[1], timeout=2)
+        self.assertFalse(check.ok)
+        self.assertIn("state-pass: no", check.detail)
+
+    def test_verify_passes_on_200_and_state_pass(self) -> None:
+        port = self.start()
+        check = bench.verify_page(port, timeout=2)
+        self.assertTrue(check.ok, check.detail)
+        self.assertEqual(check.name, bench.VERIFY_NAME)
+        self.assertIn("state-pass", check.detail)
 
 
 class GuestOutputTests(unittest.TestCase):
@@ -350,6 +409,162 @@ class TemplateTests(unittest.TestCase):
                           f"{path}: rbind without --make-rslave")
         self.assertIn("cgroup2 /sys/fs/cgroup", script)
         self.assertIn("HOST DAMAGE", script)
+
+
+class InstallStackTests(unittest.TestCase):
+    """The image installer's config render and its /verify pair guard.
+
+    Both are run for real: the config block is extracted from install-stack.sh
+    with its paths redirected at a temp root, the same way the sign-in tests run
+    the .env block. The card's measured failure is in the config block's output
+    (t_1b8fe0a4): a re-run wrote the bench name over the tenant's own.
+    """
+
+    IMAGE = ROOT / "deploy" / "image"
+
+    def block(self, start: str, end: str) -> str:
+        source = (self.IMAGE / "install-stack.sh").read_text(encoding="utf-8")
+        first = source.index(start)
+        last = source.index(end, first)
+        return source[first:last]
+
+    def render_config(self, root: pathlib.Path, *, public_url: str = "",
+                      existing: str | None = None) -> subprocess.CompletedProcess:
+        home = root / "home"
+        home.mkdir(parents=True, exist_ok=True)
+        if existing is not None:
+            (home / "config.yaml").write_text(
+                "_config_version: 52\nmodel:\n  default: x\nwebapp:\n  enabled: true\n"
+                "  host: 127.0.0.1\n  port: 9130\n  public_url: \"%s\"\n"
+                "dashboard:\n  public_url: \"%s\"\n" % (existing, existing),
+                encoding="utf-8")
+        script = root / "config-block.sh"
+        script.write_text(
+            "\n".join([
+                "#!/bin/bash",
+                "set -euo pipefail",
+                'say() { printf "%-12s %s\\n" "$1" "$2"; }',
+                "HERE=%s" % (self.IMAGE,),
+                "HERMES_HOME=%s" % (home,),
+                "TENANT_USER=root",
+                "WEBAPP_HOST=127.0.0.1",
+                "WEBAPP_PORT=9130",
+                "PUBLIC_URL=%s" % shlex.quote(public_url),
+                "",
+                self.block("# 2b. the name this tenant serves", "# 4. .env"),
+            ]) + "\n", encoding="utf-8")
+        return subprocess.run(["bash", str(script)], capture_output=True, text=True,
+                              timeout=120)
+
+    def public_urls(self, root: pathlib.Path) -> list[str]:
+        text = (root / "home" / "config.yaml").read_text(encoding="utf-8")
+        return re.findall(r'^\s+public_url:\s*"?([^"\n]+)"?$', text, re.M)
+
+    def test_the_tenants_own_name_is_rendered_into_both_public_urls(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            result = self.render_config(root, public_url="https://demo.odile.fyi")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(self.public_urls(root),
+                             ["https://demo.odile.fyi", "https://demo.odile.fyi"])
+            self.assertNotIn("tenant.odile.test", (root / "home" / "config.yaml").read_text())
+
+    def test_a_converged_tenants_name_survives_a_rerun(self) -> None:
+        """The measured cost: a reboot re-ran this script and rewrote the name."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            result = self.render_config(root, existing="https://demo.odile.fyi")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(self.public_urls(root),
+                             ["https://demo.odile.fyi", "https://demo.odile.fyi"])
+            self.assertIn("kept", result.stdout)
+
+    def test_a_converged_name_wins_over_the_name_the_boot_derived(self) -> None:
+        """The demo's own case: the boot derives `<slug>.<seed host>`, the
+        config carries the box's public face (demo.odile.fyi, ODL-503). The
+        boot's value must not demote it — that 400s every public Host again."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            result = self.render_config(root, public_url="https://odl-abcdef.odile.fyi",
+                                        existing="https://demo.odile.fyi")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(self.public_urls(root),
+                             ["https://demo.odile.fyi", "https://demo.odile.fyi"])
+            self.assertIn("kept over https://odl-abcdef.odile.fyi", result.stdout)
+            self.assertNotIn("odl-abcdef", (root / "home" / "config.yaml").read_text())
+
+    def test_a_url_with_sed_metacharacters_is_rendered_literally(self) -> None:
+        """`&` is sed's matched text and `|` ends the delimiter (the round-1
+        nit): the config must carry the measured URL byte for byte."""
+        url = "https://demo.odile.fyi/?a=1&b=2|x"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            result = self.render_config(root, public_url=url)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            text = (root / "home" / "config.yaml").read_text()
+            self.assertEqual(self.public_urls(root), [url, url])
+            self.assertNotIn("__PUBLIC_URL__", text)
+
+    def test_the_bench_name_is_kept_on_a_build(self) -> None:
+        """A tree build has no tenant name; the bench placeholder stays."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            result = self.render_config(root)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(self.public_urls(root),
+                             ["http://tenant.odile.test:9130"] * 2)
+
+    def test_a_second_render_with_the_same_name_says_same(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            first = self.render_config(root, public_url="https://demo.odile.fyi")
+            self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+            before = (root / "home" / "config.yaml").read_bytes()
+            second = self.render_config(root, public_url="https://demo.odile.fyi")
+            self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+            self.assertTrue(second.stdout.startswith("same"), second.stdout)
+            self.assertEqual((root / "home" / "config.yaml").read_bytes(), before)
+
+    def pair_harness(self, root: pathlib.Path) -> pathlib.Path:
+        """$HERE for the guard: the tree's pair and the release that names it."""
+        for source, target in ((ROOT / "templates" / "verify.html", "verify.html"),
+                               (ROOT / "verify" / "verify.py", "verify.py"),
+                               (ROOT / "release" / "release.json", "release.json"),
+                               (ROOT / "release" / "odile_install.py", "odile_install.py")):
+            (root / target).write_bytes(source.read_bytes())
+        script = root / "pair-check.sh"
+        script.write_text(
+            "\n".join([
+                "#!/bin/bash",
+                "set -euo pipefail",
+                "HERE=%s" % (root,),
+                'say() { printf "%-12s %s\\n" "$1" "$2"; }',
+                self.block("verify_pair_check() {", "if [ ! -f \"$HERE/verify.html\""),
+                'verify_pair_check "$HERE/verify.html" "$HERE/verify.py"',
+            ]) + "\n", encoding="utf-8")
+        return script
+
+    def test_the_guard_accepts_one_releases_pair_and_names_the_release(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            result = subprocess.run(["bash", str(self.pair_harness(root))],
+                                    capture_output=True, text=True, timeout=180)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            release = json.loads((ROOT / "release" / "release.json").read_text())["release"]
+            self.assertIn("release %s" % release, result.stdout)
+            self.assertIn("page ", result.stdout)
+
+    def test_the_guard_refuses_a_program_from_another_release(self) -> None:
+        """One byte off the release's own pair is a pair from another tree."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            script = self.pair_harness(root)
+            with open(root / "verify.py", "a", encoding="utf-8") as handle:
+                handle.write("# a different tree\n")
+            result = subprocess.run(["bash", str(script)],
+                                    capture_output=True, text=True, timeout=180)
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn("the program is", result.stdout + result.stderr)
 
 
 class QemuCommandTests(unittest.TestCase):

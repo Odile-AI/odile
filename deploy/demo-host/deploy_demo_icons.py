@@ -37,6 +37,14 @@ re-assert helper's source — it copies it into the bundle as
 HQ's ``odile.fyi/verify`` and back through its 302, with another host in the
 address bar.
 
+**Root goes over the machine's serial console.** A ``sudo`` through the
+Webapp's ``shell.exec`` is refused when ``odile-agent`` sets
+``NoNewPrivileges=true``, so this program opens the serial transport once,
+attaches it with ``tenant_console.set_root()`` before its first write, and
+closes it in a ``finally``; everything that needs no root stays on the Webapp
+socket (``tenant_console.run()`` makes the split). See
+``docs/runbooks/demo-public.md`` §11.
+
 Idempotent: every put is content-compared by the installer on the machine's
 side (``install`` rewrites only the bytes given), the helper prints ``same``
 on a converged bundle, and the Caddy splice is content-compared.
@@ -68,6 +76,7 @@ REPO = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 
 import tenant_console  # noqa: E402
+import serial_console  # noqa: E402
 import apply_demo_public as demo_apply  # noqa: E402
 
 DEMO_HOST = "demo.odile.fyi"
@@ -125,7 +134,6 @@ LOGIN_LINKS = (
     '<link rel="icon" type="image/png" sizes="32x32" href="./icon-32.png">',
     '<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">',
 )
-
 #: The page `/verify` actually serves: ``odile-verify.service`` runs
 #: ``verify/verify.py``, which renders this template (ODL-236 follow-up, the
 #: commit ``c2a06e84``). It carries its own ``data:`` tab icon and never the
@@ -456,6 +464,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.verify_only:
         return verify(password)
 
+    # The root transport, opened once before the first write and closed in the
+    # finally: a `sudo` through the Webapp's shell.exec is refused when
+    # `odile-agent` sets NoNewPrivileges (the demo did from 2026-12-08), so
+    # every sudo below runs on the machine's serial console instead.
+    try:
+        root = serial_console.connect()
+    except serial_console.SerialError as exc:
+        print("error: no root transport, and this machine's Webapp console "
+              "cannot sudo (odile-agent may set NoNewPrivileges=true): "
+              f"{exc}", file=sys.stderr)
+        return 2
+    tenant_console.set_root(root)
+    say("root", f"serial console on servury {root.server} "
+                f"(relay {root.relay}): every sudo runs there")
     try:
         with console_scope(password) as connect:
             console = connect()
@@ -491,6 +513,13 @@ def main(argv: list[str] | None = None) -> int:
                     raise
                 say("reconnect", "the Caddy restart closed the console; reconnecting")
                 console = connect()
+            # The apply now runs on the serial line, so the restart usually
+            # does not raise above: the socket's own answer is the proof. A
+            # fresh console (recorded by `console_scope`) carries the reads.
+            why = tenant_console.webapp_socket_gone(console)
+            if why:
+                say("reconnect", f"the Caddy restart closed the Webapp socket ({why}); reconnecting")
+                console = connect()
             for command in ("systemctl is-active caddy",
                             "systemctl is-active odile-first-visit",
                             "systemctl is-active odile-verify"):
@@ -511,6 +540,8 @@ def main(argv: list[str] | None = None) -> int:
     except tenant_console.SessionLeak as exc:
         print(f"session cleanup: {exc}", file=sys.stderr)
         return 3
+    finally:
+        root.close()
 
 
 if __name__ == "__main__":

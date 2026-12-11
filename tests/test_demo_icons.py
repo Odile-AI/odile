@@ -415,6 +415,28 @@ class IconMachine:
         self.written: dict[str, str] = {}
         self.commands: list[str] = []
         self.apply_error: Exception | None = None
+        #: The serial root transport `main` opens: every command it hands the
+        #: root, and how many times it was closed. The fake console answers
+        #: `run` itself, so these stay empty unless a test routes through it.
+        self.root_commands: list[str] = []
+        self.root_closed = 0
+
+    def fake_serial_connect(self, server: str = "", **kwargs):
+        """Stand-in for `serial_console.connect`; the panel is a live service."""
+        machine = self
+
+        class FakeRoot:
+            server = "test-console-server"
+            relay = "sv-test"
+
+            def run(self, command: str, check: bool = False) -> dict:
+                machine.root_commands.append(command)
+                return machine.run(command)
+
+            def close(self) -> None:
+                machine.root_closed += 1
+
+        return FakeRoot()
 
     def console_class(self):
         machine = self
@@ -447,6 +469,10 @@ class IconMachine:
         return FakeConsole
 
     def call(self, method: str, params: dict, *, timeout=None) -> dict:
+        if method == "session.list":
+            # `webapp_socket_gone()` asks whether the socket still answers; an
+            # empty answer is a live socket.
+            return {"result": {}}
         if method != "session.create":
             raise AssertionError(f"unexpected rpc {method}")
         self.created += 1
@@ -523,10 +549,17 @@ class IconDeploySessionTests(unittest.TestCase):
             unittest.mock.patch.object(deploy.tenant_console, "fetch", self.machine.fetch),
             unittest.mock.patch.object(deploy.tenant_console.time, "sleep", lambda *_: None),
             unittest.mock.patch.object(deploy, "verify", lambda password: 0),
+            # `main` opens the machine's serial console before its first write;
+            # left real, the test reaches the live Servury panel.
+            unittest.mock.patch.object(deploy.serial_console, "connect",
+                                       self.machine.fake_serial_connect),
         )
         for patcher in patchers:
             patcher.start()
             self.addCleanup(patcher.stop)
+        # `main` attaches the root transport process-wide; reset it so the next
+        # test does not inherit this one's fake.
+        self.addCleanup(deploy.tenant_console.set_root, None)
 
     def deploy_icons(self) -> int:
         return deploy.main(["--password-file", str(self.password)])

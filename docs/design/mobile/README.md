@@ -1,10 +1,17 @@
 # Odile Mobile — the Designer's comps and cut (ODL-1028)
 
 The phone surface is `/m/` on the tenant's own origin: the pinned Hermes Mini
-plugin, branded as Odile. This directory is the design record and the
-Builder's copy source. `BRAND.md` §Odile Mobile is the rule; the surface
-record, the copy deck and the verdict are `docs/brand/MOBILE.md` (HQ-only by
-repo rule).
+plugin, branded as Odile. **Superseded 2026-12-10 (t_eb52d186,
+DECISION-odile-mobile §12):** ODL-1040 retires that renderer — `/m` and every
+path under it answer `302 /` with `Cache-Control: no-store`, and the phone
+surface is the v1.0.0 shell at `/`; the next layer at `/m/` is ODL-1041's
+installable + Web Push + branding layer, with no vendor UI. This directory is
+the design record, and the comps below are kept. `BRAND.md` §Odile Mobile is
+the rule for what survives and is ODL-1041's layer — the manifest's paper, the
+one painted head and the icon set, the install and notification sheets' copy,
+"Hermes Mini" never user-visible, light only — not for the retired renderer;
+the surface record, the copy deck and the verdict are `docs/brand/MOBILE.md`
+(HQ-only by repo rule).
 
 ## What is here
 

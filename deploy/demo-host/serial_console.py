@@ -284,7 +284,12 @@ def connect(server: str = "", *, credential=None, cookie_file=None,
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Run commands on the demo machine's serial console (root).")
-    parser.add_argument("--server", default="", help="the Servury server id "
+    # `--console-server` is the spelling this program's error message and the
+    # runbook's by-hand command use, and the one deploy_demo_public.py and
+    # check_demo_public.py accept; the alias keeps one spelling across all
+    # three (a missing id file is exactly when a reader needs the flag).
+    parser.add_argument("--server", "--console-server", dest="server", default="",
+                        help="the Servury server id "
                         f"(default: the one in {SERVER_ID_FILE})")
     parser.add_argument("--run", action="append", default=[], help="a command to run")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT,
