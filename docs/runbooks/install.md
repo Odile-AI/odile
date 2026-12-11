@@ -136,8 +136,8 @@ curl -s https://odile.fyi/odile-signing-key.pub | sha256sum
    does not change the other.
 5. **Install.** OS packages at their exact Debian 13 pins from one dated
    snapshot (git, Caddy, Node, restic, tmux, curl, openssl, Python; Chromium
-   best-effort — §6.1), the pinned Hermes commit `e89b13c77b` (v0.23.3, from
-   Odile's published fork, branch `odile/main`; §7) as
+   best-effort — §6.1), the pinned Hermes commit `3b7b27ab` (v1.0.0, from
+   Odile's published fork, branch `odile/v1.0.0`; §7) as
    `odile`, the Webapp bundle, the skills,
    the machine's own NEAR AI key from the seed (`/etc/odile/key.env`), the units,
    the nightly backup program and its timer (ODL-215 follow-up), the
@@ -474,15 +474,15 @@ differs:
 ```
 error: the fetched Hermes install script does not match its pinned hash
        fetched  <sha256> (<bytes> bytes)
-       pinned   c73dad4dcf7c9ecadb98578e28cc763d23d7be3fa1b513545319038795493214
+       pinned   834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39
        https://hermes-agent.nousresearch.com/install.sh changed, or the response was rewritten in transit.
        refusing to execute it; nothing was installed
 ```
 
-A matching fetch prints the hash it checked (`install.sh 68015 bytes, sha256
-c73dad4d… matches the pin`) and then runs the script with `--branch odile/main
---commit e89b13c77b`. The commit is on Odile's published fork, not the vendor
-repository: `github.com/Odile-AI/hermes-agent` has no object `e89b13c77b` in
+A matching fetch prints the hash it checked (`install.sh 71922 bytes, sha256
+834210f0… matches the pin`) and then runs the script with `--branch odile/v1.0.0
+--commit 3b7b27ab`. The commit is on Odile's published fork, not the vendor
+repository: `github.com/Odile-AI/hermes-agent` has no object `3b7b27ab49` in
 `NousResearch/hermes-agent` (that repository answers 422 for it) and
 `install.sh` refuses a pin that is not an ancestor of the branch it cloned, so
 `HERMES_REPO_URL`, `HERMES_BRANCH` and `HERMES_COMMIT` are one pin, passed to
@@ -499,9 +499,9 @@ a root whose installer pins a different script differs at that line and fails
 ```sh
 $ curl -fsS -o /tmp/install.sh https://hermes-agent.nousresearch.com/install.sh
 $ sha256sum /tmp/install.sh
-c73dad4dcf7c9ecadb98578e28cc763d23d7be3fa1b513545319038795493214  /tmp/install.sh
+834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39  /tmp/install.sh
 $ wc -c /tmp/install.sh
-68015 /tmp/install.sh
+71922 /tmp/install.sh
 # edit HERMES_INSTALL_SHA256 (and its "Measured …" comment) in
 # installer/odile_install.py, then re-sign in the SAME commit (§7): the
 # release key is CI-held, so the release workflow runs this step

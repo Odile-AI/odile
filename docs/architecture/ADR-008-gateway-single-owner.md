@@ -599,6 +599,12 @@ the script prints `no patches` and exits 0, so the post-update step is still
 safe to run, and the suite pins that (the pin card `t_6e5d4367` deletes the
 script). The rows stay for the history of who owned each hunk.
 
+**Retired 10 December 2026 (`t_6e5d4367`, ADR-011 §3.4.5).** The three rows
+below that name `patches/0001`–`0003` and the `apply-patches.sh` row no longer
+ship: the files are deleted, the behaviours ride the fork branch
+`odile/v1.0.0`'s commits, and `check-takeover.py` asserts their symbols instead
+of a patch that applies. The rows stay for the history of who owned each hunk.
+
 | Artifact | Owner card | Touches |
 |---|---|---|
 | `deploy/hermes-gateway/restart.conf` | `t_542ba140` | the one unit directive |

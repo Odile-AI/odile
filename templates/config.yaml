@@ -61,8 +61,13 @@ custom_providers:
 # same host for the dashboard surface, and is NOT a fallback for the Webapp:
 # measured 2026-11-15 on the pinned Hermes, removing `webapp.public_url`
 # while keeping this block still answered 400. Both keys name the machine.
+# `sessions: gateway` is pinned (ADR-011 §3.5.1): v1.0.0's default is the same
+# value, but an inherited default already changed once, and `legacy` would let
+# a `hermes serve` begin a second session authority beside odile-agent.service
+# on one state.db (ADR-010 I5).
 dashboard:
   public_url: "{public_url}"
+  sessions: gateway
 
 webapp:
   enabled: true
