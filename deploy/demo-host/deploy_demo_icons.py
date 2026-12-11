@@ -117,16 +117,43 @@ PUTS = (
      f"{DEMO_LIB}/apply_demo_icons.py", "0755"),
 )
 
-SITE_LINKS = (
-    '<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">',
-    '<link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">',
-    '<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">',
-)
+#: The `/login` page is the Webapp's own sign-in page, served from
+#: ``deploy/demo-host/login.html`` beside the three tab files Caddy answers
+#: from the page root, so its links are the relative ``./`` ones.
 LOGIN_LINKS = (
     '<link rel="icon" href="./favicon.ico" sizes="16x16 32x32 48x48">',
     '<link rel="icon" type="image/png" sizes="32x32" href="./icon-32.png">',
     '<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">',
 )
+
+#: The page `/verify` actually serves: ``odile-verify.service`` runs
+#: ``verify/verify.py``, which renders this template (ODL-236 follow-up, the
+#: commit ``c2a06e84``). It carries its own ``data:`` tab icon and never the
+#: three absolute site-path links, so a copy of those links here measured a
+#: retired renderer and reddened every run.
+VERIFY_TEMPLATE = REPO / "templates" / "verify.html"
+
+#: The tab-icon markup the template carries; ``verify()`` requires this exact
+#: link on the live page, and ``local_checks()`` refuses to run without it.
+VERIFY_ICON_PATTERN = r'<link rel="icon" href="([^"]+)">'
+
+
+def verify_icon_link(template: Path | None = None) -> str:
+    """The tab-icon href the rendered `/verify` page carries.
+
+    Read off the template the service renders, not kept as a copy here: the
+    expectation then follows the page (a template that changes its icon changes
+    what is measured) and a template that loses its `data:` icon stops the
+    deploy instead of leaving `verify()` measuring nothing.
+    """
+    page = template or VERIFY_TEMPLATE
+    hrefs = re.findall(VERIFY_ICON_PATTERN, page.read_text(encoding="utf-8"))
+    data = [href for href in hrefs if href.startswith("data:")]
+    if len(data) != 1:
+        raise SystemExit(
+            f"error: {page} carries {len(data)} data: tab-icon link(s), expected one "
+            "(the page odile-verify.service renders)")
+    return data[0]
 
 
 def sha256(data: bytes) -> str:
@@ -187,6 +214,9 @@ def local_checks() -> None:
         raise SystemExit(
             f"error: the converged /verify page carries {opens} demo-check "
             f"marker(s) and {closes} closer(s), expected one of each")
+    # `/verify` is `odile-verify.service`'s page: it must carry the one
+    # `data:` tab icon `verify()` measures against (ODL-236 follow-up).
+    verify_icon_link()
     chrome = (REPO / "deploy" / "demo-host" / "webapp-chrome.js").read_text(encoding="utf-8")
     if "const VERIFY_HREF_DEMO = 'https://demo.odile.fyi/verify'" not in chrome:
         raise SystemExit("error: the chrome's demo Verify link is not the demo's own /verify")
@@ -264,6 +294,21 @@ def sign_in(password: str) -> str:
 
 
 def verify(password: str) -> int:
+    """Measure the live demo host's icon surface, page by page.
+
+    The two pages are different renderers, so each is measured against its own
+    source of truth:
+
+    * ``/login`` is the Webapp's own sign-in page: Caddy serves
+      ``deploy/demo-host/login.html`` beside the three tab files, whose links
+      are the relative ``./`` ones in ``LOGIN_LINKS``.
+    * ``/verify`` is ``odile-verify.service``'s page, not the Webapp's:
+      ``verify/verify.py`` renders ``templates/verify.html``, which carries its
+      own ``data:`` tab icon (ODL-236 follow-up, the commit ``c2a06e84``) and
+      never the three absolute site-path links. The expectation is read off
+      that template by ``verify_icon_link()``, so the check measures what the
+      program serves and follows the page when the page moves.
+    """
     failures = 0
 
     def check(good: bool, label: str) -> None:
@@ -286,17 +331,26 @@ def verify(password: str) -> int:
         length = headers.get("Content-Length", "")
         check(length.isdigit() and int(length) > 0, f"HEAD /{name} Content-Length {length!r}")
 
-    for path, links in (("/login", LOGIN_LINKS), ("/verify", SITE_LINKS)):
-        status, _headers, body = get(path)
-        text = body.decode("utf-8", "replace")
-        check(status == 200, f"GET {path} -> {status}")
-        for line in links:
-            check(line in text, f"{path} links {line.split('href=')[1].split(' ')[0]}")
+    # `/login` is the Webapp's own page: Caddy serves it beside the three tab
+    # files, so its three relative links must be there.
+    status, _headers, body = get("/login")
+    text = body.decode("utf-8", "replace")
+    check(status == 200, f"GET /login -> {status}")
+    for line in LOGIN_LINKS:
+        check(line in text, f"/login links {line.split('href=')[1].split(' ')[0]}")
+
+    # `/verify` is `odile-verify.service`'s page: `verify/verify.py` renders
+    # `templates/verify.html`, whose own `data:` link is the tab icon. The
+    # template never carried the three site-path links (ODL-236 follow-up,
+    # commit `c2a06e84`), so the expectation is read off it here, not copied.
+    status, _headers, body = get("/verify")
+    text = body.decode("utf-8", "replace")
+    check(status == 200, f"GET /verify -> {status}")
+    check(verify_icon_link() in text,
+          "GET /verify carries the data: tab icon templates/verify.html renders")
 
     # ODL-563 follow-up: the icons deploy is a writer of /verify, so it
     # measures the section it must keep — no pair or two pairs fails here.
-    status, _headers, body = get("/verify")
-    text = body.decode("utf-8", "replace")
     opens, closes = text.count(demo_apply.COMMAND_BEGIN), text.count(demo_apply.COMMAND_END)
     check(status == 200 and (opens, closes) == (1, 1),
           f"GET /verify carries one demo-check pair -> {opens} open, {closes} close")
