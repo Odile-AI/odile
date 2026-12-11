@@ -722,6 +722,14 @@ host_key_name() { # dialled port -> the known_hosts field for this host
 known_host_entry() { # lookup name, file -> the matching known_hosts lines
     ssh-keygen -F "$1" -f "$2" 2>/dev/null | sed '/^#/d'
 }
+append_lines() { # file, lines-file -> append whole lines, starting a fresh one
+    # `cat >>` merges the first appended key into a hand-edited last line that
+    # lacks its newline; two host keys on one line are one unusable key.
+    if [ -s "$1" ] && [ -n "$(tail -c 1 "$1")" ]; then
+        printf '\n' >> "$1"
+    fi
+    cat "$2" >> "$1"
+}
 # The demo's facts, named once (t_a9edc561). The block's matcher names and the
 # machine's timers are compared as sorted sets, so the check asserts *which*
 # names are there, not the order the file or systemd happens to list them in.
@@ -834,7 +842,7 @@ cleanup_check_session() { # id [quiet]
 # socket leg printed before it died).
 # shellcheck disable=SC2329  # invoked by the EXIT trap
 cleanup_on_exit() {
-    rm -f "${JAR:-}"
+    rm -f "${JAR:-}" "${SCAN_FILE:-}" "${SCAN_NEW:-}"
     if [ -n "${SESSION_ID:-}" ] && [ "${SESSION_CLEANED:-0}" != 1 ]; then
         cleanup_check_session "$SESSION_ID" quiet >/dev/null 2>&1 || true
     fi
@@ -1137,10 +1145,12 @@ expect "the SFTP known_hosts mode" "600" "$(stat -c '%a' "$KEY_DIR/known_hosts")
 # auth (measured 2026-12-10T15:33Z: `Connection closed ... [preauth]`, and
 # restic's `server unexpectedly closed connection`). So the chosen host is
 # scanned and any key not already pinned is appended — append, never replace:
-# the file may hold a second sub-account of the same box.
+# the file may hold a second sub-account of the same box. The EXIT trap is
+# armed here, before either scan file exists, and it is the local half's only
+# EXIT trap: a run that dies inside this block leaves neither file behind.
+trap cleanup_on_exit EXIT
 SCAN_FILE=$(mktemp)
 SCAN_NEW=$(mktemp)
-trap 'rm -f "$SCAN_FILE" "$SCAN_NEW"' EXIT
 SCAN_ARGS=(-T 8)
 if [ -n "$REPO_PORT" ]; then
     SCAN_ARGS+=(-p "$REPO_PORT")
@@ -1167,7 +1177,7 @@ else
     if [ "$NEW_KEYS" -eq 0 ]; then
         note "same         $REPO_KEY_NAME's host key is pinned in $KEY_DIR/known_hosts ($SCANNED scanned line(s))"
     else
-        cat "$SCAN_NEW" >> "$KEY_DIR/known_hosts"
+        append_lines "$KEY_DIR/known_hosts" "$SCAN_NEW"
         chmod 0600 "$KEY_DIR/known_hosts"
         ok "recorded $REPO_KEY_NAME's host key in $KEY_DIR/known_hosts ($NEW_KEYS new of $SCANNED scanned line(s))"
     fi
@@ -1508,7 +1518,6 @@ expect "GET $MACHINE_URL/manifest" "200" \
 
 DEMO_USERNAME=$(demo_env HERMES_DASHBOARD_BASIC_AUTH_USERNAME)
 JAR=$(mktemp)
-trap cleanup_on_exit EXIT
 # No wrong-password attempt here, unlike the HQ script. Measured 2026-11-14:
 # one bad sign-in answers 401 and then rate-limits the route (`429 Too many
 # login attempts`) for about a minute, so a check that spent one would leave
