@@ -3086,6 +3086,35 @@ print(json.dumps({"checks": checks}))
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("unfilled", result.stderr)
 
+    # -- the pair, before either byte is installed (t_1b8fe0a4) --------------
+
+    def test_the_shipped_pages_pass_the_slot_check(self) -> None:
+        """install-stack.sh's guard: the program fills what the page carries.
+
+        Both the tenant page and HQ's demo page are checked, because the demo
+        machine serves the second one through Caddy.
+        """
+        for page in (TEMPLATE, ROOT / "web" / "verify.html"):
+            result = subprocess.run(
+                [sys.executable, str(PAGE), "--check-template", str(page)],
+                capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("all filled", result.stdout, page)
+
+    def test_a_page_from_another_tree_is_refused_with_its_slot_named(self) -> None:
+        """The demo's 500: a page carrying `{{REPORT_STATE}}` under a renderer
+        that predates the slot. `--check-template` names the slot and exits 2,
+        so install-stack.sh skips the pair instead of installing the page."""
+        broken = self.base / "other-tree.html"
+        broken.write_text(TEMPLATE.read_text(encoding="utf-8") + "{{AFTER_THE_CUT}}\n",
+                          encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, str(PAGE), "--check-template", str(broken)],
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("{{AFTER_THE_CUT}}", result.stderr)
+        self.assertEqual(result.stdout, "")
+
     # -- the installed program and the server ------------------------------
 
     def test_the_installed_program_finds_the_template_beside_it(self) -> None:

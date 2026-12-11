@@ -1989,7 +1989,9 @@ class FirstbootExchangeTests(unittest.TestCase):
 
     def run_boot(self, *, installer: pathlib.Path | None = None,
                  pubkey: pathlib.Path | None = None, first_visit_port: int = 0,
-                 release: pathlib.Path | None = None) -> tuple[int, str]:
+                 release: pathlib.Path | None = None,
+                 first_visit_service: pathlib.Path | None = None,
+                 page_answer: tuple[bool, str] | None = None) -> tuple[int, str]:
         argv = [
             "--cmdline", str(self.cmdline), "--state", str(self.state),
             "--seed-cache", str(self.cache), "--signing-key", str(pubkey or self.rpub),
@@ -2018,6 +2020,8 @@ class FirstbootExchangeTests(unittest.TestCase):
             "--hostname-path", str(self.hostname),
             "--hosts-path", str(self.hosts),
         ]
+        if first_visit_service is not None:
+            argv += ["--first-visit-service", str(first_visit_service)]
         # The argv the boot actually ran, so a test can assert which paths the
         # program was told to use instead of inferring them from what it wrote.
         self.last_argv = argv
@@ -2027,6 +2031,9 @@ class FirstbootExchangeTests(unittest.TestCase):
         # The gate host is not the image: no unit may be enabled on it.
         with mock.patch.dict(os.environ, env), \
                 mock.patch.object(firstboot, "SYSTEMD_DIR", str(self.dir / "no-systemd")), \
+                (mock.patch.object(firstboot, "wait_first_visit",
+                                   lambda port, seconds=120: page_answer)
+                 if page_answer is not None else contextlib.nullcontext()), \
                 contextlib.redirect_stdout(output):
             code = firstboot.main(argv)
         return code, output.getvalue()
@@ -2315,6 +2322,59 @@ class FirstbootExchangeTests(unittest.TestCase):
         self.assertEqual(firstboot_line(output), "odile-firstboot: same")
         self.assertEqual(len(self.log.read_text().splitlines()), 1)
         self.assertEqual(json.loads(self.state.read_text())["first_boot_at"], first_boot_at)
+
+    def test_a_page_that_does_not_answer_does_not_reinstall_on_the_next_boot(self) -> None:
+        """The demo's 2026-12-09 boot: the page answered 410, the state kept
+        ok:false, and the *next* boot re-ran install-stack.sh over the tenant
+        config — which rewrote webapp.public_url to the image's bench name and
+        refused every public Host (t_1b8fe0a4). The install is a fact of its
+        own now, written before the page probe."""
+        service = self.dir / "first_visit.py"
+        service.write_text("", encoding="utf-8")
+        self.write_cmdline(self.token)
+        code, output = self.run_boot(first_visit_port=1, first_visit_service=service,
+                                     page_answer=(False, "health no answer"))
+        self.assertEqual(code, 0, output)
+        self.assertEqual(firstboot_line(output),
+                         "odile-firstboot: fail-closed: first-visit page did not answer "
+                         "(health no answer)")
+        state = json.loads(self.state.read_text())
+        self.assertFalse(state["ok"])
+        self.assertTrue(state["installed"], state)
+        self.assertEqual(state["seed_sha256"],
+                         hashlib.sha256(self.cache.read_bytes()).hexdigest())
+        self.assertEqual(len(self.log.read_text().splitlines()), 1)
+
+        # The reboot: no second installer run, no second seed exchange.
+        code, output = self.run_boot(first_visit_port=1, first_visit_service=service,
+                                     page_answer=(True, "200"))
+        self.assertEqual(code, 0, output)
+        self.assertEqual(firstboot_line(output), "odile-firstboot: same")
+        self.assertEqual(len(self.log.read_text().splitlines()), 1,
+                         "the reboot ran install-stack.sh again")
+        self.assertIsNotNone(self.ledger_used())
+        self.assertEqual(self.ledger_used(), self.ledger_used())
+
+    def test_the_installer_is_told_the_name_the_machine_serves(self) -> None:
+        """`--public-url` travels with the seed, so the installer renders the
+        tenant's own name instead of the image's bench one (t_1b8fe0a4)."""
+        self.write_cmdline(self.token)
+        code, output = self.run_boot()
+        self.assertEqual(code, 0, output)
+        call = self.log.read_text().splitlines()[0]
+        # The fixture seed endpoint is http://127.0.0.1:<port>/seed, so the
+        # derived name is this slug under that host — the same rule the
+        # release setup and installer.public_url_for apply.
+        self.assertIn("--public-url https://%s.127.0.0.1" % self.SLUG, call)
+
+    def test_a_measured_public_name_wins_over_the_seed_host(self) -> None:
+        self.write_cmdline(self.token)
+        line = self.cmdline.read_text(encoding="utf-8").strip()
+        self.cmdline.write_text(line + " odile.public_url=https://demo.odile.fyi\n",
+                                encoding="utf-8")
+        self.assertEqual(self.run_boot()[0], 0)
+        call = self.log.read_text().splitlines()[0]
+        self.assertIn("--public-url https://demo.odile.fyi", call)
 
     def test_check_reports_installed_only_after_an_install(self) -> None:
         argv = ["--cmdline", str(self.cmdline), "--state", str(self.state),

@@ -1,14 +1,17 @@
 # Odile image bench — the tenant profile served on the Webapp port.
 #
 # The same eight managed blocks as the release installer's tenant template
-# (installer/odile_install.py, TENANT_CONFIG_TEMPLATE), with two bench-only
+# (installer/odile_install.py, TENANT_CONFIG_TEMPLATE), with these bench
 # changes:
-#   * public_url is a non-loopback name so the Hermes basic-auth gate engages
-#     even on a loopback bind (public_hosts_engage_gate in
-#     hermes_cli/web_server_boundary.py). The host name is never resolved: the
-#     bench talks to the bound address, and the Host-header check accepts a
-#     loopback alias when the bind is loopback. A real tenant gets
-#     https://<tenant>.odile.fyi here.
+#   * public_url renders from `__PUBLIC_URL__`: install-stack.sh substitutes
+#     the tenant's own name (`--public-url`, from the measured line or the
+#     seed's host) and only falls back to the bench name below on a build or a
+#     machine that has none (t_1b8fe0a4). The bench name is a non-loopback
+#     name so the Hermes basic-auth gate engages even on a loopback bind
+#     (public_hosts_engage_gate in hermes_cli/web_server_boundary.py). The
+#     host name is never resolved: the bench talks to the bound address, and
+#     the Host-header check accepts a loopback alias when the bind is loopback.
+#     A real tenant gets https://<tenant>.odile.fyi here.
 #   * __WEBAPP_HOST__ and __WEBAPP_PORT__ are substituted by install-stack.sh
 #     (--webapp-host/--webapp-port): loopback in the QEMU guest, all
 #     interfaces inside the container's own network namespace. On a real
@@ -37,13 +40,13 @@ custom_providers:
 # it and a bench that drops a managed block is a profile that cannot answer
 # what a tenant's config carries.
 dashboard:
-  public_url: "http://tenant.odile.test:__WEBAPP_PORT__"
+  public_url: "__PUBLIC_URL__"
 
 webapp:
   enabled: true
   host: __WEBAPP_HOST__
   port: __WEBAPP_PORT__
-  public_url: "http://tenant.odile.test:__WEBAPP_PORT__"
+  public_url: "__PUBLIC_URL__"
 
 # Hermes's own Desktop first-run chat is off, exactly as on a tenant (ODL-387).
 # The bench serves the same first screen a tenant gets; without this block the

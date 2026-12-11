@@ -85,18 +85,28 @@ The program's order (each step writes only after the previous one passed):
    reads (`installer/odile_install.py`, ODL-204) — then write
    `/etc/odile/first-visit.json` (0600) once: the token's SHA-256, never the
    token, and never rewritten, so a spent page stays spent;
-6. run `/usr/local/lib/odile-image/install-stack.sh --seed … --first-visit-token …`;
-   its output goes to `/var/log/odile-firstboot.log`, not the console. The
-   installer converges the stack (`same` for everything the build did), hands
-   the tenant `.env` (the sign-in hash Hermes reads) to the gateway, installs
-   the first-visit service/page/unit and starts it;
-7. assert the first-visit page answers through loopback (`/health` 200 and the
-   form for this token 200), then write the state `ok` and print the line.
+6. run `/usr/local/lib/odile-image/install-stack.sh --seed … --first-visit-token …
+   --public-url …`; its output goes to `/var/log/odile-firstboot.log`, not the
+   console. The installer converges the stack (`same` for everything the build
+   did), hands the tenant `.env` (the sign-in hash Hermes reads) to the
+   gateway, installs the first-visit service/page/unit and starts it. The name
+   is `odile.public_url` from the measured line, else
+   `<slug>.<the seed endpoint's host>`, so the config carries the tenant's own
+   `webapp.public_url` rather than the image's bench name (t_1b8fe0a4). A name
+   the config already carries that is not the bench placeholder wins over the
+   derived one, so a re-run cannot demote a converged machine to its slug;
+7. write the state `installed` **before** the page probe, then assert the
+   first-visit page answers through loopback (`/health` 200 and the form 200),
+   then write `ok` and print the line. The install is a fact of its own: a page
+   that does not answer must not make the next boot reinstall over a converged
+   machine (t_1b8fe0a4).
 
 Fail-closed paths exit 0 on purpose: the unit is a oneshot, not a barrier. The
 tenant gateway still starts (after the unit finishes), the Webapp gate answers,
 and the machine is reachable. The state says `ok: false` with the reason, so a
-later boot with a valid token (or the cache) retries.
+later boot with a valid token (or the cache) retries. A boot whose installer
+returned 0 keeps `installed: true` even when the page probe fails; step 2 reads
+that key, so the *reinstall* is what stops, not the retry of a failed install.
 
 **Retry from the cache.** If the exchange succeeds but the installer fails, the
 seed and signature are already on disk; the next boot uses the cache and does
