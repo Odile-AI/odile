@@ -726,11 +726,15 @@ def icon_uploads(remote_dir: str = LIB_REMOTE) -> tuple[tuple[Path, str, str], .
 def cleanup_dry_run(console) -> None:
     """Remove the dry run's scratch files; `rm -f` on relative paths is the
     one form the Webapp's command guard allows (no `rm -rf`, no `find -delete`,
-    and the uploaded files are root-owned)."""
-    names = ("apply_demo_public.py", "demo-tenant-site.caddy", "login.html",
-             "verify.html", "verify-lede.html", "verify-command.html",
-             "start-here.md", "session-receipt.json", "attest-refresh.sh",
-             "odile-attest-refresh.service", "odile-attest-refresh.timer",
+    and the uploaded files are root-owned).
+
+    The names are derived from `UPLOADS`, not kept beside it: the hand-written
+    tuple drifted once (t_a88c4c06 — `odile-start-here.service`, added by
+    t_54a85d4b, was uploaded and never removed, so the `rmdir` failed and every
+    dry run left a root-owned file behind). A new upload is now removed by
+    construction, and the unit test pins the command.
+    """
+    names = (*(name for name, _mode in UPLOADS),
              *(name for name, _pin, _type in ICONS))
 
     quoted = " ".join(f"{DRY_RUN_NAME}/{name}" for name in names)
