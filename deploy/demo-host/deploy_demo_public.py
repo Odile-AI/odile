@@ -20,6 +20,17 @@ prints one line per fact:
      release-setup script is installed too: it converges the release installer
      once (a done marker under `/var/lib/odile`), so a boot cannot rewrite the
      config the owner changed.
+
+     **Two transports, split at root.** The Webapp socket carries the upload
+     staging (a directory in the tenant's home, because the unit's
+     `PrivateTmp=yes` hides its `/tmp` from any other session) and everything
+     that needs no root; every
+     `sudo` goes to the machine's serial console, where the getty's `tenant`
+     session sits outside `odile-agent`'s sandbox (the unit's
+     `NoNewPrivileges=true` when it sets one) and `sudo` answers (measured
+     2026-12-10). `tenant_console.run()` makes the
+     split by itself; `--root-transport webapp` is the old one-transport
+     behaviour, for a machine whose unit still allows escalation.
   3. **The gate over HTTPS**, from HQ: `/login` is Odile's page, anonymous `/`
      is a 302 to it, the judge signs in, and `/verify` is the tenant's own
      report whose measurement is the one `/attestation` carries; the page's
@@ -36,6 +47,10 @@ retired README.md's judge table — unless `--judge-password-file` is given.
 
     ./deploy/demo-host/deploy_demo_public.py --dry-run
     ./deploy/demo-host/deploy_demo_public.py
+
+The root half of every run needs the machine's serial console (§11): the
+panel's session at HQ and the machine's Servury id. A missing one exits 2
+before DNS or any upload.
 
 Exit codes: 0 converged, 1 a failed apply or verification, 2 bad input.
 """
@@ -63,9 +78,18 @@ REPO = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 
 import create_dns  # noqa: E402
+import serial_console  # noqa: E402
 import tenant_console  # noqa: E402
 
 LIB_REMOTE = "/usr/local/lib/odile-demo-public"
+#: Where a dry run keeps its scratch copies: `odile-agent` has `PrivateTmp=yes`,
+#: so `/tmp` is a tmpfs the root transport (the serial console) cannot see —
+#: the staging and the scratch tree both live in the tenant's home.
+HOME_DIR = "/home/tenant"
+DRY_RUN_NAME = "odile-demo-public-dryrun"
+DRY_RUN_DIR = f"{HOME_DIR}/{DRY_RUN_NAME}"
+DRY_RUN_SECRET_NAME = "odile-demo-secret-dryrun"
+APPLY_LOG = f"{HOME_DIR}/odile-demo-apply.log"
 PASSWORD_REMOTE = "/run/odile-demo-secret"
 DEMO_HOST = "demo.odile.fyi"
 TENANT_BASE = tenant_console.DEFAULT_BASE
@@ -123,6 +147,10 @@ UPLOADS = (
     ("attest-refresh.sh", 0o644),
     ("odile-attest-refresh.service", 0o644),
     ("odile-attest-refresh.timer", 0o644),
+    # The seeded session's boot step (t_54a85d4b): the apply installs this
+    # unit from the copy uploaded beside it, so the installed program and the
+    # flags it runs with are replaced by one deploy.
+    ("odile-start-here.service", 0o644),
 )
 #: The receipt template lives in the reviewed demo seed (moved here from the
 #: retired demo workspace tree, t_9d7ee536).
@@ -133,6 +161,10 @@ RECEIPT_SOURCE = REPO / "deploy/demo-host/seed/session-receipt.json"
 #: a config key the owner changed.
 RELEASE_SETUP_SOURCE = REPO / "deploy/image/odile-release-setup.sh"
 RELEASE_SETUP_REMOTE = "/usr/local/lib/odile-image/odile-release-setup.sh"
+#: The seeded session's boot step (t_54a85d4b). The apply installs and
+#: enables the unit from the copy uploaded beside it; this deploy starts it
+#: once so the command a boot will run is proven today.
+SEED_UNIT_NAME = "odile-start-here.service"
 #: The release page the signed installer embeds and writes at first boot. The
 #: image on the demo host predates ODL-929's cut, and the release setup
 #: converges once, so the page and its rollback copy would keep the retired
@@ -189,10 +221,14 @@ CLEANUP = {"password": "", "base": f"https://{DEMO_HOST}"}
 
 
 def open_console_session(console: tenant_console.Console) -> None:
-    """Open the console's one session and remember it for the cleanup."""
+    """Open the console's one session and remember it for the cleanup.
+
+    The hook records every session the console opens, not only this first one:
+    `Console.shell` opens a replacement when the gateway reaps an idle session,
+    and that row is as much this deploy's to delete.
+    """
+    console.on_session = OPENED.append
     console.open_session()
-    if console.session_id:
-        OPENED.append(console.session_id)
     CLEANUP["base"] = console.base
 
 
@@ -552,6 +588,33 @@ def ensure_release_setup(console, dry: bool) -> bool:
     return True
 
 
+def exercise_seed_unit(console, dry: bool = False) -> bool:
+    """Run the seed's boot step once and read systemd's verdict.
+
+    The apply installed and enabled `odile-start-here.service`; a deploy that
+    only wrote it would leave its first real run to the next boot. Starting it
+    runs the installed program with `--session-only` — the seed is present
+    now, so the expected line is `same` and nothing changes — and a unit that
+    fails is this deploy's error, not a reboot's surprise.
+    """
+    if dry:
+        print(f"would start  {SEED_UNIT_NAME} (the seeded session's boot step)")
+        return True
+    started = console.run(f"sudo systemctl start {SEED_UNIT_NAME}", check=False)
+    state = console.run(f"sudo systemctl show --value -p Result {SEED_UNIT_NAME}",
+                        check=False)
+    result = (state.get("stdout") or "").strip()
+    if result != "success":
+        print(f"error: {SEED_UNIT_NAME} result {result or 'unknown'}: "
+              f"{(started.get('stderr') or started.get('stdout') or '').strip()[-300:]}",
+              file=sys.stderr)
+        return False
+    enabled = console.run(f"sudo systemctl is-enabled {SEED_UNIT_NAME}", check=False)
+    print(f"ok   {SEED_UNIT_NAME} enabled={(enabled.get('stdout') or '').strip()} "
+          f"result={result} (the seed's boot step ran; the row was already there)")
+    return True
+
+
 def self_test() -> int:
     """The pure parts, plus the tenant program's own self-test."""
     failures = 0
@@ -612,6 +675,14 @@ def self_test() -> int:
     check(RELEASE_SETUP_SOURCE.is_file()
           and "release-setup.done" in RELEASE_SETUP_SOURCE.read_text(encoding="utf-8"),
           "the release setup script this deploy installs writes its done marker once")
+    seed_unit = HERE / SEED_UNIT_NAME
+    seed_text = seed_unit.read_text(encoding="utf-8") if seed_unit.is_file() else ""
+    check((SEED_UNIT_NAME, 0o644) in UPLOADS
+          and not SEED_UNIT_NAME.startswith("odile-demo-")
+          and "apply_demo_public.py --write --session-only" in seed_text
+          and "WantedBy=multi-user.target" in seed_text,
+          "the deploy ships the seed's one boot step: the installed program, "
+          "--session-only, enabled at boot")
     release_page = RELEASE_PAGE_SOURCE.read_text(encoding="utf-8")
     check(("verify.html", 0o644) in UPLOADS
           and CUSTOMER_SENTENCE in release_page
@@ -655,17 +726,21 @@ def icon_uploads(remote_dir: str = LIB_REMOTE) -> tuple[tuple[Path, str, str], .
 def cleanup_dry_run(console) -> None:
     """Remove the dry run's scratch files; `rm -f` on relative paths is the
     one form the Webapp's command guard allows (no `rm -rf`, no `find -delete`,
-    and the uploaded files are root-owned)."""
-    names = ("apply_demo_public.py", "demo-tenant-site.caddy", "login.html",
-             "verify.html", "verify-lede.html", "verify-command.html",
-             "start-here.md", "session-receipt.json", "attest-refresh.sh",
-             "odile-attest-refresh.service", "odile-attest-refresh.timer",
+    and the uploaded files are root-owned).
+
+    The names are derived from `UPLOADS`, not kept beside it: the hand-written
+    tuple drifted once (t_a88c4c06 — `odile-start-here.service`, added by
+    t_54a85d4b, was uploaded and never removed, so the `rmdir` failed and every
+    dry run left a root-owned file behind). A new upload is now removed by
+    construction, and the unit test pins the command.
+    """
+    names = (*(name for name, _mode in UPLOADS),
              *(name for name, _pin, _type in ICONS))
 
-    quoted = " ".join(f"odile-demo-public-dryrun/{name}" for name in names)
-    console.run(f"cd /tmp && sudo rm -f {quoted}", check=False)
-    console.run("cd /tmp && sudo rmdir odile-demo-public-dryrun", check=False)
-    console.run("cd /tmp && sudo rm -f odile-demo-secret-dryrun", check=False)
+    quoted = " ".join(f"{DRY_RUN_NAME}/{name}" for name in names)
+    console.run(f"cd {HOME_DIR} && sudo rm -f {quoted}", check=False)
+    console.run(f"cd {HOME_DIR} && sudo rmdir {DRY_RUN_NAME}", check=False)
+    console.run(f"cd {HOME_DIR} && sudo rm -f {DRY_RUN_SECRET_NAME}", check=False)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -674,6 +749,10 @@ def main(argv: list[str] | None = None) -> int:
         return _run(argv)
     finally:
         cleanup_console_sessions()
+        root = tenant_console.root_console()
+        if root is not None:
+            # The serial line outlives the session; hand it back with echo on.
+            root.close()
 
 
 def _run(argv: list[str] | None = None) -> int:
@@ -691,6 +770,14 @@ def _run(argv: list[str] | None = None) -> int:
     parser.add_argument("--judge-password-file", default="",
                         help="the published judge password (default: the sign-in page's "
                              "DEMO_PASSWORD)")
+    parser.add_argument("--root-transport", choices=("serial", "webapp"), default="serial",
+                        help="where a `sudo` runs: the machine's serial console (default; "
+                             "the Webapp console's shell.exec refuses sudo under "
+                             "NoNewPrivileges) or the Webapp console itself (a machine "
+                             "whose odile-agent allows escalation)")
+    parser.add_argument("--console-server", default="",
+                        help="the Servury server id whose serial console runs the sudo "
+                             f"(default: the one in {serial_console.SERVER_ID_FILE})")
     args = parser.parse_args(argv)
 
     if args.self_test:
@@ -703,6 +790,24 @@ def _run(argv: list[str] | None = None) -> int:
     if problem:
         print(f"error: refusing this tree: {problem}", file=sys.stderr)
         return 2
+
+    # 0b. the root transport, before the first write (DNS is a write too). A
+    # dry run needs it as surely as an apply does: the staged files are
+    # installed root-owned even under /tmp.
+    root = None
+    if args.root_transport == "serial":
+        try:
+            root = serial_console.connect(args.console_server)
+        except serial_console.SerialError as exc:
+            print("error: no root transport, and this machine's Webapp console "
+                  "cannot sudo (odile-agent may set NoNewPrivileges=true): "
+                  f"{exc}", file=sys.stderr)
+            return 2
+        tenant_console.set_root(root)
+        print(f"root         serial console on servury {root.server} "
+              f"(relay {root.relay}): every sudo runs there")
+    else:
+        print("root         the Webapp console (--root-transport webapp)")
 
     judge_password = (Path(args.judge_password_file).read_text(encoding="utf-8").strip()
                       if args.judge_password_file else published_password())
@@ -731,10 +836,10 @@ def _run(argv: list[str] | None = None) -> int:
     open_console_session(console)
     # A dry run must leave the tenant as it found it: the program and the
     # password go to a scratch directory that is removed before the return.
-    # /tmp is the tenant's own directory: a dry run needs no root mkdir and
-    # its cleanup is a relative `rm`, which the Webapp's command guard allows.
-    remote_dir = "/tmp/odile-demo-public-dryrun" if args.dry_run else LIB_REMOTE
-    password_remote = "/tmp/odile-demo-secret-dryrun" if args.dry_run else PASSWORD_REMOTE
+    # The tenant's home, not /tmp: the unit's `PrivateTmp=yes` hides its /tmp
+    # from the serial console that runs the root half.
+    remote_dir = DRY_RUN_DIR if args.dry_run else LIB_REMOTE
+    password_remote = f"{HOME_DIR}/{DRY_RUN_SECRET_NAME}" if args.dry_run else PASSWORD_REMOTE
     if args.dry_run:
         cleanup_dry_run(console)
         console.run(f"mkdir -p {remote_dir}")
@@ -765,9 +870,10 @@ def _run(argv: list[str] | None = None) -> int:
     if args.judge_password_file:
         console.put(str(Path(args.judge_password_file)), password_remote, mode="0600")
     else:
-        console.run(f"printf %s {judge_password} > /tmp/odile-judge-password")
-        console.run(f"sudo install -m 0600 -o root -g root /tmp/odile-judge-password {password_remote}")
-        console.run("cd /tmp && rm -f odile-judge-password")
+        console.run(f"printf %s {judge_password} > {tenant_console.STAGE}/odile-judge-password")
+        console.run(f"sudo install -m 0600 -o root -g root "
+                    f"{tenant_console.STAGE}/odile-judge-password {password_remote}")
+        console.run(f"cd {tenant_console.STAGE} && rm -f odile-judge-password")
 
     dry = console.run(
         f"sudo PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 {remote_dir}/apply_demo_public.py --dry-run"
@@ -783,20 +889,26 @@ def _run(argv: list[str] | None = None) -> int:
         return 1
     if args.dry_run:
         ensure_release_setup(console, dry=True)
+        exercise_seed_unit(console, dry=True)
         cleanup_dry_run(console)
         print("dry run: DNS planned, the tenant's own dry run above; nothing applied")
         return 0
     # The apply restarts Caddy, which drops the very Webapp socket it runs
     # over: its output goes to a file on the machine, and the deploy reads it
-    # back after reconnecting. The exit code rides the same file.
-    log = "/tmp/odile-demo-apply.log"
+    # back after reconnecting. The exit code rides the same file. The file is
+    # in the tenant's home because the apply runs on the serial console while
+    # the read-back runs through the Webapp's private /tmp.
+    log = APPLY_LOG
     apply_command = (
-        f"cd /tmp && rm -f odile-demo-apply.log && "
+        f"cd {HOME_DIR} && rm -f odile-demo-apply.log && "
         f"sudo /usr/bin/python3 {LIB_REMOTE}/apply_demo_public.py --write --no-restart"
         f" --password-file {PASSWORD_REMOTE}{login_flag} > odile-demo-apply.log 2>&1; "
         f"echo \"rc=$?\" >> odile-demo-apply.log")
     try:
         console.run(apply_command, check=False)
+    except serial_console.SerialError as exc:
+        print(f"error: the apply failed on the serial console: {exc}", file=sys.stderr)
+        return 1
     except tenant_console.ConsoleError as exc:
         print(f"apply        the socket closed under Caddy's restart ({exc})")
     time.sleep(4)
@@ -824,12 +936,24 @@ def _run(argv: list[str] | None = None) -> int:
     print("-- release setup --")
     ensure_release_setup(console, dry=False)
 
+    # The seed's boot step (t_54a85d4b): the apply installed and enabled it;
+    # run its own command once now, so the boot is not its first test.
+    print("-- seed boot step --")
+    if not exercise_seed_unit(console):
+        return 1
+
     # 3. restart the gateway the new settings need, then reconnect as judge
     print("-- restart --")
     try:
         console.run(f"sudo {LIB_REMOTE}/restart-agent", check=False)
+    except serial_console.SerialError as exc:
+        print(f"error: the restart failed on the serial console: {exc}", file=sys.stderr)
+        return 1
     except tenant_console.ConsoleError as exc:
         print(f"restart      {exc} (the restart closes the socket it runs over)")
+    else:
+        print("restart      odile-agent restarted (the serial console carried it; "
+              "the Webapp socket dies with the unit)")
     # The gateway takes a few seconds to answer again; retry rather than race it.
     for attempt in range(15):
         time.sleep(4)

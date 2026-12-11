@@ -45,17 +45,23 @@ What it owns, each step idempotent and printed as `same` / `write` / `restart`:
      as a placeholder (t_27f378cc; the state stays the first-visit service's
      file, and a missing one is a `warn` row, never invented);
   5. the one seeded "Start here — Odile demo" session in the tenant's
-     state.db — written only when the row is absent, never rewritten.
+     state.db — written only when the row is absent, never rewritten;
+  6. the seed's one boot step, `odile-start-here.service`: a oneshot that runs
+     *this installed program* with `--session-only` after the image's first
+     boot and the release setup, so a reboot cannot leave the demo without its
+     front door. It is the installed program with current flags, not a copied
+     old unit (t_54a85d4b), and it can write the seed and nothing else.
 
 Everything else on the machine is the owner's: the sessions a judge creates,
 the seed's later turns, title and flags, the config's own turn and session
 settings, the meter's unit. A deploy changes none of them (ODL-503 follow-up,
 t_ee5aac66: Savio, 2026-11-13, "they are free to make changes, can see past
 sessions, no unexpected reverts / locks / deletes … simply that this is a
-shared instance"). There is no boot re-assert unit: the machine keeps the
-state its owner leaves. The `/verify` lede (step 0) is demo-only and is the
-deploy's write; `odile-release-setup.service` converges once, so no boot
-rewrites it afterwards.
+shared instance"). The boot writes the seed only when its row is absent
+(`--session-only`); nothing re-asserts the owner's config at boot, and the
+machine keeps the state its owner leaves. The `/verify` lede (step 0) is
+demo-only and is the deploy's write; `odile-release-setup.service` converges
+once, so no boot rewrites it afterwards.
 
 The published password comes from `--password-file` or ODL_DEMO_PASSWORD and is
 never printed. `--dry-run` changes nothing. Exit codes: 0 converged, 1 a failed
@@ -125,6 +131,16 @@ ATTEST_TIMER_TARGET = Path("/etc/systemd/system/odile-attest-refresh.timer")
 ATTEST_FILE = Path("/var/lib/odile/attestation.json")
 ATTEST_SERVICE_UNIT = "odile-attest-refresh.service"
 ATTEST_TIMER_UNIT = "odile-attest-refresh.timer"
+#: The seeded session's one boot step (t_54a85d4b). The image's first boot
+#: never touches state.db and the release setup converges once, so before this
+#: unit a reboot, a sweep or a fresh state.db left the demo with no front door
+#: until someone ran the deploy. The unit runs *this installed program* with
+#: `--session-only` — the writer and its flags travel together, and the only
+#: step that can run is the seed's "write when absent". The name avoids
+#: `odile-demo-*`: `check_demo_host.sh` asserts that retired family is absent.
+SEED_UNIT = LIB / "odile-start-here.service"
+SEED_UNIT_TARGET = Path(f"/etc/systemd/system/{SEED_UNIT.name}")
+SEED_UNIT_NAME = SEED_UNIT.name
 
 #: The release installer's /verify template. It is read by
 #: `odile-verify.service` on every request (`verify/verify.py`), so replacing
@@ -1734,6 +1750,60 @@ def ensure_attest_refresh(dry: bool) -> bool:
     return changed or enabled != "enabled" or active != "active"
 
 
+def ensure_seed_unit(dry: bool) -> bool:
+    """Install the seed's boot step, and nothing that could rewrite the owner's state.
+
+    The image's first boot runs the stack installer and never touches
+    ``state.db``; the release setup converges once. So until this unit, a
+    reboot (or a sweep, or a fresh ``state.db``) left the demo without its
+    "Start here" session until someone ran the deploy — measured on
+    2026-12-10, when the front door was absent for hours (t_54a85d4b).
+
+    The unit runs *this installed program* with ``--session-only``: the writer
+    and its flags are one file, so a deploy replaces both together, and the one
+    step that can run is ``ensure_session`` — the seed is written only when its
+    row is absent and every other session, title and turn is untouched
+    (t_ee5aac66). Idempotent by content and by systemd state: the file is
+    compared before a write, ``daemon-reload`` runs only after one, and
+    ``enable`` only when the unit is not already enabled at boot.
+
+    It is not started here: the apply already wrote the seed this run. The
+    deploy starts it after the apply, so the boot command itself is exercised.
+    """
+    source = _uploaded(SEED_UNIT)
+    if not source.is_file():
+        raise SystemExit(f"error: missing {source}")
+    desired = source.read_bytes()
+    same = (SEED_UNIT_TARGET.is_file()
+            and SEED_UNIT_TARGET.read_bytes() == desired
+            and (SEED_UNIT_TARGET.stat().st_mode & 0o777) == 0o644)
+    if same:
+        say("same", f"{SEED_UNIT_TARGET} ({source.name})")
+        changed = False
+    else:
+        say("would write" if dry else "write", f"{SEED_UNIT_TARGET} ({source.name})")
+        changed = True
+        if not dry:
+            write_atomic(SEED_UNIT_TARGET, desired, 0o644, 0, 0)
+    enabled = run(["systemctl", "is-enabled", SEED_UNIT_NAME]).stdout.strip()
+    if dry:
+        say("would enable", f"{SEED_UNIT_NAME} (enabled={enabled or '-'}) at boot")
+        return changed or enabled != "enabled"
+    if changed:
+        result = run(["systemctl", "daemon-reload"])
+        if result.returncode != 0:
+            raise SystemExit(f"error: systemctl daemon-reload: {result.stderr.strip()}")
+    if enabled != "enabled":
+        result = run(["systemctl", "enable", SEED_UNIT_NAME])
+        if result.returncode != 0:
+            raise SystemExit(f"error: systemctl enable {SEED_UNIT_NAME}: "
+                             f"{result.stderr.strip()}")
+        say("enable", f"{SEED_UNIT_NAME} (the seeded session's boot step)")
+    else:
+        say("same", f"{SEED_UNIT_NAME} enabled at boot")
+    return changed or enabled != "enabled"
+
+
 RESTART_HELPER = """#!/bin/sh
 # Installed by deploy/demo-host/apply_demo_public.py (ODL-503).
 # The Webapp's shell.exec refuses any command line carrying `systemctl
@@ -2361,6 +2431,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="with --report: print one session's row and message digest")
     parser.add_argument("--restart-agent", action="store_true",
                         help="restart odile-agent and wait for the gate (the persistence check)")
+    parser.add_argument("--session-only", action="store_true",
+                        help="only write the seeded session and exit (the boot step's one action)")
     parser.add_argument("--self-test", action="store_true", help="run the pure-function tests")
     parser.add_argument("--password-file", default="", help="file holding the published password")
     args = parser.parse_args(argv)
@@ -2379,6 +2451,16 @@ def main(argv: list[str] | None = None) -> int:
         codes = gate_codes()
         print(f"gate: / -> {codes['anonymous']}, /api/sessions -> {codes['api']}, "
               f"/verify -> {codes['verify']}")
+        return 0
+
+    if args.session_only:
+        # The boot step's one action: no password, no config, no Caddy. The
+        # seed is written only when its row is absent; an existing one — with
+        # a judge's later turns, title and flags — is the owner's.
+        dry = not args.write or args.dry_run
+        ensure_session(dry)
+        if dry:
+            say("dry run", "nothing written")
         return 0
 
     password = os.environ.get("ODL_DEMO_PASSWORD", "")
@@ -2403,6 +2485,7 @@ def main(argv: list[str] | None = None) -> int:
     changed |= ensure_session(dry)
     changed |= remove_boot_unit(dry)
     changed |= ensure_attest_refresh(dry)
+    changed |= ensure_seed_unit(dry)
     changed |= ensure_restart_helper(dry)
     if dry:
         say("dry run", "nothing written, caddy and odile-agent untouched")

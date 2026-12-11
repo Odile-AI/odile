@@ -16,16 +16,20 @@ pulse run was recorded `interrupted`. ADR-008's answer has three layers, and eac
 * no drop-in changes the unit's execution identity — Hermes' `verify_gateway_argv` accepts
   `gateway run` plus only `--quiet`/`--external-supervisor`, so `--replace` in `ExecStart` makes
   `hermes gateway ensure` exit 7 `service_identity_unverified` whenever nothing answers (drill A);
-* `patches/0001-supervised-takeover.patch` makes the unit's own process take a foreign lock
-  holder over, and an unprovable holder exit 78 (`gateway_takeover_refused`) instead of 1.
+* the pinned branch's own commits (`odile/v1.0.0`, ADR-011 §3.4.5) make the unit's own process
+  take a foreign lock holder over, and an unprovable holder exit 78 (`gateway_takeover_refused`)
+  instead of 1. The retired `patches/0001-supervised-takeover.patch` is gone; `check-takeover.py`
+  now asserts the symbols the commits carry.
 
-Two groups need the Hermes checkout (with the patch applied) and skip without it, so a public clone
-and a sibling card's worktree stay green; the first two read only tracked files:
+Two groups need the live Hermes checkout and skip only without one (a public clone); a checkout
+that is present but does not carry the takeover **fails**. The first two groups read only tracked
+files:
 
 * `RestartContractTests` and `ServiceIdentityTests` read the tracked drop-ins: `Restart=on-failure`,
   no restated 75/78 lists, and no `ExecStart`, identity-changing directive or `--replace`;
-* `PatchArtifactTests` drives `apply-patches.sh` (dry run, apply, idempotent re-apply, reverse) and
-  `check-takeover.py`'s patch-path rule against temporary trees;
+* `PinnedCheckoutTests` asserts the checkout carries the takeover symbols, and drives
+  `check-takeover.py` both without a checkout (green) and against a synthetic checkout that lacks
+  the symbols (red);
 * `LockHeldStartPathTests` runs the patched takeover in a child process against a throwaway
   HERMES_HOME and a fake lock holder — a provable one is signalled and replaced, an unprovable
   one is never signalled and exits 78, a SIGTERM-ignoring one is SIGKILLed — pins the MainPID
@@ -42,7 +46,8 @@ and a sibling card's worktree stay green; the first two read only tracked files:
   relaunch, 78 parks.
 
 `deploy/hermes-gateway/check-takeover.py` is the operator-facing half: run it after every
-`hermes update`, because the patch is a local modification the update autostashes.
+`hermes update`. It asserts the checkout's commits carry the behaviour; there is no patch for an
+update to autostash.
 """
 
 from __future__ import annotations
@@ -59,10 +64,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy" / "hermes-gateway"
-PATCH = DEPLOY / "patches" / "0001-supervised-takeover.patch"
 CHECK_TOOL = DEPLOY / "check-takeover.py"
-APPLY_TOOL = DEPLOY / "apply-patches.sh"
 CHECKOUT = Path(os.environ.get("HERMES_CHECKOUT", "/root/.hermes/hermes-agent"))
+
+#: ADR-011 §3.4.5: the symbols the retired 0001 artifact's behaviour is now carried by in the
+#: pinned branch's commits (`odile/v1.0.0`), checked instead of a patch that applies.
+TAKEOVER_SYMBOLS = {
+    "hermes_cli/gateway.py": ("_gateway_mainpid_is_self", "_attach_to_host_gateway_or_guard"),
+    "gateway/run_bootstrap.py": ("_start_gateway_take_over_host", "_refuse_supervised_takeover",
+                                 "_start_gateway_replace_existing_instance"),
+    "hermes_cli/gateway_runtime_service.py": ("_systemd",),
+}
 
 # `systemctl show` properties Hermes' verifier refuses when a drop-in sets them:
 # they can change the execution identity, environment or namespace at start.
@@ -96,17 +108,25 @@ def all_directives() -> list[tuple[str, str]]:
     ]
 
 
-def checkout_carries_patch() -> bool:
-    """The checkout exists and the tracked patch is applied to it (the deployed state)."""
-    if not (CHECKOUT / "gateway" / "run_bootstrap.py").is_file():
-        return False
-    if not PATCH.is_file():
-        return False
-    done = subprocess.run(
-        ["git", "-C", str(CHECKOUT), "apply", "--reverse", "--check", str(PATCH)],
-        capture_output=True, text=True, env=clean_env(),
-    )
-    return done.returncode == 0
+def have_checkout() -> bool:
+    return (CHECKOUT / "gateway" / "run_bootstrap.py").is_file()
+
+
+def takeover_symbols_missing() -> list[str]:
+    """Symbols the pinned branch must carry. A present checkout that lacks one is a failure.
+
+    ADR-011 §3.4.5 retired the patch artifacts: the checkout is the pin, so a missing takeover
+    symbol is red, never a skip. Only an absent checkout (a public clone) may skip.
+    """
+    missing: list[str] = []
+    for rel, names in TAKEOVER_SYMBOLS.items():
+        path = CHECKOUT / rel
+        if not path.is_file():
+            missing.append(f"{rel} (file)")
+            continue
+        text = path.read_text(encoding="utf-8")
+        missing.extend(f"{rel}::{name}" for name in names if f"def {name}(" not in text)
+    return missing
 
 
 def clean_env(**overrides: str) -> dict[str, str]:
@@ -219,82 +239,40 @@ class ServiceIdentityTests(unittest.TestCase):
         self.assertEqual([], replace, replace)
 
 
-class PatchArtifactTests(unittest.TestCase):
+@unittest.skipUnless(have_checkout(), "needs the live Hermes checkout")
+class PinnedCheckoutTests(unittest.TestCase):
+    """The checkout is the pin (ADR-011 §3.4.5): a missing takeover symbol is a failure."""
+
+    def test_the_checkout_carries_the_takeover(self) -> None:
+        missing = takeover_symbols_missing()
+        self.assertEqual(
+            [], missing,
+            "the checkout does not carry the supervised takeover; it is not the odile/v1.0.0 pin "
+            f"(missing: {', '.join(missing)}; checkout: {CHECKOUT})",
+        )
+
     def test_the_checker_is_green_without_a_checkout(self) -> None:
-        # The public-clone half: patch paths and the drop-in contract, no Hermes tree needed.
+        # The public-clone half: the drop-in contract, no Hermes tree needed.
         done = run_tool("--checkout", "/nonexistent/hermes-agent")
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
         self.assertIn("SKIP checkout", done.stdout)
 
-    def test_a_patch_outside_the_adr_table_fails_the_checker(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="odile-check-paths-") as tmp:
-            deploy = Path(tmp) / "deploy" / "hermes-gateway"
-            (deploy / "patches").mkdir(parents=True)
-            shutil.copyfile(DEPLOY / "restart.conf", deploy / "restart.conf")
-            (deploy / "patches" / "0009-rogue.patch").write_text(
-                "--- a/gateway/run.py\n+++ b/gateway/run.py\n@@ -1 +1 @@\n-x\n+y\n",
-                encoding="utf-8",
-            )
-            done = run_tool("--repo", tmp, "--checkout", "/nonexistent/hermes-agent")
-            self.assertEqual(1, done.returncode, done.stdout)
-            self.assertIn("outside ADR-008 §6: gateway/run.py", done.stdout)
-
-    @unittest.skipUnless(checkout_carries_patch(), "needs a Hermes checkout carrying the patch")
-    def test_apply_patches_is_idempotent_and_dry_runs(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="odile-apply-") as tmp:
+    def test_the_checker_reds_a_checkout_without_the_takeover(self) -> None:
+        # A checkout that exists but does not carry the symbols is the failing state the checker
+        # is for: after ADR-011 §3.4.5 there is no patch to re-apply, so the checker must name
+        # the missing behaviour rather than the old "re-apply the patch" story.
+        with tempfile.TemporaryDirectory(prefix="odile-check-symbols-") as tmp:
             checkout = Path(tmp) / "checkout"
-            (checkout / "hermes_cli").mkdir(parents=True)
-            (checkout / "gateway").mkdir()
             for rel in ("hermes_cli/gateway.py", "gateway/run_bootstrap.py",
-                        "hermes_cli/gateway_runtime_service.py"):
-                shutil.copyfile(CHECKOUT / rel, checkout / rel)
-            git = ["git", "-C", str(checkout), "-c", "user.email=t@example.invalid",
-                   "-c", "user.name=t"]
-            env = clean_env()
-            subprocess.run(["git", "init", "-q", str(checkout)], check=True, env=env)
-            # The deployed files carry the patch; reverse it so the copy starts unpatched.
-            subprocess.run(["git", "-C", str(checkout), "apply", "--reverse", str(PATCH)],
-                           check=True, env=env)
-            subprocess.run([*git, "add", "."], check=True, env=env)
-            subprocess.run([*git, "commit", "-qm", "pre-patch"], check=True, env=env)
-
-            tool = Path(tmp) / "deploy" / "hermes-gateway"
-            shutil.copytree(DEPLOY, tool)
-            # The fixture carries only the patch under test. `deploy/hermes-gateway/patches/` is
-            # shared with other cards (0002-drain-and-reclaim.patch lands on main), and
-            # apply-patches.sh is right to fail a patch whose targets are not in this checkout —
-            # so leave the others out rather than demand this fixture hold every card's files.
-            for other in (tool / "patches").glob("*.patch"):
-                if other.name != PATCH.name:
-                    other.unlink()
-            before = (checkout / "gateway" / "run_bootstrap.py").read_bytes()
-
-            dry = subprocess.run([str(tool / "apply-patches.sh"), "--checkout", str(checkout),
-                                  "--dry-run"], capture_output=True, text=True, timeout=120, env=env)
-            self.assertEqual(0, dry.returncode, dry.stderr)
-            self.assertIn("would apply", dry.stdout)
-            self.assertEqual(before, (checkout / "gateway" / "run_bootstrap.py").read_bytes())
-
-            first = subprocess.run([str(tool / "apply-patches.sh"), "--checkout", str(checkout)],
-                                   capture_output=True, text=True, timeout=120, env=env)
-            self.assertEqual(0, first.returncode, first.stderr)
-            self.assertIn("applied", first.stdout)
-            second = subprocess.run([str(tool / "apply-patches.sh"), "--checkout", str(checkout)],
-                                    capture_output=True, text=True, timeout=120, env=env)
-            self.assertEqual(0, second.returncode, second.stderr)
-            self.assertIn("already applied", second.stdout)
-            # The applied copy matches the checkout the patch came from.
-            self.assertEqual((CHECKOUT / "gateway" / "run_bootstrap.py").read_bytes(),
-                             (checkout / "gateway" / "run_bootstrap.py").read_bytes())
-
-            revert = subprocess.run([str(tool / "apply-patches.sh"), "--checkout", str(checkout),
-                                     "--reverse"], capture_output=True, text=True, timeout=120, env=env)
-            self.assertEqual(0, revert.returncode, revert.stderr)
-            self.assertEqual(before, (checkout / "gateway" / "run_bootstrap.py").read_bytes())
-            again = subprocess.run([str(tool / "apply-patches.sh"), "--checkout", str(checkout),
-                                    "--reverse"], capture_output=True, text=True, timeout=120, env=env)
-            self.assertEqual(0, again.returncode, again.stderr)
-            self.assertIn("already reverted", again.stdout)
+                        "hermes_cli/gateway_runtime_service.py", "gateway/restart.py",
+                        "gateway/run_shutdown.py", "gateway/session_managed_worker.py",
+                        "gateway/session_kanban.py", "cron/jobs.py"):
+                target = checkout / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("", encoding="utf-8")
+            done = run_tool("--checkout", str(checkout))
+            self.assertEqual(1, done.returncode, done.stdout)
+            self.assertIn("FAIL", done.stdout)
 
 
 # The child that drives the patched start path. It imports the checkout deliberately (the real
@@ -504,11 +482,19 @@ def show_props(state: str) -> str:
     ])
 
 
-@unittest.skipUnless(checkout_carries_patch(), "needs a Hermes checkout carrying the patch")
+@unittest.skipUnless(have_checkout(), "needs the live Hermes checkout")
 class LockHeldStartPathTests(unittest.TestCase):
     """ADR-008 §3.3: a supervised start takes a foreign holder over, or parks at 78."""
 
     maxDiff = None
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        missing = takeover_symbols_missing()
+        if missing:
+            raise AssertionError(
+                "the checkout is not the odile/v1.0.0 pin: the takeover is absent "
+                f"({', '.join(missing)}; checkout: {CHECKOUT})")
 
     def drive(self, mode: str) -> dict:
         home = tempfile.mkdtemp(prefix=f"odile-gateway-{mode}-")

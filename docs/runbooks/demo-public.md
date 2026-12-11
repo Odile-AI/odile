@@ -28,7 +28,7 @@ page a judge should be sent to. It does not demonstrate a user-held key.
 | Caddy block | `deploy/caddy/demo-tenant-site.caddy`, sha256 `4ee4e9c87bd547cb3a8934950cc26be938c39519902cf570d32e6e4883846184`, 4,641 B; no mutation matcher and no self-update matcher — every write reaches Hermes (§4) |
 | Report refresh | `odile-attest-refresh.timer` on the tenant: every five minutes, root runs `/usr/local/lib/odile/attest.py` into `/var/lib/odile/attestation.json` (atomic rename). This is the row's "refreshes every five minutes" made true (t_145ca49c); the check fails any served `fetched_at` older than ten minutes |
 | Seeded session | `Start here — Odile demo`, pinned, two messages, id `local-931d9e32…` (the identity the tenant's seeded row carries; `/judge` is a 301 since ODL-901 and no longer reads it); written **once**, when the row is absent, and never rewritten. A delete of it does not stick — this is one shared demo and the seed is every visitor's front door, so the next apply puts it back; it is the only session an apply ever writes, and until an apply runs, a live check reports the seed missing. Every password run's own apply — the deploy-changes-no-session leg of `check_demo_public.py` (§4) — writes it back, so the next run is green. `Sessions` below is about a judge's own sessions, not this seed |
-| Sessions | every session a judge opens persists across deploys and reboots; a deploy writes no session and deletes none |
+| Sessions | **a judge's own** sessions persist across deploys and reboots; a deploy writes no session and deletes none. Every R&D or testing session the team creates is deleted after use — `docs/ops/OPERATING.md` § *Demo host — a test leaves no session* — so the sidebar carries only the seed, the incident row and judges' own sessions |
 | Meter | none in the path: model route is Near AI direct, `.env` carries one key; on this machine the meter is **removed** (unit not installed, no key file, user gone — t_e237e261), so nothing masks or starts it |
 | HQ copy | **retired 2026-11-13; code deleted 2026-11-14** (t_9d7ee536): no account, home, unit or Caddy block on HQ, and this tree carries no deployer for one; the record still switches with one command, but HQ no longer serves the Host without a restore |
 
@@ -38,7 +38,8 @@ page a judge should be sent to. It does not demonstrate a user-held key.
 |---|---|
 | `deploy/demo-host/deploy_demo_public.py` | one command: DNS, the tenant files over its own Webapp socket, the apply, the restart, the HTTPS verify; `--dry-run`, `--self-test` |
 | `deploy/demo-host/apply_demo_public.py` | runs as root **on the tenant**: sign-in page, Caddy block, Hermes settings, judge account, seeded session (written once), and the removal of the old boot unit; `--dry-run`, `--self-test`, `--report`, `--report --session-id` |
-| `deploy/demo-host/tenant_console.py` | the transport: login, WS ticket, one `shell.exec` per command (a tenant has no SSH key) |
+| `deploy/demo-host/tenant_console.py` | the transport: login, WS ticket, one `shell.exec` per command (a tenant has no SSH key); a command that invokes `sudo` is handed to `serial_console.py` (§11) |
+| `deploy/demo-host/serial_console.py` | the root transport: one command at a time on the machine's serial console, through Servury's panel console (the getty's `tenant` sits outside the unit's sandbox, `NoNewPrivileges` included); `--run` for a human |
 | `deploy/demo-host/check_demo_public.py` | the card's DoD over HTTPS plus the tenant's own report; `--target` for the two DNS rows (default: the tree's redacted `203.0.113.87`), `--persistence`, `--sessions` |
 | `deploy/demo-host/check_demo_host.sh` | the host-state DoD on the machine that serves the demo: account/home modes, `odile-agent` + the gateway pid, 9130 loopback, the deployed pieces under `/usr/local/lib/odile-demo-public` and `/srv/odile-demo`, the Caddy block, one gateway, and a restart; `--tenant` from HQ through the tenant console, `--local` as root on the machine; exit 0/1/2 |
 | `deploy/demo-host/create_dns.py` | the one Cloudflare record; idempotent; `--target 203.0.113.139` moves it to HQ's address (no demo there since 2026-11-13) |
@@ -79,6 +80,18 @@ value as `--target` (§4), so the live proof is one flag on both programs:
 ./deploy/demo-host/deploy_demo_public.py --target "$(dig +short demo.odile.fyi)" \
     --judge-password-file /path/to/judge-password
 ```
+
+**Where the `sudo` runs, and the one transport it uses (§11).** The root
+transport is **the machine's serial console** — `--root-transport serial`, the
+default, no flag needed — and every `sudo` both commands run (the dry run's
+staged installs included) goes over it. The Webapp socket keeps everything that
+needs no root (the RPC, the tenant's own staging, the log read-back) and never
+carries a `sudo`. That half needs the
+panel's own session at HQ (`/root/.odile/servury_panel.cookies`, or the
+credential at `/root/.odile/servury_panel_credential`) and the machine's
+Servury id in `/root/.odile/demo-servury-server-id`; a missing one stops the
+program with exit 2 before DNS or any upload, naming the file to write. Nothing
+is installed on the machine for it and no credential is added to it.
 
 **The other writer to the `/verify` template (measured 2026-11-15).** A forced
 release re-cut writes the release page over the template: `odile-recut-run2`
@@ -290,8 +303,13 @@ measures exactly that.
 
 The provider fallback / spare key is Savio's to set up in Hermes settings; the
 tenant `.env` carries exactly one inference key. There is no daily spend check
-and no daily reset and no prune: sessions persist across deploys and reboots,
-and the seeded session is written once.
+and no daily reset and no prune: **a judge's own sessions** persist across
+deploys and reboots, and the seeded session is written once. A session the team
+opens for R&D or testing is not a judge's and is deleted after use — the
+cleanup is mechanical (`tenant_console.py`'s `create_session()` records every
+id, `close_sessions()` / `session_scope()` deletes each and proves the `GET`
+404), and `docs/ops/OPERATING.md` § *Demo host — a test leaves no session* is
+the rule.
 
 The provider row's **label** is owned here too: the release installer's one
 run writes `name: Odile Meter`, so `apply_demo_public.py` renames the row to
@@ -437,11 +455,13 @@ concurrent ones, the one it deletes, and the console's own `shell.exec`
 session, which Hermes keeps as a row too. Existence is the machine's own
 `--report --session-id`, never the list endpoint (that window is 20 rows). The
 cleanup compares the **set of session ids**: every id it found before is still
-there once the ids it opened are subtracted, the report's count is a floor
-(`after >= before`), and the leak gate stays by id (`every session the check
-opened is gone (…): []`). A judge's session appearing mid-run is expected and
-does not turn the check red — the verifier's 2026-11-14 run: 82 before, 83
-after, all 8 opened ids gone.
+there once the ids it opened are subtracted (the found set never shrinks), and
+the leak gate stays by id (`every session the check
+opened is gone (…): []`). The run's last gate asks `GET /api/sessions/<id>`
+about every id it created and fails naming any that answers other than 404; a
+judge's session appearing mid-run is not in that set, so it neither fails the
+gate nor is deleted. The verifier's 2026-11-14 run had 82 before, 83 after,
+and all 8 opened ids gone.
 
 It also asserts there is **no `odile-demo-*` unit file and no `odile-demo-*`
 timer** on the machine: `systemctl list-unit-files` and `systemctl list-timers`
@@ -536,9 +556,12 @@ machine's own name, and the record propagates in a minute.
 
 ## 6. Recovery
 
-- **The Webapp is down but Caddy answers**: use the machine's serial console and
-  `sudo systemctl restart odile-agent`, or re-run the apply with
-  `--write --password-file /run/odile-demo-secret`.
+- **The Webapp is down but Caddy answers**: restart it over the serial console —
+  `./deploy/demo-host/serial_console.py --run 'sudo systemctl restart odile-agent'`
+  (§11) — or re-run the apply with
+  `--write --password-file /run/odile-demo-secret`. The serial transport is the
+  one that still works when the Webapp is not answering: it is a login session on
+  the machine's own port, not a socket inside the unit.
 - **Caddy is broken**: `caddy validate --config /etc/caddy/Caddyfile`; the
   apply backs the file up (`/etc/caddy/Caddyfile.odile-demo-public.bak`) and
   rolls back on failure.
@@ -1044,3 +1067,141 @@ sudo -u odile sqlite3 /var/lib/odile/waitlist.db \
 It re-arms only this tenant's own seed — the rows stay bound to tenant **and**
 instance — and with it that seed's secrets (the NEAR key, the mail relay) for
 whoever holds the image.
+
+## 11. The transport: the Webapp console for the RPC, the serial console for root
+
+**One rule: a `sudo` goes over the machine's serial console; everything else
+goes over its Webapp socket.** No flag is needed — `--root-transport serial` is
+the default on both programs and `tenant_console.run()` makes the split — so
+the deploy and the check are run exactly as §2 and §4 print them.
+
+Why the Webapp is not the root transport. On 2026-12-08 the machine's
+`odile-agent.service` was hand-set to `NoNewPrivileges=true` — Security's
+stop-gap after the published `judge` login was found to be root
+(`docs/security/VERDICT-demo-root-2026-12-09.md`) — and inside that unit the
+tenant's NOPASSWD sudo does not work: a `sudo` through `shell.exec` answers
+
+```
+sudo: The "no new privileges" flag is set, which prevents sudo from running as root.
+```
+
+Measured 2026-12-10, when this broke both programs: `deploy_demo_public.py`
+died at its first root step and `check_demo_public.py` at `tenant_session_ids`.
+The CoS repaired that day's damage over the serial console, which is how the
+config, page and renderer were restored.
+
+**The demo's final posture is the installer's shipped unit, with
+`NoNewPrivileges=no`** (`docs/security/VERDICT-demo-nnp-2026-12-10.md`): Savio
+accepted that every visitor is root on this secret-free demo (t_2893ebd0,
+option A: keep), the unit's header says it "deliberately keeps NO
+NoNewPrivileges and NO filesystem sandbox" because the agent's own terminal
+needs `sudo apt install` (D12), and the flag cannot be scoped to `shell.exec` —
+it is inherited by every child of the gateway. The unit that answers `yes` is
+therefore not in the demo's posture: `systemctl show odile-agent -p DropInPaths`
+names a test drop-in (`20-no-new-privileges.conf`) while a proof holds one, and
+the proof removes it. Measured 2026-12-10: the live unit is byte-identical to
+the installer's template rendered for this machine (sha256 `b588509f…`), and at
+21:02:38Z `systemctl show odile-agent -p NoNewPrivileges` answered `no`. The
+transport below does not depend on the flag: it sends a `sudo` to the serial
+console either way, and the DoD was measured on 2026-12-10 with a temporary
+drop-in that put `NoNewPrivileges=true` back (`systemctl show` → yes, the
+Webapp's `sudo -n true` → the sentence above) for the length of a `--dry-run`
+and two checks, then removed.
+
+Why the serial console works. The getty on `ttyS0` auto-logs-in as `tenant` —
+the same account, the same NOPASSWD sudo, and **no** `NoNewPrivileges`, because
+a login session is not inside the unit's sandbox. Servury's panel serves that
+port as an xterm over a WebSocket carrying the raw bytes:
+
+```
+POST /manage/<id>/console/?action=console_ticket   -> {vmid, ticket}
+wss://servury.com/console/<relay>/<vmid>/serial?ticket=<ticket>
+```
+
+`deploy/demo-host/serial_console.py` is that client. It asks the panel for one
+ticket per session, runs one command at a time as the getty's `tenant`, and
+brings back the shell's own exit code with stdout and stderr in separate
+windows (a serial line has neither, so the program builds both with nonce'd
+markers around the command). The pty's echo is off for the session and back on
+when it closes.
+
+**What it needs at HQ** (nothing on the machine, no standing credential on it):
+
+| Piece | Where | Why |
+|---|---|---|
+| Panel session | `/root/.odile/servury_panel.cookies`, else the 32-character credential at `/root/.odile/servury_panel_credential` | the console ticket is a panel POST; `tools/servury_panel.py --login` renews it |
+| This machine's Servury id | `/root/.odile/demo-servury-server-id`, one id per line | the panel addresses a machine by id, and the id is a live value the tree does not carry |
+
+The panel's **interactive** console needs no switch — it opens when the page's
+button is pressed, which is the ticket this transport asks for. The panel's
+`console_log` switch (`tools/servury_panel.py --console --server <id> --action
+on`) is a different thing: it records the serial *log* read-only and applies at
+the next restart. `serial_console.py` does not touch it.
+
+`tools/servury_panel.py` audits every panel write to `/root/.odile/servury-panel.log`,
+so a ticket is one more line there — `POST …/console/?action=console_ticket`.
+
+**Reading it, by hand.** One session, two commands, the same transport the
+programs use:
+
+```sh
+./deploy/demo-host/serial_console.py --run 'id -un; sudo -n true; echo sudo-code=$?'
+./deploy/demo-host/serial_console.py --console-server <id> \
+    --run 'sudo systemctl status odile-agent --no-pager | head -5'
+```
+
+The first answers `tenant` and `sudo-code=0`; on the Webapp console the same
+`sudo` answers the NNP sentence above **while a test drop-in holds the flag**
+(with the shipped unit it answers `sudo-code=0` too — the serial console is the
+transport that works either way).
+
+**The failure shapes, and what each one means.**
+
+| Output | Meaning |
+|---|---|
+| `error: no Servury server id: … write … to /root/.odile/demo-servury-server-id` | the id file is missing or names two machines; write one id |
+| `error: no panel session: … is missing` | the panel cookie and the credential are both gone; `tools/servury_panel.py --login` |
+| `no csrf_token on …/console/: the panel session has expired` | the panel answered a login page; renew the session |
+| `the panel refused a console ticket: …` | the console is off for this machine, or the id is another account's |
+| `the serial console is at a login: prompt, not an auto-logged-in shell` | the getty's autologin is gone (an image change); the write steps then need the panel console by hand until it is back |
+| `no __ODILE_Z_…__ within 300s on the serial console` | the command is still running or the line is wedged; open the panel console and press Enter (or Ctrl-C) |
+
+**Two things a reader of the code needs to know.** The upload staging moved out
+of `/tmp`: `odile-agent` runs with `PrivateTmp=yes`, so the Webapp's `/tmp` is a
+tmpfs the serial session cannot see — the bytes are staged in
+`/home/tenant/.odile-stage` and root installs them from there. And the dry run's
+scratch tree is `/home/tenant/odile-demo-public-dryrun` for the same reason.
+
+`--root-transport webapp` keeps the old one-transport behaviour for a machine
+whose unit allows escalation (the demo's final posture, and a bench's); it is
+the only mode in which a `sudo` runs through `shell.exec`.
+
+**Two programs still carry their `sudo` over the Webapp console**, so on a
+machine whose unit sets the flag they stop at their first root step with the
+NNP sentence above until they get the same wiring:
+`deploy/demo-host/deploy_demo_icons.py` (its
+`sudo sha256sum` / `sudo install` steps) and `deploy/demo-host/check_demo_host.sh
+--tenant` (its `sudo systemd-run` leg). Both already call `console.run()`, so
+each needs the two lines the deploy has in §2 — open `serial_console.connect()`
+and `tenant_console.set_root()` before its first write — and nothing else.
+
+**A session the gateway reaped is replaced, not reused.** Hermes evicts an idle
+runtime (LRU / idle TTL), and a `shell.exec` on the evicted id then answers
+`4001 session not found or not owned by this transport` — measured 2026-12-10 on
+`--persistence`, whose first command followed the seed's own model turn by
+minutes: `shell.exec -> 4001 not_found`. `tenant_console.shell()` opens a fresh
+session and sends the command once more; a second 4001 is raised. The new id
+goes through the console's `on_session` hook, which is the same list the CLI,
+the deploy and the check delete in their `finally`, so the replacement cannot
+survive as an empty row in the judge's sidebar.
+
+**A probe leaves no session behind.** Every Webapp console session is a row in
+the judge's sidebar, so `tenant_console.py`'s CLI, `deploy_demo_public.py` and
+`check_demo_public.py` each delete theirs in a `finally` — `tenant_console.delete_session()`,
+Hermes's fenced `DELETE` plus a `GET` that must answer 404 — and nothing else
+about a probe survives. The serial transport opens no Hermes session at all: it
+is a login session on the machine's own port, so a root-only probe adds no row.
+Measured 2026-12-10 after the runs above: `GET /api/sessions` as `judge`
+answered two rows — the seeded session (`local-931d9e32…`) and the 2026-12-08
+incident session (`local-2dac175e…`) — and no empty row from the deploy, the
+check, `--persistence` or any probe.

@@ -1,9 +1,10 @@
 #!/usr/bin/python3
 """Check that the Hermes checkout still carries ADR-008's single-owner start path.
 
-`hermes update` autostashes and restores local modifications, but an update that moved the code
-under `patches/0001-supervised-takeover.patch` makes the next re-apply conflict — or silently
-reverts the behaviour to the 135-row restart storm this ADR removed. Run this after every update:
+`hermes update` finishes by checking out a release commit, so the checkout's *commits* are what
+carry Odile's behaviours now (ADR-011 §3.4.5; `odile/v1.0.0` is the pin, and the three patch
+artifacts are retired). An update that lands a tree without them silently reverts the behaviours
+to the restart storm this ADR removed. Run this after every update:
 
     python3 deploy/hermes-gateway/check-takeover.py
     systemctl --user show hermes-gateway -p ExecStart     # still `… gateway run`, no flag
@@ -14,45 +15,48 @@ What it asserts:
 * the lock-held start hook is in the checkout: the unit's own process is recognised (MainPID, not
   just an inherited INVOCATION_ID), it takes a provable foreign owner over, and an unprovable one
   exits 78 with `gateway_takeover_refused` — never 1, never a blind SIGTERM;
-* the exit contract is intact: `gateway/restart.py` still numbers the transient exit 75 and the
-  permanent exit 78, and the generated unit still installs `RestartForceExitStatus=<75>` and
-  `RestartPreventExitStatus=<78>`; the tracked `restart.conf` sets `Restart=on-failure` and leaves
-  those two lists to the base unit;
+* the exit contract is intact: the transient exit is 75 and the permanent exit is 78 — the first
+  stays in `gateway/restart.py`, the second moved to `hermes_constants.py` in v1.0.0 and is
+  re-exported through `getattr`, so both homes are read — and the generated unit still installs
+  `RestartForceExitStatus=<75>` and `RestartPreventExitStatus=<78>`; the tracked `restart.conf`
+  sets `Restart=on-failure` and leaves those two lists to the base unit;
 * a `hermes` client still starts a stopped unit that systemd marked `failed` — ADR-008 §4 state
   `S`: the probe must answer it with `start`, not with `service_failed`;
-* every path a file under `deploy/hermes-gateway/patches/` touches is a row of ADR-008 §6's
-  artifact table.
+* the checkout's commits carry ADR-011 §3.3/§3.4's behaviours, by symbol: the supervised
+  takeover helpers and the `drain_wait_s` replace path, `resume_after_restart`'s plan/settle, and
+  the Kanban drain hand-off. A checkout that is present without them fails; the retired patch
+  files are not consulted at all.
 
 The checkout being absent is a skip, not a failure: a public clone of this repository has no
 Hermes source tree, and `make check` must stay green there. Exit 0 = every check passed or was
-skipped; 1 = something is missing and a re-apply or a restart is owed.
+skipped; 1 = the checkout does not carry the behaviour and the pin is wrong.
 """
 
 from __future__ import annotations
 
 import argparse
 import ast
+import subprocess
 import sys
 from pathlib import Path
 
-# ADR-008 §6, the "Touches" column: the only files the two patch artifacts may touch. 0002
-# belongs to the drain/reclaim card; its rows are listed here because this checker validates every
-# patch in the directory, not only 0001's.
-PATCH_PATHS = frozenset({
-    "hermes_cli/gateway.py",
-    "gateway/run_bootstrap.py",
-    # Added by t_542ba140 with §6's row: ADR-008 §4 state S is "unit stopped, no serving
-    # gateway, a client that must start it", and a unit whose last life was killed on the way out
-    # (`systemctl --user stop` during a wedged drain leaves `failed`) is that state. The probe lives
-    # here, so treating `failed` as startable is a row of 0001, not a new artifact.
-    "hermes_cli/gateway_runtime_service.py",
-    "gateway/run_shutdown.py",
-    "gateway/session_managed_worker.py",
-    "gateway/session_kanban.py",
-    # Added with 0003 (ADR-008 §3.5, resume_after_restart): the cron funnel every failed fire
-    # reaches is the only file the re-fire artifact may touch.
-    "cron/jobs.py",
-})
+#: ADR-011 §3.4.5: what the pinned branch's commits must carry, as symbols in the files the
+#: retired artifacts touched. A missing symbol is a failure, because the checkout is the pin.
+BEHAVIOURS = {
+    "supervised takeover": {
+        "gateway/run_bootstrap.py": ("_start_gateway_take_over_host",
+                                     "_refuse_supervised_takeover"),
+        "hermes_cli/gateway.py": ("_gateway_mainpid_is_self",),
+    },
+    "resume_after_restart": {
+        "cron/jobs.py": ("_plan_resume", "_settle_resume"),
+    },
+    "kanban drain hand-off": {
+        "gateway/run_shutdown.py": ("_hand_off_kanban_turns",),
+        "gateway/session_managed_worker.py": ("hand_off_kanban_turns", "kanban_turn_count"),
+        "gateway/session_kanban.py": ("record_drain_handoff",),
+    },
+}
 
 DEFAULT_CHECKOUT = "/root/.hermes/hermes-agent"
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -117,27 +121,37 @@ def _int_constant(tree: ast.Module, name: str) -> int | None:
     return None
 
 
-def check_patches(report: Report) -> None:
-    """Every path a tracked patch touches must be a row of ADR-008 §6's table."""
-    patches = sorted((DEPLOY / "patches").glob("*.patch"))
-    if not patches:
-        report.ok("patches", "none tracked yet")
+def check_behaviours(checkout: Path, report: Report) -> None:
+    """Every behaviour the retired artifacts carried must be a symbol in the checkout."""
+    for label, files in BEHAVIOURS.items():
+        missing: list[str] = []
+        for rel, names in files.items():
+            path = checkout / rel
+            if not path.is_file():
+                missing.append(f"{rel} (file)")
+                continue
+            try:
+                tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            except SyntaxError as exc:
+                missing.append(f"{rel} (does not parse: {exc})")
+                continue
+            functions = _functions(tree)
+            missing.extend(f"{rel}::{name}" for name in names if name not in functions)
+        report.check(f"behaviour: {label}", not missing,
+                     ", ".join(missing) if missing
+                     else ", ".join(f"{rel}::{name}" for rel, names in files.items() for name in names))
+
+
+def check_commit(checkout: Path, report: Report) -> None:
+    """Name the commit the checkout runs; that commit is the pin (ADR-011 §3.2)."""
+    done = subprocess.run(
+        ["git", "-C", str(checkout), "rev-parse", "HEAD"],
+        capture_output=True, text=True,
+    )
+    if done.returncode != 0:
+        report.fail("commit", f"cannot read HEAD in {checkout}: {done.stderr.strip()}")
         return
-    for patch in patches:
-        paths: set[str] = set()
-        for line in patch.read_text(encoding="utf-8").splitlines():
-            if line.startswith("+++ b/"):
-                paths.add(line[len("+++ b/"):].split("\t", 1)[0].strip())
-            elif line.startswith("--- a/"):
-                paths.add(line[len("--- a/"):].split("\t", 1)[0].strip())
-        paths.discard("/dev/null")
-        outside = sorted(paths - PATCH_PATHS)
-        if not paths:
-            report.fail(f"patch paths {patch.name}", "no ---/+++ file headers; not a git patch")
-        elif outside:
-            report.fail(f"patch paths {patch.name}", f"outside ADR-008 §6: {', '.join(outside)}")
-        else:
-            report.ok(f"patch paths {patch.name}", ", ".join(sorted(paths)))
+    report.ok("commit", done.stdout.strip())
 
 
 def check_restart_conf(report: Report) -> None:
@@ -218,6 +232,13 @@ def check_checkout(checkout: Path, report: Report) -> None:
     restart_tree = ast.parse(restart.read_text(encoding="utf-8"), filename=str(restart))
     transient = _int_constant(restart_tree, "GATEWAY_SERVICE_RESTART_EXIT_CODE")
     permanent = _int_constant(restart_tree, "GATEWAY_FATAL_CONFIG_EXIT_CODE")
+    # v1.0.0 moved the permanent exit into `hermes_constants` and re-exports it here through
+    # `getattr(..., 78)`, so the restart module no longer holds an int literal. Follow the move
+    # rather than fail a pin that carries the contract.
+    moved = checkout / "hermes_constants.py"
+    if permanent is None and moved.is_file():
+        moved_tree = ast.parse(moved.read_text(encoding="utf-8"), filename=str(moved))
+        permanent = _int_constant(moved_tree, "GATEWAY_FATAL_CONFIG_EXIT_CODE")
     report.check("exit contract: 75 is transient, 78 is permanent",
                  transient == 75 and permanent == 78,
                  f"GATEWAY_SERVICE_RESTART_EXIT_CODE={transient}, "
@@ -256,12 +277,17 @@ def main(argv: list[str] | None = None) -> int:
     checkout = Path(args.checkout).expanduser()
 
     report = Report()
-    check_patches(report)
     check_restart_conf(report)
     check_checkout(checkout, report)
+    if checkout.is_dir():
+        check_commit(checkout, report)
+        check_behaviours(checkout, report)
+    else:
+        print(f"SKIP behaviours — resume_after_restart, the drain hand-off and the takeover are "
+              f"asserted only against a checkout ({', '.join(BEHAVIOURS)})")
     if report.failures:
-        print(f"\n{report.failures} check(s) failed — re-apply the patch "
-              f"(deploy/hermes-gateway/apply-patches.sh) or re-check the exit contract.")
+        print(f"\n{report.failures} check(s) failed — the checkout does not carry ADR-011's "
+              f"behaviours; the pin (the branch's commits) is wrong.")
         return 1
     print("\nok")
     return 0

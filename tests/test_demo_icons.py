@@ -20,11 +20,13 @@ machine is touched, and what the machine must end up carrying:
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import shutil
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -262,6 +264,219 @@ class DemoIconsKeepsVerifyCommandTests(unittest.TestCase):
         # (and drop the command until the apply re-added it). The deploy's
         # `same` target must be the page the apply leaves.
         self.assertEqual(deploy.template_bytes().decode("utf-8"), self.converged())
+
+
+#: The two rows the demo always keeps: the seeded front door and the
+#: 2026-12-08 incident evidence (docs/ops/OPERATING.md). No deploy may delete
+#: them, so the fake store carries both and every test asserts them intact.
+SEED_ROWS = {"local-931d9e32-seed", "local-2dac175e-incident"}
+
+
+class IconMachine:
+    """A fake tenant for the icons deploy: `session.create` mints, the fence deletes.
+
+    The same shape as `tests/test_demo_public_sessions.py`'s `ProbeMachine`:
+    a row leaves the store only through the fenced `DELETE` carrying the row's
+    own revision and generation, and the row's `GET` answers 404 after. The
+    two keep-rows are always present, so a cleanup that deletes more than the
+    ids it minted is visible here.
+    """
+
+    def __init__(self) -> None:
+        self.rows: dict[str, dict] = {
+            "local-931d9e32-seed": {"runtime_revision": 1, "runtime_generation": 2,
+                                    "first_prompt": "Start here"},
+            "local-2dac175e-incident": {"runtime_revision": 6, "runtime_generation": 6,
+                                        "first_prompt": "Run sshx install"},
+        }
+        self.created = 0
+        self.connect_calls = 0
+        #: One entry per `connect()`: None succeeds, an exception raises. Empty
+        #: means every connect succeeds. Lets a test fail the reconnect the
+        #: Caddy restart forces while the first session is still live.
+        self.connect_failures: list[Exception | None] = []
+        self.grep = "1"
+        self.deleted: list[str] = []
+        self.queries: list[dict[str, str]] = []
+        self.delete_codes: list[int] = []
+        self.consoles: list = []
+        self.puts: list[tuple[str, str, str]] = []
+        self.written: dict[str, str] = {}
+        self.commands: list[str] = []
+        self.apply_error: Exception | None = None
+
+    def console_class(self):
+        machine = self
+
+        class FakeConsole(deploy.tenant_console.Console):
+            def __init__(self, base: str) -> None:
+                super().__init__(base)
+                machine.consoles.append(self)
+
+            def connect(self, username: str, password: str) -> str:
+                machine.connect_calls += 1
+                if machine.connect_failures:
+                    failure = machine.connect_failures.pop(0)
+                    if failure is not None:
+                        raise failure
+                self.cookie = "judge-cookie"
+                return self.cookie
+
+            def call(self, method: str, params: dict, *, timeout=None) -> dict:
+                return machine.call(method, params)
+
+            def run(self, command: str, *, check: bool = True) -> dict:
+                return machine.run(command)
+
+            def put(self, local: str, remote: str, *, mode: str = "0644") -> None:
+                machine.puts.append((local, remote, mode))
+                machine.written[remote] = hashlib.sha256(
+                    Path(local).read_bytes()).hexdigest()
+
+        return FakeConsole
+
+    def call(self, method: str, params: dict, *, timeout=None) -> dict:
+        if method != "session.create":
+            raise AssertionError(f"unexpected rpc {method}")
+        self.created += 1
+        session_id = f"local-probe-{self.created}"
+        self.rows[session_id] = {
+            "runtime_revision": 7 + self.created,
+            "runtime_generation": 3,
+            "first_prompt": "Reply with exactly: ok",
+        }
+        return {"result": {"session_id": session_id}}
+
+    def run(self, command: str) -> dict:
+        self.commands.append(command)
+        if command.startswith("sudo /usr/bin/python3"):
+            if self.apply_error is not None:
+                raise self.apply_error
+            return {"stdout": "converged\n", "code": 0}
+        if command.startswith("sudo sha256sum"):
+            remote = command.split()[-1]
+            return {"stdout": self.written.get(remote, ""), "code": 0}
+        if command.startswith("sudo grep -c"):
+            return {"stdout": f"{self.grep}\n", "code": 0}
+        if "sed -n" in command:
+            return {"stdout": 'href="./odile-favicon.ico" ' * 2 + "\n", "code": 0}
+        return {"stdout": "", "code": 0}
+
+    def fetch(self, url: str, *, method: str = "GET",
+              cookie: str = "") -> tuple[int, str]:
+        path, _, query = url.partition("?")
+        session_id = path.rsplit("/", 1)[-1]
+        if method == "DELETE":
+            self.queries.append(dict(part.split("=", 1)
+                                     for part in query.split("&") if part))
+            if session_id not in self.rows:
+                return 404, '{"detail":"Session not found"}'
+            if self.delete_codes:
+                code = self.delete_codes.pop(0)
+                if code != 200:
+                    return code, '{"detail":"storage_unavailable"}'
+            self.rows.pop(session_id)
+            self.deleted.append(session_id)
+            return 200, '{"ok": true}'
+        if session_id in self.rows:
+            return 200, json.dumps({"id": session_id, **self.rows[session_id]})
+        return 404, '{"detail":"Session not found"}'
+
+    def prompt_rows(self) -> list[str]:
+        return [session_id for session_id, row in self.rows.items()
+                if row.get("first_prompt") == "Reply with exactly: ok"]
+
+
+class IconDeploySessionTests(unittest.TestCase):
+    """The icons deploy leaves no console session behind (ODL-1042 follow-up).
+
+    The deploy used to open a session before its writes and a second one on
+    the reconnect the Caddy restart forces, deleting neither — so every run
+    left one or two rows in the judge's sidebar, which
+    `docs/ops/OPERATING.md` § *Demo host — a test leaves no session* forbids.
+    The subject is `deploy_demo_icons.main` driven against `IconMachine`: no
+    socket, no live tenant. On the success path, the raise path and the
+    reconnect, every id the run minted is deleted with the row's own fence and
+    the row's `GET` answers 404.
+    """
+
+    def setUp(self) -> None:
+        self.machine = IconMachine()
+        self.scratch = Path(tempfile.mkdtemp(prefix="odile-icons-sessions-"))
+        self.addCleanup(shutil.rmtree, self.scratch, True)
+        self.password = self.scratch / "judge-pass"
+        self.password.write_text("published-demo-password\n", encoding="utf-8")
+        patchers = (
+            unittest.mock.patch.object(deploy.tenant_console, "Console",
+                                       self.machine.console_class()),
+            unittest.mock.patch.object(deploy.tenant_console, "fetch", self.machine.fetch),
+            unittest.mock.patch.object(deploy.tenant_console.time, "sleep", lambda *_: None),
+            unittest.mock.patch.object(deploy, "verify", lambda password: 0),
+        )
+        for patcher in patchers:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def deploy_icons(self) -> int:
+        return deploy.main(["--password-file", str(self.password)])
+
+    def test_a_converged_run_deletes_the_session_it_opened(self) -> None:
+        self.assertEqual(self.deploy_icons(), 0)
+        self.assertEqual(self.machine.created, 1)
+        self.assertEqual(self.machine.deleted, ["local-probe-1"])
+        self.assertEqual(self.machine.queries[0]["expected_revision"], "8")
+        self.assertEqual(self.machine.queries[0]["expected_generation"], "3")
+        self.assertEqual(len(self.machine.queries[0]["request_id"]), 32)
+        self.assertEqual(set(self.machine.rows), SEED_ROWS)
+        self.assertEqual(self.machine.prompt_rows(), [])
+
+    def test_a_run_that_raises_after_the_create_still_deletes(self) -> None:
+        self.machine.apply_error = deploy.tenant_console.ConsoleError(
+            "apply_demo_icons.py -> code 1: boom")
+        with self.assertRaises(deploy.tenant_console.ConsoleError):
+            self.deploy_icons()
+        self.assertEqual(self.machine.deleted, ["local-probe-1"])
+        self.assertEqual(set(self.machine.rows), SEED_ROWS)
+        self.assertEqual(self.machine.prompt_rows(), [])
+
+    def test_the_reconnect_after_the_caddy_restart_deletes_both_sessions(self) -> None:
+        self.machine.apply_error = deploy.tenant_console.ConsoleError("the socket closed")
+        self.assertEqual(self.deploy_icons(), 0)
+        self.assertEqual(self.machine.created, 2)
+        self.assertEqual(self.machine.deleted, ["local-probe-1", "local-probe-2"])
+        self.assertEqual(set(self.machine.rows), SEED_ROWS)
+        self.assertEqual(self.machine.prompt_rows(), [])
+
+    def test_a_reconnect_that_cannot_sign_in_still_deletes_the_first_session(self) -> None:
+        """The Caddy restart can leave the host unreachable: the first row still goes.
+
+        The console is recorded before its sign-in, so the console that minted
+        `local-probe-1` is closed even though the second one never opened a
+        session — the run raises, the row does not survive.
+        """
+        self.machine.apply_error = deploy.tenant_console.ConsoleError("the socket closed")
+        self.machine.connect_failures = [
+            None, deploy.tenant_console.ConsoleError("sign-in as 'judge' -> 503")]
+        with self.assertRaises(deploy.tenant_console.ConsoleError):
+            self.deploy_icons()
+        self.assertEqual(self.machine.connect_calls, 2)
+        self.assertEqual(self.machine.deleted, ["local-probe-1"])
+        self.assertEqual(set(self.machine.rows), SEED_ROWS)
+
+    def test_a_converge_that_exits_still_deletes(self) -> None:
+        """`main`'s own `SystemExit` gates are inside the cleanup too."""
+        self.machine.grep = "0"
+        with self.assertRaises(SystemExit):
+            self.deploy_icons()
+        self.assertEqual(self.machine.deleted, ["local-probe-1"])
+        self.assertEqual(set(self.machine.rows), SEED_ROWS)
+        self.assertEqual(self.machine.prompt_rows(), [])
+
+    def test_a_row_that_survives_the_delete_is_exit_3(self) -> None:
+        """The proof is the GET: a delete that leaves the row fails the run."""
+        self.machine.delete_codes = [503] * 8
+        self.assertEqual(self.deploy_icons(), 3)
+        self.assertIn("local-probe-1", self.machine.rows)
 
 
 if __name__ == "__main__":

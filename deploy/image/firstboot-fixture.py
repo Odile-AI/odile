@@ -144,7 +144,7 @@ def fixture_config(slug: str) -> dict:
         "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated",
         "support_public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBenchSupportKey bench@odile.test",
         "backup_repo_url": "sftp:bench@backup.odile.test:/srv/%s" % slug,
-        "hermes_version": "Hermes Agent v0.23.3",
+        "hermes_version": "Hermes Agent v1.0.0",
         "mail_relay": {
             "host": "smtp.odile.test",
             "port": 587,

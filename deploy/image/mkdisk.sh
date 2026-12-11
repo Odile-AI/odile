@@ -89,7 +89,7 @@ done
 
 if [ "$DRY_RUN" = 1 ]; then
     say would "debootstrap $SUITE from $MIRROR into $MNT ($SIZE raw image $RAW)"
-    say would "copy deploy/image/ into the root and run install-stack.sh (Hermes v0.23.3)"
+    say would "copy deploy/image/ into the root and run install-stack.sh (Hermes v1.0.0)"
     say would "serial console: ttyS0 autologin tenant (bench drill shell)"
     say would "install GRUB (i386-pc) on $RAW and regenerate the initramfs"
     say would "write $QCOW with qemu-img convert"

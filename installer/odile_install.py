@@ -62,7 +62,7 @@ The tenant flow
    leaves the machine;
 5. install the OS packages at exact Debian 13 pins from one dated snapshot
    (git, Caddy, Node, restic, tmux, curl, openssl, Python; Chromium best
-   effort); install the pinned Hermes commit (e89b13c77b, v0.23.3, from the
+   effort); install the pinned Hermes branch head (odile/v1.0.0, v1.0.0, from the
    published Odile fork named below) as ``odile``; build the Webapp; write the
    Odile skin and link its brand script; write the machine's own NEAR AI key to
    /etc/odile/key.env;
@@ -124,19 +124,19 @@ from pathlib import Path
 VERSION = "0.1.0"
 INSTALLER_PATH = Path(os.path.abspath(__file__))
 
-# The pinned Hermes release: Odile's published fork of v0.23.3, on branch
-# odile/main, at the tree HQ itself runs and the Webapp gate and config schema
-# are now reviewed against. The vendor repository has no such commit (GitHub
-# answers 422 for e89b13c77b: the lineage is four local kanban commits plus the
-# gateway fix on top of the published v0.23.3 tag) and install.sh refuses a pin
-# that is not an ancestor of the branch it clones, so the pin has to name the
-# fork and its branch as well as the commit — the three travel together.
+# The pinned Hermes release: Odile's published fork of v1.0.0, on branch
+# odile/v1.0.0, at the tree HQ itself runs and the Webapp gate and config schema
+# are now reviewed against. ADR-011 replays Odile's fifteen commits onto the
+# v1.0.0 tag as one merge plus the split behaviors (the supervisor takeover and
+# drain hand-off, resume_after_restart, the needs_split checkpoint) and D-944;
+# install.sh refuses a pin that is not an ancestor of the branch it clones, so
+# the pin names the fork, its branch and the commit — the three travel together.
 # `--commit` makes install.sh check out exactly this tree; the version prefix
-# stays the run-time assertion, and v0.23.3+7.ge89b13c77b starts with it.
+# stays the run-time assertion, and v1.0.0+N.g<sha> starts with it.
 HERMES_REPO_URL = "https://github.com/Odile-AI/hermes-agent.git"
-HERMES_BRANCH = "odile/main"
-HERMES_COMMIT = "e89b13c77b17e260204b900a4cbba8fd446d6565"
-HERMES_VERSION_PREFIX = "Hermes Agent v0.23.3"
+HERMES_BRANCH = "odile/v1.0.0"
+HERMES_COMMIT = "3b7b27ab49e5fe24a79a0445bafbac07777e903a"
+HERMES_VERSION_PREFIX = "Hermes Agent v1.0.0"
 INSTALLER_URL = "https://hermes-agent.nousresearch.com/install.sh"
 # The install script is the one third-party program this installer executes, and
 # it runs as the tenant before the pinned commit applies — so the pin has to
@@ -144,14 +144,12 @@ INSTALLER_URL = "https://hermes-agent.nousresearch.com/install.sh"
 # hashes the fetched bytes and refuses before `bash` when they differ. A bump is
 # deliberate: fetch the script, sha256sum it, update this value, re-run
 # --self-test, re-sign the installer (docs/runbooks/install.md §7) and commit
-# the new bytes and the signature together. Measured 2026-11-14 (68,015
-# bytes); against the 2026-11-13 script the only change is git-location
-# hygiene — `drop_git_location_env` unsets an inherited GIT_DIR family before
-# `stage_repository` and `stage_complete` touch the checkout, and the
-# broken-.git probe is fenced with `GIT_CEILING_DIRECTORIES` so a `.git` git
-# cannot read cannot make it act on the user's other repository (#146032). No
-# new command, URL, `eval` or privilege (ODL-497 follow-up).
-HERMES_INSTALL_SHA256 = "c73dad4dcf7c9ecadb98578e28cc763d23d7be3fa1b513545319038795493214"
+# the new bytes and the signature together. Re-measured 2026-12-10 with the
+# v1.0.0 pin (ADR-011 §3.2): the served script is 71,922 B and byte-identical
+# to `scripts/install.sh` in the odile/v1.0.0 tree; the previous 68,015 B value
+# had already stopped matching the served bytes, so a classic install failed
+# before any v1.0.0 work. No new command, URL, `eval` or privilege.
+HERMES_INSTALL_SHA256 = "834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39"
 
 DEFAULT_SEED_URL = "https://odile.fyi/seed"
 SCRATCH_SEED_URL = "http://127.0.0.1:8081/seed"
@@ -14058,8 +14056,13 @@ custom_providers:
 # same host for the dashboard surface, and is NOT a fallback for the Webapp:
 # measured 2026-11-15 on the pinned Hermes, removing `webapp.public_url`
 # while keeping this block still answered 400. Both keys name the machine.
+# `sessions: gateway` is pinned (ADR-011 §3.5.1): v1.0.0's default is the same
+# value, but an inherited default already changed once, and `legacy` would let
+# a `hermes serve` begin a second session authority beside odile-agent.service
+# on one state.db (ADR-010 I5).
 dashboard:
   public_url: "{public_url}"
+  sessions: gateway
 
 webapp:
   enabled: true
@@ -19754,19 +19757,19 @@ def self_test() -> int:
         layout = Layout.scratch(root=root / "scratch", user=self_test_user,
                                 webapp_port=9140,
                                 public_url="http://odile-sim.test:9140")
-        # the shipped Hermes pin (t_d8979175): the vendor repository has no
-        # e89b13c77b and install.sh refuses a commit that is not on the branch
-        # it cloned, so the fork, its branch and the commit are one pin. This
-        # is the fence for a later edit that moves one of the three and
-        # forgets the others: the tenant would install a tree the reviewed one
-        # is not, or stop at "commit … is not on branch".
+        # the shipped Hermes pin (t_d8979175, moved by ADR-011): install.sh
+        # refuses a commit that is not on the branch it cloned, so the fork, its
+        # branch and the commit are one pin. This is the fence for a later edit
+        # that moves one of the three and forgets the others: the tenant would
+        # install a tree the reviewed one is not, or stop at "commit … is not on
+        # branch".
         check.ok("the Hermes pin names Odile's fork, its branch and the commit",
                  layout.installer_args[:4]
                  == ("--branch", HERMES_BRANCH, "--commit", HERMES_COMMIT)
                  and HERMES_REPO_URL == "https://github.com/Odile-AI/hermes-agent.git"
-                 and HERMES_BRANCH == "odile/main"
+                 and HERMES_BRANCH == "odile/v1.0.0"
                  and re.fullmatch(r"[0-9a-f]{40}", HERMES_COMMIT) is not None
-                 and HERMES_VERSION_PREFIX == "Hermes Agent v0.23.3",
+                 and HERMES_VERSION_PREFIX == "Hermes Agent v1.0.0",
                  " ".join(layout.installer_args[:4]))
         desired = render_tenant_config(layout, seed)
         _, blocks = split_blocks(desired)

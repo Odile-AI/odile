@@ -1648,6 +1648,55 @@ class WorkerTests(unittest.TestCase):
                          [(pool_server, self.slug), (pool_server, "odl-old")],
                          "the failed draw kept the account's name on the machine")
 
+    def test_the_worker_reap_puts_an_expired_draw_s_name_back(self):
+        """The worker's top-of-run reap has a provider (t_1739c99d).
+
+        `provision_queue` reaps before it draws. If that reap has no provider
+        it releases the killed draw's lease but leaves the account's slug on
+        the machine, and the very next draw renames a second machine to the
+        same slug — the measured `2 machines are named <slug>` refusal. The
+        tick builds the provider and the name goes back with the lease.
+        """
+        provider = DrawingProvider("srv-stale")
+        # A Core is never drawn for a person, so the only rename this run can
+        # make is the reaper's; the account then orders its own machine.
+        provider.machines = [
+            Machine(server_id="srv-stale", hostname="odl-dead", state="active",
+                    ipv4="203.0.113.9", plan_id=108, expires_at=1797000000)
+        ]
+        connection = sqlite3.connect(self.db)
+        try:
+            pool.ensure(connection)
+            connection.execute(
+                "INSERT INTO machine_pool (server_id, ipv4, hostname,"
+                " released_at, state, reserved_by, reserved_at, reserved_until,"
+                " failures, detail) VALUES ('srv-stale', '203.0.113.9',"
+                " 'odl-old', '2026-12-01T00:00:00Z', 'reserved', 'odl-dead',"
+                " '2026-12-01T00:00:00Z', '2026-12-01T01:00:00Z', 0, ?)",
+                (json.dumps({"previous_hostname": "odl-old"}),),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        with mock.patch.object(provision.keys, "issue", return_value=self.issued()), \
+                mock.patch.object(provision, "_ensure_dns", return_value="same"):
+            results = provision.provision_queue(
+                self.load_config(), apply=True, provider_factory=lambda _c: provider,
+                guest_probe=no_answer)
+        self.assertEqual(len(results), 1, results)
+        self.assertTrue(results[0]["ok"], results)
+        self.assertEqual(provider.renamed, [("srv-stale", "odl-old")],
+                         "the worker's reap kept the account's slug on the machine")
+        connection = sqlite3.connect(self.db)
+        connection.row_factory = sqlite3.Row
+        try:
+            stale = pool.row(connection, "srv-stale")
+        finally:
+            connection.close()
+        self.assertEqual((stale["state"], stale["hostname"]),
+                         ("available", "odl-old"))
+        self.assertEqual(json.loads(stale["detail"])["previous_hostname"], "")
+
     def test_a_retry_after_a_failure_orders_one_machine(self):
         failing = FakeProvider(fail_poll=True)
         with mock.patch.object(provision.keys, "issue", return_value=self.issued()), \

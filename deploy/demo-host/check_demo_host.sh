@@ -42,6 +42,11 @@ LANDING_URL=${LANDING_URL:-https://odile.fyi/}
 DEMO_PASSWORD=${DEMO_PASSWORD:-}
 DEMO_PASSWORD_FILE=${DEMO_PASSWORD_FILE:-}
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
+#: The machine's /etc/odile. A test points this at a fixture root.
+ODILE_ETC=${ODILE_ETC:-/etc/odile}
+#: The account HQ's own SFTP stand-in accepts — sshd_odile_backup.conf's
+#: `AllowUsers odile-backup`. It is a stand-in, never a tenant's off-site box.
+LANDING_BACKUP_USER=${LANDING_BACKUP_USER:-odile-backup}
 MODE=auto
 
 for arg in "$@"; do
@@ -291,9 +296,11 @@ def seed_hq() -> tuple[bool, str]:
     A rebuilt machine makes a new heartbeat key, and the receiver refuses a
     different key on purpose (409); a new SFTP key is refused by the backup
     box until its public half is authorized.  This half revokes the stale
-    registration, appends the new SFTP key, runs one backup when the last
-    success is older than twelve hours, and reads the fresh beat back from
-    HQ.  A converged machine prints `same` and skips the backup.
+    registration, appends the new SFTP key when the live repository is HQ's own
+    stand-in (an off-site box holds the pair's key from provision, ODL-924),
+    runs one backup when the last success is older than twelve hours, and reads
+    the fresh beat back from HQ.  A converged machine prints `same` and skips
+    the backup.
     """
     print("== the HQ half (seeding)")
     slug = "odl-7971a8"
@@ -304,16 +311,36 @@ def seed_hq() -> tuple[bool, str]:
         pass
     hb_pub = read_remote("/etc/odile/heartbeat/heartbeat.pub")
     sftp_pub = read_remote("/etc/odile/backup-ssh/id_ed25519.pub")
+    live_repo = read_remote("/etc/odile/backup-repo.txt")
     db = os.environ.get("ODILE_STATE_DB", "/var/lib/odile/waitlist.db")
     authorized = os.environ.get(
         "ODILE_BACKUP_AUTHORIZED_KEYS", "/srv/odile-backup/.ssh/authorized_keys")
     failures: list[str] = []
 
-    # 1. The SFTP key on the backup box.
+    # The host the machine's live repository dials. The machine writes the file
+    # before this half runs, so it is the same URL both halves acted on.
+    repo_host = ""
+    if live_repo.startswith("sftp:"):
+        rest = live_repo[5:]
+        if rest.startswith("//"):
+            rest = rest[2:]
+            authority = rest.split("/", 1)[0]
+        else:
+            authority = rest.split(":", 1)[0]
+        repo_host = authority.rsplit("@", 1)[-1].split(":", 1)[0]
+    landing_host = os.environ.get("LANDING_URL", "https://odile.fyi/")
+    landing_host = landing_host.split("://", 1)[-1].split("/", 1)[0]
+
+    # 1. The SFTP key on the backup box. HQ's own authorize step is for its
+    #    stand-in; an off-site box holds the pair's key from provision (ODL-924)
+    #    and has no HQ file to append to.
     parts = sftp_pub.split()
     blob = parts[1] if len(parts) >= 2 else ""
     if not blob:
         failures.append("the machine has no SFTP public key")
+    elif repo_host and repo_host != landing_host:
+        print(f"same         the live repository is {repo_host}; "
+              "the pair's key was installed on the box at provision")
     else:
         existing = ""
         try:
@@ -366,6 +393,12 @@ def seed_hq() -> tuple[bool, str]:
     now = int(time.time())
     record = backup_record()
     last = int(record.get("last_success_at") or 0)
+    #: The record's own stamp, before this run starts. A machine recovering
+    #: from a failed night still has `status: failed` on disk while the new
+    #: unit is activating; that record is the previous run's, and waiting for
+    #: the first poll to overwrite it is the difference between PASS and a
+    #: false "the backup failed" (measured 2026-12-10T16:59Z on this demo).
+    previous_at = int(record.get("at") or 0)
     snapshot = str(record.get("snapshot") or "")
     if last and now - last < 12 * 3600:
         print(f"same         the last backup is {now - last}s old "
@@ -396,7 +429,7 @@ def seed_hq() -> tuple[bool, str]:
                       f"{int(time.monotonic() - started)}s")
                 fresh = True
                 break
-            if record.get("status") == "failed":
+            if record.get("status") == "failed" and int(record.get("at") or 0) > previous_at:
                 error = str(record.get("error") or "")[:200]
                 failures.append(f"the backup failed: {error}")
                 if "wrong password" in error or "no key found" in error:
@@ -481,7 +514,36 @@ try:
     # The runbook's documented override has to reach the machine: the local
     # half reads BACKUP_REPO_URL, and the console transport is the only way a
     # run from HQ can set it (a real storage box, or a drill's decoy repo).
+    # With no override, HQ's store of record (ODL-924) names the pair this
+    # machine was provisioned with; passing it is what makes a plain `--tenant`
+    # run converge the off-site box instead of the HQ stand-in, whose key the
+    # machine may never have pinned (measured 2026-12-10).
+    def store_repository(name: str) -> str:
+        """BACKUP_REPOSITORY from `/root/.odile/hetzner/odile-<slug>.env`."""
+        directory = os.environ.get("ODILE_BACKUP_STORE_DIR", "/root/.odile/hetzner")
+        if not name:
+            return ""
+        try:
+            text = open(os.path.join(directory, "odile-%s.env" % name),
+                        encoding="utf-8").read()
+        except OSError:
+            return ""
+        for row in text.splitlines():
+            key, separator, value = row.partition("=")
+            if separator and key.strip() == "BACKUP_REPOSITORY":
+                return value.strip()
+        return ""
+
+    machine_slug = ""
+    try:
+        machine_slug = str(json.loads(read_remote("/etc/odile/seed.json")).get("slug") or "")
+    except (ValueError, AttributeError):
+        machine_slug = ""
     repo_override = os.environ.get("BACKUP_REPO_URL", "").strip()
+    if not repo_override:
+        repo_override = store_repository(machine_slug)
+        if repo_override:
+            print(f"repo         {repo_override} (the pair's store of record)")
     repo_env = (
         f" --setenv=BACKUP_REPO_URL={repo_override}" if repo_override else ""
     )
@@ -572,6 +634,101 @@ expect() { # label expected actual
     else
         bad "$1: got '$3', expected '$2'"
     fi
+}
+# The two repository forms restic accepts for a backup box: the URL form
+# `sftp://user@host:port/path`, which names its port, and the BX11 colon form
+# `sftp:user@host:path`, which does not — the colon after the host starts the
+# path, so a stored `sftp:user@host:22/path` is a literal `22/` directory
+# (ADR-004 §2). Reading both is what keeps a live off-site box from being
+# demoted to the HQ stand-in because its host could not be found (measured
+# 2026-12-10: the check kept only the URL form and the box's URL vanished).
+sftp_parts() { # url -> SFTP_USER SFTP_HOST SFTP_PORT SFTP_PATH; rc 1 if unparsable
+    local rest authority hostport
+    SFTP_USER='' SFTP_HOST='' SFTP_PORT='' SFTP_PATH=''
+    case ${1:-} in sftp:*) ;; *) return 1 ;; esac
+    rest=${1#sftp:}
+    if [ "${rest#//}" != "$rest" ]; then
+        rest=${rest#//}
+        authority=${rest%%/*}
+        [ "$authority" = "$rest" ] || SFTP_PATH=/${rest#*/}
+    else
+        authority=${rest%%:*}
+        [ "$authority" = "$rest" ] || SFTP_PATH=${rest#*:}
+    fi
+    hostport=${authority##*@}
+    SFTP_USER=${authority%"${hostport}"}
+    SFTP_USER=${SFTP_USER%@}
+    SFTP_HOST=${hostport%%:*}
+    [ "$hostport" = "$SFTP_HOST" ] || SFTP_PORT=${hostport##*:}
+    [ -n "$SFTP_HOST" ] || return 1
+    if [ -n "$SFTP_PORT" ]; then
+        case $SFTP_PORT in *[!0-9]*) return 1 ;; esac
+    fi
+    return 0
+}
+
+host_resolves() { getent hosts "$1" >/dev/null 2>&1; }
+
+landing_host() { local host=${LANDING_URL#*://}; printf '%s\n' "${host%%/*}"; }
+
+seed_repo_url() { # the pair URL the machine's seed names, if any
+    /usr/bin/python3 - "$ODILE_ETC/seed.json" <<'PY' 2>/dev/null || true
+import json
+import sys
+try:
+    value = json.load(open(sys.argv[1], encoding="utf-8")).get("backup_repo_url")
+except (OSError, ValueError):
+    value = None
+if isinstance(value, str) and value.strip():
+    print(value.strip())
+PY
+}
+
+choose_backup_repo() { # override, slug -> the live repository URL
+    local override=${1:-} slug=${2:-} candidate
+    if [ -n "$override" ]; then
+        printf '%s\n' "$override"
+        return 0
+    fi
+    # A live file whose host resolves is a real box and is kept as written;
+    # a name that does not resolve (the seed's `backup.odile.fyi` placeholder)
+    # is not a destination, so the next authority — the seed's own pair URL —
+    # gets its turn before the HQ stand-in.
+    if [ -s "$ODILE_ETC/backup-repo.txt" ]; then
+        candidate=$(head -n 1 "$ODILE_ETC/backup-repo.txt")
+        if sftp_parts "$candidate" && [ -n "$SFTP_PATH" ] && host_resolves "$SFTP_HOST"; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    fi
+    candidate=$(seed_repo_url)
+    if [ -n "$candidate" ] && sftp_parts "$candidate" && [ -n "$SFTP_PATH" ] \
+        && host_resolves "$SFTP_HOST"; then
+        printf '%s\n' "$candidate"
+        return 0
+    fi
+    printf 'sftp://%s@%s:2222/tenants/%s\n' \
+        "$LANDING_BACKUP_USER" "$(landing_host)" "$slug"
+}
+
+host_key_name() { # dialled port -> the known_hosts field for this host
+    if [ -n "${1:-}" ] && [ "$1" != 22 ]; then
+        printf '[%s]:%s\n' "$REPO_HOST" "$1"
+    else
+        printf '%s\n' "$REPO_HOST"
+    fi
+}
+
+known_host_entry() { # lookup name, file -> the matching known_hosts lines
+    ssh-keygen -F "$1" -f "$2" 2>/dev/null | sed '/^#/d'
+}
+append_lines() { # file, lines-file -> append whole lines, starting a fresh one
+    # `cat >>` merges the first appended key into a hand-edited last line that
+    # lacks its newline; two host keys on one line are one unusable key.
+    if [ -s "$1" ] && [ -n "$(tail -c 1 "$1")" ]; then
+        printf '\n' >> "$1"
+    fi
+    cat "$2" >> "$1"
 }
 # The demo's facts, named once (t_a9edc561). The block's matcher names and the
 # machine's timers are compared as sorted sets, so the check asserts *which*
@@ -685,7 +842,7 @@ cleanup_check_session() { # id [quiet]
 # socket leg printed before it died).
 # shellcheck disable=SC2329  # invoked by the EXIT trap
 cleanup_on_exit() {
-    rm -f "${JAR:-}"
+    rm -f "${JAR:-}" "${SCAN_FILE:-}" "${SCAN_NEW:-}"
     if [ -n "${SESSION_ID:-}" ] && [ "${SESSION_CLEANED:-0}" != 1 ]; then
         cleanup_check_session "$SESSION_ID" quiet >/dev/null 2>&1 || true
     fi
@@ -901,16 +1058,20 @@ expect "odile-meter unit" "not-found" "$(systemctl is-enabled odile-meter 2>&1 |
 # `down` and a `backup` alert for a machine that was up. So the machine's own
 # check is the seed. Every step compares before it writes and prints `same` on
 # a converged machine; the two public keys are printed for the HQ half, which
-# registers the SFTP key and revokes a rebuilt machine's old heartbeat key.
+# registers the SFTP key on HQ's stand-in (an off-site box holds it from
+# provision) and revokes a rebuilt machine's old heartbeat key.
 #
-# The seed URL names `backup.odile.fyi`, a host that does not resolve yet; the
-# storage box today is HQ's own sftp service on port 2222 (docs/runbooks/
-# backup.md §3). The landing host resolves to it, and BACKUP_REPO_URL overrides
-# both when a real box is bought.
+# The seed URL names `backup.odile.fyi`, a host that does not resolve yet; HQ's
+# own sftp service on port 2222 is the stand-in for a tenant with no off-site
+# box (docs/runbooks/backup.md §3). The machine's file is kept when its host is
+# real, then the seed's pair URL, then the stand-in — and BACKUP_REPO_URL (or
+# HQ's store of record, passed by --tenant) overrides all three. Whatever is
+# chosen, the host key below is pinned for *that* host before `backup.py
+# install` runs, so the nightly run can never dial a host ssh has not seen.
 echo "== heartbeat and backup timers"
 BACKUP=/usr/local/lib/odile/backup.py
-KEY_DIR=/etc/odile/backup-ssh
-HEARTBEAT_DIR=/etc/odile/heartbeat
+KEY_DIR=$ODILE_ETC/backup-ssh
+HEARTBEAT_DIR=$ODILE_ETC/heartbeat
 SLUG=$(/usr/bin/python3 - <<'PY' 2>/dev/null || true
 import json
 for path in ("/etc/odile/seed.json", "/var/lib/odile/firstboot.json"):
@@ -924,28 +1085,11 @@ for path in ("/etc/odile/seed.json", "/var/lib/odile/firstboot.json"):
 PY
 )
 [ -n "$SLUG" ] || SLUG=${MACHINE_HOST%%.*}
-LANDING_HOST=${LANDING_URL#*://}
-LANDING_HOST=${LANDING_HOST%%/*}
-REPO_URL=${BACKUP_REPO_URL:-}
-if [ -z "$REPO_URL" ] && [ -s /etc/odile/backup-repo.txt ]; then
-    # Keep a seed (or an override) whose host resolves: that is a real box.
-    CANDIDATE=$(head -n 1 /etc/odile/backup-repo.txt)
-    CANDIDATE_HOST=$(printf '%s' "$CANDIDATE" \
-        | sed -n 's|^sftp://\{0,1\}[^@]*@\([^:/]*\).*|\1|p')
-    if [ -n "$CANDIDATE_HOST" ] && getent hosts "$CANDIDATE_HOST" >/dev/null 2>&1; then
-        REPO_URL=$CANDIDATE
-    fi
-fi
-[ -n "$REPO_URL" ] || REPO_URL="sftp://odile-backup@$LANDING_HOST:2222/tenants/$SLUG"
-REPO_AUTH=${REPO_URL#sftp:}
-REPO_AUTH=${REPO_AUTH#//}
-REPO_HOSTPORT=${REPO_AUTH#*@}
-REPO_HOSTPORT=${REPO_HOSTPORT%%/*}
-REPO_HOST=${REPO_HOSTPORT%%:*}
-REPO_PORT=""
-case "$REPO_HOSTPORT" in
-    *:*) REPO_PORT=${REPO_HOSTPORT##*:} ;;
-esac
+REPO_URL=$(choose_backup_repo "${BACKUP_REPO_URL:-}" "$SLUG")
+sftp_parts "$REPO_URL" || bad "cannot parse the repository URL $REPO_URL"
+REPO_HOST=$SFTP_HOST
+REPO_PORT=$SFTP_PORT
+REPO_KEY_NAME=$(host_key_name "$REPO_PORT")
 note "$SLUG -> $REPO_URL"
 
 # The program: uploaded with this check on the HQ path, or already installed.
@@ -968,12 +1112,14 @@ else
 fi
 
 # The repository URL the units and `backup.py run` read.
-if [ -s /etc/odile/backup-repo.txt ] && [ "$(head -n 1 /etc/odile/backup-repo.txt)" = "$REPO_URL" ]; then
-    ok "/etc/odile/backup-repo.txt is the live repository URL"
+REPO_FILE=$ODILE_ETC/backup-repo.txt
+if [ -s "$REPO_FILE" ] && [ "$(head -n 1 "$REPO_FILE")" = "$REPO_URL" ]; then
+    note "same         $REPO_FILE ($REPO_URL)"
 else
-    printf '%s\n' "$REPO_URL" > /etc/odile/backup-repo.txt
-    chmod 0644 /etc/odile/backup-repo.txt
-    ok "wrote /etc/odile/backup-repo.txt ($REPO_URL)"
+    install -d -m 0755 "$ODILE_ETC" 2>/dev/null || true
+    printf '%s\n' "$REPO_URL" > "$REPO_FILE"
+    chmod 0644 "$REPO_FILE"
+    ok "wrote $REPO_FILE ($REPO_URL)"
 fi
 
 # The SFTP transport key: generated here, public half registered on the box.
@@ -989,19 +1135,52 @@ else
     expect "the SFTP key mode" "600" "$(stat -c '%a' "$KEY_DIR/id_ed25519")"
 fi
 if [ ! -s "$KEY_DIR/known_hosts" ]; then
-    SCAN_ARGS=(-T 8 -H)
-    if [ -n "$REPO_PORT" ]; then
-        SCAN_ARGS+=(-p "$REPO_PORT")
-    fi
-    if ssh-keyscan "${SCAN_ARGS[@]}" "$REPO_HOST" > "$KEY_DIR/known_hosts" 2>/dev/null \
-        && [ -s "$KEY_DIR/known_hosts" ]; then
-        chmod 0600 "$KEY_DIR/known_hosts"
-        ok "recorded $REPO_HOST's host key ($(wc -l < "$KEY_DIR/known_hosts") line(s))"
+    install -d -m 0700 "$KEY_DIR"
+    : > "$KEY_DIR/known_hosts"
+    chmod 0600 "$KEY_DIR/known_hosts"
+fi
+expect "the SFTP known_hosts mode" "600" "$(stat -c '%a' "$KEY_DIR/known_hosts")"
+# The pin must name the host this run will dial. A fallback that switches the
+# repository to another host without its key is a connection ssh drops before
+# auth (measured 2026-12-10T15:33Z: `Connection closed ... [preauth]`, and
+# restic's `server unexpectedly closed connection`). So the chosen host is
+# scanned and any key not already pinned is appended — append, never replace:
+# the file may hold a second sub-account of the same box. The EXIT trap is
+# armed here, before either scan file exists, and it is the local half's only
+# EXIT trap: a run that dies inside this block leaves neither file behind.
+trap cleanup_on_exit EXIT
+SCAN_FILE=$(mktemp)
+SCAN_NEW=$(mktemp)
+SCAN_ARGS=(-T 8)
+if [ -n "$REPO_PORT" ]; then
+    SCAN_ARGS+=(-p "$REPO_PORT")
+fi
+ssh-keyscan "${SCAN_ARGS[@]}" "$REPO_HOST" 2>/dev/null | sed '/^#/d' > "$SCAN_FILE" || true
+SCANNED=$(wc -l < "$SCAN_FILE")
+KEY_PINNED=$(known_host_entry "$REPO_KEY_NAME" "$KEY_DIR/known_hosts")
+if [ "$SCANNED" -eq 0 ]; then
+    if [ -n "$KEY_PINNED" ]; then
+        note "same         $REPO_KEY_NAME's host key stays pinned in $KEY_DIR/known_hosts (ssh-keyscan did not answer)"
     else
-        bad "ssh-keyscan $REPO_HOST did not answer; the first backup will fail"
+        bad "ssh-keyscan $REPO_KEY_NAME did not answer and $KEY_DIR/known_hosts has no key for it; the next backup will fail"
     fi
 else
-    expect "the SFTP known_hosts mode" "600" "$(stat -c '%a' "$KEY_DIR/known_hosts")"
+    HAVE=$(printf '%s\n' "$KEY_PINNED" | ssh-keygen -lf - 2>/dev/null | awk '{print $2}')
+    NEW_KEYS=0
+    while read -r line; do
+        FINGERPRINT=$(printf '%s\n' "$line" | ssh-keygen -lf - 2>/dev/null | awk '{print $2}')
+        [ -n "$FINGERPRINT" ] || continue
+        printf '%s\n' "$HAVE" | grep -qxF "$FINGERPRINT" && continue
+        printf '%s\n' "$line" >> "$SCAN_NEW"
+        NEW_KEYS=$((NEW_KEYS + 1))
+    done < "$SCAN_FILE"
+    if [ "$NEW_KEYS" -eq 0 ]; then
+        note "same         $REPO_KEY_NAME's host key is pinned in $KEY_DIR/known_hosts ($SCANNED scanned line(s))"
+    else
+        append_lines "$KEY_DIR/known_hosts" "$SCAN_NEW"
+        chmod 0600 "$KEY_DIR/known_hosts"
+        ok "recorded $REPO_KEY_NAME's host key in $KEY_DIR/known_hosts ($NEW_KEYS new of $SCANNED scanned line(s))"
+    fi
 fi
 
 # The heartbeat key: generated here, the private half never leaves the machine.
@@ -1339,7 +1518,6 @@ expect "GET $MACHINE_URL/manifest" "200" \
 
 DEMO_USERNAME=$(demo_env HERMES_DASHBOARD_BASIC_AUTH_USERNAME)
 JAR=$(mktemp)
-trap cleanup_on_exit EXIT
 # No wrong-password attempt here, unlike the HQ script. Measured 2026-11-14:
 # one bad sign-in answers 401 and then rate-limits the route (`429 Too many
 # login attempts`) for about a minute, so a check that spent one would leave
