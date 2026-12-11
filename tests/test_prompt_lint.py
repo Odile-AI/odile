@@ -69,6 +69,17 @@ CHECK_REVERT_DOC = "docs/product/OPERATING.md:81"
 WEEKLY_REVERT_SENTENCE = "If it fails, revert and report"
 WEEKLY_REVERT_DOC = "cron job ff1f2ef7984e (default weekly plan)"
 
+# C3 (2026-12-11): the gate packet's §2 was a hand copy of the board's human
+# cards — question, options, recommendation and evidence written a second time.
+# The copy listed 4 rows on 7 December; by 11 December 1 was closed and 3 live
+# cards (including a 14 December deadline) were absent. The replacement reads
+# the queue with `hermes kanban … --json` at packet time and carries only the
+# card id, the one-question title, age and what the card says it holds.
+GATE_QUEUE_SENTENCE = (
+    "Every open human card (assignee `savio`) with its age and recommendation."
+)
+GATE_QUEUE_DOC = "cron job 07194b265a2a (CoS gate packet)"
+
 # The live upskill job's unrelated sentence: it shares "If it fails" but not
 # the clause, so the new row must not match it.
 UPSKILL_FIX_ONLY_SENTENCE = (
@@ -170,6 +181,13 @@ class RetiredListTest(unittest.TestCase):
         self.assertEqual(rows[WEEKLY_REVERT_SENTENCE].doc, WEEKLY_REVERT_DOC)
         self.assertIn("t_45d90220", rows[WEEKLY_REVERT_SENTENCE].retired_by)
         self.assertIn("2026-12-03", rows[WEEKLY_REVERT_SENTENCE].retired_by)
+
+    def test_the_gate_queue_sentence_carries_its_record(self) -> None:
+        rows = {row.phrase: row for row in prompt_lint.RETIRED}
+        self.assertIn(GATE_QUEUE_SENTENCE, rows)
+        self.assertEqual(rows[GATE_QUEUE_SENTENCE].doc, GATE_QUEUE_DOC)
+        self.assertIn("C3", rows[GATE_QUEUE_SENTENCE].retired_by)
+        self.assertIn("2026-12-11", rows[GATE_QUEUE_SENTENCE].retired_by)
 
 
 class StoreTest(unittest.TestCase):
