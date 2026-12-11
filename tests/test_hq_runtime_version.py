@@ -1,0 +1,449 @@
+#!/usr/bin/python3
+"""The live runtime must name the checkout it runs (ODL-1043).
+
+`make check-hq` runs `tools/hq_gate.py`; with no arguments that is the gate, and
+it now asks the live install the question the 2026-12-10 incident answered the
+hard way: *is the tree the commit the gateway and serve are running?*
+
+The measured failure: a card reproduced a pin-shape measurement on the live
+checkout (`git checkout --detach 7deab5b2`, `apply-patches.sh`), the gateway
+kept v1.0.0 in memory while the tree went back to v0.23.3, and 40 worker runs
+crashed between 17:31:54Z and 18:24:02Z with `invalid_managed_worker_bootstrap`.
+A second card left a real `hermes update` on the live install: a dead update
+lock, `update_paused`, and every new worker dying. So the gate checks three
+shapes the incident produced, and the two the runbook forbids:
+
+  * a **detached HEAD**: HQ runs the fork branch, never a commit. A detached
+    commit that is an ancestor of the branch tip is a pin or a revert; one the
+    branch does not contain is a bare release ("staged, not landed"). Both fail,
+    and the failure prints both commits and the branch it compared;
+  * a **service/tree split**: `127.0.0.1:9120/api/health` (gateway) and
+    `127.0.0.1:9119/api/health` (serve) must name the checkout's HEAD. The
+    failure prints the service, what it reports and what the tree is;
+  * a **tree a test left behind**: a dirty working tree, an update marker or
+    checkout lock (live or stale), or an owed `source-completion-pending` tail;
+  * the **canary**: `hermes -z "Reply with exactly: OK"` must answer `OK`, and
+    the latest dispatcher pass that spawned a worker must read `crashed=0`.
+    New spawns all dying while old workers live is the split signature.
+
+Hermetic: every case builds a temporary git repository, a loopback HTTP server
+or a fixture log, and points the gate at them with flags. Nothing here reads
+`/root/.hermes/hermes-agent`, so the module passes without the real HQ checkout
+(the public clone's case) and never mutates the live install.
+
+    /usr/bin/python3 -m unittest tests.test_hq_runtime_version -v
+"""
+
+from __future__ import annotations
+
+import contextlib
+import http.server
+import importlib.util
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+GATE = ROOT / "tools" / "hq_gate.py"
+
+spec = importlib.util.spec_from_file_location("hq_gate_runtime", GATE)
+if spec is None or spec.loader is None:  # pragma: no cover - a missing file is a hard error
+    raise SystemExit(f"cannot import {GATE}")
+hq_gate = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = hq_gate
+spec.loader.exec_module(hq_gate)
+
+ANCHOR = "docs/ops/OPERATING.md#hermes-upgrades--forward-only"
+
+
+def git(*args: str, cwd: Path) -> str:
+    done = subprocess.run(("git", *args), cwd=str(cwd), capture_output=True, text=True,
+                          check=True, env={k: v for k, v in os.environ.items()
+                                           if not k.startswith("GIT_")})
+    return done.stdout.strip()
+
+
+def quiet_main(args: list[str]) -> tuple[int, str]:
+    """`hq_gate.main` with its own output captured into a string."""
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        code = hq_gate.main(args)
+    return code, buffer.getvalue()
+
+
+class HealthServer:
+    """A loopback `/api/health` that names one commit — a service, in miniature."""
+
+    def __init__(self, commit: str, ok: bool = True) -> None:
+        body = json.dumps({"ok": ok, "version": "1.0.2", "commit": commit}).encode()
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802 - http.server's spelling
+                if self.path != "/api/health":
+                    self.send_error(404)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args) -> None:  # noqa: A002 - the stdlib's name
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/api/health"
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+
+
+@unittest.skipUnless(shutil.which("git"), "the fixtures build repositories; git is not installed")
+class Fixture(unittest.TestCase):
+    """A throwaway Hermes checkout: a fork branch, an older commit, a home, a log."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="hq-runtime-test-")
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+        self.checkout = self.base / "hermes-agent"
+        self.home = self.base / "hermes-home"
+        self.home.mkdir()
+        self.log = self.base / "gateway.log"
+        self.checkout.mkdir()
+        git("init", "-q", "-b", "odile/v1.0.0", cwd=self.checkout)
+        git("config", "user.email", "fixture@example.com", cwd=self.checkout)
+        git("config", "user.name", "fixture", cwd=self.checkout)
+        (self.checkout / "hermes_cli").mkdir()
+        (self.checkout / "hermes_cli" / "main.py").write_text("v0 = 1\n", encoding="utf-8")
+        git("add", "-A", cwd=self.checkout)
+        git("commit", "-q", "-m", "v0.23.3", cwd=self.checkout)
+        self.old = git("rev-parse", "HEAD", cwd=self.checkout)
+        (self.checkout / "hermes_cli" / "main.py").write_text("v1 = 1\n", encoding="utf-8")
+        git("commit", "-q", "-am", "v1.0.0", cwd=self.checkout)
+        self.tip = git("rev-parse", "HEAD", cwd=self.checkout)
+        self.servers: list[HealthServer] = []
+
+    def health(self, commit: str, ok: bool = True) -> str:
+        server = HealthServer(commit, ok=ok)
+        self.addCleanup(server.close)
+        self.servers.append(server)
+        return server.url
+
+    def canary(self, reply: str) -> Path:
+        """A stand-in for the `hermes` CLI: prints `reply`, whatever it is asked."""
+        script = self.base / f"canary-{time.monotonic_ns()}.sh"
+        script.write_text(f"#!/bin/sh\nprintf '%s\\n' {reply!r}\n", encoding="utf-8")
+        script.chmod(0o755)
+        return script
+
+    def run_gate(self, *args: str) -> tuple[int, str]:
+        # Hermetic: never run the real `hermes` CLI, never probe the live ports.
+        # A case that wants a canary or a service names its own; every other case
+        # gets a refused port and no canary.
+        extra = [] if any(flag in args for flag in ("--canary", "--no-canary")) else ["--no-canary"]
+        refused = "http://127.0.0.1:1/api/health"
+        if "--gateway-url" not in args:
+            extra += ["--gateway-url", refused]
+        if "--serve-url" not in args:
+            extra += ["--serve-url", refused]
+        return quiet_main([
+            "--runtime-only",
+            "--hermes-checkout", str(self.checkout),
+            "--hermes-home", str(self.home),
+            "--gateway-log", str(self.log),
+            *extra,
+            *args,
+        ])
+
+    def dispatcher_line(self, spawned: int, crashed: int, tag: str = "odile") -> None:
+        """One dispatcher pass, in the gateway log's own shape."""
+        with self.log.open("a", encoding="utf-8") as handle:
+            handle.write(
+                "2026-12-11 20:09:17,078 INFO gateway.run: "
+                f"kanban dispatcher [{tag}]: spawned={spawned} reclaimed=0 "
+                f"crashed={crashed} timed_out=0 promoted=0 auto_blocked=0\n"
+            )
+
+    def gateway_start(self, when: str = "2026-12-11 20:00:00,000") -> None:
+        """The line the gateway writes once per start: the canary's window opens here."""
+        with self.log.open("a", encoding="utf-8") as handle:
+            handle.write(f"{when} INFO gateway.run: Gateway running with 1 platform(s)\n")
+
+    def healthy(self) -> tuple[str, str]:
+        """Both services and the canary agree with the branch tip."""
+        return self.health(self.tip), self.health(self.tip)
+
+
+class DetachedHeadTest(Fixture):
+    def test_an_older_detached_commit_fails_and_prints_both_commits(self):
+        git("checkout", "-q", "--detach", self.old, cwd=self.checkout)
+        code, output = self.run_gate()
+        self.assertEqual(code, 1, output)
+        self.assertIn(self.old, output)
+        self.assertIn(self.tip, output)
+        self.assertIn("odile/v1.0.0", output)
+        self.assertIn("detached", output)
+        # The diagnosis is the fix: an ancestor is a pin or a revert, not a
+        # release the branch has not been rebased onto.
+        self.assertIn("ancestor", output)
+        self.assertIn("pinned or reverted", output)
+        self.assertIn(ANCHOR, output)
+
+    def test_a_bare_release_the_branch_lacks_is_staged_not_landed(self):
+        # The updater's own exit shape: a release commit the fork branch has not
+        # been rebased onto. The runbook calls it "staged, not landed".
+        git("checkout", "-q", "--orphan", "release", cwd=self.checkout)
+        (self.checkout / "hermes_cli" / "main.py").write_text("v1 = 2\n", encoding="utf-8")
+        git("add", "-A", cwd=self.checkout)
+        git("commit", "-q", "-m", "release 1.0.2", cwd=self.checkout)
+        git("checkout", "-q", "--detach", "HEAD", cwd=self.checkout)
+        release = git("rev-parse", "HEAD", cwd=self.checkout)
+        code, output = self.run_gate()
+        self.assertEqual(code, 1, output)
+        self.assertIn(release, output)
+        self.assertIn("staged, not landed", output)
+        self.assertIn(ANCHOR, output)
+
+    def test_a_detached_tip_is_still_a_finding(self):
+        # A detach is a finding even at the tip: the branch is what survives the
+        # next update, and a detached tip is one `hermes update` from a pin.
+        git("checkout", "-q", "--detach", self.tip, cwd=self.checkout)
+        code, output = self.run_gate()
+        self.assertEqual(code, 1, output)
+        self.assertIn("is the fork tip", output)
+        # At the tip it is a detach, not a rollback: the two diagnoses lead to
+        # different fixes (`git switch` versus a rebase card).
+        self.assertNotIn("ancestor", output)
+
+    def test_the_fork_tip_is_chosen_by_version_not_by_name(self):
+        # `odile/v1.0.10` is newer than `odile/v1.0.9`; a string sort says the
+        # opposite, and the gate would compare the tree with an older branch.
+        git("checkout", "-q", "--detach", self.tip, cwd=self.checkout)
+        for name in ("odile/v1.0.9", "odile/v1.0.10"):
+            git("branch", name, self.tip, cwd=self.checkout)
+        git("branch", "-D", "odile/v1.0.0", cwd=self.checkout)
+        self.assertEqual(hq_gate.fork_tip(self.checkout)[0], "odile/v1.0.10")
+
+
+class ServiceSplitTest(Fixture):
+    def test_a_service_commit_that_differs_from_the_tree_fails(self):
+        gateway = self.health(self.old)
+        serve = self.health(self.tip)
+        code, output = self.run_gate("--gateway-url", gateway, "--serve-url", serve,
+                                     "--no-canary")
+        self.assertEqual(code, 1, output)
+        self.assertIn("gateway 9120", output)
+        self.assertIn(self.old, output)   # what the process reports
+        self.assertIn(self.tip, output)   # what the tree is
+        self.assertIn("serve 9119", output)
+        self.assertIn(ANCHOR, output)
+
+    def test_the_serve_service_is_checked_too(self):
+        code, output = self.run_gate("--gateway-url", self.health(self.tip),
+                                     "--serve-url", self.health(self.old), "--no-canary")
+        self.assertEqual(code, 1, output)
+        self.assertIn("serve 9119", output)
+
+    def test_a_service_that_does_not_answer_fails(self):
+        code, output = self.run_gate("--gateway-url", "http://127.0.0.1:1/api/health",
+                                     "--serve-url", self.health(self.tip), "--no-canary")
+        self.assertEqual(code, 1, output)
+        self.assertIn("gateway 9120", output)
+        self.assertIn("no answer", output)
+
+    def test_a_health_body_that_is_not_ok_fails(self):
+        code, output = self.run_gate("--gateway-url", self.health(self.tip, ok=False),
+                                     "--serve-url", self.health(self.tip), "--no-canary")
+        self.assertEqual(code, 1, output)
+        self.assertIn("not ok", output)
+
+
+class TreeBehindTest(Fixture):
+    def test_a_dirty_working_tree_fails(self):
+        (self.checkout / "hermes_cli" / "main.py").write_text("patched = 1\n", encoding="utf-8")
+        gateway, serve = self.healthy()
+        code, output = self.run_gate("--gateway-url", gateway, "--serve-url", serve,
+                                     "--no-canary")
+        self.assertEqual(code, 1, output)
+        self.assertIn("dirty", output)
+        self.assertIn("main.py", output)
+
+    def test_a_live_update_marker_fails(self):
+        (self.home / ".hermes-update-in-progress").write_text(f"{os.getpid()}\n", encoding="utf-8")
+        code, output = self.run_gate("--gateway-url", self.health(self.tip),
+                                     "--serve-url", self.health(self.tip), "--no-canary")
+        self.assertEqual(code, 1, output)
+        self.assertIn(".hermes-update-in-progress", output)
+        self.assertIn("live", output)
+
+    def test_a_dead_update_marker_fails_as_stale(self):
+        gone = subprocess.Popen(["/bin/true"])
+        gone.wait()
+        (self.home / ".hermes-update-in-progress").write_text(f"{gone.pid}\n", encoding="utf-8")
+        code, output = self.run_gate("--gateway-url", self.health(self.tip),
+                                     "--serve-url", self.health(self.tip), "--no-canary")
+        self.assertEqual(code, 1, output)
+        self.assertIn("stale", output)
+
+    def test_a_checkout_lock_left_in_the_git_dir_fails(self):
+        # `hermes update` holds `<git common dir>/hermes-update.lock` for its whole
+        # tree; the 2026-12-10 run left it behind with a dead pid.
+        (self.checkout / ".git" / "hermes-update.lock").write_text("3326868\n", encoding="utf-8")
+        code, output = self.run_gate("--gateway-url", self.health(self.tip),
+                                     "--serve-url", self.health(self.tip), "--no-canary")
+        self.assertEqual(code, 1, output)
+        self.assertIn("hermes-update.lock", output)
+
+    def test_an_owed_source_completion_tail_fails(self):
+        pending = self.home / "installs" / "abc123" / "source-completion-pending"
+        pending.parent.mkdir(parents=True)
+        pending.write_text("", encoding="utf-8")
+        code, output = self.run_gate("--gateway-url", self.health(self.tip),
+                                     "--serve-url", self.health(self.tip), "--no-canary")
+        self.assertEqual(code, 1, output)
+        self.assertIn("source-completion-pending", output)
+
+    def test_a_checkout_on_a_foreign_branch_fails(self):
+        git("checkout", "-q", "-b", "release-1.0.2", self.tip, cwd=self.checkout)
+        code, output = self.run_gate("--gateway-url", self.health(self.tip),
+                                     "--serve-url", self.health(self.tip), "--no-canary")
+        self.assertEqual(code, 1, output)
+        self.assertIn("release-1.0.2", output)
+        self.assertIn("not the fork branch", output)
+
+
+class CanaryTest(Fixture):
+    def test_a_canary_that_answers_ok_passes(self):
+        code, output = self.run_gate("--gateway-url", self.health(self.tip),
+                                     "--serve-url", self.health(self.tip),
+                                     "--canary", str(self.canary("OK")))
+        self.assertEqual(code, 0, output)
+        self.assertIn("canary", output)
+        self.assertIn("PASS", output)
+
+    def test_a_canary_that_does_not_answer_ok_fails(self):
+        code, output = self.run_gate("--gateway-url", self.health(self.tip),
+                                     "--serve-url", self.health(self.tip),
+                                     "--canary", str(self.canary("Hermes couldn't save")))
+        self.assertEqual(code, 1, output)
+        self.assertIn("canary", output)
+        self.assertIn("OK", output)
+
+    def test_the_dispatcher_pass_with_a_crash_fails(self):
+        # The 2026-12-10 signature: the first pass after a restart spawns and
+        # every spawn dies (`spawned=4 … crashed=8`).
+        self.gateway_start()
+        self.dispatcher_line(spawned=4, crashed=8)
+        code, output = self.run_gate("--gateway-url", self.health(self.tip),
+                                     "--serve-url", self.health(self.tip),
+                                     "--canary", str(self.canary("OK")))
+        self.assertEqual(code, 1, output)
+        self.assertIn("dispatcher", output)
+        self.assertIn("crashed=8", output)
+
+    def test_a_crash_long_after_the_restart_is_not_the_canary(self):
+        # 2026-12-11T22:50:27Z, measured on HQ: a pass hours after the restart
+        # read `spawned=3 crashed=3` because three workers' callers were killed
+        # by the host gate lock — board churn, not a process/tree split. Only the
+        # first spawning pass after a restart is the canary.
+        self.gateway_start()
+        self.dispatcher_line(spawned=1, crashed=0)
+        self.dispatcher_line(spawned=3, crashed=3)
+        code, output = self.run_gate("--gateway-url", self.health(self.tip),
+                                     "--serve-url", self.health(self.tip),
+                                     "--canary", str(self.canary("OK")))
+        self.assertEqual(code, 0, output)
+        self.assertIn("spawned=1", output)
+        self.assertNotIn("crashed=3", output)
+
+    def test_an_idle_first_pass_is_read_through_to_the_first_spawn(self):
+        # After a restart the first tick can be idle (`spawned=0`) while the
+        # board fills; the canary is the first pass that actually spawned.
+        self.gateway_start()
+        self.dispatcher_line(spawned=0, crashed=0)
+        self.dispatcher_line(spawned=2, crashed=0)
+        code, output = self.run_gate("--gateway-url", self.health(self.tip),
+                                     "--serve-url", self.health(self.tip),
+                                     "--canary", str(self.canary("OK")))
+        self.assertEqual(code, 0, output)
+        self.assertIn("spawned=2", output)
+
+    def test_a_log_without_a_restart_skips_the_dispatcher(self):
+        # A rotated log keeps the passes but not the start line: there is no
+        # window to measure the canary in, so the check is a skip, not a guess.
+        self.dispatcher_line(spawned=5, crashed=9)
+        code, output = self.run_gate("--gateway-url", self.health(self.tip),
+                                     "--serve-url", self.health(self.tip),
+                                     "--canary", str(self.canary("OK")))
+        self.assertEqual(code, 0, output)
+        self.assertIn("SKIP  dispatcher", output)
+        self.assertIn("no gateway start", output)
+
+
+class ShapeTest(Fixture):
+    def test_the_gate_skips_without_a_hermes_checkout(self):
+        # The public clone's case: the tool ships, the live install does not.
+        code, output = quiet_main(["--runtime-only", "--hermes-checkout",
+                                   str(self.base / "absent")])
+        self.assertEqual(code, 0, output)
+        self.assertIn("skipped", output)
+
+    def test_an_agreeing_runtime_passes(self):
+        gateway, serve = self.healthy()
+        self.gateway_start()
+        self.dispatcher_line(spawned=1, crashed=0)
+        code, output = self.run_gate("--gateway-url", gateway, "--serve-url", serve,
+                                     "--canary", str(self.canary("OK")))
+        self.assertEqual(code, 0, output)
+        self.assertIn(self.tip, output)
+        self.assertIn("hq-gate: OK", output)
+
+    def test_the_retired_patch_script_and_its_artifacts_are_absent(self):
+        # The landing (`t_6e5d4367`) deleted `apply-patches.sh` and the three
+        # patch artifacts; a tree that still carries them is pre-landing and
+        # would let a card reproduce the pin shape on the live checkout.
+        self.assertFalse((ROOT / "deploy" / "hermes-gateway" / "apply-patches.sh").exists())
+        self.assertFalse((ROOT / "deploy" / "hermes-gateway" / "patches").exists())
+        # The published tree is a directory, not a checkout: there the on-disk
+        # absence is the whole check, and `git ls-files` has no answer to give.
+        inside = subprocess.run(("git", "rev-parse", "--is-inside-work-tree"), cwd=str(ROOT),
+                                capture_output=True, text=True,
+                                env={k: v for k, v in os.environ.items()
+                                     if not k.startswith("GIT_")})
+        if inside.stdout.strip() != "true":
+            return
+        tracked = git("ls-files", "deploy/hermes-gateway", cwd=ROOT).splitlines()
+        self.assertNotIn("deploy/hermes-gateway/apply-patches.sh", tracked)
+        self.assertFalse([path for path in tracked
+                          if path.startswith("deploy/hermes-gateway/patches/")])
+
+    def test_the_default_invocation_is_the_gate(self):
+        # `make check-hq` calls the tool with no arguments: that is the gate, so
+        # the live runtime is checked. A fixture passes --hq/--tree and gets the
+        # overlay alone; --list is a listing, not a verdict.
+        def runs(**kwargs) -> bool:
+            return hq_gate.runs_runtime(**kwargs)
+
+        self.assertTrue(runs(runtime=None, hq=None, tree=None, listing=False))
+        self.assertFalse(runs(runtime=None, hq="/hq", tree=None, listing=False))
+        self.assertFalse(runs(runtime=None, hq=None, tree="/tree", listing=False))
+        self.assertFalse(runs(runtime=None, hq=None, tree=None, listing=True))
+        self.assertFalse(runs(runtime=False, hq=None, tree=None, listing=False))
+        self.assertTrue(runs(runtime=True, hq="/hq", tree="/tree", listing=False))
+
+
+if __name__ == "__main__":
+    unittest.main()

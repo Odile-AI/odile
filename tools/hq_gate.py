@@ -73,21 +73,66 @@ modules into `tests/` fails 8 of 15 at import or on `docs/backlog.yaml`, because
 the HQ-only modules read the private machinery too. Measured 2026-11-20 at
 `main` `2b1e60c`: 15/15 pass with the overlay.
 
+With **no arguments** — which is what `make check-hq` runs, and so what
+`make acceptance` and the merge gate run — the tool is the *gate*, and it asks
+the live install a second question first: does the running process name the
+checkout? ODL-1043 measured the cost of not asking: a card detached the live
+checkout at an older commit, did not restart, and the gateway kept v1.0.0 in
+memory while the tree went back to v0.23.3 — 40 worker runs crashed between
+17:31:54Z and 18:24:02Z with `invalid_managed_worker_bootstrap`, and a second
+card left a dead `hermes update` lock that made every new worker die with
+`Kanban execution unknown`. So the gate fails, printing the service and the two
+commits, when:
+
+  * `/root/.hermes/hermes-agent` is not on a fork branch (`odile/*`). A
+    detached HEAD is a finding whichever commit it names: an ancestor of the
+    fork tip is a pin or a revert, a commit the branch does not contain is a
+    bare release ("staged, not landed"), and the tip itself is one update away
+    from either;
+  * the working tree is dirty — the interim pin shape was a patched tree, and a
+    patch does not survive the updater;
+  * an update marker, checkout lock, pull marker or owed
+    `source-completion-pending` tail is present, live or stale;
+  * the gateway (9120) or serve (9119) `/api/health` commit differs from the
+    checkout's HEAD;
+  * `hermes -z "Reply with exactly: OK"` does not answer `OK`, or the first
+    dispatcher pass that spawned a worker **after a restart** reports
+    `crashed>0` (a later pass's crashes are board churn — three workers' callers
+    killed by the host gate lock read `spawned=3 crashed=3` at 22:50:27Z on
+    2026-12-11 — so only the pass inside the restart's window is the canary);
+  * the checkout is absent (a public clone) → **skipped**, not failed.
+
+Every failure line ends with `docs/ops/OPERATING.md#hermes-upgrades--forward-only`,
+the section that states the order (update → branch → check-takeover → restart),
+the rule (HQ runs the fork branch; nothing is pinned or restored) and the canary.
+Nothing here writes to the checkout or to `HERMES_HOME`: the gate reads.
+
 Usage:  ./tools/hq_gate.py [--hq DIR] [--tree DIR] [--list] [--keep]
-Exit:   0 every HQ-only module passed (or HQ/the modules are absent); 1 a
-        module failed; 2 the tree is not a checkout or the worktree could not
-        be created.
+        ./tools/hq_gate.py [--runtime | --no-runtime] [--runtime-only]
+                           [--hermes-checkout DIR] [--hermes-home DIR]
+                           [--gateway-url URL] [--serve-url URL]
+                           [--gateway-log PATH] [--branch NAME]
+                           [--canary CMD | --no-canary]
+        `--runtime`/`--no-runtime` override the default, which runs the live
+        check only when neither `--hq` nor `--tree` is given (a fixture passes
+        one and stays hermetic); `--runtime-only` checks the live install and
+        exits, for a caller that wants the checker without the modules.
+Exit:   0 every HQ-only module and every live check passed (or HQ/the modules
+        are absent); 1 a module or a live check failed; 2 the tree is not a
+        checkout or the worktree could not be created.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
 from pathlib import Path
 
 DEFAULT_TMP = "/var/tmp"
@@ -744,22 +789,486 @@ def run_modules(tree: Path, modules: list[str]) -> tuple[list[str], int]:
     return failed, total
 
 
+#: The section a failed runtime check names: the order (update → branch →
+#: check-takeover → restart), the rule (HQ runs the fork branch, never a commit)
+#: and the canary. One anchor, so a worker that meets the failure lands on the
+#: runbook rather than on a guess.
+RUNTIME_ANCHOR = "docs/ops/OPERATING.md#hermes-upgrades--forward-only"
+
+DEFAULT_HERMES_CHECKOUT = "/root/.hermes/hermes-agent"
+DEFAULT_HERMES_HOME = "/root/.hermes"
+DEFAULT_GATEWAY_URL = "http://127.0.0.1:9120/api/health"
+DEFAULT_SERVE_URL = "http://127.0.0.1:9119/api/health"
+DEFAULT_GATEWAY_LOG = "/root/.hermes/logs/gateway.log"
+
+#: The canary the runbook names — one cheap turn, and its answer is the verdict.
+CANARY_ARGV = ("-z", "Reply with exactly: OK")
+CANARY_TIMEOUT_S = 300
+
+#: Branches the fork publishes. HQ runs one of these and never a commit: a
+#: detached HEAD is a finding whatever commit it names, and the ancestor test
+#: only says *which* finding (a pin/revert or a bare release).
+FORK_PREFIX = "odile/"
+
+#: `hermes update`'s own artifacts, by the names `hermes_cli/update_lock.py`
+#: gives them: the marker `<HERMES_HOME>/.hermes-update-in-progress` (its first
+#: line is the holder's pid), the checkout lock
+#: `<git common dir>/hermes-update.lock` (or `<install>/.hermes-update.lock` for
+#: a ZIP install), and the interrupted pull's `hermes-update-pull` marker plus
+#: its `.claim`. The 2026-12-10 verifier run left the lock and the claim behind
+#: with dead pids, the gateway fenced every turn with `update_paused`, and every
+#: new worker died with `Kanban execution unknown`.
+UPDATE_MARKER = ".hermes-update-in-progress"
+#: The `.hermes-update-in-progress.lock` beside the marker is the marker's
+#: *mutex* (`marker_mutex_path`), held only for a read-modify-write and present
+#: on a healthy install — not a finding, so it is deliberately not checked.
+CHECKOUT_LOCKS = ("hermes-update.lock", ".hermes-update.lock")
+PULL_MARKERS = ("hermes-update-pull", "hermes-update-pull.claim")
+
+#: `$HERMES_HOME/installs/<key>/source-completion-pending` is the owed update
+#: tail: a gateway started with it present re-runs the tail, and the upgrade is
+#: not complete until it is gone (OPERATING § Hermes upgrades — forward only).
+PENDING_TAIL = "source-completion-pending"
+
+#: `kanban dispatcher [odile]: spawned=5 reclaimed=0 crashed=0 …` — the pass
+#: line the gateway writes. A pass that spawned a worker and crashed one is the
+#: 2026-12-10 signature: new spawns all dying while old workers live.
+DISPATCHER_RE = re.compile(r"kanban dispatcher \[[^\]]+\]: spawned=(\d+)\b.*?\bcrashed=(\d+)")
+
+#: `Gateway running with N platform(s)` — one line per start, and the only
+#: marker the canary's window has. Measured 2026-12-11T22:50:27Z: a pass hours
+#: after the restart read `spawned=3 crashed=3` because three workers' callers
+#: were killed by the host gate lock, not because the runtime was split. So the
+#: canary is the first spawning pass *after* the last start, never a later one.
+GATEWAY_START_MARKER = "Gateway running with"
+
+COMMIT_RE = re.compile(r"[0-9a-f]{40}")
+
+
+class RuntimeReport:
+    """PASS/FAIL/SKIP lines for the live install, and one exit status.
+
+    Every FAIL line carries `RUNTIME_ANCHOR`: the failure is not a mystery to be
+    debugged from the transcript, it is a step in a runbook the reader can open.
+    """
+
+    def __init__(self) -> None:
+        self.failures: list[str] = []
+        self.skipped = False
+
+    def ok(self, label: str, detail: str) -> None:
+        print(f"PASS  {label} — {detail}")
+
+    def fail(self, label: str, detail: str) -> None:
+        self.failures.append(label)
+        print(f"FAIL  {label} — {detail} ({RUNTIME_ANCHOR})")
+
+    def skip(self, label: str, detail: str) -> None:
+        print(f"SKIP  {label} — {detail}")
+
+
+def runs_runtime(*, runtime: bool | None, hq: str | None, tree: str | None,
+                 listing: bool) -> bool:
+    """Whether this invocation is the gate, or a fixture's overlay run.
+
+    `make check-hq` calls the tool with **no arguments**, and that is the gate:
+    the live install is checked, then the HQ-only modules run against the merge
+    preview. A fixture passes `--hq`/`--tree` (test_hq_gate.py does, for every
+    case) and gets the overlay alone, so the checks stay hermetic; `--list` is a
+    listing, not a verdict. `--runtime`/`--no-runtime` override both ways.
+    """
+    if listing:
+        return False
+    if runtime is not None:
+        return runtime
+    return hq is None and tree is None
+
+
+def fork_branches(checkout: Path) -> list[tuple[str, str]]:
+    """The fork's local branches as `(name, commit)`, newest first.
+
+    The release branches are replays onto upstream tags, so `odile/main` does
+    *not* contain `odile/v1.0.2` (they diverge at the upstream base) — the tip a
+    detached commit is compared with has to be the newest `odile/v*` branch, not
+    the fork's `main`. Sorting is by the version in the name (`odile/v1.0.10` is
+    newer than `odile/v1.0.9`; a string sort says the opposite), then by name.
+    """
+    result = git("for-each-ref", "--format=%(refname:short) %(objectname)",
+                 "refs/heads/", cwd=checkout)
+    if result.returncode != 0:
+        return []
+    found: list[tuple[str, str]] = []
+    for line in result.stdout.splitlines():
+        name, _, commit = line.partition(" ")
+        if name.startswith(FORK_PREFIX) and COMMIT_RE.fullmatch(commit.strip()):
+            found.append((name, commit.strip()))
+    return sorted(found, key=lambda branch: (version_key(branch[0]), branch[0]), reverse=True)
+
+
+def version_key(name: str) -> tuple[int, ...]:
+    """The numbers in a branch name, as a tuple: `odile/v1.0.10` → `(1, 0, 10)`."""
+    return tuple(int(part) for part in re.findall(r"\d+", name))
+
+
+def fork_tip(checkout: Path, branch: str | None = None) -> tuple[str, str] | None:
+    """The `(name, commit)` a detached HEAD is measured against, or None."""
+    if branch:
+        result = git("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}^{{commit}}",
+                     cwd=checkout)
+        return (branch, result.stdout.strip()) if result.returncode == 0 else None
+    branches = fork_branches(checkout)
+    return branches[0] if branches else None
+
+
+def checkout_head(checkout: Path) -> str | None:
+    """The commit the checkout has, or None when it is not a readable checkout."""
+    result = git("rev-parse", "HEAD", cwd=checkout)
+    commit = result.stdout.strip()
+    return commit if result.returncode == 0 and commit else None
+
+
+def checkout_branch(checkout: Path) -> str | None:
+    """The branch the checkout is on; None for a detached HEAD."""
+    result = git("rev-parse", "--abbrev-ref", "HEAD", cwd=checkout)
+    name = result.stdout.strip()
+    return None if result.returncode != 0 or name in ("", "HEAD") else name
+
+
+def is_ancestor(checkout: Path, commit: str, of: str) -> bool:
+    """Whether `commit` is contained in `of` (`git merge-base --is-ancestor`)."""
+    return git("merge-base", "--is-ancestor", commit, of, cwd=checkout).returncode == 0
+
+
+def health_commit(url: str, timeout: float = 5.0) -> tuple[str | None, str]:
+    """`(commit, detail)` for a service's `/api/health`, or (None, why not)."""
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
+            body = json.loads(response.read().decode("utf-8", "replace"))
+    except (OSError, ValueError) as error:
+        return None, f"no answer at {url}: {error}"
+    if not isinstance(body, dict):
+        return None, f"{url} did not answer a JSON object"
+    if not body.get("ok", False):
+        return None, f"{url} answers ok={body.get('ok')!r} — not ok"
+    commit = str(body.get("commit") or "")
+    if not COMMIT_RE.fullmatch(commit):
+        return None, f"{url} names no 40-hex commit (got {commit or 'nothing'!r})"
+    return commit, ""
+
+
+def canary_command(explicit: str | None, checkout: Path) -> list[str] | None:
+    """The argv prefix for the canary, or None when there is nothing to run.
+
+    `--canary ''` and `--no-canary` skip it; an explicit path wins; otherwise
+    `hermes` on PATH, else the checkout's own launcher. The canary is the
+    runbook's own sentence (`hermes -z "Reply with exactly: OK"`), so the gate
+    asks the live CLI the same question a human asks after a restart.
+    """
+    if explicit == "":
+        return None
+    if explicit:
+        return [explicit]
+    found = shutil.which("hermes")
+    if found:
+        return [found]
+    launcher = checkout / ".hermes" / "bin" / "hermes"
+    return [str(launcher)] if launcher.exists() else None
+
+
+def canary_reply(command: list[str], timeout: float = CANARY_TIMEOUT_S) -> tuple[bool, str]:
+    """Run the canary; True only when the reply is exactly `OK`."""
+    try:
+        done = subprocess.run([*command, *CANARY_ARGV], capture_output=True, text=True,
+                              errors="replace", timeout=timeout, env=clean_env())
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return False, f"cannot run {command[0]}: {error}"
+    answer = done.stdout.strip().splitlines()[-1] if done.stdout.strip() else ""
+    if done.returncode == 0 and answer == "OK":
+        return True, "hermes -z answered OK"
+    tail = (done.stdout + done.stderr).strip().splitlines()
+    return False, (f"hermes -z answered {answer or 'nothing'!r} (exit {done.returncode}), "
+                   f"not OK: {tail[-1][:200] if tail else 'no output'}")
+
+
+def gateway_start(gateway_log: Path) -> str | None:
+    """The last `Gateway running with …` line in the log, or None.
+
+    The canary's window opens at a restart, and this is the only line the log
+    carries for one. A rotated log can start mid-life and hold no marker at all,
+    and then no pass is measured: a crash hours into a run is board churn (three
+    workers' callers were killed by the gate lock at 22:50:27Z on 2026-12-11),
+    not the process/tree split this gate exists for.
+    """
+    try:
+        text = gateway_log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    position = text.rfind(GATEWAY_START_MARKER)
+    if position < 0:
+        return None
+    start = text.rfind("\n", 0, position) + 1
+    end = text.find("\n", position)
+    return text[start:end if end >= 0 else len(text)].strip()
+
+
+def dispatcher_pass(gateway_log: Path) -> tuple[int, int, str] | None:
+    """`(spawned, crashed, line)` for the first pass that spawned after a restart.
+
+    An idle first pass (`spawned=0 crashed=0`) proves nothing about spawning, so
+    the window reads forward to the first pass that spawned a worker: that is
+    where "new spawns all dying" shows up, as `crashed>0`. None when the window
+    holds no spawning pass, or when the log holds no start line (see
+    `gateway_start`).
+    """
+    try:
+        text = gateway_log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    position = text.rfind(GATEWAY_START_MARKER)
+    window = text[position:] if position >= 0 else ""
+    spawning = [(int(match.group(1)), int(match.group(2)), match.group(0))
+                for match in DISPATCHER_RE.finditer(window) if int(match.group(1)) > 0]
+    return spawning[0] if spawning else None
+
+
+def pid_alive(pid: int) -> bool:
+    """Whether `pid` names a live process (a reaped pid answers False)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def holder_detail(path: Path) -> str:
+    """`live (pid N)` / `stale (pid N is not running)` for an update artifact."""
+    try:
+        first = path.read_text(encoding="utf-8", errors="replace").splitlines()[:1]
+    except OSError as error:
+        return f"unreadable: {error}"
+    pid_text = first[0].strip() if first else ""
+    if not pid_text.isdigit():
+        return "no pid in it"
+    pid = int(pid_text)
+    return f"live (pid {pid})" if pid_alive(pid) else f"stale (pid {pid} is not running)"
+
+
+def update_artifacts(checkout: Path, hermes_home: Path) -> list[tuple[Path, str]]:
+    """The update marker, checkout lock and pull markers a live install carries.
+
+    Presence is the finding, live or stale: a live lock means an update is in
+    flight (the tree and the process are about to disagree), a stale one means
+    the last update was interrupted and the gateway may still fence turns with
+    `update_paused`. The detail says which, so the reader knows whether to wait
+    or to clear it after `ps` proves the pid dead.
+    """
+    candidates = [hermes_home / UPDATE_MARKER, *(checkout / name for name in CHECKOUT_LOCKS)]
+    git_dir = git("rev-parse", "--absolute-git-dir", cwd=checkout)
+    if git_dir.returncode == 0 and git_dir.stdout.strip():
+        directory = Path(git_dir.stdout.strip())
+        candidates.extend(directory / name for name in (*CHECKOUT_LOCKS, *PULL_MARKERS))
+    seen: list[tuple[Path, str]] = []
+    for path in candidates:
+        if path in [entry[0] for entry in seen] or not path.exists():
+            continue
+        seen.append((path, holder_detail(path)))
+    return seen
+
+
+def pending_tails(hermes_home: Path) -> list[Path]:
+    """Every `$HERMES_HOME/installs/<key>/source-completion-pending` marker."""
+    installs = hermes_home / "installs"
+    return sorted(installs.glob(f"*/{PENDING_TAIL}")) if installs.is_dir() else []
+
+
+def runtime_checks(checkout: Path, *, branch: str | None = None,
+                   gateway_url: str = DEFAULT_GATEWAY_URL,
+                   serve_url: str = DEFAULT_SERVE_URL,
+                   hermes_home: Path = Path(DEFAULT_HERMES_HOME),
+                   gateway_log: Path = Path(DEFAULT_GATEWAY_LOG),
+                   canary: list[str] | None = None) -> RuntimeReport:
+    """Every live-install check the card names, against `checkout`.
+
+    Six questions, in the order a worker would ask them: which commit and
+    branch the tree is; whether the tree is dirty; whether an update left a
+    marker, lock or owed tail; whether the gateway and serve run that commit;
+    whether the CLI still answers; and whether the last spawning dispatcher pass
+    crashed anything. A missing checkout is a skip (a public clone has no live
+    install), and nothing here writes to the checkout or the home.
+    """
+    report = RuntimeReport()
+    if not checkout.is_dir():
+        report.skipped = True
+        return report
+
+    head = checkout_head(checkout)
+    if head is None:
+        report.fail("checkout", f"{checkout} is not a readable git checkout")
+        return report
+
+    name = checkout_branch(checkout)
+    tip = fork_tip(checkout, branch)
+    if name is None:
+        if tip is None:
+            report.fail("checkout", f"detached HEAD {head}: no fork branch to compare it with")
+        else:
+            branch_name, branch_commit = tip
+            if head == branch_commit:
+                report.fail("checkout", f"detached HEAD {head} is the fork tip, not the "
+                                        f"branch {branch_name}: a detach is a finding, and "
+                                        f"the next update moves it")
+            elif is_ancestor(checkout, head, branch_commit):
+                report.fail("checkout", f"detached HEAD {head} is an ancestor of the fork "
+                                        f"branch {branch_name} {branch_commit}: HQ was pinned "
+                                        f"or reverted")
+            else:
+                report.fail("checkout", f"detached HEAD {head} is not contained in the fork "
+                                        f"branch {branch_name} {branch_commit}: staged, not "
+                                        f"landed — rebase the release into the branch, then "
+                                        f"switch and restart")
+    elif name.startswith(FORK_PREFIX) or (branch is not None and name == branch):
+        report.ok("checkout", f"branch {name} at {head}")
+    else:
+        expected = f"{tip[0]} {tip[1]}" if tip else "a fork branch"
+        report.fail("checkout", f"the checkout is on {name} at {head}, not the fork branch "
+                                f"({expected})")
+
+    status = git("status", "--porcelain", cwd=checkout)
+    if status.returncode != 0:
+        report.fail("tree", f"cannot read the working tree in {checkout}: "
+                            f"{status.stderr.strip()[:160]}")
+    else:
+        dirty = [line for line in status.stdout.splitlines() if line.strip()]
+        if dirty:
+            paths = ", ".join(line[3:].strip() or line.strip() for line in dirty[:5])
+            report.fail("tree", f"the working tree is dirty ({len(dirty)} path(s): {paths}"
+                                f"{', …' if len(dirty) > 5 else ''}) — a patched tree is the "
+                                f"pin shape, not the branch")
+        else:
+            report.ok("tree", f"clean at {head}")
+
+    artifacts = update_artifacts(checkout, hermes_home)
+    for path, holder in artifacts:
+        report.fail("update", f"{path} is present ({holder}): an update left it behind — "
+                              f"wait for it, or clear it after ps proves the pid dead, then "
+                              f"restart")
+    tails = pending_tails(hermes_home)
+    for tail in tails:
+        report.fail("update", f"{tail} is present: the update tail is owed, so the upgrade "
+                              f"is not complete")
+    if not artifacts and not tails:
+        report.ok("update", f"no marker, lock or owed tail under {hermes_home}")
+
+    for label, url in (("gateway 9120", gateway_url), ("serve 9119", serve_url)):
+        commit, detail = health_commit(url)
+        if commit is None:
+            report.fail(label, detail)
+        elif commit != head:
+            report.fail(label, f"/api/health reports {commit}, the checkout is {head} — "
+                                f"restart the service onto the tree, or the tree onto the "
+                                f"service, never leave the split")
+        else:
+            report.ok(label, f"/api/health reports {commit}, the checkout is {head}")
+
+    if canary:
+        answered, detail = canary_reply(canary)
+        (report.ok if answered else report.fail)("canary", detail)
+    else:
+        report.skip("canary", "not asked (--no-canary)")
+
+    started = gateway_start(gateway_log)
+    passed = dispatcher_pass(gateway_log)
+    if started is None:
+        report.skip("dispatcher", f"no gateway start in {gateway_log} (rotated?): no window "
+                                  f"to measure the canary in")
+    elif passed is None:
+        report.skip("dispatcher", f"no dispatcher pass has spawned a worker since the "
+                                  f"gateway started ({started})")
+    else:
+        spawned, crashed, line = passed
+        if crashed:
+            report.fail("dispatcher", f"the first pass that spawned a worker after the "
+                                      f"restart crashed one: {line.strip()[:200]}")
+        else:
+            report.ok("dispatcher", f"first spawning pass after the restart: "
+                                    f"spawned={spawned} crashed={crashed}")
+    return report
+
+
 def main(argv: list[str] | None = None) -> int:
+
     parser = argparse.ArgumentParser(
         description="Run HQ-only test modules against this checkout's commit.")
     parser.add_argument("--hq", default=os.environ.get("ODILE_HQ") or None,
                         help="the checkout carrying the private files (default: this "
                              "repository's primary checkout, from --git-common-dir)")
-    parser.add_argument("--tree", default=os.getcwd(),
+    parser.add_argument("--tree", default=None,
                         help="the checkout under test (default: the current directory)")
     parser.add_argument("--list", action="store_true",
                         help="print the files the overlay would carry, then exit")
     parser.add_argument("--keep", action="store_true",
                         help="keep the throwaway tree and print its path (debugging)")
+    parser.add_argument("--runtime", dest="runtime", action="store_true", default=None,
+                        help="also check the live install (default: the no-argument gate)")
+    parser.add_argument("--no-runtime", dest="runtime", action="store_false",
+                        help="skip the live-install check even in the gate's default run")
+    parser.add_argument("--runtime-only", action="store_true",
+                        help="check the live install and exit; no overlay, no modules")
+    parser.add_argument("--hermes-checkout", default=DEFAULT_HERMES_CHECKOUT,
+                        help=f"the live Hermes checkout (default: {DEFAULT_HERMES_CHECKOUT})")
+    parser.add_argument("--hermes-home", default=DEFAULT_HERMES_HOME,
+                        help=f"the live HERMES_HOME (default: {DEFAULT_HERMES_HOME})")
+    parser.add_argument("--gateway-url", default=DEFAULT_GATEWAY_URL,
+                        help=f"the gateway's health URL (default: {DEFAULT_GATEWAY_URL})")
+    parser.add_argument("--serve-url", default=DEFAULT_SERVE_URL,
+                        help=f"serve's health URL (default: {DEFAULT_SERVE_URL})")
+    parser.add_argument("--gateway-log", default=DEFAULT_GATEWAY_LOG,
+                        help=f"the gateway log the dispatcher pass is read from "
+                             f"(default: {DEFAULT_GATEWAY_LOG})")
+    parser.add_argument("--branch", default=None,
+                        help="the fork branch to compare a detached HEAD with "
+                             "(default: the newest odile/v* branch)")
+    parser.add_argument("--canary", default=None,
+                        help="the hermes CLI the canary runs ('' skips it; default: "
+                             "`hermes` on PATH, else the checkout's own launcher)")
+    parser.add_argument("--no-canary", action="store_true",
+                        help="skip `hermes -z 'Reply with exactly: OK'`")
     args = parser.parse_args(argv)
 
+    tree = Path(args.tree).expanduser().resolve() if args.tree else Path.cwd().resolve()
+
+    if args.runtime_only or runs_runtime(runtime=args.runtime, hq=args.hq, tree=args.tree,
+                                         listing=args.list):
+        checkout = Path(args.hermes_checkout).expanduser().resolve()
+        report = runtime_checks(
+            checkout,
+            branch=args.branch,
+            gateway_url=args.gateway_url,
+            serve_url=args.serve_url,
+            hermes_home=Path(args.hermes_home).expanduser(),
+            gateway_log=Path(args.gateway_log).expanduser(),
+            canary=None if args.no_canary else canary_command(args.canary, checkout),
+        )
+        if report.failures:
+            print(f"hq-gate: FAILED — {len(report.failures)} live-runtime check(s): "
+                  f"{', '.join(report.failures)}")
+            print(f"hq-gate: the runbook is {RUNTIME_ANCHOR}")
+            if not args.runtime_only:
+                print("hq-gate: the HQ-only modules were not run")
+            return 1
+        if report.skipped:
+            print(f"hq-gate: skipped (no Hermes checkout at {checkout})")
+            if args.runtime_only:
+                return 0
+        else:
+            print("hq-gate: OK — the live runtime names its checkout")
+            if args.runtime_only:
+                return 0
+            print(f"hq-gate: continuing with the HQ-only modules ({RUNTIME_ANCHOR})")
+
     hq = Path(args.hq).expanduser().resolve() if args.hq else None
-    tree = Path(args.tree).expanduser().resolve()
 
     inside = git("rev-parse", "--is-inside-work-tree", cwd=tree)
     if inside.returncode != 0 or inside.stdout.strip() != "true":
