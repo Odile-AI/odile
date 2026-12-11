@@ -40,11 +40,11 @@ signed manifest's Hermes commit, which gap 1 already scopes as an app-layer pin.
 Replay Odile's 15 commits onto v1.0.0 as **one merge commit** on a new branch
 `odile/v1.0.0`, resolve the 11 conflicts by the table in §3.3, pin tenants to that
 branch's head and keep HQ on the fork's newest release branch — the newest head, never a
-pinned older checkout, never a revert (§3.6). **Fourteen of the fifteen commits survive; one hunk inside one
-of them is obsolete** because v1.0.0's respawn guard already supersedes a stale failure
-stamp (§3.4.1). Nothing Odile built is thrown away, and nothing upstream is
-re-implemented: every conflict is either "take upstream, re-apply one hunk" or "take
-upstream's file and put Odile's hunk in the function upstream moved it to".
+pinned older checkout, never a revert (§3.6). **Fourteen of the fifteen commits survive;
+one hunk inside one of them is obsolete** because v1.0.0's respawn guard already
+supersedes a stale failure stamp (§3.4.1). Nothing Odile built is thrown away, and nothing
+upstream is re-implemented: every conflict is either "take upstream, re-apply one hunk" or
+"take upstream's file and put Odile's hunk in the function upstream moved it to".
 
 **The finding behind the urgency.** HQ was running **vanilla** v1.0.0 from 05:49Z until
 the interim restore at 09:29:13Z (§3.6); on that checkout:
@@ -561,11 +561,13 @@ What the rule leaves for the implementation cards:
 * **The patch artifacts retired in two halves.** `t_62997dfb` deleted
   `deploy/hermes-gateway/patches/` and re-cut the three driving tests to fail-not-skip
   (§3.4.5); `apply-patches.sh` is a no-op over the empty directory until `t_6e5d4367`
-  deletes it and fixes `check-takeover.py`'s v1.0.0 constant read (v1.0.0 moved
-  `GATEWAY_FATAL_CONFIG_EXIT_CODE` into `hermes_constants.py`, and the checker's AST read
-  of `gateway/restart.py` answers `None` on the live tree). Until the pin card lands,
-  `main`'s checker fails that one row against the branch; the `t_6e5d4367` worktree copy
-  is the one that passes, and ODL-1044's wrapper is the single entry point.
+  deletes it. The same landing fixed `check-takeover.py`'s v1.0.0 constant read: v1.0.0
+  moved `GATEWAY_FATAL_CONFIG_EXIT_CODE` into `hermes_constants.py`, and the checker's AST
+  read of `gateway/restart.py` answered `None`; since `t_62997dfb` it falls back to the
+  moved module. Measured on 11 December: `python3 deploy/hermes-gateway/check-takeover.py`
+  passes all 15 rows (`ok`, exit 0) against the live checkout at `ff0b9f5a9412`, and
+  against a detached worktree at the v1.0.0 head `3b7b27ab49e`. ODL-1044's wrapper is the
+  single entry point.
 * **The restart is owed until the two health reads agree with the tree.** A gate that
   reads only `git rev-parse HEAD` cannot see a process/tree split: the gateway and
   `hermes serve` each publish the commit they are running at `/api/health`, and both are
@@ -764,16 +766,16 @@ to enforce — and the alternative is measured.
   00:47:14Z on 11 December, returned at 00:52:45Z. Each move split the tree from the
   running gateway, and the 16:35 one cost a batch of worker runs — 37 board rows in 53
   minutes, 40 by the incident card's count. The re-cut writes the shape in the past tense,
-  dates its window, and names the two cards that retire the artifacts (§3.6, §5).
+  dates its window, and names the two cards that retire the artifacts (§3.6, §3.4.5).
 * The fork is now a maintained downstream of every upstream release, not a one-off. The
   next bump will conflict again; the seam this ADR creates (`session_stranded_unknown.py`,
   the `resume_after_restart` block, the takeover helpers) is what a future bump has to
   re-cut, and §3.3's table is the template.
 * `check-takeover.py`'s contract changed from "the patch applies" to "the commits carry
   it" in `t_62997dfb`. A card that forgets this leaves a checker that fails on a correct
-  tree — the runbook-check-outlives-its-surface anti-pattern; `main`'s copy still reds one
-  row on the live branch (the `GATEWAY_FATAL_CONFIG_EXIT_CODE` constant read) until
-  `t_6e5d4367` lands (§3.6).
+  tree — the runbook-check-outlives-its-surface anti-pattern; `main`'s copy passes all 15
+  rows at `ff0b9f5a9412` and at the v1.0.0 head, because `t_62997dfb` taught the
+  exit-contract row to read the module v1.0.0 moved the constant to (§3.6).
 * A tenant that runs `hermes serve` can still spawn an unmanaged gateway when its unit is
   down (§3.5.1). Named, bounded (the unit restarts and the sessions-only gateway is
   replaced), and not made worse by this ADR beyond one more trigger.
