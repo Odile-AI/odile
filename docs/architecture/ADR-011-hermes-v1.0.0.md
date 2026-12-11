@@ -333,6 +333,16 @@ path present) and `apply-patches.sh` disappears with the patches. ADR-008 §10's
 the patch files retire with them; §6's route is superseded, which the ADR-008 header now
 records.
 
+**Amended 11 December 2026 (`t_62997dfb`).** The three patch files are deleted on this branch and
+the three driving tests are re-cut as the table says (fail-not-skip; skip only when the checkout is
+absent). `apply-patches.sh` is kept here rather than deleted, because the unblock card's proof runs
+it as the deploy step: over the now-empty `patches/` it prints `no patches` and exits 0, and the
+tests pin that exit code. `t_6e5d4367` deletes the script in the pin card; this branch is the
+patch-half repair that unblocks the merge gate. On the live checkout
+(`v1.0.0-21-g3b7b27ab49e`) both replay commits are reachable from HEAD (`b83ebb22834` for the
+takeover and the hand-off, `fc41600a53d` for the re-fire); the three old artifacts neither applied
+nor reversed (3 of 3).
+
 ### 3.5 Config and schema migration
 
 #### 3.5.1 `dashboard.sessions` — write it, do not inherit it
@@ -484,15 +494,19 @@ So until the replay lands:
 Two consequences the implementation card owns:
 
 * **`hermes update` leaves the branch — measured, not hypothetical.** The update started
-  09:04:10Z autostashed the three artifacts (`stash@{0}`,
-  `hermes-update-autostash-20261210-090420`: the same seven files, 681 insertions), and
+  09:04:10Z autostashed the three artifacts (the autostash
+  `hermes-update-autostash-20261210-090420`: the same seven files, 681 insertions; the
+  read at the time is §1–2 of
+  `docs/ops/evidence/2026-12-10-hermes-v1.0.0/adr-011-round3-measurements.txt`), and
   the update that completed the interrupted one at 09:17:48Z checked out `2e0157dd93` and
   rebuilt the TUI and webapp. HQ sat on vanilla v1.0.0 with a clean `git status` from
   09:17:58Z until the shape was restored at 09:29:13Z. The interim shape is therefore not
   a fact an update preserves: **an update finishes by checking out a release commit and
   autostashing the artifacts**, and the restore is one `git checkout --detach 7deab5b227`
-  plus one `apply-patches.sh` (or `git stash pop`). Put that in the update runbook, not in
-  memory. After the replay lands the checkout's upstream must be deliberate:
+  plus one `apply-patches.sh` (or `git stash pop` — the §3.6 restore at 09:29:13Z popped
+  the autostash named above). `stash@{0}` is positional, so later updates reuse the name:
+  cite the autostash by its message, never by its index. Put that in the update runbook,
+  not in memory. After the replay lands the checkout's upstream must be deliberate:
   `git fetch && git checkout <pin>` plus the restart — and
   `python3 deploy/hermes-gateway/check-takeover.py` stays the post-update check, with its
   assertions changing from "the patch applies" to "the checkout's commits carry the

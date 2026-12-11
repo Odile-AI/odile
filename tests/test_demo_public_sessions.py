@@ -341,9 +341,12 @@ class CheckCleanupTests(unittest.TestCase):
     def test_connect_opens_and_records_the_console_session(self) -> None:
         class FakeConsole:
             session_id = ""
+            on_session = None
 
             def create_session(self) -> str:
                 self.session_id = "local-" + "c0" * 32
+                if self.on_session is not None:
+                    self.on_session(self.session_id)
                 return self.session_id
 
         fake = FakeConsole()
@@ -357,13 +360,17 @@ class CheckCleanupTests(unittest.TestCase):
         class FakeConsole:
             session_id = ""
             opened = 0
+            on_session = None
 
             def create_session(self) -> str:
                 self.opened += 1
                 self.session_id = f"local-{self.opened}"
+                if self.on_session is not None:
+                    self.on_session(self.session_id)
                 return self.session_id
 
         fake = FakeConsole()
+        fake.on_session = self.module.OPENED.append   # what `connect` sets
         self.assertEqual(self.module.open_session(fake), "local-1")
         self.assertEqual(self.module.open_session(fake), "local-2")
         self.assertEqual(self.module.OPENED, ["local-1", "local-2"])
@@ -824,6 +831,28 @@ class SharedDemoConcurrencyTests(unittest.TestCase):
             self.module.deploy_session_drift(["local-judge"], before, after, set()),
             ["local-judge: gone"])
 
+    def test_the_floor_survives_the_console_row_changing_between_snapshots(self) -> None:
+        """Measured 2026-12-10 on the demo, `NoNewPrivileges=yes`.
+
+        The check's own apply restarts `odile-agent`; the idle console row is
+        dropped or recreated by that restart, so the report's `session_count`
+        fell 3 → 2 while the id set held 3 both times and the run leaked
+        nothing. The floor is read from the id snapshots, so it stays 2 → 2.
+        """
+        before = {"local-seed", "local-incident", "local-console-1"}
+        after = {"local-seed", "local-incident", "local-console-2"}
+        opened = ["local-console-1", "local-console-2"]
+        self.assertEqual(self.module.session_ids_problem(before, after, opened), "")
+        self.assertEqual(self.module.found_floor(before, after, opened), (2, 2))
+
+    def test_the_floor_shrinks_when_a_found_session_is_lost(self) -> None:
+        self.assertEqual(
+            self.module.found_floor({"local-seed", "local-x"}, {"local-seed"}, []),
+            (2, 1))
+
+    def test_the_floor_is_unknown_when_a_snapshot_is_unreadable(self) -> None:
+        self.assertIsNone(self.module.found_floor(None, {"local-seed"}, []))
+
     def test_the_ids_come_from_the_machines_own_store(self) -> None:
         commands: list[str] = []
         uploads: list[tuple[str, str]] = []
@@ -847,16 +876,17 @@ class SharedDemoConcurrencyTests(unittest.TestCase):
         # dangerous_command), so the query must travel as a file it runs.
         self.assertEqual(commands[0], f"sudo /usr/bin/python3 {remote}")
         self.assertNotIn(" -c ", commands[0])
-        # The staged copy is removed again, from /tmp, by a relative name —
-        # and as root: the console's upload installs it `-o root -g root`, so
-        # the tenant's own `rm` in sticky /tmp answers `Operation not
-        # permitted` (measured 2026-11-19: code 1, the file survived three
-        # runs). The Webapp's guard refuses an absolute `sudo rm`, so the
-        # working shape is `cd /tmp` plus the bare name, as the secret's own
-        # removal already does.
-        self.assertEqual(commands[-1],
-                         f"cd /tmp && sudo rm -f {self.module.SESSION_IDS_NAME}")
-        self.assertTrue(commands[-1].startswith("cd /tmp && sudo rm -f "),
+        # The staged copy is removed again, by a relative name — and as root:
+        # the console's upload installs it `-o root -g root`, so the tenant's
+        # own `rm` answers `Operation not permitted` (measured 2026-11-19: code
+        # 1, the file survived three runs). The Webapp's guard refuses an
+        # absolute `sudo rm`, so the working shape is `cd` plus the bare name,
+        # as the secret's own removal already does. It is staged in the
+        # tenant's home, not `/tmp`: the unit's `PrivateTmp=yes` hides its
+        # /tmp from the serial console that runs the root half.
+        stage = self.module.tenant_console.STAGE
+        self.assertEqual(commands[-1], f"cd {stage} && sudo rm -f {self.module.SESSION_IDS_NAME}")
+        self.assertTrue(commands[-1].startswith(f"cd {stage} && sudo rm -f "),
                         "the staged reader is root-installed; only root removes it")
 
     def test_an_answer_that_is_not_a_list_is_unreadable(self) -> None:
@@ -900,11 +930,15 @@ class CheckSurfaceTests(unittest.TestCase):
     def test_the_staged_session_id_reader_is_removed_as_root(self) -> None:
         """The console's upload installs it root-owned; a tenant `rm` fails."""
         text = CHECK.read_text(encoding="utf-8")
-        self.assertIn("cd /tmp && sudo rm -f {SESSION_IDS_NAME}", text)
-        self.assertNotIn("cd /tmp && rm -f {SESSION_IDS_NAME}", text)
+        self.assertIn("cd {tenant_console.STAGE} && sudo rm -f {SESSION_IDS_NAME}", text)
+        self.assertNotIn("cd {tenant_console.STAGE} && rm -f {SESSION_IDS_NAME}", text)
         # An absolute `sudo rm` is refused by the Webapp's dangerous_command
-        # guard, so the working shape is `cd` + the bare name.
+        # guard, so the working shape is `cd` + the bare name. The staging
+        # directory is the tenant's home: `odile-agent` has `PrivateTmp=yes`,
+        # so a file written under the Webapp's /tmp is invisible to the
+        # serial console that installs it as root (measured 2026-12-10).
         self.assertNotIn("sudo rm -f /tmp/", text)
+        self.assertNotIn("SESSION_IDS_REMOTE = \"/tmp/\"", text)
 
     def test_the_check_cleans_up_every_session_it_opens(self) -> None:
         text = CHECK.read_text(encoding="utf-8")
@@ -1401,6 +1435,126 @@ class VerifyLegBudgetTests(unittest.TestCase):
             result = host_check_arm((), ("MACHINE_URL",), statement,
                                     env={"MACHINE_URL": url})
         self.assertEqual(result.stdout.strip(), "ok", result.stderr)
+
+
+class BackupRepoChoiceTests(unittest.TestCase):
+    """t_4cb379bf: the check keeps the box the machine was provisioned with.
+
+    On 2026-12-10T10:10Z the check demoted the demo's live off-site box to
+    HQ's stand-in: its candidate regex read only the `sftp://user@host` form,
+    so the BX11 colon form (`sftp:user@host:path`) yielded no host, and the
+    stand-in's host key was never pinned, so every nightly run after that
+    failed before auth. These run the check's own choice and pin functions,
+    cut from `check_demo_host.sh`, against fixture roots.
+    """
+
+    FUNCTIONS = ("sftp_parts", "host_resolves", "landing_host", "seed_repo_url",
+                 "choose_backup_repo", "host_key_name", "known_host_entry")
+    LITERALS = ("LANDING_BACKUP_USER",)
+
+    def arm(self, body: str, etc: Path, **env: str) -> subprocess.CompletedProcess:
+        environment = {"ODILE_ETC": str(etc),
+                       "LANDING_URL": env.pop("LANDING_URL", "https://odile.fyi/")}
+        environment.update(env)
+        return host_check_arm(self.FUNCTIONS, self.LITERALS, body, env=environment)
+
+    def choice(self, etc: Path, override: str = "") -> str:
+        """The URL `choose_backup_repo` picks for one fixture root."""
+        body = ("URL=$(choose_backup_repo %s odl-test01)\n"
+                "printf '%%s\\n' \"$URL\"\nsftp_parts \"$URL\"\n"
+                "printf 'host=%%s port=%%s path=%%s user=%%s\\n'"
+                " \"$SFTP_HOST\" \"$SFTP_PORT\" \"$SFTP_PATH\" \"$SFTP_USER\""
+                % shlex.quote(override))
+        result = self.arm(body, etc)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
+
+    def make_etc(self) -> tuple[tempfile.TemporaryDirectory, Path]:
+        directory = tempfile.TemporaryDirectory(prefix="odile-repo-choice-")
+        self.addCleanup(directory.cleanup)
+        etc = Path(directory.name) / "etc"
+        etc.mkdir()
+        return directory, etc
+
+    def test_the_colon_form_is_kept_and_parsed(self) -> None:
+        """The BX11 form was invisible to the old regex and got demoted."""
+        _, etc = self.make_etc()
+        (etc / "backup-repo.txt").write_text(
+            "sftp:u728180-sub3@localhost:data/restic\n", encoding="utf-8")
+        self.assertEqual(self.choice(etc),
+                         "sftp:u728180-sub3@localhost:data/restic\n"
+                         "host=localhost port= path=data/restic user=u728180-sub3")
+
+    def test_a_url_form_keeps_its_port_and_path(self) -> None:
+        _, etc = self.make_etc()
+        (etc / "backup-repo.txt").write_text(
+            "sftp://odile-backup@localhost:2222/tenants/odl-test01\n",
+            encoding="utf-8")
+        self.assertEqual(self.choice(etc),
+                         "sftp://odile-backup@localhost:2222/tenants/odl-test01\n"
+                         "host=localhost port=2222 path=/tenants/odl-test01"
+                         " user=odile-backup")
+
+    def test_a_placeholder_candidate_falls_through_to_the_seed(self) -> None:
+        """`backup.odile.fyi` is the seed's placeholder, not a destination."""
+        _, etc = self.make_etc()
+        (etc / "backup-repo.txt").write_text(
+            "sftp://odile-backup@does-not-resolve:2222/tenants/odl-test01\n",
+            encoding="utf-8")
+        seed = {"slug": "odl-test01",
+                "backup_repo_url": "sftp:u728180-sub3@localhost:data/restic"}
+        (etc / "seed.json").write_text(json.dumps(seed), encoding="utf-8")
+        self.assertEqual(self.choice(etc),
+                         "sftp:u728180-sub3@localhost:data/restic\n"
+                         "host=localhost port= path=data/restic user=u728180-sub3")
+
+    def test_the_stand_in_names_the_account_the_sftp_sshd_allows(self) -> None:
+        """sshd_odile_backup.conf's `AllowUsers odile-backup` is the only login."""
+        _, etc = self.make_etc()
+        repo = self.choice(etc, override="")
+        self.assertEqual(repo,
+                         "sftp://odile-backup@odile.fyi:2222/tenants/odl-test01\n"
+                         "host=odile.fyi port=2222 path=/tenants/odl-test01"
+                         " user=odile-backup")
+        self.assertNotIn("***@", repo)
+
+    def test_an_override_wins_over_a_resolving_live_file(self) -> None:
+        _, etc = self.make_etc()
+        (etc / "backup-repo.txt").write_text(
+            "sftp:u728180-sub3@localhost:data/restic\n", encoding="utf-8")
+        self.assertEqual(
+            self.choice(etc, override="sftp:other@localhost:data/decoy").splitlines()[0],
+            "sftp:other@localhost:data/decoy")
+
+    def test_the_known_hosts_name_follows_the_dialled_port(self) -> None:
+        """Port 22 is the bare name; any other port is `[host]:port`."""
+        _, etc = self.make_etc()
+        body = ("REPO_HOST=localhost\n"
+                "printf '%s|' \"$(host_key_name '')\" \"$(host_key_name 22)\""
+                " \"$(host_key_name 2222)\"\n")
+        result = self.arm(body, etc)
+        self.assertEqual(result.stdout.strip(), "localhost|localhost|[localhost]:2222|")
+
+    def test_a_pinned_key_is_found_by_its_host_and_a_missing_one_is_not(self) -> None:
+        directory, etc = self.make_etc()
+        key = Path(directory.name) / "hostkey"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "",
+                        "-C", "fixture", "-f", str(key)], check=True)
+        public = (key.with_suffix(".pub")).read_text(encoding="utf-8").split()
+        known = Path(directory.name) / "known_hosts"
+        known.write_text("localhost %s %s\n[localhost]:2222 %s %s\n"
+                         % (public[0], public[1], public[0], public[1]),
+                         encoding="utf-8")
+        known_arg = shlex.quote(str(known))
+        body = ("printf '%%s|' \"$(known_host_entry localhost %s)\""
+                " \"$(known_host_entry '[localhost]:2222' %s)\""
+                " \"$(known_host_entry elsewhere %s)\"\n"
+                % (known_arg, known_arg, known_arg))
+        result = self.arm(body, etc)
+        fields = result.stdout.strip().split("|")
+        self.assertTrue(fields[0].startswith("localhost ssh-ed25519"), fields)
+        self.assertTrue(fields[1].startswith("[localhost]:2222 ssh-ed25519"), fields)
+        self.assertEqual(fields[2], "")
 
 
 if __name__ == "__main__":
