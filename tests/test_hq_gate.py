@@ -19,7 +19,9 @@ These tests pin the properties the gate's answer depends on:
   gets the merge's own text (`git merge-file`) while a real conflict keeps the
   branch's bytes, a path the branch deleted is not resurrected, and a path
   `main` deleted while the branch left it alone is removed from the preview (or
-  the gate reds on a tree the merge never makes);
+  the gate reds on a tree the merge never makes), together with the directories
+  the removal leaves empty — a rule that asks `TREE.exists()` sees an empty
+  directory as present (t_672a5462);
 * the committed bytes arrive, not HQ's working copy, which is often dirty;
 * an HQ-only path the branch also tracks keeps the branch's bytes (the overlay
   must never overwrite a tracked file);
@@ -102,6 +104,21 @@ def quiet_main(args: list[str]) -> tuple[int, str]:
     with contextlib.redirect_stdout(buffer):
         code = hq_gate.main(args)
     return code, buffer.getvalue()
+
+
+def unlink_only(destination: Path, files: list[str]) -> list[str]:
+    """`remove_paths` as it shipped before t_672a5462: unlink, never prune.
+
+    Kept as the mutation control: the files go, the directories they leave stay
+    on disk, and `Path.exists()` answers true for an empty directory.
+    """
+    removed: list[str] = []
+    for relative in files:
+        target = destination / relative
+        if target.is_symlink() or target.exists():
+            target.unlink()
+            removed.append(relative)
+    return removed
 
 
 class FixtureCase(unittest.TestCase):
@@ -871,6 +888,240 @@ class MainDeletesHqKeepsTest(MainDeletesHqKeepsCase):
         self.assertEqual(code, 1, output)
         self.assertIn("FAIL  test_hq_only", output)
         self.assertIn("hq-gate: FAILED", output)
+
+
+RETIRED_MODULE = '''\
+"""Fixture: a tree main retired is gone — files and directories (t_672a5462)."""
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TREE = ROOT / "deploy" / "image" / "hermes-mini"
+
+
+class RetiredTreeTest(unittest.TestCase):
+    def test_the_retired_tree_is_gone(self):
+        # `exists()` is true for an empty directory, so unlinking every file
+        # main deleted is not the same answer as the tree being gone.
+        self.assertFalse(TREE.exists(), f"{TREE} is still here")
+
+    def test_a_directory_main_kept_survives_the_pruning(self):
+        # The walk stops at the first directory that still holds a file.
+        self.assertTrue((ROOT / "deploy" / "image" / "kept" / "keep.txt").is_file())
+
+    def test_a_document_main_repaired_still_arrives(self):
+        self.assertEqual((ROOT / "docs" / "rule.md").read_text().strip(), "REPAIRED")
+'''
+
+
+class MainDeletesNestedTreeCase(unittest.TestCase):
+    """`main` retires a whole tracked tree — ODL-1040's shape, measured 2026-12-10.
+
+    the ODL-1040 merge `89b329f1` deleted 144 tracked files under
+    `deploy/image/hermes-mini`, and the HQ-only rule
+    `tests/test_mobile_route.RetiredTreeTests.test_the_vendored_tree_is_not_tracked`
+    asserts `assertFalse(TREE.exists())`. `remove_paths` unlinked the files and
+    left the directories, so a card cut before the deletion reded `check-hq` on
+    a module its diff never touched (`AssertionError: True is not false : …
+    /tree/deploy/image/hermes-mini is still here`) and `make acceptance`
+    aborted before `card_acceptance --full` stamped anything.
+    """
+
+    VENDORED = (
+        "deploy/image/hermes-mini/index.html",
+        "deploy/image/hermes-mini/static/app.js",
+        "deploy/image/hermes-mini/static/vendor/lib.js",
+    )
+
+    def setUp(self) -> None:
+        base = Path(tempfile.mkdtemp(prefix="hq-gate-tree-"))
+        self.addCleanup(shutil.rmtree, base, ignore_errors=True)
+        self.base = base
+        self.hq = base / "hq"
+        self.tree = base / "tree"
+        self.hq.mkdir()
+        git("init", "-q", "-b", "main", cwd=self.hq)
+        git("config", "user.email", "fixture@example.com", cwd=self.hq)
+        git("config", "user.name", "fixture", cwd=self.hq)
+        for relative in self.VENDORED:
+            path = self.hq / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("retired\n", encoding="utf-8")
+        # A sibling directory main keeps: the pruning must stop here.
+        (self.hq / "deploy" / "image" / "kept").mkdir(parents=True)
+        (self.hq / "deploy" / "image" / "kept" / "keep.txt").write_text(
+            "KEPT\n", encoding="utf-8")
+        (self.hq / "docs").mkdir()
+        (self.hq / "docs" / "rule.md").write_text("GOOD\n", encoding="utf-8")
+        (self.hq / "docs" / "branch.md").write_text("GOOD\n", encoding="utf-8")
+        git("add", "-A", cwd=self.hq)
+        git("commit", "-q", "-m", "hq base carries the vendored tree", cwd=self.hq)
+        (self.hq / ".git" / "info" / "exclude").write_text(
+            "tests/test_hq_only.py\n", encoding="utf-8")
+        # The card is cut here: its base still carries the whole tree.
+        git("worktree", "add", "-q", "-b", "card", str(self.tree), cwd=self.hq)
+        # main retires the tree and repairs one document the branch left alone.
+        shutil.rmtree(self.hq / "deploy" / "image" / "hermes-mini")
+        (self.hq / "docs" / "rule.md").write_text("REPAIRED\n", encoding="utf-8")
+        git("add", "-A", cwd=self.hq)
+        git("commit", "-q", "-m", "main retires the vendored tree", cwd=self.hq)
+        # HQ's own checkout carries the rule that asks whether it is gone.
+        (self.hq / "tests").mkdir()
+        (self.hq / "tests" / "test_hq_only.py").write_text(RETIRED_MODULE, encoding="utf-8")
+
+    def deleted(self) -> list[str]:
+        revision = hq_gate.integration_commit(self.hq)
+        shared = hq_gate.merge_base(self.tree, revision)
+        return hq_gate.deleted_paths(
+            hq_gate.tree_entries(self.hq, revision),
+            hq_gate.tree_entries(self.tree, shared) if shared else {},
+            hq_gate.tree_entries(self.tree, "HEAD"),
+        )
+
+    def run_gate(self, *args: str) -> tuple[int, str]:
+        return quiet_main(["--hq", str(self.hq), "--tree", str(self.tree), *args])
+
+
+class MainDeletesNestedTreeTest(MainDeletesNestedTreeCase):
+    def test_the_whole_tree_is_named_for_removal(self):
+        deleted = self.deleted()
+        for relative in self.VENDORED:
+            self.assertIn(relative, deleted)
+
+    def test_the_preview_removes_the_files_and_their_directories(self):
+        code, output = self.run_gate()
+        self.assertEqual(code, 0, output)
+        self.assertIn("Ran 3 tests", output)
+        self.assertIn("hq-gate: OK", output)
+
+    def test_unlink_only_is_what_turns_it_red(self):
+        # Pin the shipped defect: the files are unlinked, the directories stay,
+        # and the rule that asks whether the tree is gone reds — on a tree no
+        # merge produces. Measured on t_1739c99d at a pre-ODL-1040 base.
+        original = hq_gate.remove_paths
+        hq_gate.remove_paths = unlink_only  # type: ignore[assignment]
+        try:
+            code, output = self.run_gate()
+        finally:
+            hq_gate.remove_paths = original  # type: ignore[assignment]
+        self.assertEqual(code, 1, output)
+        self.assertIn("test_the_retired_tree_is_gone", output)
+        self.assertIn("is still here", output)
+
+
+class HqKeepsAnIgnoredLeftoverTest(MainDeletesNestedTreeCase):
+    """HQ's checkout keeps an ignored copy of the tree the merge retired.
+
+    Measured at HQ 2026-12-10 (t_a7a1bac5): commit `9c727b00` deleted every tracked
+    file under `deploy/image/hermes-mini`, `git ls-files` answered none, and the
+    directory was still on disk — ignored, so `git status` stayed clean. The
+    overlay read it as private machinery and put it back in front of
+    `test_mobile_route.RetiredTreeTests.test_the_vendored_tree_is_not_tracked`,
+    which asks whether the tree is gone. The tree is retired by decision, so the
+    preview must not carry it whatever HQ's disk holds.
+    """
+
+    LEFTOVER = "deploy/image/hermes-mini/leftover.py"
+
+    def setUp(self) -> None:
+        super().setUp()
+        path = self.hq / self.LEFTOVER
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("an ignored working copy\n", encoding="utf-8")
+        with (self.hq / ".git" / "info" / "exclude").open("a", encoding="utf-8") as handle:
+            handle.write("deploy/image/hermes-mini/\n")
+
+    def raw_ignored(self) -> list[str]:
+        """What `git ls-files --others --ignored` names, before the gate filters."""
+        done = subprocess.run(
+            ("git", "ls-files", "--others", "--ignored", "--exclude-standard", "-z"),
+            cwd=str(self.hq), capture_output=True, text=True, env=clean_env(),
+        )
+        return [path for path in done.stdout.split("\0") if path]
+
+    def test_git_offers_the_leftover_and_the_gate_drops_it(self):
+        # The fixture is real: git does call the file an ignored HQ-only path.
+        self.assertIn(self.LEFTOVER, self.raw_ignored())
+        self.assertNotIn(self.LEFTOVER, hq_gate.ignored_files(self.hq))
+
+    def test_the_preview_does_not_carry_the_retired_tree(self):
+        code, output = self.run_gate()
+        self.assertEqual(code, 0, output)
+        self.assertIn("hq-gate: OK", output)
+
+    def test_without_the_exclusion_the_rule_reds(self):
+        # Mutation control: the same fixture with `is_retired` answering false
+        # is the defect the card measured — a rule red on a tree the merge
+        # never produces.
+        original = hq_gate.is_retired
+        hq_gate.is_retired = lambda path: False  # type: ignore[assignment]
+        try:
+            code, output = self.run_gate()
+        finally:
+            hq_gate.is_retired = original  # type: ignore[assignment]
+        self.assertEqual(code, 1, output)
+        self.assertIn("test_the_retired_tree_is_gone", output)
+        self.assertIn("is still here", output)
+
+
+class RemovePathsTest(unittest.TestCase):
+    """`remove_paths` removes the file *and* the directories it leaves empty.
+
+    The bound is the preview root: `destination` itself is never removed, a
+    directory that still holds a file (an overlay's, or one main kept) stops the
+    walk, and a symlinked component is never pruned through — `rmdir` through it
+    would empty a directory outside the preview.
+    """
+
+    def setUp(self) -> None:
+        base = Path(tempfile.mkdtemp(prefix="hq-gate-prune-"))
+        self.addCleanup(shutil.rmtree, base, ignore_errors=True)
+        self.base = base
+        self.destination = base / "tree"
+        self.destination.mkdir()
+
+    def write(self, relative: str, text: str = "x") -> Path:
+        path = self.destination / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_a_nested_chain_is_removed_up_to_the_destination(self):
+        files = ["a/b/c/one.txt", "a/b/c/two.txt"]
+        for relative in files:
+            self.write(relative)
+        self.assertEqual(sorted(hq_gate.remove_paths(self.destination, files)), files)
+        self.assertFalse((self.destination / "a").exists())
+        self.assertTrue(self.destination.is_dir(), "the destination itself was removed")
+
+    def test_a_directory_holding_an_overlay_file_survives(self):
+        self.write("a/b/gone.txt")
+        self.write("a/kept.txt", "an overlay put this here")
+        self.assertEqual(hq_gate.remove_paths(self.destination, ["a/b/gone.txt"]),
+                         ["a/b/gone.txt"])
+        self.assertFalse((self.destination / "a" / "b").exists())
+        self.assertTrue((self.destination / "a" / "kept.txt").is_file())
+
+    def test_a_symlinked_component_is_not_pruned_through(self):
+        outside = self.base / "outside"
+        (outside / "sub").mkdir(parents=True)
+        (outside / "sub" / "gone.txt").write_text("x", encoding="utf-8")
+        (self.destination / "link").symlink_to(outside, target_is_directory=True)
+        hq_gate.remove_paths(self.destination, ["link/sub/gone.txt"])
+        self.assertTrue((outside / "sub").is_dir(),
+                        "pruned a directory outside the preview")
+        self.assertTrue((self.destination / "link").is_symlink())
+
+    def test_a_file_at_the_destination_root_prunes_nothing(self):
+        self.write("gone.txt")
+        self.assertEqual(hq_gate.remove_paths(self.destination, ["gone.txt"]),
+                         ["gone.txt"])
+        self.assertTrue(self.destination.is_dir())
+
+    def test_a_path_that_is_already_absent_is_not_reported(self):
+        self.write("a/gone.txt")
+        self.assertEqual(hq_gate.remove_paths(
+            self.destination, ["a/gone.txt", "a/never-there.txt"]), ["a/gone.txt"])
 
 
 CHILD_PROBE_MODULE = '''\

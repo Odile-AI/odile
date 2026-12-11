@@ -1012,9 +1012,9 @@ goes over its Webapp socket.** No flag is needed — `--root-transport serial` i
 the default on both programs and `tenant_console.run()` makes the split — so
 the deploy and the check are run exactly as §2 and §4 print them.
 
-Why the Webapp cannot do it. From 2026-12-08 the demo's
-`odile-agent.service` carried `NoNewPrivileges=true` — Security's response to
-the published `judge` login having root
+Why the Webapp is not the root transport. On 2026-12-08 the machine's
+`odile-agent.service` was hand-set to `NoNewPrivileges=true` — Security's
+stop-gap after the published `judge` login was found to be root
 (`docs/security/VERDICT-demo-root-2026-12-09.md`) — and inside that unit the
 tenant's NOPASSWD sudo does not work: a `sudo` through `shell.exec` answers
 
@@ -1027,20 +1027,23 @@ died at its first root step and `check_demo_public.py` at `tenant_session_ids`.
 The CoS repaired that day's damage over the serial console, which is how the
 config, page and renderer were restored.
 
-**The demo's unit has since been rewritten** (2026-12-10T09:46Z): the copy now
-on the machine is the installer's shipped unit, whose header says it
-"deliberately keeps NO NoNewPrivileges and NO filesystem sandbox" because the
-agent's own terminal needs `sudo apt install` (D12) — and Savio accepted that
-every visitor is root on this secret-free demo (t_2893ebd0, option A: keep).
-So `systemctl show odile-agent -p NoNewPrivileges` answers **no** today, and
-that is the unit's own decision, not a regression of these tools. The transport
-below does not depend on which way the flag is set: it sends a `sudo` to the
-serial console either way, and the DoD was measured on 2026-12-10 with a
-temporary drop-in that put `NoNewPrivileges=true` back (`systemctl show` →
-yes, the Webapp's `sudo -n true` → the sentence above) for the length of a
-`--dry-run` and two checks, then removed. **A machine that sets the flag is the
-one this section is about; a machine that does not is answered by the same
-commands.**
+**The demo's final posture is the installer's shipped unit, with
+`NoNewPrivileges=no`** (`docs/security/VERDICT-demo-nnp-2026-12-10.md`): Savio
+accepted that every visitor is root on this secret-free demo (t_2893ebd0,
+option A: keep), the unit's header says it "deliberately keeps NO
+NoNewPrivileges and NO filesystem sandbox" because the agent's own terminal
+needs `sudo apt install` (D12), and the flag cannot be scoped to `shell.exec` —
+it is inherited by every child of the gateway. The unit that answers `yes` is
+therefore not in the demo's posture: `systemctl show odile-agent -p DropInPaths`
+names a test drop-in (`20-no-new-privileges.conf`) while a proof holds one, and
+the proof removes it. Measured 2026-12-10: the live unit is byte-identical to
+the installer's template rendered for this machine (sha256 `b588509f…`), and at
+21:02:38Z `systemctl show odile-agent -p NoNewPrivileges` answered `no`. The
+transport below does not depend on the flag: it sends a `sudo` to the serial
+console either way, and the DoD was measured on 2026-12-10 with a temporary
+drop-in that put `NoNewPrivileges=true` back (`systemctl show` → yes, the
+Webapp's `sudo -n true` → the sentence above) for the length of a `--dry-run`
+and two checks, then removed.
 
 Why the serial console works. The getty on `ttyS0` auto-logs-in as `tenant` —
 the same account, the same NOPASSWD sudo, and **no** `NoNewPrivileges`, because
@@ -1085,7 +1088,9 @@ programs use:
 ```
 
 The first answers `tenant` and `sudo-code=0`; on the Webapp console the same
-`sudo` answers the NNP sentence above.
+`sudo` answers the NNP sentence above **while a test drop-in holds the flag**
+(with the shipped unit it answers `sudo-code=0` too — the serial console is the
+transport that works either way).
 
 **The failure shapes, and what each one means.**
 
@@ -1105,15 +1110,15 @@ tmpfs the serial session cannot see — the bytes are staged in
 scratch tree is `/home/tenant/odile-demo-public-dryrun` for the same reason.
 
 `--root-transport webapp` keeps the old one-transport behaviour for a machine
-whose unit allows escalation (a bench with `NoNewPrivileges=no`); it is the
-only way a `sudo` reaches `shell.exec`.
+whose unit allows escalation (the demo's final posture, and a bench's); it is
+the only mode in which a `sudo` runs through `shell.exec`.
 
 **The same split covers the other two writers.** `deploy/demo-host/deploy_demo_icons.py`
 and `check_demo_host.sh --tenant` open the serial transport once before their
 first write and close it in a `finally`, so a `sudo` in either runs where the
-two programs above run theirs. Both need the same two HQ pieces named above; a
-missing panel session or id stops them with exit 2 before they touch the
-machine.
+two programs above run theirs — on every machine, including one whose unit
+allows escalation. Both need the same two HQ pieces named above; a missing
+panel session or id stops them with exit 2 before they touch the machine.
 
 **A session the gateway reaped is replaced, not reused.** Hermes evicts an idle
 runtime (LRU / idle TTL), and a `shell.exec` on the evicted id then answers

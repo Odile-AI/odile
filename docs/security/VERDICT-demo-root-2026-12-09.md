@@ -191,3 +191,27 @@ the persistence sweep, every rotation command with its output, the provider's
 key record, and the final `/verify`/`/attestation` readings. The leaked password
 and the full old key are redacted there; the helper programs read secrets from
 the machine's own 0600 files at runtime and never put one on a command line.
+
+## 10. Amendment — 2026-12-10: the `NoNewPrivileges` stop-gap is retired
+
+On 2026-12-08 this seat's response to §1 was to hand-set
+`NoNewPrivileges=true` on the machine's `odile-agent.service`. No verdict
+recorded it, so only `docs/runbooks/demo-public.md` §11 carried it. It is
+superseded on both counts, and the machine no longer runs it:
+
+- **By §7 decision 2 (option A).** Keeping `(ALL) NOPASSWD: ALL` and declaring
+  the demo secret-free keeps the judge's sudo; the flag makes that sudo fail
+  inside the only shell the judge reaches (`shell.exec`), which suspends the
+  decision rather than implementing it.
+- **By the mechanism and the product decision.** The flag is inherited by every
+  child of the gateway, so it cannot be scoped to the Webapp transport, and it
+  breaks D12 (`sudo apt install` inside the agent's own terminal) and the
+  installer's morning-brief job. The machine now runs the installer's shipped
+  unit, byte for byte: `docs/security/VERDICT-demo-nnp-2026-12-10.md` N1 and §8.
+- **What a root visitor reads is measured there**, §4, and its F1 names the one
+  thing a visitor reads *without* root: the demo's own `$0.50`-capped inference
+  key (lowered from `$10` on 2026-12-09), which is also written to the
+  judge-readable `~/.hermes/.env`.
+
+The demo's final posture is `NoNewPrivileges=no`. Nothing else in this verdict
+changes.

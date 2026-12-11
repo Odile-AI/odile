@@ -625,6 +625,11 @@ class DeployIconsRootTests(unittest.TestCase):
                 events.append(("webapp", command))
                 return {"stdout": "", "stderr": "", "code": 0}
 
+            def close_sessions(self, *, keep=False):
+                # `console_scope` sweeps this run's sessions on the way out;
+                # this console mints none of its own.
+                return []
+
         def open_root(*args, **kwargs):
             events.append(("open", "serial"))
             return root

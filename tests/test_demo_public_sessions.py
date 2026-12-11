@@ -679,6 +679,23 @@ class CreatedSessionGateTests(unittest.TestCase):
         self.assertLess(gate, text.index("demo public check: {'PASS'"))
 
 
+class FakeRootTransport:
+    """The serial console `main()` opens, with nothing on the wire.
+
+    `main()` names the transport it uses and closes it in a `finally`; those
+    three attributes are the whole surface this suite needs.
+    """
+
+    server = "e-srv-fake"
+    relay = "sv-fake-1"
+
+    def __init__(self) -> None:
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
+
+
 class BaselineCrashTests(unittest.TestCase):
     """A baseline reader that dies must not cost the run its own row.
 
@@ -687,6 +704,13 @@ class BaselineCrashTests(unittest.TestCase):
     console session it had opened was never swept and the run ended on a
     traceback. The baseline now sits inside the try, and the post-run readers
     are best-effort: the delete and the by-id gate run either way.
+
+    With `--password-file`, `main()` first opens the machine's *serial* console
+    (`--root-transport` defaults to `serial`), so that transport is faked here
+    too. Left real, the test reaches the live Servury panel and, when its
+    socket is cold, `main()` answers 2 at the "no root transport" branch
+    instead of the faked baseline's 1 (measured 2026-12-11: pass in 7.7 s with
+    the panel warm, `AssertionError: 2 != 1` in 22.2 s with it cold).
     """
 
     def setUp(self) -> None:
@@ -700,6 +724,30 @@ class BaselineCrashTests(unittest.TestCase):
         handle.close()
         self.addCleanup(Path(handle.name).unlink)
         self.password_file = handle.name
+        # The panel is a tripwire: a regression that lets the real `connect`
+        # run reds here in milliseconds with the reason, rather than waiting on
+        # a socket — or passing, whenever the socket happens to be warm.
+        panel = unittest.mock.patch.object(
+            self.module.serial_console, "ticket",
+            lambda *a, **k: self.fail("the test opened the live Servury panel"))
+        panel.start()
+        self.addCleanup(panel.stop)
+        self.serial_error: Exception | None = None
+        self.serial_servers: list[str] = []
+        self.root = FakeRootTransport()
+        connect = unittest.mock.patch.object(self.module.serial_console, "connect",
+                                             self.fake_serial_connect)
+        connect.start()
+        self.addCleanup(connect.stop)
+        # `main()` attaches the root transport process-wide; reset it so the
+        # next test does not inherit this one's fake.
+        self.addCleanup(self.module.tenant_console.set_root, None)
+
+    def fake_serial_connect(self, server: str = "", **kwargs) -> FakeRootTransport:
+        self.serial_servers.append(server)
+        if self.serial_error is not None:
+            raise self.serial_error
+        return self.root
 
     def test_a_baseline_reader_that_dies_still_deletes_and_gates(self) -> None:
         module = self.module
@@ -750,12 +798,42 @@ class BaselineCrashTests(unittest.TestCase):
                 unittest.mock.patch.object(module, "http", fake_http), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             code = module.main(["--password-file", self.password_file,
-                                "--target", "203.0.113.87",
-                                "--root-transport", "webapp"])
+                                "--target", "203.0.113.87"])
 
         self.assertEqual(code, 1, "the baseline failure is still a failure")
         self.assertEqual(store, {}, "the console session this run opened survived")
         self.assertIn("ok   every session this run created answers GET 404", out.getvalue())
+        # The serial transport was opened once (faked), named, and closed again.
+        self.assertEqual(self.serial_servers, [""],
+                         "`--console-server` was not passed blank")
+        self.assertIn("-- root transport: serial console on servury e-srv-fake",
+                      out.getvalue())
+        self.assertTrue(self.root.closed, "main() left the serial console open")
+
+    def test_no_root_transport_is_rc_2_and_touches_no_tenant(self) -> None:
+        """The other branch: a panel that will not open is a prerequisite.
+
+        Pinned without a socket so the two outcomes of `main()`'s serial guard
+        are both covered: the faked baseline above answers 1, a transport that
+        raises `SerialError` answers 2 and never reaches the tenant half.
+        """
+        module = self.module
+        self.serial_error = module.serial_console.SerialError("the socket closed")
+        tenant = unittest.mock.patch.object(
+            module, "connect",
+            lambda *a, **k: self.fail("the tenant half ran with no root transport"))
+        tenant.start()
+        self.addCleanup(tenant.stop)
+        with contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            code = module.main(["--password-file", self.password_file,
+                                "--target", "203.0.113.87"])
+
+        self.assertEqual(code, 2, "a missing root transport is rc 2")
+        self.assertIn("no root transport", err.getvalue())
+        self.assertIn("the socket closed", err.getvalue())
+        self.assertEqual(module.OPENED, [], "a session was minted with no transport")
+        self.assertNotIn("demo public check:", out.getvalue())
 
 
 class SharedDemoConcurrencyTests(unittest.TestCase):

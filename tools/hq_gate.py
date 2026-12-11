@@ -42,6 +42,11 @@ This tool closes the gap. It:
    deleted; and a path `main` deleted while the branch left it at the base bytes
    is removed from the preview, so the gate cannot run — or red on — a document
    the merge will never produce (the ODL-941 shape in the deletion direction).
+   The directories a removal empties are pruned with it, bounded by the
+   preview's root, so a rule that asks whether a retired tree is gone reads the
+   merge's answer rather than `Path.exists()` on an empty directory (measured
+   2026-12-10, t_1739c99d: `main` retired 144 files and every older card's
+   `check-hq` reded on a module its diff never touched).
    Unless HQ's own checkout still carries that path: the private machinery is
    *ignored*, so `main` `7ce0f2b` deleted `docs/craft/*.md` from the tree while
    HQ's disk kept them, and the preview must keep HQ's bytes too — the merge
@@ -123,6 +128,23 @@ def is_noise(path: str) -> bool:
     return any(part in NOISE_SEGMENTS for part in Path(path).parts)
 
 
+#: Trees the merge retired outright. HQ's checkout can keep an *ignored* working
+#: copy after the merge deleted every tracked file — commit `9c727b00` retired
+#: `deploy/image/hermes-mini`, and the directory survived at HQ (`git ls-files`
+#: = 0, `ls -d` = present) — so `ignored_files` would carry
+#: that leftover into the preview, where
+#: `test_mobile_route.RetiredTreeTests.test_the_vendored_tree_is_not_tracked`
+#: asks whether the tree is gone and reds on a tree the merge never produces
+#: (measured 2026-12-10, t_a7a1bac5). A prefix, not a segment:
+#: `docs/security/hermes-mini.md` is the dated record and must still arrive.
+RETIRED_TREES = ("deploy/image/hermes-mini/",)
+
+
+def is_retired(path: str) -> bool:
+    """True for a path under a tree the merge retired (see RETIRED_TREES)."""
+    return any(path.startswith(tree) for tree in RETIRED_TREES)
+
+
 def main_checkout(tree: Path) -> Path:
     """The repository's primary checkout — where the HQ-only files live.
 
@@ -150,19 +172,21 @@ def tracked_files(tree: Path, revision: str = "HEAD") -> set[str]:
 
 
 def ignored_files(hq: Path) -> list[str]:
-    """Every file HQ's git ignores, sorted, noise off — the private machinery.
+    """Every file HQ's git ignores, sorted, noise and retired trees off.
 
     `--ignored --exclude-standard`: the private machinery is *excluded* at HQ
     (`.git/info/exclude` and `.gitignore`), so `ls-files --others` alone finds
     none of it. This is the unfiltered set; `hq_only_files` drops the paths the
-    branch tracks.
+    branch tracks. A path under a retired tree is dropped too: after the merge
+    deleted its tracked files, HQ's checkout can keep an ignored working copy,
+    and the preview must read the merge's answer (see `RETIRED_TREES`).
     """
     result = git("ls-files", "--others", "--ignored", "--exclude-standard", "-z", cwd=hq)
     if result.returncode != 0:
         raise SystemExit(f"hq-gate: cannot list the HQ-only files in {hq}: "
                          f"{result.stderr.strip()[:160]}")
     found = [path for path in result.stdout.split("\0") if path]
-    return sorted(path for path in found if not is_noise(path))
+    return sorted(path for path in found if not is_noise(path) and not is_retired(path))
 
 
 def hq_only_files(hq: Path, tracked: set[str]) -> list[str]:
@@ -182,14 +206,16 @@ def staged_added_files(hq: Path) -> list[str]:
     `git diff --cached --diff-filter=A` names a path added to HQ's index that
     HQ's HEAD does not carry: `git add`ed but not committed. It is in neither
     set the gate read before — `ls-files --others` skips an index path, and
-    `main` has no such path to give bytes from.
+    `main` has no such path to give bytes from. A path under a retired tree is
+    dropped for the same reason `ignored_files` drops one: the merge retired the
+    tree, and a seat's staged copy of it is not the merge's answer.
     """
     result = git("diff", "--cached", "--name-only", "--diff-filter=A", "-z", cwd=hq)
     if result.returncode != 0:
         raise SystemExit(f"hq-gate: cannot list the staged files in {hq}: "
                          f"{result.stderr.strip()[:160]}")
     found = [path for path in result.stdout.split("\0") if path]
-    return sorted(path for path in found if not is_noise(path))
+    return sorted(path for path in found if not is_noise(path) and not is_retired(path))
 
 
 def staged_files(hq: Path, tracked: set[str], carried: set[str] | None = None) -> list[str]:
@@ -441,14 +467,61 @@ def stage_overlay(destination: Path, files: list[str]) -> None:
 
 
 def remove_paths(destination: Path, files: list[str]) -> list[str]:
-    """Delete `files` from the throwaway tree; return the paths removed."""
+    """Delete `files` from the throwaway tree, and the directories they leave empty.
+
+    `Path.unlink()` takes the file and leaves its parent directories, and
+    `Path.exists()` is true for an empty directory: an HQ-only rule that asks
+    whether a retired tree is gone (`assertFalse(TREE.exists())`) then reds on a
+    preview nobody's merge produces — measured 2026-12-10 (t_1739c99d), where
+    the ODL-1040 merge `89b329f1` retired 144 files under `deploy/image/hermes-mini` and
+    every card cut before that merge reded `check-hq` on a module its diff never
+    touched. So the removal is the file *and* the directories it empties.
+    """
     removed: list[str] = []
     for relative in files:
         target = destination / relative
         if target.is_symlink() or target.exists():
             target.unlink()
             removed.append(relative)
+    prune_empty_dirs(destination, removed)
     return removed
+
+
+def prune_empty_dirs(destination: Path, files: list[str]) -> list[str]:
+    """Remove the directories `files` left empty, bounded by `destination`.
+
+    The walk climbs from each path's parent towards `destination` and stops at
+    the first directory `rmdir` refuses: a non-empty one still holds a file an
+    overlay put there (or one `main` kept), and that file is the merge's, not
+    the deletion's. `destination` itself is never removed — the preview tree has
+    to exist — and a symlinked component stops the walk too: `rmdir` through it
+    would empty a directory outside the preview. `rmdir` is the test, so a
+    directory that is already gone (a nested path whose parent was pruned for an
+    earlier entry) is not an error.
+    """
+    pruned: list[str] = []
+    for relative in files:
+        parent = (destination / relative).parent
+        while parent != destination and parent.is_relative_to(destination):
+            if symlinked_component(destination, parent):
+                break
+            try:
+                parent.rmdir()
+            except OSError:  # not empty, already pruned, or not a directory
+                break
+            pruned.append(parent.relative_to(destination).as_posix())
+            parent = parent.parent
+    return pruned
+
+
+def symlinked_component(destination: Path, parent: Path) -> bool:
+    """True when the path from `destination` down to `parent` crosses a symlink."""
+    cursor = destination
+    for part in parent.relative_to(destination).parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            return True
+    return False
 
 
 def unstage_paths(destination: Path, files: list[str]) -> None:
@@ -751,7 +824,7 @@ def main(argv: list[str] | None = None) -> int:
           f"from {hq} ({len(hq_files)} HQ-only, {len(main_files)} from main's side "
           f"of the merge, {len(staged)} staged at HQ); {len(changed)} path(s) both "
           f"sides changed; {len(main_deleted)} path(s) main deleted removed from "
-          f"the preview, {len(kept)} kept from HQ")
+          f"the preview (with the directories they leave empty), {len(kept)} kept from HQ")
 
     tmp_parent = Path(os.environ.get("ODILE_HQ_GATE_TMP") or DEFAULT_TMP)
     tmp_parent.mkdir(parents=True, exist_ok=True)

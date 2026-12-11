@@ -1,26 +1,26 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "f747b06d921439790835bcc29e565f2121bd0b400940ae27cddf6220a67dcefd",
-      "size": 1856823,
+      "sha256": "90c0bd1ee5c6a80089d34c252665d36c93ac110e481d5d7d00fbf7cf53eb9733",
+      "size": 1856968,
       "url": "odile_install.py"
     },
     "skills": {
-      "sha256": "a65d9f0a9aa6083ed9811ccbb5f55e1246d18da6d29691f64065dc11fa689624",
-      "size": 855821,
+      "sha256": "a84a5e83b120404d69fa5f8db0e80b9a8d394fb6b440f5d0f4597650aba32631",
+      "size": 858110,
       "url": "skills.tar.gz"
     }
   },
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-07T17:27:00Z",
+  "generated_at": "2026-12-11T03:00:00Z",
   "manifest": {
-    "sha256": "dda2e8ecb7314a5f7f64a42f195a8c9833322a6e839ea2e2a51502efd3f0c37c",
+    "sha256": "3934984a3b4fc21d5ad92562a52303e10855bbb0bd0a71d53d8c52d2f358d334",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.07-2 re-embeds the reviewed first-visit page over 2026.12.04-5 and re-signs the installer. The page says one thing and asks one action: the sign-in state carries no sign-in name, no pre-warning and no note, one hint (`The password you chose when you registered.`) and one quiet link to `/first-visit/reset`; the recovery page is headed `Save these two things`, labels `Your recovery code` and `Your recovery file`, and keeps the deck's \u00a74.2 row as its one explanation; `Open your workspace` is one primary button, visible and disabled until the saved tick, and on the tick the download yields its fill so one dark control is painted per frame. The fixed sign-in name stays in the tenant `.env`; the page renders none.\n\n2026.12.04-5 is ODL-1020's cut (installer 0f800605b296de2c569d6916de4a65c8fdac0a328e8ec96325844a8aa567c071, 1,822,937 bytes), which landed on main first (bbdb5500, 16:58:29Z) and embedded the workspace brand script. This cut is that installer plus the re-embedded page (`web/first-visit.html`, 89,794 bytes), so the installer moves and the manifest's diff against 2026.12.04-5's is `installer_sha256` only: the audit row, the backup row, the 48 skill rows and the skills bundle stay. No ref carried a 2026.12.07-* id at cut time except this branch's superseded 2026.12.07-1, so this is the next free suffix, later than every cut before it by generated_at. Committed, not deployed.",
+  "notes": "2026-12-11 fresh-root cut of 2026.12.07-2 (t_6e5d4367, ADR-011): the Hermes pin moves to Odile's replayed branch `odile/v1.0.0` at commit `3b7b27ab` (v1.0.0) and the manifest is rebuilt from a fresh scratch tenant (`installer/sim_tenant.py --reset --apply`, 29/29) the shipped installer made. The hermes block moves as one: commit `3b7b27ab`, `install_script_sha256` `834210f0` (71,922 B, the served script), `pnpm-lock.yaml` and a new `uv.lock`; the webapp row moves to the v1.0.0 bundle; the skills bundle and the 48 skill rows are the fresh root's. The installer, its signature, the manifest, this document and `odile-verify.pin` are re-cut and re-signed (`tools/recut_release.py`); the id does not move and `provision_release_sha256` follows the document. No public page changed and no sentence changed.",
   "product": "odile",
   "release": "2026.12.07-2",
   "schema": 1

@@ -612,8 +612,16 @@ head -c 64 /dev/urandom > "$VOLKEY"
 chmod 600 "$VOLKEY"
 say luks "luksFormat ${LOOP}p3 (LUKS2, V is the only keyslot)"
 cryptsetup --batch-mode --type luks2 --key-file "$VOLKEY" --label odile-root luksFormat "${LOOP}p3"
-cryptsetup --key-file "$VOLKEY" luksOpen "${LOOP}p3" "odile-sealed-$$"
+# The trap has to know the mapper it is about to create *before* the command
+# that creates it. Measured 2026-12-10 (t_a7a1bac5): a SIGTERM that lands while
+# `luksOpen` runs is handled at the next command boundary — which is before the
+# assignment that used to sit below — so cleanup saw MAPPER empty, never closed
+# the mapping `luksOpen` had just made, and the dm device then held ${LOOP}p3
+# open: `losetup -d` answered 0 (LO_FLAGS_AUTOCLEAR) and left the loop bound,
+# and the build's own "it releases with this process" was false. Two runs of
+# LoopClaimTests left a loop and a mapper on the host that way.
 MAPPER=/dev/mapper/odile-sealed-$$
+cryptsetup --key-file "$VOLKEY" luksOpen "${LOOP}p3" "odile-sealed-$$"
 mkfs.ext4 -q -L odile-root "$MAPPER"
 mkdir -p "$MNT"
 mount "$MAPPER" "$MNT"
