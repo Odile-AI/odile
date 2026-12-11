@@ -117,6 +117,7 @@ console_path, password_path, script_path, login_sha, backup_path, backup_sha = s
 console_user, console_home = sys.argv[7:9]
 sys.path.insert(0, os.path.dirname(os.path.abspath(console_path)))
 import tenant_console  # noqa: E402
+import serial_console  # noqa: E402
 
 password = open(password_path, encoding="utf-8").read().strip()
 REMOTE_SCRIPT = "/run/odile-check-demo-host.sh"
@@ -498,6 +499,24 @@ def seed_hq() -> tuple[bool, str]:
     return (not failures), ("seed: " + "; ".join(failures) if failures else "seed: ok")
 
 
+# The root transport, opened once before the first write and closed in the
+# finally: a `sudo` through the Webapp's shell.exec is refused when
+# `odile-agent` sets NoNewPrivileges (the demo did from 2026-12-08), so every
+# sudo below — the systemd-run leg that starts this check, the cleanup's
+# deletes and every state read — runs on the machine's serial console instead.
+# The Webapp socket keeps the RPC and the log polling.
+root = None
+try:
+    root = serial_console.connect()
+except serial_console.SerialError as exc:
+    print("check_demo_host: no root transport, and this machine's Webapp "
+          "console cannot sudo (odile-agent may set NoNewPrivileges=true): "
+          f"{exc}", file=sys.stderr)
+    raise SystemExit(2)
+tenant_console.set_root(root)
+print(f"root         serial console on servury {root.server} "
+      f"(relay {root.relay}): every sudo runs there")
+
 try:
     client.put(script_path, REMOTE_SCRIPT)
     client.put(password_path, REMOTE_PW)
@@ -598,6 +617,8 @@ except (tenant_console.ConsoleError, OSError) as exc:
     raise SystemExit(2)
 finally:
     cleanup(client)
+    if root is not None:
+        root.close()
 PY
 )
     TRANSPORT_RC=$?
