@@ -19,7 +19,8 @@ config and schema need, and how HQ, the image, the bench and a rollback work.
 `deploy/image/firstboot-fixture.py`, `release/odile_install.py` and `release/manifest.json`,
 `deploy/hermes-gateway/` (`check-takeover.py`; `apply-patches.sh`, a no-op over the
 empty `patches/` until `t_6e5d4367` deletes it), the Hermes fork's release branches
-(`odile/v1.0.0`, and `odile/v1.0.1` from 11 December 2026), and HQ's checkout.
+(`odile/v1.0.0`, and `odile/v1.0.1`–`odile/v1.0.2` from 11 December 2026), and HQ's
+checkout.
 **Related:** ADR-008 (one gateway; §6's patch artifacts, I1/I2/I5/I6), ADR-009 (machine
 pool), ADR-010 (one origin, `/` and `/m/`), `docs/architecture/PIN-POLICY.md`,
 `docs/architecture/ADR-factory-backup.md` §5.2, `docs/runbooks/install.md` §4b and §12.6,
@@ -354,7 +355,7 @@ tests pin that exit code. `t_6e5d4367` deletes the script in the pin card; this 
 patch-half repair that unblocks the merge gate. On the live checkout at that landing
 (`v1.0.0-21-g3b7b27ab49e`) both replay commits were reachable from HEAD (`b83ebb22834` for the
 takeover and the hand-off, `fc41600a53d` for the re-fire); the three old artifacts neither applied
-nor reversed (3 of 3). They remain ancestors of today's `odile/v1.0.1` head.
+nor reversed (3 of 3). They remain ancestors of today's `odile/v1.0.2` head.
 
 ### 3.5 Config and schema migration
 
@@ -430,24 +431,26 @@ Hermes v1.0.0 and nothing reverts back. Also make sure nothing blocks / reverts 
 upgrades in the future; I've never set a rule to pin / revert Hermes versions."
 
 HQ runs the newest v1.0.0+ head of the fork's release branch — `odile/v1.0.0` for the
-v1.0.0 replay, and the branch that carries the next replay (`odile/v1.0.1`, merged from
-it at 09:00:19Z on 11 December) — and stays there. A tenant's pin may lag behind it
-(§3.2): that is the containment rule below, not drift. No card pins HQ, no card reverts
+v1.0.0 replay, and each later replay branch cut from it (`odile/v1.0.1`, merged at
+09:00:19Z, and `odile/v1.0.2`, merged at 09:43:42Z, both on 11 December) — and stays
+there. A tenant's pin may lag behind it (§3.2): that is the containment rule below, not
+drift. No card pins HQ, no card reverts
 it, and no card reproduces an older shape on the live checkout: not a `git checkout
 --detach` of an older sha, not a checkout of `odile/main` or `odile/v1.0.0-hq`, and not
 `apply-patches.sh` against `/root/.hermes/hermes-agent`. At this re-cut the checkout is on
-`odile/v1.0.1` at the merge commit `ff0b9f5a9412` (`Hermes Agent v1.0.1+22.gff0b9f5`), and
+`odile/v1.0.2` at the merge commit `e55807b4892a` (`Hermes Agent v1.0.2+23.ge55807b`), and
 the next release moves it forward.
 
 A move is complete only when the **process** and the **tree** agree: `hermes update` →
 put the release branch back (`git switch` the branch, never a detach) → `python3
 deploy/hermes-gateway/check-takeover.py` → one restart of the gateway and of `hermes
 serve` → both `/api/health` reads name the same commit as `git rev-parse HEAD`. The
-11 December landing is the measured example: the checkout moved to `odile/v1.0.1` at
-09:06:11Z, and until the restart landed at 09:22:29Z both health reads still named
-`3b7b27ab49e` — the v1.0.0 head. From 09:22:29Z both name `ff0b9f5a9412`, the same commit
-as `git rev-parse HEAD`. The
-operator page is `docs/ops/OPERATING.md` § "Hermes upgrades — forward only" (git-excluded
+11 December landings are the measured example: the checkout moved to `odile/v1.0.1` at
+09:06:11Z, and both health reads still named `3b7b27ab49e` — the v1.0.0 head — until the
+restart landed at 09:22:29Z, after which both named `ff0b9f5a9412`. It moved to
+`odile/v1.0.2` at 09:45:00Z; the gateway restarted at 09:50:12Z and `hermes serve` at
+09:51:42Z, and both reads now name `e55807b4892a`, the same commit as `git rev-parse
+HEAD`. The operator page is `docs/ops/OPERATING.md` § "Hermes upgrades — forward only" (git-excluded
 on this host); the runtime gate that fails a detached older HEAD and a process/tree split
 is ODL-1043, and the single command is ODL-1044. This ADR states the rule those cards
 enforce; it does not replace them.
@@ -565,7 +568,7 @@ What the rule leaves for the implementation cards:
   moved `GATEWAY_FATAL_CONFIG_EXIT_CODE` into `hermes_constants.py`, and the checker's AST
   read of `gateway/restart.py` answered `None`; since `t_62997dfb` it falls back to the
   moved module. Measured on 11 December: `python3 deploy/hermes-gateway/check-takeover.py`
-  passes all 15 rows (`ok`, exit 0) against the live checkout at `ff0b9f5a9412`, and
+  passes all 15 rows (`ok`, exit 0) against the live checkout at `e55807b4892a`, and
   against a detached worktree at the v1.0.0 head `3b7b27ab49e`. ODL-1044's wrapper is the
   single entry point.
 * **The restart is owed until the two health reads agree with the tree.** A gate that
@@ -774,7 +777,7 @@ to enforce — and the alternative is measured.
 * `check-takeover.py`'s contract changed from "the patch applies" to "the commits carry
   it" in `t_62997dfb`. A card that forgets this leaves a checker that fails on a correct
   tree — the runbook-check-outlives-its-surface anti-pattern; `main`'s copy passes all 15
-  rows at `ff0b9f5a9412` and at the v1.0.0 head, because `t_62997dfb` taught the
+  rows at `e55807b4892a` and at the v1.0.0 head, because `t_62997dfb` taught the
   exit-contract row to read the module v1.0.0 moved the constant to (§3.6).
 * A tenant that runs `hermes serve` can still spawn an unmanaged gateway when its unit is
   down (§3.5.1). Named, bounded (the unit restarts and the sessions-only gateway is
