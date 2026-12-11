@@ -18,8 +18,8 @@ config and schema need, and how HQ, the image, the bench and a rollback work.
 (`EXPECTED_VERSION`, `HERMES_BRANCH`, `HERMES_COMMIT`), `deploy/image/bench.py`,
 `deploy/image/firstboot-fixture.py`, `release/odile_install.py` and `release/manifest.json`,
 `deploy/hermes-gateway/` (`check-takeover.py`; `apply-patches.sh`, a no-op over the
-empty `patches/` until `t_6e5d4367` deletes it), the Hermes fork branch `odile/v1.0.0`,
-and HQ's checkout.
+empty `patches/` until `t_6e5d4367` deletes it), the Hermes fork's release branches
+(`odile/v1.0.0`, and `odile/v1.0.1` from 11 December 2026), and HQ's checkout.
 **Related:** ADR-008 (one gateway; §6's patch artifacts, I1/I2/I5/I6), ADR-009 (machine
 pool), ADR-010 (one origin, `/` and `/m/`), `docs/architecture/PIN-POLICY.md`,
 `docs/architecture/ADR-factory-backup.md` §5.2, `docs/runbooks/install.md` §4b and §12.6,
@@ -39,8 +39,8 @@ signed manifest's Hermes commit, which gap 1 already scopes as an app-layer pin.
 
 Replay Odile's 15 commits onto v1.0.0 as **one merge commit** on a new branch
 `odile/v1.0.0`, resolve the 11 conflicts by the table in §3.3, pin tenants to that
-branch's head and keep HQ on it — the newest head, never a pinned older checkout, never a
-revert (§3.6). **Fourteen of the fifteen commits survive; one hunk inside one
+branch's head and keep HQ on the fork's newest release branch — the newest head, never a
+pinned older checkout, never a revert (§3.6). **Fourteen of the fifteen commits survive; one hunk inside one
 of them is obsolete** because v1.0.0's respawn guard already supersedes a stale failure
 stamp (§3.4.1). Nothing Odile built is thrown away, and nothing upstream is
 re-implemented: every conflict is either "take upstream, re-apply one hunk" or "take
@@ -351,10 +351,10 @@ the three driving tests are re-cut as the table says (fail-not-skip; skip only w
 absent). `apply-patches.sh` is kept here rather than deleted, because the unblock card's proof runs
 it as the deploy step: over the now-empty `patches/` it prints `no patches` and exits 0, and the
 tests pin that exit code. `t_6e5d4367` deletes the script in the pin card; this branch is the
-patch-half repair that unblocks the merge gate. On the live checkout
-(`v1.0.0-21-g3b7b27ab49e`) both replay commits are reachable from HEAD (`b83ebb22834` for the
+patch-half repair that unblocks the merge gate. On the live checkout at that landing
+(`v1.0.0-21-g3b7b27ab49e`) both replay commits were reachable from HEAD (`b83ebb22834` for the
 takeover and the hand-off, `fc41600a53d` for the re-fire); the three old artifacts neither applied
-nor reversed (3 of 3).
+nor reversed (3 of 3). They remain ancestors of today's `odile/v1.0.1` head.
 
 ### 3.5 Config and schema migration
 
@@ -429,17 +429,24 @@ rollback.
 Hermes v1.0.0 and nothing reverts back. Also make sure nothing blocks / reverts Hermes
 upgrades in the future; I've never set a rule to pin / revert Hermes versions."
 
-HQ runs the newest v1.0.0+ head of the fork branch `odile/v1.0.0`, and stays there. No
-card pins it, no card reverts it, and no card reproduces an older shape on the live
-checkout: not a `git checkout --detach` of an older sha, not a checkout of `odile/main`
-or `odile/v1.0.0-hq`, and not `apply-patches.sh` against
-`/root/.hermes/hermes-agent`. At this re-cut the branch head is the commit `3b7b27ab49e`
-(`Hermes Agent v1.0.0+21.g3b7b27a`), and the next upgrade moves it forward.
+HQ runs the newest v1.0.0+ head of the fork's release branch — `odile/v1.0.0` for the
+v1.0.0 replay, and the branch that carries the next replay (`odile/v1.0.1`, merged from
+it at 09:00:19Z on 11 December) — and stays there. A tenant's pin may lag behind it
+(§3.2): that is the containment rule below, not drift. No card pins HQ, no card reverts
+it, and no card reproduces an older shape on the live checkout: not a `git checkout
+--detach` of an older sha, not a checkout of `odile/main` or `odile/v1.0.0-hq`, and not
+`apply-patches.sh` against `/root/.hermes/hermes-agent`. At this re-cut the checkout is on
+`odile/v1.0.1` at the merge commit `ff0b9f5a9412` (`Hermes Agent v1.0.1+22.gff0b9f5`), and
+the next release moves it forward.
 
 A move is complete only when the **process** and the **tree** agree: `hermes update` →
-put the branch back (`git switch odile/v1.0.0`, never a detach) → `python3
+put the release branch back (`git switch` the branch, never a detach) → `python3
 deploy/hermes-gateway/check-takeover.py` → one restart of the gateway and of `hermes
 serve` → both `/api/health` reads name the same commit as `git rev-parse HEAD`. The
+11 December landing is the measured example: the checkout moved to `odile/v1.0.1` at
+09:06:11Z, and until the restart landed at 09:22:29Z both health reads still named
+`3b7b27ab49e` — the v1.0.0 head. From 09:22:29Z both name `ff0b9f5a9412`, the same commit
+as `git rev-parse HEAD`. The
 operator page is `docs/ops/OPERATING.md` § "Hermes upgrades — forward only" (git-excluded
 on this host); the runtime gate that fails a detached older HEAD and a process/tree split
 is ODL-1043, and the single command is ODL-1044. This ADR states the rule those cards
@@ -547,8 +554,8 @@ What the rule leaves for the implementation cards:
   rebuilt the TUI and webapp. HQ sat on vanilla v1.0.0 with a clean `git status` from
   09:17:58Z until the shape was restored at 09:29:13Z. **An update finishes by checking
   out a release commit and autostashing the working tree**, so the branch is put back
-  afterwards: `git switch odile/v1.0.0` (a fast-forward; a branch behind a new release
-  gets a rebase card, never a detach), the checker, and one restart. `stash@{0}` is
+  afterwards: `git switch` the release branch (a fast-forward; a branch behind a new
+  release gets a rebase card, never a detach), the checker, and one restart. `stash@{0}` is
   positional, so later updates reuse the name: cite the autostash by its message, never by
   its index. The order lives in the operator page, not in memory.
 * **The patch artifacts retired in two halves.** `t_62997dfb` deleted
@@ -571,7 +578,7 @@ The tenant image keeps v0.23.3 until the rebuilt image passes rows 3–6; the in
 
 | Step | Command / check | Pass |
 |---|---|---|
-| 0. HQ's tree (§3.6) | `git -C /root/.hermes/hermes-agent rev-parse HEAD` and `git -C /root/.hermes/hermes-agent rev-parse odile/v1.0.0`; `git -C /root/.hermes/hermes-agent status --porcelain`; the two `/api/health` `commit` fields; then `make check` | `HEAD` equals the branch tip (a detached older sha is a fail); the tree is clean; both health commits equal `HEAD`; `make check` green |
+| 0. HQ's tree (§3.6) | `git -C /root/.hermes/hermes-agent rev-parse HEAD`; `git -C /root/.hermes/hermes-agent rev-parse --abbrev-ref HEAD`; `git -C /root/.hermes/hermes-agent rev-parse "$(git -C /root/.hermes/hermes-agent rev-parse --abbrev-ref HEAD)"`; `git -C /root/.hermes/hermes-agent status --porcelain`; the two `/api/health` `commit` fields; then `make check` | `HEAD` equals the tip of the branch it is on, that branch is a fork release branch (`odile/v1.0.x`, never `odile/main`), the checkout is not detached; the tree is clean; both health commits equal `HEAD`; `make check` green |
 | 1. Branch green | the replayed branch's own suites: the eleven conflict files' modules, the boot-sweep suites, `tests/cron/test_resume_after_restart.py`, the drain/takeover suites | all green on the branch |
 | 2. Pin the installer | §3.2's table + the `--self-test` fence + `make check` in the Odile tree | `installer/odile_install.py --self-test` prints the new pin and no warning names `v0.23.3` |
 | 3. Rebuild the disk image | `deploy/image/mkdisk.sh` (or `Containerfile`), then `deploy/image/smoke.sh container`, then `deploy/image/bench.py` | `EXPECTED_VERSION` matches; the smoke suite passes; the bench's `hermes --version` line starts with `Hermes Agent v1.0.0` |
@@ -701,7 +708,7 @@ to enforce — and the alternative is measured.
 | The ADR names what survives and what is obsolete | `for sha in $(git -C /root/.hermes/hermes-agent log --format=%h caafe5389a..84548ee6ff); do grep -q "$sha" docs/architecture/ADR-011-hermes-v1.0.0.md \|\| echo "missing $sha"; done` | prints nothing — 15 shas, 14 keep, 1 hunk obsolete |
 | Every conflict has a resolution and a test | `rg -c '^\| [0-9]+ \|' docs/architecture/ADR-011-hermes-v1.0.0.md` | 11 |
 | The pin is exact | `rg -n "odile/v1\.0\.0\|Hermes Agent v1\.0\.0" installer/odile_install.py deploy/image/install-stack.sh deploy/image/bench.py deploy/image/firstboot-fixture.py` after `t_6e5d4367` lands | every row of §3.2 present, no `v0.23.3` |
-| HQ runs the newest v1.0.0+ head, never a pinned older checkout | `git -C /root/.hermes/hermes-agent rev-parse HEAD` beside `git -C /root/.hermes/hermes-agent rev-parse odile/v1.0.0`; `git -C /root/.hermes/hermes-agent rev-parse --abbrev-ref HEAD` and `git status --porcelain`; `curl -s 127.0.0.1:9120/api/health` and `curl -s 127.0.0.1:9119/api/health` | `HEAD` equals the branch tip, the branch is `odile/v1.0.0`, the tree is clean, and both health `commit` fields equal `HEAD`; a detached older sha or a split is a fail |
+| HQ runs the newest v1.0.0+ head, never a pinned older checkout | `git -C /root/.hermes/hermes-agent rev-parse HEAD`; `git -C /root/.hermes/hermes-agent rev-parse --abbrev-ref HEAD`; `git -C /root/.hermes/hermes-agent rev-parse "$(git -C /root/.hermes/hermes-agent rev-parse --abbrev-ref HEAD)"`; `git status --porcelain`; `curl -s 127.0.0.1:9120/api/health` and `curl -s 127.0.0.1:9119/api/health` | `HEAD` equals the tip of the branch it is on, the branch is a fork release branch (`odile/v1.0.x`), the tree is clean, and both health `commit` fields equal `HEAD`; a detached older sha or a split is a fail |
 | The tenant gate is unchanged | `curl -s -o /dev/null -w '%{http_code}' https://<slug>.odile.fyi/api/sessions` → 401; a foreign Host → 400; `/` → 200 | as stated |
 | `/m/` survives | `curl -s -o /dev/null -w '%{http_code} %{redirect_url}' https://<slug>.odile.fyi/m` → 302; `/m/` → 302 to the shell; `/m/index.html` → 200 | as stated |
 | No second gateway | `pgrep -c -f '[g]ateway run'` before and after one `hermes serve` | 1, then 1 |
@@ -728,8 +735,9 @@ to enforce — and the alternative is measured.
 * **No new provider, path or credential.** The only env addition is
   `dashboard.sessions: gateway` in the tenant config; `HERMES_DASHBOARD_SESSION_TOKEN`
   stays unset.
-* **HQ runs the newest `odile/v1.0.0` head and is never pinned or reverted.** No card
-  detaches HQ to an older sha, checks it out on `odile/main` or `odile/v1.0.0-hq`, or runs
+* **HQ runs the newest head of the fork's release branch and is never pinned or
+  reverted.** No card detaches HQ to an older sha, checks it out on `odile/main` or
+  `odile/v1.0.0-hq`, or runs
   `apply-patches.sh` against the live tree (§3.6). The interim pin shape's `7deab5b227` is
   history; a card that reproduces it on the live checkout is the 10 December incident, and
   a measurement of an old shape belongs in a scratch clone.
