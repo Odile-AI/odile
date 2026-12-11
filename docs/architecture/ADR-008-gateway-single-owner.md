@@ -32,7 +32,8 @@ is stopped; and what `ExecStart` must do when the host lock is held by another p
 it was retired in two halves: `t_62997dfb` deleted the three patch files (they no longer
 applied to v1.0.0; measured: 3 of 3 conflict), re-cut the three driving tests and the
 checker's patch-path rows, and kept `apply-patches.sh` as a no-op over the empty
-`patches/`; the pin card `t_6e5d4367` deletes the script. The behaviours ride the fork
+`patches/`; the pin card `t_6e5d4367` deleted the script in the merge `59fdde2d` on
+11 December 2026 and re-pinned the image at v1.0.0 / `3b7b27ab49e`. The behaviours ride the fork
 branch `odile/v1.0.0`'s commits (`b83ebb22834`, `fc41600a53d`), and HQ runs the newest
 head. The v0.23.3 pin shape (the commit `7deab5b227` plus `apply-patches.sh`) was an
 interim from 09:29:13Z to 20:24:47Z and is history, not a standing shape: HQ is never
@@ -598,20 +599,15 @@ v1.0.0 replay. ADR-011 retired the route: the behaviours now ride the fork branc
 (below). Never re-apply a patch, and never check the live checkout out at an older sha
 (ADR-011 §3.6).
 
-**Retired 11 December 2026 (`t_62997dfb`, ADR-011 §3.4.5).** The three rows below that
-name `patches/0001`–`0003` are history: the files are deleted, because the fork branch
-`odile/v1.0.0`'s commits (`b83ebb22834` for the takeover and the Kanban hand-off,
-`fc41600a53d` for the cron re-fire) carry the behaviours, and `check-takeover.py` asserts
-those symbols instead of a patch that applies. The `apply-patches.sh` row stays: over the
-now-empty `patches/` the script prints `no patches` and exits 0, so the post-update step
-is still safe to run, and the suite pins that (the pin card `t_6e5d4367` deletes the
-script). The rows stay for the history of who owned each hunk.
-
-**Retired 10 December 2026 (`t_6e5d4367`, ADR-011 §3.4.5).** The three rows
-below that name `patches/0001`–`0003` and the `apply-patches.sh` row no longer
-ship: the files are deleted, the behaviours ride the fork branch
-`odile/v1.0.0`'s commits, and `check-takeover.py` asserts their symbols instead
-of a patch that applies. The rows stay for the history of who owned each hunk.
+**Retired 11 December 2026 (`t_62997dfb`, then `t_6e5d4367`; ADR-011 §3.4.5).** The three
+rows below that name `patches/0001`–`0003` and the `apply-patches.sh` row are history:
+`t_62997dfb` (merged 08:44:41Z) deleted the patch files and kept the script as a no-op
+over the empty `patches/`; `t_6e5d4367` (merged 13:19:24Z as `59fdde2d`) deleted the
+script and re-pinned the installer and image at v1.0.0 / `3b7b27ab49e`. The behaviours
+ride the fork branch `odile/v1.0.0`'s commits (`b83ebb22834` for the takeover and the
+Kanban hand-off, `fc41600a53d` for the cron re-fire), and `check-takeover.py` asserts
+those symbols instead of a patch that applies. The rows stay for the history of who owned
+each hunk.
 
 | Artifact | Owner card | Touches |
 |---|---|---|
@@ -620,7 +616,7 @@ of a patch that applies. The rows stay for the history of who owned each hunk.
 | `deploy/hermes-gateway/patches/0002-drain-and-reclaim.patch` | `t_436574a6` | `gateway/run_shutdown.py`, `gateway/session_managed_worker.py`, `gateway/session_kanban.py` — the reclaim and cron contract of §3.5 |
 | `deploy/hermes-gateway/patches/0003-cron-resume-after-restart.patch` | `t_f98f1f1d` | `cron/jobs.py` — the `resume_after_restart` re-fire of a cut occurrence in `mark_job_run`: reset `next_run_at` to the consumed occurrence, do not count the cut attempt, keep the delivery guard, cap `resume_attempts` at three re-arms, and keep `last_resume` as the audit link. No new scheduler hook: the successor's due scan fires it. |
 | `tests/test_cron_resume_after_restart.py` | `t_f98f1f1d` | the flag on/off, the one-occurrence count, the delivery guard, the extra/one-shot exclusions, the three-re-arm cap, and the checkout-carries-the-re-fire check (fail-not-skip once the checkout exists). |
-| `deploy/hermes-gateway/apply-patches.sh` | `t_542ba140` | applied `patches/*.patch` in name order after `git apply --check`; `--reverse` reverted; idempotent. Since `t_62997dfb` the directory is empty, so it prints `no patches` and exits 0; `t_6e5d4367` deletes the script. Never run against the live checkout (ADR-011 §3.6) |
+| `deploy/hermes-gateway/apply-patches.sh` | `t_542ba140` | applied `patches/*.patch` in name order after `git apply --check`; `--reverse` reverted; idempotent. Since `t_62997dfb` the directory was empty, so it printed `no patches` and exited 0; `t_6e5d4367` deleted the script in the merge `59fdde2d` on 11 December 2026. Never run against the live checkout (ADR-011 §3.6) |
 | `deploy/hermes-gateway/check-takeover.py` | `t_542ba140` | exit 1 when the hook, the exit contract, or the pinned branch's takeover/hand-off/re-fire symbols are absent from the checkout; skipped when the checkout is absent. Its patch-path rows retired with the artifacts (`t_62997dfb`); the symbol/commit check stays (ADR-011 §3.4.5) |
 | `deploy/hermes-gateway/gateway-deadman.py`, `odile-gateway-deadman.service`, `odile-gateway-deadman.timer` | `t_64f74e30` | §3.6: a *system* timer outside the gateway and its user manager, the three-signal decision, the start and the dead-man ping; the unit's `ReadWritePaths=` grant for the lock the CLI's probe opens `r+`, and the `--self-check` canary that fails the tick (and so pages) when that lock is not writable |
 | `tests/test_gateway_deadman.py` | `t_64f74e30` | the decision table, the two-tick confirmation, the 300 s retry and three-attempt cap, the hold, the ping rule, the argv-adjacent process scan, the sandbox contract (`ReadWritePaths=`, `ExecStartPre=… --self-check`, the `lock=` token, `--probe`), and the tracked unit/timer contract |
@@ -656,7 +652,8 @@ needs), and `--self-check` is the unit's `ExecStartPre` canary. A
 **Reversibility.** Two-way. Removing `restart.conf` and running `systemctl --user
 daemon-reload` restores `Restart=always`; reverting the pin to the pre-replay commit
 (`e89b13c77b`) plus a unit restart restores the attach behaviour (`apply-patches.sh
---reverse` is a no-op over the retired `patches/`); `systemctl disable --now
+--reverse` was already a no-op over the retired `patches/`, and the script is deleted);
+`systemctl disable --now
 odile-gateway-deadman.timer` and removing the two unit files stops the dead-man
 (one more `daemon-reload`), and nothing else reads its state. The unit file
 itself is never edited (Hermes rewrites it on update; drop-ins survive, the same
@@ -711,8 +708,8 @@ the gate's verdict.
   `failed`-is-startable probe of §3.2, state `S` of §4); `0002` owned the drain
   and reclaim modules; `0003` owned `cron/jobs.py` (the `resume_after_restart`
   re-fire of §3.5). None edited another's files. The artifacts retired in two
-  halves — `t_62997dfb` deleted the patches, `t_6e5d4367` deletes the script;
-  the split survives as the replay's three commits (ADR-011 §3.1).
+  halves — `t_62997dfb` deleted the patches, `t_6e5d4367` deleted the script
+  (11 December 2026); the split survives as the replay's three commits (ADR-011 §3.1).
 
 ## 9. Consequences and risks
 

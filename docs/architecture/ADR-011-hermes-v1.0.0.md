@@ -17,8 +17,8 @@ config and schema need, and how HQ, the image, the bench and a rollback work.
 `TENANT_CONFIG_TEMPLATE`, the `--self-test` pin assertion), `deploy/image/install-stack.sh`
 (`EXPECTED_VERSION`, `HERMES_BRANCH`, `HERMES_COMMIT`), `deploy/image/bench.py`,
 `deploy/image/firstboot-fixture.py`, `release/odile_install.py` and `release/manifest.json`,
-`deploy/hermes-gateway/` (`check-takeover.py`; `apply-patches.sh`, a no-op over the
-empty `patches/` until `t_6e5d4367` deletes it), the Hermes fork's release branches
+`deploy/hermes-gateway/` (`check-takeover.py`; `apply-patches.sh` and the three patch
+files were deleted on 11 December 2026), the Hermes fork's release branches
 (`odile/v1.0.0`, and `odile/v1.0.1`–`odile/v1.0.2` from 11 December 2026), and HQ's
 checkout.
 **Related:** ADR-008 (one gateway; §6's patch artifacts, I1/I2/I5/I6), ADR-009 (machine
@@ -177,9 +177,9 @@ The commit order matters for one test: the drain hand-off's `_drain_work_counts`
 
 ### 3.2 The pin — exact values
 
-This is the whole pin. Every row is exact except `HERMES_COMMIT`, which the pin card
-`t_6e5d4367` reads back from the branch in the commit that writes it (inventing a value
-would be the one thing the installer's own fence exists to catch).
+This is the whole pin. Every row is exact: `HERMES_COMMIT` was read back from the branch
+in the commit that wrote it (`t_6e5d4367`, merged 11 December 2026 as `59fdde2d`), because
+inventing a value is the one thing the installer's own fence exists to catch.
 
 | Constant | Old | New |
 |---|---|---|
@@ -203,8 +203,8 @@ reports `Hermes Agent v1.0.0+N.g<sha>`, and both gates are prefix matches
 **Why the commit is a cell and not a number.** `install.sh` refuses a `--commit` that is
 not an ancestor of the branch it cloned, and the installer fences the three constants
 together (`:20185-20192`). The head is whatever the replay produces; the fence is what
-makes the row safe. The pin card `t_6e5d4367` fills it, the verifier re-reads it, and the
-ADR is amended in that same commit if the value must be quoted here.
+makes the row safe. The pin card `t_6e5d4367` filled it on 11 December 2026, the verifier
+re-read it, and the value is quoted in the table above.
 
 **The install.sh step is not optional bookkeeping.** The installer's classic path hashes
 the fetched script and refuses before `bash` (`installer/odile_install.py:17788`), and the
@@ -322,8 +322,8 @@ Decision (taken 10 December, before the landing): in the landing that merges the
 **delete the three files and `apply-patches.sh`**, and re-cut their three driving tests
 from "apply the patch to the live checkout" to "the live checkout is the branch HQ runs
 and its commits carry the behaviour". The landing split in two on 11 December:
-`t_62997dfb` deleted the three files and re-cut the tests; `apply-patches.sh` stays a
-no-op over the empty `patches/` until `t_6e5d4367` deletes it (amendment below):
+`t_62997dfb` deleted the three files and re-cut the tests; `apply-patches.sh` stayed a
+no-op over the empty `patches/` until `t_6e5d4367` deleted it (amendment below):
 
 | Odile test | Before (10 December) | After |
 |---|---|---|
@@ -343,16 +343,17 @@ failure.
 
 `check-takeover.py` stays, as the post-update verifier: its path table became a
 symbol/commit check (takeover helpers present, `resume_after_restart` present, exit-78
-path present) in `t_62997dfb`, and `apply-patches.sh` stays a no-op until `t_6e5d4367`
-deletes it. ADR-008 §10's rows for the patch files are retired with them; §6's route is
-superseded, which the ADR-008 header now records.
+path present) in `t_62997dfb`, and `apply-patches.sh` stayed a no-op until `t_6e5d4367`
+deleted it on 11 December 2026. ADR-008 §10's rows for the patch files are retired with
+them; §6's route is superseded, which the ADR-008 header now records.
 
-**Amended 11 December 2026 (`t_62997dfb`).** The three patch files are deleted on this branch and
-the three driving tests are re-cut as the table says (fail-not-skip; skip only when the checkout is
-absent). `apply-patches.sh` is kept here rather than deleted, because the unblock card's proof runs
-it as the deploy step: over the now-empty `patches/` it prints `no patches` and exits 0, and the
-tests pin that exit code. `t_6e5d4367` deletes the script in the pin card; this branch is the
-patch-half repair that unblocks the merge gate. On the live checkout at that landing
+**Amended 11 December 2026 (`t_62997dfb`, then `t_6e5d4367`).** The three patch files were deleted
+on this branch and the three driving tests are re-cut as the table says (fail-not-skip; skip only when
+the checkout is absent). `apply-patches.sh` was kept at that landing rather than deleted, because the
+unblock card's proof ran it as the deploy step: over the then-empty `patches/` it printed `no
+patches` and exited 0, and the tests pinned that exit code. `t_6e5d4367` deleted the script in the
+pin card (merged `59fdde2d`, 13:19:24Z); this branch is the patch-half repair that unblocked the
+merge gate. On the live checkout at that landing
 (`v1.0.0-21-g3b7b27ab49e`) both replay commits were reachable from HEAD (`b83ebb22834` for the
 takeover and the hand-off, `fc41600a53d` for the re-fire); the three old artifacts neither applied
 nor reversed (3 of 3). They remain ancestors of today's `odile/v1.0.2` head.
@@ -456,11 +457,11 @@ is ODL-1043, and the single command is ODL-1044. This ADR states the rule those 
 enforce; it does not replace them.
 
 **This is not the tenant pin.** §3.2 pins the commit a tenant installs (`HERMES_COMMIT`)
-and the image pin moves with `t_6e5d4367`; HQ follows the branch head and is never
-pinned. I7 ties the two, and it is a containment rule, not an equality: the tenant's
-commit is an ancestor of HQ's head, and HQ's head never moves behind it. HQ upgrading
-ahead of a shipped image is the product working; a tenant pin ahead of HQ, or HQ checked
-out behind either, is the drift two pins produce (§1 I7).
+and the image pin moved with `t_6e5d4367` on 11 December 2026; HQ follows the branch head
+and is never pinned. I7 ties the two, and it is a containment rule, not an equality: the
+tenant's commit is an ancestor of HQ's head, and HQ's head never moves behind it. HQ
+upgrading ahead of a shipped image is the product working; a tenant pin ahead of HQ, or HQ
+checked out behind either, is the drift two pins produce (§1 I7).
 
 **The interim pin shape is history — 09:29:13Z to 20:24:47Z on 10 December 2026.**
 Before the replay branch existed, HQ could not carry Odile's behaviours on v1.0.0:
@@ -563,8 +564,9 @@ What the rule leaves for the implementation cards:
   its index. The order lives in the operator page, not in memory.
 * **The patch artifacts retired in two halves.** `t_62997dfb` deleted
   `deploy/hermes-gateway/patches/` and re-cut the three driving tests to fail-not-skip
-  (§3.4.5); `apply-patches.sh` is a no-op over the empty directory until `t_6e5d4367`
-  deletes it. The same landing fixed `check-takeover.py`'s v1.0.0 constant read: v1.0.0
+  (§3.4.5); `t_6e5d4367` deleted `apply-patches.sh` and re-pinned the image on
+  11 December 2026 (`59fdde2d`), so both halves are retired. That patch-half landing
+  fixed `check-takeover.py`'s v1.0.0 constant read: v1.0.0
   moved `GATEWAY_FATAL_CONFIG_EXIT_CODE` into `hermes_constants.py`, and the checker's AST
   read of `gateway/restart.py` answered `None`; since `t_62997dfb` it falls back to the
   moved module. Measured on 11 December: `python3 deploy/hermes-gateway/check-takeover.py`
@@ -578,8 +580,10 @@ What the rule leaves for the implementation cards:
 
 ### 3.7 Image, bench, canary, rollback
 
-The tenant image keeps v0.23.3 until the rebuilt image passes rows 3–6; the installer pin
-(§3.2) changes on `t_6e5d4367`'s evidence and the image pin on rows 3–6.
+The tenant image pin is v1.0.0 at the commit `3b7b27ab49e` — `t_6e5d4367` re-pinned it on
+11 December 2026 (`59fdde2d`) on that card's bench evidence, and the installer pin (§3.2)
+moved in the same commit. HQ has moved ahead to v1.0.2 (§3.6); the containment rule lets
+the image lag and forbids it leading. The next image pin moves on rows 3–6's evidence.
 
 | Step | Command / check | Pass |
 |---|---|---|
@@ -646,7 +650,7 @@ to enforce — and the alternative is measured.
 | Alternative | Why it loses |
 |---|---|
 | Rebase the 15 commits onto v1.0.0 | the same 11 conflicts, fifteen times, with an interdependent series (sweep → tests → copy) re-resolved in a different order each round; a merge is one pass and keeps the commits |
-| Keep HQ on upstream v1.0.0 and re-cut the three patch files | rejected as the *shape*, and it is the product lead's 07:56Z ask. It would work mechanically — patches re-cut against `2e0157dd93`, applied to HQ's working tree, HEAD unpatched, is the same deployed shape row 4 of §3.6 measured green — but it is the same hunks a third time (the branch's commits, the v0.23.3 artifacts, and now a v1.0.0 copy) and §3.4.5 deletes it within days, which is the drift that produced the incident. The ask's *criterion* is adopted instead: the replay card closes only on those two modules being green (§3.6) |
+| Keep HQ on upstream v1.0.0 and re-cut the three patch files | rejected as the *shape*, and it is the product lead's 07:56Z ask. It would work mechanically — patches re-cut against `2e0157dd93`, applied to HQ's working tree, HEAD unpatched, is the same deployed shape row 4 of §3.6 measured green — but it is the same hunks a third time (the branch's commits, the v0.23.3 artifacts, and now a v1.0.0 copy) and §3.4.5 retired the artifacts within days, which is the drift that produced the incident. The ask's *criterion* is adopted instead: the replay card closes only on those two modules being green (§3.6) |
 | Pin upstream v1.0.0 and apply a patch series at install | the installer would run `git apply` on a tenant, adding a failure mode inside the one path that must be boring; and `install.sh`'s own ancestry check already makes branch+commit the natural pin |
 | Ship vanilla v1.0.0 and drop Odile's behaviours | drops D-944 (a 402 parks nothing and retries forever), ADR-008 I2/I6 (a supervised start attaches; a cut occurrence is lost) and the boot sweep (every hard cut strands a chat behind `/discard`). That is a product regression, not an upgrade |
 | Do not split the wip commit | one 700-line commit with three unrelated behaviours; reverting the checkpoint reverts the takeover |
@@ -712,7 +716,7 @@ to enforce — and the alternative is measured.
 |---|---|---|
 | The ADR names what survives and what is obsolete | `for sha in $(git -C /root/.hermes/hermes-agent log --format=%h caafe5389a..84548ee6ff); do grep -q "$sha" docs/architecture/ADR-011-hermes-v1.0.0.md \|\| echo "missing $sha"; done` | prints nothing — 15 shas, 14 keep, 1 hunk obsolete |
 | Every conflict has a resolution and a test | `rg -c '^\| [0-9]+ \|' docs/architecture/ADR-011-hermes-v1.0.0.md` | 11 |
-| The pin is exact | `rg -n "odile/v1\.0\.0\|Hermes Agent v1\.0\.0" installer/odile_install.py deploy/image/install-stack.sh deploy/image/bench.py deploy/image/firstboot-fixture.py` after `t_6e5d4367` lands | every row of §3.2 present, no `v0.23.3` |
+| The pin is exact | `rg -n "odile/v1\.0\.0\|Hermes Agent v1\.0\.0" installer/odile_install.py deploy/image/install-stack.sh deploy/image/bench.py deploy/image/firstboot-fixture.py` at the pin commit `59fdde2d`, where `t_6e5d4367` landed | every row of §3.2 present, no `v0.23.3` |
 | HQ runs the newest v1.0.0+ head, never a pinned older checkout | `git -C /root/.hermes/hermes-agent rev-parse HEAD`; `git -C /root/.hermes/hermes-agent rev-parse --abbrev-ref HEAD`; `git -C /root/.hermes/hermes-agent rev-parse "$(git -C /root/.hermes/hermes-agent rev-parse --abbrev-ref HEAD)"`; `git status --porcelain`; `curl -s 127.0.0.1:9120/api/health` and `curl -s 127.0.0.1:9119/api/health` | `HEAD` equals the tip of the branch it is on, the branch is a fork release branch (`odile/v1.0.x`), the tree is clean, and both health `commit` fields equal `HEAD`; a detached older sha or a split is a fail |
 | The tenant gate is unchanged | `curl -s -o /dev/null -w '%{http_code}' https://<slug>.odile.fyi/api/sessions` → 401; a foreign Host → 400; `/` → 200 | as stated |
 | `/m/` survives | `curl -s -o /dev/null -w '%{http_code} %{redirect_url}' https://<slug>.odile.fyi/m` → 302; `/m/` → 302 to the shell; `/m/index.html` → 200 | as stated |
@@ -730,8 +734,9 @@ to enforce — and the alternative is measured.
   back; `kanban_db_respawn_guard.py` is not edited.
 * **The patch files are retired; `apply-patches.sh` follows.** `t_62997dfb` deleted
   `deploy/hermes-gateway/patches/`, `check-takeover.py` now checks symbols, and the three
-  driving tests fail rather than skip (§3.4.5); `t_6e5d4367` deletes the now-no-op
-  `apply-patches.sh`. Re-cutting a patch file is the rejected alternative, not a fallback.
+  driving tests fail rather than skip (§3.4.5); `t_6e5d4367` deleted the now-no-op
+  `apply-patches.sh` on 11 December 2026. Re-cutting a patch file is the rejected
+  alternative, not a fallback.
 * **The pin is one commit.** Branch, commit, prefix, the bench fixture and the self-test
   fence move together; a partial move is refused by the fence.
 * **`HERMES_INSTALL_SHA256` is its own step.** Fetch, hash, diff, then write.
@@ -749,10 +754,11 @@ to enforce — and the alternative is measured.
 * **HQ moves forward on every upgrade and never back.** The replay landing was the first
   move (20:24:47Z, §3.6); each later upgrade is `update → branch → checker → restart`, and
   its evidence is the two health `commit` fields beside `rev-parse HEAD`. The artifacts
-  are retired (`t_62997dfb`; the script follows in `t_6e5d4367`), so the tree is never
-  committed behaviour plus a patch that still applies (§3.4.5).
-* **The image keeps v0.23.3 until the bench and the canary are in the handoff.** The pin
-  moves on evidence, not on the branch being green.
+  are retired (`t_62997dfb` deleted the patches; `t_6e5d4367` deleted the script), so the
+  tree is never committed behaviour plus a patch that still applies (§3.4.5).
+* **The image moved to v1.0.0 on the pin card's evidence.** `t_6e5d4367` (`59fdde2d`,
+  11 December 2026) re-pinned the installer and the image at `3b7b27ab49e` after its bench
+  boot; the rule stands: the pin moves on evidence, not on the branch being green.
 
 ---
 
