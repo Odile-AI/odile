@@ -27,12 +27,15 @@ the shutdown bound, and the longest job declares the flag in `t_69f6e778`. Imple
 **Answers:** ODL-355 — after a boot or `systemctl --user restart hermes-gateway`,
 which process serves the host gateway; what a `hermes` CLI call does when the unit
 is stopped; and what `ExecStart` must do when the host lock is held by another pid.
-**Amended:** 10 December 2026 · card `t_ea583962` · §6's patch route is superseded for
-this tree by ADR-011: the three patch files no longer apply to v1.0.0 (measured: 3 of 3
-conflict). Until the replay lands, HQ runs the pin shape — `apply-patches.sh` is the
-mechanism and `check-takeover.py` still asserts patch paths (ADR-011 §3.6). When the
-replay lands, the behaviours ride the fork branch `odile/v1.0.0` and the checker asserts
-symbols instead.
+**Amended:** 10 December 2026 · card `t_ea583962`; re-cut 11 December 2026 · card
+`ODL-372` · §6's patch route is superseded for this tree by ADR-011: the three patch
+files no longer apply to v1.0.0 (measured: 3 of 3
+conflict). HQ moved onto the replay branch `odile/v1.0.0` the same day, and the
+behaviours ride its commits; HQ runs the newest head. The v0.23.3 pin shape (the commit
+`7deab5b227` plus `apply-patches.sh`) was an interim from 09:29:13Z to 20:24:47Z and is
+history, not a standing shape: HQ is never pinned to an older checkout and never reverted
+(ADR-011 §3.6). `check-takeover.py`'s patch-path rows retire with the artifacts, and the
+checker asserts symbols.
 **Short answer:** the unit owns the gateway, and only the unit starts one. A
 `hermes` CLI that needs a gateway starts `hermes-gateway.service` and waits for it;
 it never spawns a detached gateway while a unit is installed. A supervised
@@ -584,9 +587,13 @@ refuses by the same fail-closed rule.
 
 ## 6. Deployment, reversibility, and the post-update check
 
-The behaviour change is a patch to the Hermes checkout, following the
-`t_0284f0cf` practice: edit the checkout, save the diff as a tracked patch
-artifact, and re-apply it after an update if the autostash conflicts.
+**Superseded route.** This section is the record of the patch era, not a standing
+instruction. The behaviour change *was* a patch to the Hermes checkout, following the
+`t_0284f0cf` practice: edit the checkout, save the diff as a tracked patch artifact, and
+re-apply it after an update if the autostash conflicts. ADR-011 retired the route: the
+behaviours now ride the fork branch `odile/v1.0.0`, whose newest head HQ runs, and
+`t_6e5d4367` deletes `patches/` and `apply-patches.sh`. Never re-apply a patch, and never
+check the live checkout out at an older sha (ADR-011 §3.6).
 
 | Artifact | Owner card | Touches |
 |---|---|---|
@@ -595,22 +602,23 @@ artifact, and re-apply it after an update if the autostash conflicts.
 | `deploy/hermes-gateway/patches/0002-drain-and-reclaim.patch` | `t_436574a6` | `gateway/run_shutdown.py`, `gateway/session_managed_worker.py`, `gateway/session_kanban.py` — the reclaim and cron contract of §3.5 |
 | `deploy/hermes-gateway/patches/0003-cron-resume-after-restart.patch` | `t_f98f1f1d` | `cron/jobs.py` — the `resume_after_restart` re-fire of a cut occurrence in `mark_job_run`: reset `next_run_at` to the consumed occurrence, do not count the cut attempt, keep the delivery guard, cap `resume_attempts` at three re-arms, and keep `last_resume` as the audit link. No new scheduler hook: the successor's due scan fires it. |
 | `tests/test_cron_resume_after_restart.py` | `t_f98f1f1d` | the flag on/off, the one-occurrence count, the delivery guard, the extra/one-shot exclusions, the three-re-arm cap, and the patch apply/reverse check. |
-| `deploy/hermes-gateway/apply-patches.sh` | `t_542ba140` | applies `patches/*.patch` in name order after `git apply --check`; `--reverse` reverts; idempotent |
-| `deploy/hermes-gateway/check-takeover.py` | `t_542ba140` | exit 1 when the hook or the exit contract is absent from the checkout, or when a patch touches a path outside this table (`0003` adds `cron/jobs.py` as a permitted path) |
+| `deploy/hermes-gateway/apply-patches.sh` | `t_542ba140` | applied `patches/*.patch` in name order after `git apply --check`; `--reverse` reverted; idempotent. Retired with the artifacts by `t_6e5d4367`; never run against the live checkout (ADR-011 §3.6) |
+| `deploy/hermes-gateway/check-takeover.py` | `t_542ba140` | exit 1 when the hook or the exit contract is absent from the patch-era checkout, or when a patch touches a path outside this table (`0003` adds `cron/jobs.py` as a permitted path). The checker survives as the symbol/commit check; its patch-path rows retire with the artifacts (`t_6e5d4367`, ADR-011 §3.4.5) |
 | `deploy/hermes-gateway/gateway-deadman.py`, `odile-gateway-deadman.service`, `odile-gateway-deadman.timer` | `t_64f74e30` | §3.6: a *system* timer outside the gateway and its user manager, the three-signal decision, the start and the dead-man ping; the unit's `ReadWritePaths=` grant for the lock the CLI's probe opens `r+`, and the `--self-check` canary that fails the tick (and so pages) when that lock is not writable |
 | `tests/test_gateway_deadman.py` | `t_64f74e30` | the decision table, the two-tick confirmation, the 300 s retry and three-attempt cap, the hold, the ping rule, the argv-adjacent process scan, the sandbox contract (`ReadWritePaths=`, `ExecStartPre=… --self-check`, the `lock=` token, `--probe`), and the tracked unit/timer contract |
 | Healthchecks.io check `HQ gateway` + `/etc/odile-deadman/gateway.ping` | `t_64f74e30` | the page: `timeout=60, grace=240` in the existing project, pinged while an owner serves or a hold/update explains its absence, silent on `zero-owner` and `ambiguous`; no Matrix token on HQ |
 | `tests/test_gateway_unit_dropins.py` | `t_542ba140` | `restart.conf`, the no-drop-in-overrides-identity rule, and the lock-held start path with the exit-code contract (lifted from `odl/ODL-355` and extended) |
 
-The three patches touch disjoint files, so the cards run in parallel. Apply
-order is name order; `0001` is safe alone (the takeover drains through the
-handler the gateway already has), and `0002` makes the in-flight run and cron
-outcomes of §3.5 explicit, so it can land before or after it. `0003` depends on
-neither: it changes only `cron/jobs.py` and is inert until a job declares
-`resume_after_restart`, so a fleet can take it before the flag. `tests/test_gateway_unit_dropins.py`
-exists only on the superseded `odl/ODL-355` branch today (head `0580d2a`, five
-tests over the two drop-ins); `t_542ba140` lifts it to `main` and adds the
-lock-held start path, the exit-code contract, and the patch-path check.
+The three patches touched disjoint files, so the cards ran in parallel. Apply order was
+name order; `0001` was safe alone (the takeover drains through the handler the gateway
+already has), and `0002` made the in-flight run and cron outcomes of §3.5 explicit, so it
+could land before or after it. `0003` depended on neither: it changed only `cron/jobs.py`
+and was inert until a job declares `resume_after_restart`, so a fleet could take it before
+the flag. `tests/test_gateway_unit_dropins.py` existed only on the superseded `odl/ODL-355`
+branch at the time (head `0580d2a`, five tests over the two drop-ins); `t_542ba140` lifted
+it to `main` and added the lock-held start path, the exit-code contract, and the patch-path
+check.
+
 `hermes update` autostashes and
 restores local changes; after every update, run `check-takeover.py` and
 `systemctl --user show hermes-gateway -p ExecStart` (still `… gateway run` with
@@ -628,9 +636,9 @@ needs), and `--self-check` is the unit's `ExecStartPre` canary. A
 `systemctl --user stop` that an operator means is marked by
 `/etc/odile-gateway-deadman/hold` (see §3.6).
 
-**Reversibility.** Two-way. Remove `restart.conf` and `systemctl --user
-daemon-reload` restores `Restart=always`; `apply-patches.sh --reverse` plus a
-unit restart restores the attach behaviour; `systemctl disable --now
+**Reversibility (patch era).** Two-way while the artifacts existed. Removing `restart.conf`
+and running `systemctl --user daemon-reload` restored `Restart=always`; `apply-patches.sh
+--reverse` plus a unit restart restored the attach behaviour; `systemctl disable --now
 odile-gateway-deadman.timer` and removing the two unit files stops the dead-man
 (one more `daemon-reload`), and nothing else reads its state. The unit file
 itself is never edited (Hermes rewrites it on update; drop-ins survive, the same
@@ -680,11 +688,12 @@ the gate's verdict.
   never a blind SIGTERM.
 - **Exit codes keep their meaning.** 0 clean, 1 crash, 75 transient, 78
   permanent. No `RestartPreventExitStatus=75`, no `Restart=no`, no start limit.
-- **The three patches are disjoint.** `0001` owns `hermes_cli/gateway.py`,
+- **The three patches were disjoint (historical).** `0001` owned `hermes_cli/gateway.py`,
   `gateway/run_bootstrap.py` and `hermes_cli/gateway_runtime_service.py` (the
-  `failed`-is-startable probe of §3.2, state `S` of §4); `0002` owns the drain
-  and reclaim modules; `0003` owns `cron/jobs.py` (the `resume_after_restart`
-  re-fire of §3.5). None edits another's files.
+  `failed`-is-startable probe of §3.2, state `S` of §4); `0002` owned the drain
+  and reclaim modules; `0003` owned `cron/jobs.py` (the `resume_after_restart`
+  re-fire of §3.5). None edited another's files. The artifacts retire with
+  `t_6e5d4367`; the split survives as the replay's three commits (ADR-011 §3.1).
 
 ## 9. Consequences and risks
 
@@ -695,9 +704,11 @@ the gate's verdict.
   finishes a long turn. The client retries and joins the same start; systemd
   serialises the unit and the host lock arbitrates the race, so no second
   gateway is spawned.
-- The patch is a local Hermes modification. It is tracked, checkable and
-  reversible, and `hermes update` autostashes it; a conflicting update is
-  caught by `check-takeover.py`, not by a silent revert to the storm.
+- The patch was a local Hermes modification — tracked, checkable and reversible — and
+  `hermes update` autostashed it; a conflicting update was caught by `check-takeover.py`,
+  not by a silent revert to the storm. The branch's commits replaced it (ADR-011 §3.4.5);
+  the failure that proved the need for a post-update check is the 10 December tree/process
+  split (ADR-011 §3.6).
 - **The re-fire repeats the job's side effects.** A `resume_after_restart` job
   runs again from its prompt, not from the cut transcript; a tool call that had
   already run runs again. The flag is therefore opt-in and belongs to jobs whose
@@ -782,11 +793,11 @@ assertion, is an acceptance failure for the verifier, not a documentation gap.
 | Artifact | Produced by | Asserts |
 |---|---|---|
 | `tests/test_gateway_unit_dropins.py` | `t_542ba140` | `restart.conf` sets `Restart=on-failure` and leaves `RestartForceExitStatus` and `RestartPreventExitStatus` to the base unit; no drop-in sets `ExecStart`, an identity-changing directive or `--replace`; the lock-held start path and the 0/1/75/78 contract of §3.4 hold. The pre-ADR copy (five tests over the two drop-ins) is on `odl/ODL-355` at `0580d2a`; it must be lifted to `main` and extended. |
-| `deploy/hermes-gateway/check-takeover.py` | `t_542ba140` | the takeover hook and the exit contract are present in the checkout, a `failed` unit is started rather than refused, and every path the patch files touch is a row of §6's table; skipped when the checkout is absent, so a public clone stays green |
+| `deploy/hermes-gateway/check-takeover.py` | `t_542ba140` | the takeover hook and the exit contract are present in the checkout, a `failed` unit is started rather than refused, and every path the patch files touch is a row of §6's table; skipped when the checkout is absent, so a public clone stays green. The patch-path rows retire with the artifacts (`t_6e5d4367`); the surviving symbol/commit check is ADR-011 §3.4.5 |
 | `deploy/hermes-gateway/gateway-deadman.py`, `odile-gateway-deadman.service`, `odile-gateway-deadman.timer`, `tests/test_gateway_deadman.py` | `t_64f74e30` | the timer is a *system* unit with `OnCalendar=*:0/1`; the classification starts only on `zero-owner` (unit stopped **and** no `gateway run` process **and** discovery `absent`), never on a live/activating unit or a console owner; the start is `systemctl --user start` and the page is the Healthchecks ping's absence; a held host is left alone; the retry interval and the three-attempt cap mean a park cannot loop |
 | Drill transcripts in `docs/ops/evidence/2026-11-25-gateway-unit/` | `t_e45873ef` | the four states of §4 — `R` (restart), `S` (drill 2 A2), `F` (drill 2 C3) and `F′` ordered as §7 row 3 says — each with `systemctl show`, `pgrep`, the journal rows, the ledger line and the cron history. Already on file: `S` (A2), `F` (C3) and the C4 repair. Still unwritten: `R`, `F′` and the restart-with-a-card run. |
 | `docs/ops/OPERATING.md` § “One gateway — the unit owns it” | `t_8b331a57` | the operator commands and the expected output of §7; the page names the takeover and the 78 park fallback, and the pre-0001 sentence (“re-runs the same attach and parks”) is gone |
-| `deploy/hermes-gateway/patches/0003-cron-resume-after-restart.patch`, `tests/test_cron_resume_after_restart.py`, the follow-up drill in `docs/ops/evidence/2026-11-25-gateway-unit/raw/2026-11-29-resume/` and README §7.14 | `t_f98f1f1d` | a failed fire of a `resume_after_restart` job resets `next_run_at` to the consumed occurrence, counts no completion and claims no delivery; the successor's due scan fires it once; the completed re-fire carries the same `scheduled_instant`, and the cut row's `delivery_outcome` is not `delivered`/`queued`; a job without the flag, an extra fire and a one-shot are untouched; three failed re-arms stop at the cap with `resume_exhausted`; the 21:00Z pulse drill's before/after `hermes -p chief-of-staff cron history 8798bce1c58c` lines and the pair of `executions.db` rows (cut `85c816ea…` failed/`interrupted` → re-fire `fe0156be…` completed, same `scheduled_instant`) are in README §7.14 and `raw/2026-11-29-resume/`. |
+| `deploy/hermes-gateway/patches/0003-cron-resume-after-restart.patch`, `tests/test_cron_resume_after_restart.py`, the follow-up drill in `docs/ops/evidence/2026-11-25-gateway-unit/raw/2026-11-29-resume/` and README §7.14 | `t_f98f1f1d` | a failed fire of a `resume_after_restart` job resets `next_run_at` to the consumed occurrence, counts no completion and claims no delivery; the successor's due scan fires it once; the completed re-fire carries the same `scheduled_instant`, and the cut row's `delivery_outcome` is not `delivered`/`queued`; a job without the flag, an extra fire and a one-shot are untouched; three failed re-arms stop at the cap with `resume_exhausted`; the 21:00Z pulse drill's before/after `hermes -p chief-of-staff cron history 8798bce1c58c` lines and the pair of `executions.db` rows (cut `85c816ea…` failed/`interrupted` → re-fire `fe0156be…` completed, same `scheduled_instant`) are in README §7.14 and `raw/2026-11-29-resume/`. The patch artifact retires with `t_6e5d4367`; the behaviour lives in the branch's `cron/jobs.py` commit |
 | `raw/2026-11-29-resume/37-all-stores-sweep.py` / `.txt` (41 rows in `SHA256SUMS`) and the upskill bundle README §7.15 | `t_f6910c4e` (sweep), `t_69f6e778` (flag and drill) | the sweep enumerates all eleven stores — the default included, and job ids whose `jobs.json` record is gone — so the host's longest run is named, not the ten-seat maximum; the default profile's upskill job declares `resume_after_restart`, its re-fire selects the same unit or commits the cut unit first, and a real 06:30Z restart shows the cut/re-fire pair once with no duplicate `LEARNING-LOG` entry. |
 
 Two notes make the table checkable. `docs/ops/` is git-excluded on this host
