@@ -5759,13 +5759,17 @@ class LoopClaimTests(unittest.TestCase):
         without knowing which device the build had.
         """
         child.send_signal(signal.SIGTERM)
-        child.communicate(timeout=300)
+        try:
+            _out, err = child.communicate(timeout=300)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            _out, err = child.communicate(timeout=120)
         mapper = f"/dev/mapper/odile-sealed-{child.pid}"
         deadline = time.monotonic() + 60
         while os.path.lexists(mapper) and time.monotonic() < deadline:
             time.sleep(0.1)
         self.assertFalse(os.path.lexists(mapper),
-                         f"{mapper} survived the build's exit")
+                         f"{mapper} survived the build's exit:\n{err}")
 
     def _detached(self, device: str, raw: pathlib.Path, seconds: float = 60.0) -> bool:
         """True when `device` no longer carries this build's raw file.
