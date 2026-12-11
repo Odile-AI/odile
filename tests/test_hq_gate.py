@@ -1009,6 +1009,61 @@ class MainDeletesNestedTreeTest(MainDeletesNestedTreeCase):
         self.assertIn("is still here", output)
 
 
+class HqKeepsAnIgnoredLeftoverTest(MainDeletesNestedTreeCase):
+    """HQ's checkout keeps an ignored copy of the tree the merge retired.
+
+    Measured at HQ 2026-12-10 (t_a7a1bac5): commit `9c727b00` deleted every tracked
+    file under `deploy/image/hermes-mini`, `git ls-files` answered none, and the
+    directory was still on disk — ignored, so `git status` stayed clean. The
+    overlay read it as private machinery and put it back in front of
+    `test_mobile_route.RetiredTreeTests.test_the_vendored_tree_is_not_tracked`,
+    which asks whether the tree is gone. The tree is retired by decision, so the
+    preview must not carry it whatever HQ's disk holds.
+    """
+
+    LEFTOVER = "deploy/image/hermes-mini/leftover.py"
+
+    def setUp(self) -> None:
+        super().setUp()
+        path = self.hq / self.LEFTOVER
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("an ignored working copy\n", encoding="utf-8")
+        with (self.hq / ".git" / "info" / "exclude").open("a", encoding="utf-8") as handle:
+            handle.write("deploy/image/hermes-mini/\n")
+
+    def raw_ignored(self) -> list[str]:
+        """What `git ls-files --others --ignored` names, before the gate filters."""
+        done = subprocess.run(
+            ("git", "ls-files", "--others", "--ignored", "--exclude-standard", "-z"),
+            cwd=str(self.hq), capture_output=True, text=True, env=clean_env(),
+        )
+        return [path for path in done.stdout.split("\0") if path]
+
+    def test_git_offers_the_leftover_and_the_gate_drops_it(self):
+        # The fixture is real: git does call the file an ignored HQ-only path.
+        self.assertIn(self.LEFTOVER, self.raw_ignored())
+        self.assertNotIn(self.LEFTOVER, hq_gate.ignored_files(self.hq))
+
+    def test_the_preview_does_not_carry_the_retired_tree(self):
+        code, output = self.run_gate()
+        self.assertEqual(code, 0, output)
+        self.assertIn("hq-gate: OK", output)
+
+    def test_without_the_exclusion_the_rule_reds(self):
+        # Mutation control: the same fixture with `is_retired` answering false
+        # is the defect the card measured — a rule red on a tree the merge
+        # never produces.
+        original = hq_gate.is_retired
+        hq_gate.is_retired = lambda path: False  # type: ignore[assignment]
+        try:
+            code, output = self.run_gate()
+        finally:
+            hq_gate.is_retired = original  # type: ignore[assignment]
+        self.assertEqual(code, 1, output)
+        self.assertIn("test_the_retired_tree_is_gone", output)
+        self.assertIn("is still here", output)
+
+
 class RemovePathsTest(unittest.TestCase):
     """`remove_paths` removes the file *and* the directories it leaves empty.
 

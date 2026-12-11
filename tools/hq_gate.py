@@ -128,6 +128,23 @@ def is_noise(path: str) -> bool:
     return any(part in NOISE_SEGMENTS for part in Path(path).parts)
 
 
+#: Trees the merge retired outright. HQ's checkout can keep an *ignored* working
+#: copy after the merge deleted every tracked file — commit `9c727b00` retired
+#: `deploy/image/hermes-mini`, and the directory survived at HQ (`git ls-files`
+#: = 0, `ls -d` = present) — so `ignored_files` would carry
+#: that leftover into the preview, where
+#: `test_mobile_route.RetiredTreeTests.test_the_vendored_tree_is_not_tracked`
+#: asks whether the tree is gone and reds on a tree the merge never produces
+#: (measured 2026-12-10, t_a7a1bac5). A prefix, not a segment:
+#: `docs/security/hermes-mini.md` is the dated record and must still arrive.
+RETIRED_TREES = ("deploy/image/hermes-mini/",)
+
+
+def is_retired(path: str) -> bool:
+    """True for a path under a tree the merge retired (see RETIRED_TREES)."""
+    return any(path.startswith(tree) for tree in RETIRED_TREES)
+
+
 def main_checkout(tree: Path) -> Path:
     """The repository's primary checkout — where the HQ-only files live.
 
@@ -155,19 +172,21 @@ def tracked_files(tree: Path, revision: str = "HEAD") -> set[str]:
 
 
 def ignored_files(hq: Path) -> list[str]:
-    """Every file HQ's git ignores, sorted, noise off — the private machinery.
+    """Every file HQ's git ignores, sorted, noise and retired trees off.
 
     `--ignored --exclude-standard`: the private machinery is *excluded* at HQ
     (`.git/info/exclude` and `.gitignore`), so `ls-files --others` alone finds
     none of it. This is the unfiltered set; `hq_only_files` drops the paths the
-    branch tracks.
+    branch tracks. A path under a retired tree is dropped too: after the merge
+    deleted its tracked files, HQ's checkout can keep an ignored working copy,
+    and the preview must read the merge's answer (see `RETIRED_TREES`).
     """
     result = git("ls-files", "--others", "--ignored", "--exclude-standard", "-z", cwd=hq)
     if result.returncode != 0:
         raise SystemExit(f"hq-gate: cannot list the HQ-only files in {hq}: "
                          f"{result.stderr.strip()[:160]}")
     found = [path for path in result.stdout.split("\0") if path]
-    return sorted(path for path in found if not is_noise(path))
+    return sorted(path for path in found if not is_noise(path) and not is_retired(path))
 
 
 def hq_only_files(hq: Path, tracked: set[str]) -> list[str]:
@@ -187,14 +206,16 @@ def staged_added_files(hq: Path) -> list[str]:
     `git diff --cached --diff-filter=A` names a path added to HQ's index that
     HQ's HEAD does not carry: `git add`ed but not committed. It is in neither
     set the gate read before — `ls-files --others` skips an index path, and
-    `main` has no such path to give bytes from.
+    `main` has no such path to give bytes from. A path under a retired tree is
+    dropped for the same reason `ignored_files` drops one: the merge retired the
+    tree, and a seat's staged copy of it is not the merge's answer.
     """
     result = git("diff", "--cached", "--name-only", "--diff-filter=A", "-z", cwd=hq)
     if result.returncode != 0:
         raise SystemExit(f"hq-gate: cannot list the staged files in {hq}: "
                          f"{result.stderr.strip()[:160]}")
     found = [path for path in result.stdout.split("\0") if path]
-    return sorted(path for path in found if not is_noise(path))
+    return sorted(path for path in found if not is_noise(path) and not is_retired(path))
 
 
 def staged_files(hq: Path, tracked: set[str], carried: set[str] | None = None) -> list[str]:
