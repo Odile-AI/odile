@@ -3,15 +3,21 @@
 ADR-009 §4. Every test drives a real SQLite file, because the properties the
 card names — a conditional `UPDATE`'s `rowcount`, a table CHECK and two
 connections racing one row — only exist in the database.
+
+The last class is not about a database: it walks `odilectl/` and fails if a
+new `pool.settle(...)` or `pool.reap(...)` drops `provider=`, the keyword that
+puts a drawn machine's own name back.
 """
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import fcntl
 import io
 import json
 import os
+import shutil
 import sqlite3
 import tempfile
 import unittest
@@ -35,6 +41,46 @@ CREATE TABLE IF NOT EXISTS machine_pool (
 
 NOW = "2026-12-07T12:00:00Z"
 SOON = "2026-12-07T14:00:00Z"
+
+#: `settle` and `reap` are the two calls whose provider puts a drawn machine's
+#: own name back; without it the box stays named for the account that never got
+#: it (`2 machines are named <slug>`, measured 2026-12-09).
+POOL_RENAME_METHODS = frozenset({"settle", "reap"})
+POOL_MODULES = frozenset({"pool", "pool_module"})
+ODILECTL = Path(__file__).resolve().parent.parent / "odilectl"
+
+
+def pool_rename_calls_in(directory: Path) -> list[tuple[str, bool]]:
+    """Every `pool.settle`/`pool.reap` call under `directory`, with its verdict.
+
+    Each item is `("odilectl/provision.py:1983", passes)`, named from the
+    directory's parent so a reader can open the path the failure prints. A call
+    passes when its keyword list carries `provider`; `settle` and `reap` take
+    the provider keyword-only, so keyword is the only way it can arrive.
+    `ast.walk` sees a call inside a `try` or an `except` like any other — the
+    site t_f2802c3a's round 1 missed lived in one. Only `pool.` and
+    `pool_module.` are the pool's: `dns.py`'s `client.settle` is a different
+    object with a different meaning.
+    """
+    calls: list[tuple[str, bool]] = []
+    for file in sorted(directory.rglob("*.py")):
+        source = file.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(file))
+        relative = file.relative_to(directory.parent)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            function = node.func
+            if not isinstance(function, ast.Attribute):
+                continue
+            if function.attr not in POOL_RENAME_METHODS:
+                continue
+            if not (isinstance(function.value, ast.Name)
+                    and function.value.id in POOL_MODULES):
+                continue
+            passes = any(keyword.arg == "provider" for keyword in node.keywords)
+            calls.append((f"{relative}:{node.lineno}", passes))
+    return calls
 
 
 def machine(server_id: str, *, plan: int = 138, state: str = "active",
@@ -617,6 +663,74 @@ class ReaperTests(PoolBase):
                       "2026-12-07T14:00:00Z", "\n".join(lines))
         self.assertIn("pool: srv-c odl-new wiping held by odl-new until "
                       "2026-12-07T14:00:00Z", "\n".join(lines))
+
+
+class PoolProviderScanTests(unittest.TestCase):
+    """A drawn machine's name goes back only through `provider=`.
+
+    `pool.settle` and `pool.reap` rename the box to the pool's own name. The
+    key-mint failure after a draw (t_f2802c3a's round 1, 2026-12-09) and the
+    reaper's missing rename (t_1739c99d) both left a machine named for an
+    account that never got it. `test_settle_without_a_provider_leaves_the_name_alone`
+    keeps that omission a valid API use, so a per-call test cannot see a *new*
+    call site or a refactor that drops the keyword; this walks the tree instead.
+    """
+
+    def planted(self, source: str) -> Path:
+        """A throwaway `odilectl/` holding one source file, named `planted.py`."""
+        directory = Path(tempfile.mkdtemp(prefix="odile-pool-scan-"))
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        root = directory / "odilectl"
+        root.mkdir()
+        (root / "planted.py").write_text(source, encoding="utf-8")
+        return root
+
+    def assert_provider_on_every_call(
+            self, directory: Path) -> list[tuple[str, bool]]:
+        """Fail naming `path:line` for every providerless pool rename in the tree."""
+        calls = pool_rename_calls_in(directory)
+        self.assertTrue(
+            calls,
+            f"no pool.settle/pool.reap call under {directory}: the scan is "
+            "walking the wrong tree")
+        offenders = sorted(site for site, passes in calls if not passes)
+        if offenders:
+            self.fail(
+                "pool.settle/pool.reap without provider= leaves the machine "
+                "named for an account that never got it:\n  "
+                + "\n  ".join(offenders))
+        return calls
+
+    def test_every_pool_settle_and_reap_call_passes_a_provider(self) -> None:
+        self.assertTrue(ODILECTL.is_dir(), f"missing {ODILECTL}")
+        calls = self.assert_provider_on_every_call(ODILECTL)
+        for site, passes in sorted(calls):
+            print(f"pool provider scan: {site} "
+                  f"provider={'yes' if passes else 'MISSING'}")
+
+    def test_the_guard_is_red_on_a_planted_omission_and_names_path_and_line(self) -> None:
+        root = self.planted(
+            "def run(pool, pool_module, ctx, conn, lease):\n"
+            "    try:\n"
+            '        pool.settle(conn, lease, reason="build: refused")\n'
+            "    except Exception:\n"
+            '        pool_module.reap(conn, now="2026-12-09T00:00:00Z")\n')
+        with self.assertRaises(AssertionError) as caught:
+            self.assert_provider_on_every_call(root)
+        message = str(caught.exception)
+        self.assertIn("odilectl/planted.py:3", message)
+        self.assertIn("odilectl/planted.py:5", message)
+
+    def test_the_guard_passes_a_provider_and_ignores_another_object(self) -> None:
+        root = self.planted(
+            "def run(pool, pool_module, ctx, conn, lease):\n"
+            '    pool.settle(conn, lease, reason="retry", provider=ctx.provider)\n'
+            "    pool_module.reap(conn, now=NOW, provider=ctx.provider)\n"
+            '    ctx.dns.settle("odl-name", apply=True)\n')
+        calls = self.assert_provider_on_every_call(root)
+        self.assertEqual([site for site, passes in calls if not passes], [])
+        self.assertEqual(len(calls), 2,
+                         "the dns client's settle is not the pool's")
 
 
 if __name__ == "__main__":
