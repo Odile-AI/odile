@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import http.server
 import importlib.util
+import io
 import json
 import os
 import shlex
@@ -34,6 +35,25 @@ ROOT = Path(__file__).resolve().parent.parent
 APPLY = ROOT / "deploy" / "demo-host" / "apply_demo_public.py"
 CHECK = ROOT / "deploy" / "demo-host" / "check_demo_public.py"
 CHECK_HOST = ROOT / "deploy" / "demo-host" / "check_demo_host.sh"
+CONSOLE = ROOT / "deploy" / "demo-host" / "tenant_console.py"
+
+
+def console_module():
+    """Load tenant_console once, under a name of its own.
+
+    `check_demo_public.py` imports `tenant_console` when `check_module()`
+    runs; a second module object keeps this file's monkeypatching of `fetch`
+    away from any other test's.
+    """
+    name = "odile_tenant_console_lifecycle"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, CONSOLE)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def apply_module():
@@ -321,9 +341,12 @@ class CheckCleanupTests(unittest.TestCase):
     def test_connect_opens_and_records_the_console_session(self) -> None:
         class FakeConsole:
             session_id = ""
+            on_session = None
 
-            def open_session(self) -> str:
+            def create_session(self) -> str:
                 self.session_id = "local-" + "c0" * 32
+                if self.on_session is not None:
+                    self.on_session(self.session_id)
                 return self.session_id
 
         fake = FakeConsole()
@@ -337,13 +360,17 @@ class CheckCleanupTests(unittest.TestCase):
         class FakeConsole:
             session_id = ""
             opened = 0
+            on_session = None
 
-            def open_session(self) -> str:
+            def create_session(self) -> str:
                 self.opened += 1
                 self.session_id = f"local-{self.opened}"
+                if self.on_session is not None:
+                    self.on_session(self.session_id)
                 return self.session_id
 
         fake = FakeConsole()
+        fake.on_session = self.module.OPENED.append   # what `connect` sets
         self.assertEqual(self.module.open_session(fake), "local-1")
         self.assertEqual(self.module.open_session(fake), "local-2")
         self.assertEqual(self.module.OPENED, ["local-1", "local-2"])
@@ -366,17 +393,19 @@ class CheckCleanupTests(unittest.TestCase):
 
             @staticmethod
             def http(url, *, method="GET", body=None, headers=None, cookie=""):
+                if url.endswith("/api/sessions"):
+                    return 200, json.dumps({"sessions": [
+                        {"id": session_id, "runtime_revision": 0, "runtime_generation": 0}
+                        for session_id in rows]}).encode(), {}
+                session_id = url.split("/api/sessions/", 1)[1].split("?", 1)[0]
                 if method == "DELETE":
-                    session_id = url.split("/api/sessions/", 1)[1].split("?", 1)[0]
                     if session_id not in rows:
                         return 404, b'{"ok": false}', {}
                     if delete_works:
                         rows.pop(session_id)
                     Machine.deleted.append(session_id)
                     return 200, b'{"ok": true}', {}
-                return 200, json.dumps({"sessions": [
-                    {"id": session_id, "runtime_revision": 0, "runtime_generation": 0}
-                    for session_id in rows]}).encode(), {}
+                return (200 if session_id in rows else 404), b'{}', {}
 
         return Console(), Machine()
 
@@ -395,7 +424,8 @@ class CheckCleanupTests(unittest.TestCase):
         """The negative control: a 200 that leaves the row must fail the check."""
         console, machine = self._machine("local-console", ["local-a"], delete_works=False)
         self.module.OPENED.extend(["local-a", "local-console"])
-        with unittest.mock.patch.object(self.module, "http", machine.http):
+        with unittest.mock.patch.object(self.module, "http", machine.http), \
+                unittest.mock.patch.object(self.module.time, "sleep", lambda *_: None):
             _, survivors = self.module.sweep_sessions(console, "password", "cookie")
         self.assertEqual(survivors, ["local-a"])
 
@@ -404,12 +434,17 @@ class CheckCleanupTests(unittest.TestCase):
                         (200, b'{"ok": true}')])
         calls: list[str] = []
 
+        exists = {"local-a"}
         def fake_http(url, *, method="GET", body=None, headers=None, cookie=""):
+            if url.endswith("/api/sessions"):
+                return 200, b'{"sessions": [{"id": "local-a", "runtime_revision": 0}]}', {}
             if method == "DELETE":
                 calls.append("delete")
                 code, text = next(answers)
+                if code == 200:
+                    exists.clear()
                 return code, text, {}
-            return 200, b'{"sessions": [{"id": "local-a", "runtime_revision": 0}]}', {}
+            return (200 if "local-a" in exists else 404), b'{}', {}
 
         with unittest.mock.patch.object(self.module, "http", fake_http), \
                 unittest.mock.patch.object(self.module.time, "sleep", lambda *_: None):
@@ -417,6 +452,388 @@ class CheckCleanupTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(code, 200)
         self.assertEqual(calls, ["delete", "delete"])
+
+    def test_a_row_already_gone_is_a_success(self) -> None:
+        """A second cleanup pass must not retry a dead id for twelve seconds."""
+        calls: list[str] = []
+
+        def fake_http(url, *, method="GET", body=None, headers=None, cookie=""):
+            calls.append(method)
+            return 404, b'{"detail":"Session not found"}', {}
+
+        with unittest.mock.patch.object(self.module, "http", fake_http):
+            ok, code, text = self.module.delete_session("cookie", "local-a")
+        self.assertTrue(ok)
+        self.assertEqual(code, 404)
+        self.assertEqual(text, "already gone")
+        self.assertEqual(calls, ["GET"])
+
+    def test_an_unreadable_report_still_deletes_the_row(self) -> None:
+        """A `--report` that cannot run is not evidence the row is gone.
+
+        Measured live 2026-12-10: `sudo: The "no new privileges" flag is set`
+        made every `--report` answer empty, and `if not row.get("exists")`
+        read that as "already gone" — so the sweep skipped the delete. The
+        fenced delete's own GET 404 is the proof that does not need the report.
+        """
+        rows = {"local-a": True, "local-console": True}
+
+        class Console:
+            session_id = "local-console"
+
+            def run(self, command: str, check: bool = True) -> dict:
+                return {"code": 1, "stderr": "sudo: The \"no new privileges\" flag is set",
+                        "stdout": ""}
+
+        def fake_http(url, *, method="GET", body=None, headers=None, cookie=""):
+            if url.endswith("/api/sessions"):
+                return 200, json.dumps({"sessions": [
+                    {"id": key, "runtime_revision": 0, "runtime_generation": 0}
+                    for key in rows]}).encode(), {}
+            session_id = url.split("/api/sessions/", 1)[1].split("?", 1)[0]
+            if method == "DELETE":
+                if session_id not in rows:
+                    return 404, b'{"ok": false}', {}
+                rows.pop(session_id)
+                return 200, b'{"ok": true}', {}
+            return (200 if session_id in rows else 404), b'{}', {}
+
+        self.module.OPENED.extend(["local-a", "local-console"])
+        with unittest.mock.patch.object(self.module, "http", fake_http), \
+                unittest.mock.patch.object(self.module.time, "sleep", lambda *_: None):
+            _, survivors = self.module.sweep_sessions(Console(), "password", "cookie")
+        self.assertEqual(survivors, [])
+        self.assertEqual(rows, {"local-console": True})
+
+
+class ProbeMachine:
+    """A fake tenant: `session.create` mints a row, the fence deletes it.
+
+    The store carries the two rows the demo always keeps — the seed and the
+    2026-12-08 incident — so a cleanup that deletes more than its own row is
+    visible here. `fetch` is the dashboard API `tenant_console.fetch` talks
+    to: the row's own revision/generation fence, and a 404 after the delete.
+    """
+
+    def __init__(self) -> None:
+        self.rows: dict[str, dict] = {
+            "local-seed": {"runtime_revision": 1, "runtime_generation": 2,
+                           "first_prompt": "Start here"},
+            "local-incident": {"runtime_revision": 6, "runtime_generation": 6,
+                               "first_prompt": "Run sshx install"},
+        }
+        self.created = 0
+        self.deleted: list[str] = []
+        self.queries: list[dict[str, str]] = []
+        self.delete_codes: list[int] = []
+
+    def call(self, method: str, params: dict, *, timeout: float | None = None) -> dict:
+        if method != "session.create":
+            raise AssertionError(f"unexpected rpc {method}")
+        self.created += 1
+        session_id = f"local-probe-{self.created}"
+        self.rows[session_id] = {
+            "runtime_revision": 7 + self.created,
+            "runtime_generation": 3,
+            "first_prompt": "Reply with exactly: ok",
+        }
+        return {"result": {"session_id": session_id}}
+
+    def fetch(self, url: str, *, method: str = "GET",
+              cookie: str = "") -> tuple[int, str]:
+        path, _, query = url.partition("?")
+        session_id = path.rsplit("/", 1)[-1]
+        if method == "DELETE":
+            self.queries.append(dict(part.split("=", 1)
+                                     for part in query.split("&") if part))
+            if session_id not in self.rows:
+                return 404, '{"detail":"Session not found"}'
+            if self.delete_codes:
+                code = self.delete_codes.pop(0)
+                if code != 200:
+                    return code, '{"detail":"storage_unavailable"}'
+            self.rows.pop(session_id)
+            self.deleted.append(session_id)
+            return 200, '{"ok": true}'
+        if session_id in self.rows:
+            return 200, json.dumps({"id": session_id, **self.rows[session_id]})
+        return 404, '{"detail":"Session not found"}'
+
+
+class ConsoleSessionLifecycleTests(unittest.TestCase):
+    """One probe's session lifecycle: mint, record, delete, prove 404.
+
+    The subject is `tenant_console.Console` and its `session_scope`, driven
+    against `ProbeMachine` — no socket, no live tenant. The properties are the
+    caller's: every minted id is deleted with the row's own fence, the row
+    answers 404 afterwards, and a body that raises still gets the delete.
+    """
+
+    def setUp(self) -> None:
+        self.module = console_module()
+        self.machine = ProbeMachine()
+        self.console = self.module.Console("https://demo.example")
+        self.console.call = self.machine.call
+        patcher = unittest.mock.patch.object(self.module, "fetch", self.machine.fetch)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        sleeper = unittest.mock.patch.object(self.module.time, "sleep", lambda *_: None)
+        sleeper.start()
+        self.addCleanup(sleeper.stop)
+
+    def prompt_rows(self) -> list[str]:
+        return [session_id for session_id, row in self.machine.rows.items()
+                if row.get("first_prompt") == "Reply with exactly: ok"]
+
+    def test_a_normal_probe_deletes_with_the_rows_own_fence(self) -> None:
+        with self.module.session_scope(self.console) as session_id:
+            self.assertEqual(session_id, "local-probe-1")
+        self.assertEqual(self.machine.deleted, ["local-probe-1"])
+        self.assertEqual(self.machine.queries[0]["expected_revision"], "8")
+        self.assertEqual(self.machine.queries[0]["expected_generation"], "3")
+        self.assertEqual(len(self.machine.queries[0]["request_id"]), 32)
+        self.assertEqual(set(self.machine.rows), {"local-seed", "local-incident"})
+        self.assertEqual(self.prompt_rows(), [], "a check-prompt row survived")
+
+    def test_a_probe_that_raises_after_create_still_deletes(self) -> None:
+        class ProbeKilled(RuntimeError):
+            pass
+
+        with self.assertRaises(ProbeKilled):
+            with self.module.session_scope(self.console):
+                self.assertEqual(self.console.session_id, "local-probe-1")
+                raise ProbeKilled("killed after the answer")
+        self.assertEqual(self.machine.deleted, ["local-probe-1"])
+        self.assertNotIn("local-probe-1", self.machine.rows)
+        self.assertEqual(self.prompt_rows(), [])
+
+    def test_every_id_the_console_mints_is_deleted(self) -> None:
+        with self.module.session_scope(self.console):
+            self.console.create_session()
+            self.console.open_session()  # the alias still records
+        self.assertEqual(self.machine.deleted,
+                         ["local-probe-1", "local-probe-2", "local-probe-3"])
+        self.assertEqual(self.console.close_sessions(), [], "a second close is a no-op")
+        self.assertEqual(self.machine.deleted, ["local-probe-1", "local-probe-2",
+                                                "local-probe-3"])
+
+    def test_keep_is_the_only_opt_out(self) -> None:
+        with self.module.session_scope(self.console, keep=True) as session_id:
+            pass
+        self.assertEqual(self.machine.deleted, [])
+        self.assertIn(session_id, self.machine.rows)
+
+    def test_a_200_that_leaves_the_row_is_a_leak(self) -> None:
+        """The proof is the GET, not the delete's status: a survivor raises."""
+        self.machine.delete_codes = [503] * 8
+        with self.assertRaises(self.module.SessionLeak) as caught:
+            with self.module.session_scope(self.console):
+                pass
+        self.assertIn("local-probe-1", str(caught.exception))
+        self.assertIn("local-probe-1", self.machine.rows)
+
+
+class CreatedSessionGateTests(unittest.TestCase):
+    """The check's last gate: every id *the run created* answers GET 404.
+
+    A judge's own session can appear while the check runs and is not the
+    check's to delete, so the gate is a set of ids the run minted — never the
+    store's count, never a row the run found. The seed and the incident row
+    are in neither set.
+    """
+
+    def setUp(self) -> None:
+        self.module = check_module()
+
+    @staticmethod
+    def http_for(rows: set[str]):
+        def fake_http(url, *, method="GET", body=None, headers=None, cookie=""):
+            if method != "GET":
+                raise AssertionError("the gate must not delete anything")
+            session_id = url.split("/api/sessions/", 1)[1].split("?", 1)[0]
+            if session_id in rows:
+                return 200, b'{"id": "x"}', {}
+            return 404, b'{"detail":"Session not found"}', {}
+        return fake_http
+
+    def test_a_judge_session_present_does_not_fail_the_gate(self) -> None:
+        rows = {"local-seed", "local-incident", "local-judge-opened-midrun"}
+        with unittest.mock.patch.object(self.module, "http", self.http_for(rows)):
+            self.assertEqual(
+                self.module.leftover_sessions("cookie", ["local-probe", "local-console"]),
+                [])
+
+    def test_a_leftover_fails_with_its_id(self) -> None:
+        rows = {"local-probe"}
+        with unittest.mock.patch.object(self.module, "http", self.http_for(rows)):
+            leftovers = self.module.leftover_sessions(
+                "cookie", ["local-probe", "local-console"])
+        self.assertEqual(len(leftovers), 1)
+        self.assertIn("local-probe", leftovers[0])
+        self.assertIn("200", leftovers[0])
+
+    def test_the_gate_is_the_last_check_after_the_console_session(self) -> None:
+        text = CHECK.read_text(encoding="utf-8")
+        gate = text.index("every session this run created answers GET 404")
+        self.assertLess(text.index("DELETE the check's own console session"), gate)
+        self.assertLess(gate, text.index("demo public check: {'PASS'"))
+
+
+class FakeRootTransport:
+    """The serial console `main()` opens, with nothing on the wire.
+
+    `main()` names the transport it uses and closes it in a `finally`; those
+    three attributes are the whole surface this suite needs.
+    """
+
+    server = "e-srv-fake"
+    relay = "sv-fake-1"
+
+    def __init__(self) -> None:
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class BaselineCrashTests(unittest.TestCase):
+    """A baseline reader that dies must not cost the run its own row.
+
+    Measured live 2026-12-10: `tenant_session_ids()` failed on `sudo: The
+    "no new privileges" flag is set` *before* the check's try block, so the
+    console session it had opened was never swept and the run ended on a
+    traceback. The baseline now sits inside the try, and the post-run readers
+    are best-effort: the delete and the by-id gate run either way.
+
+    With `--password-file`, `main()` first opens the machine's *serial* console
+    (`--root-transport` defaults to `serial`), so that transport is faked here
+    too. Left real, the test reaches the live Servury panel and, when its
+    socket is cold, `main()` answers 2 at the "no root transport" branch
+    instead of the faked baseline's 1 (measured 2026-12-11: pass in 7.7 s with
+    the panel warm, `AssertionError: 2 != 1` in 22.2 s with it cold).
+    """
+
+    def setUp(self) -> None:
+        self.module = check_module()
+        self.module.PASSED = 0
+        self.module.FAILED = 0
+        self.module.OPENED.clear()
+        self.addCleanup(self.module.OPENED.clear)
+        handle = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False)
+        handle.write("demo-password-for-the-tests")
+        handle.close()
+        self.addCleanup(Path(handle.name).unlink)
+        self.password_file = handle.name
+        # The panel is a tripwire: a regression that lets the real `connect`
+        # run reds here in milliseconds with the reason, rather than waiting on
+        # a socket — or passing, whenever the socket happens to be warm.
+        panel = unittest.mock.patch.object(
+            self.module.serial_console, "ticket",
+            lambda *a, **k: self.fail("the test opened the live Servury panel"))
+        panel.start()
+        self.addCleanup(panel.stop)
+        self.serial_error: Exception | None = None
+        self.serial_servers: list[str] = []
+        self.root = FakeRootTransport()
+        connect = unittest.mock.patch.object(self.module.serial_console, "connect",
+                                             self.fake_serial_connect)
+        connect.start()
+        self.addCleanup(connect.stop)
+        # `main()` attaches the root transport process-wide; reset it so the
+        # next test does not inherit this one's fake.
+        self.addCleanup(self.module.tenant_console.set_root, None)
+
+    def fake_serial_connect(self, server: str = "", **kwargs) -> FakeRootTransport:
+        self.serial_servers.append(server)
+        if self.serial_error is not None:
+            raise self.serial_error
+        return self.root
+
+    def test_a_baseline_reader_that_dies_still_deletes_and_gates(self) -> None:
+        module = self.module
+        store = {"local-console": True}
+
+        class Console:
+            session_id = "local-console"
+
+            def create_session(self) -> str:
+                self.session_id = "local-console"
+                return self.session_id
+
+        console = Console()
+
+        def fake_connect(*args, **kwargs):
+            module.OPENED.append("local-console")
+            return console
+
+        def fake_state(client, password=""):
+            return {}, client
+
+        def fake_ids(client, password=""):
+            # The real reader reconnects on failure; each reconnect mints a
+            # console session *after* the sweep has run (the live defect).
+            session_id = f"local-reconnect-{len(module.OPENED)}"
+            module.OPENED.append(session_id)
+            store[session_id] = True
+            raise module.tenant_console.ConsoleError(
+                'sudo: The "no new privileges" flag is set')
+
+        def fake_sweep(client, password, cookie):
+            return client, []
+
+        def fake_delete(cookie, session_id, attempts=6):
+            store.pop(session_id, None)
+            return True, 200, '{"ok": true}'
+
+        def fake_http(url, *, method="GET", body=None, headers=None, cookie=""):
+            session_id = url.split("/api/sessions/", 1)[1].split("?", 1)[0]
+            return (200 if session_id in store else 404), b"{}", {}
+
+        with unittest.mock.patch.object(module, "public_checks", lambda *a: "cookie"), \
+                unittest.mock.patch.object(module, "connect", fake_connect), \
+                unittest.mock.patch.object(module, "tenant_state", fake_state), \
+                unittest.mock.patch.object(module, "tenant_session_ids", fake_ids), \
+                unittest.mock.patch.object(module, "sweep_sessions", fake_sweep), \
+                unittest.mock.patch.object(module, "delete_session", fake_delete), \
+                unittest.mock.patch.object(module, "http", fake_http), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            code = module.main(["--password-file", self.password_file,
+                                "--target", "203.0.113.87"])
+
+        self.assertEqual(code, 1, "the baseline failure is still a failure")
+        self.assertEqual(store, {}, "the console session this run opened survived")
+        self.assertIn("ok   every session this run created answers GET 404", out.getvalue())
+        # The serial transport was opened once (faked), named, and closed again.
+        self.assertEqual(self.serial_servers, [""],
+                         "`--console-server` was not passed blank")
+        self.assertIn("-- root transport: serial console on servury e-srv-fake",
+                      out.getvalue())
+        self.assertTrue(self.root.closed, "main() left the serial console open")
+
+    def test_no_root_transport_is_rc_2_and_touches_no_tenant(self) -> None:
+        """The other branch: a panel that will not open is a prerequisite.
+
+        Pinned without a socket so the two outcomes of `main()`'s serial guard
+        are both covered: the faked baseline above answers 1, a transport that
+        raises `SerialError` answers 2 and never reaches the tenant half.
+        """
+        module = self.module
+        self.serial_error = module.serial_console.SerialError("the socket closed")
+        tenant = unittest.mock.patch.object(
+            module, "connect",
+            lambda *a, **k: self.fail("the tenant half ran with no root transport"))
+        tenant.start()
+        self.addCleanup(tenant.stop)
+        with contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            code = module.main(["--password-file", self.password_file,
+                                "--target", "203.0.113.87"])
+
+        self.assertEqual(code, 2, "a missing root transport is rc 2")
+        self.assertIn("no root transport", err.getvalue())
+        self.assertIn("the socket closed", err.getvalue())
+        self.assertEqual(module.OPENED, [], "a session was minted with no transport")
+        self.assertNotIn("demo public check:", out.getvalue())
 
 
 class SharedDemoConcurrencyTests(unittest.TestCase):
@@ -493,6 +910,28 @@ class SharedDemoConcurrencyTests(unittest.TestCase):
             self.module.deploy_session_drift(["local-judge"], before, after, set()),
             ["local-judge: gone"])
 
+    def test_the_floor_survives_the_console_row_changing_between_snapshots(self) -> None:
+        """Measured 2026-12-10 on the demo, `NoNewPrivileges=yes`.
+
+        The check's own apply restarts `odile-agent`; the idle console row is
+        dropped or recreated by that restart, so the report's `session_count`
+        fell 3 → 2 while the id set held 3 both times and the run leaked
+        nothing. The floor is read from the id snapshots, so it stays 2 → 2.
+        """
+        before = {"local-seed", "local-incident", "local-console-1"}
+        after = {"local-seed", "local-incident", "local-console-2"}
+        opened = ["local-console-1", "local-console-2"]
+        self.assertEqual(self.module.session_ids_problem(before, after, opened), "")
+        self.assertEqual(self.module.found_floor(before, after, opened), (2, 2))
+
+    def test_the_floor_shrinks_when_a_found_session_is_lost(self) -> None:
+        self.assertEqual(
+            self.module.found_floor({"local-seed", "local-x"}, {"local-seed"}, []),
+            (2, 1))
+
+    def test_the_floor_is_unknown_when_a_snapshot_is_unreadable(self) -> None:
+        self.assertIsNone(self.module.found_floor(None, {"local-seed"}, []))
+
     def test_the_ids_come_from_the_machines_own_store(self) -> None:
         commands: list[str] = []
         uploads: list[tuple[str, str]] = []
@@ -516,16 +955,17 @@ class SharedDemoConcurrencyTests(unittest.TestCase):
         # dangerous_command), so the query must travel as a file it runs.
         self.assertEqual(commands[0], f"sudo /usr/bin/python3 {remote}")
         self.assertNotIn(" -c ", commands[0])
-        # The staged copy is removed again, from /tmp, by a relative name —
-        # and as root: the console's upload installs it `-o root -g root`, so
-        # the tenant's own `rm` in sticky /tmp answers `Operation not
-        # permitted` (measured 2026-11-19: code 1, the file survived three
-        # runs). The Webapp's guard refuses an absolute `sudo rm`, so the
-        # working shape is `cd /tmp` plus the bare name, as the secret's own
-        # removal already does.
-        self.assertEqual(commands[-1],
-                         f"cd /tmp && sudo rm -f {self.module.SESSION_IDS_NAME}")
-        self.assertTrue(commands[-1].startswith("cd /tmp && sudo rm -f "),
+        # The staged copy is removed again, by a relative name — and as root:
+        # the console's upload installs it `-o root -g root`, so the tenant's
+        # own `rm` answers `Operation not permitted` (measured 2026-11-19: code
+        # 1, the file survived three runs). The Webapp's guard refuses an
+        # absolute `sudo rm`, so the working shape is `cd` plus the bare name,
+        # as the secret's own removal already does. It is staged in the
+        # tenant's home, not `/tmp`: the unit's `PrivateTmp=yes` hides its
+        # /tmp from the serial console that runs the root half.
+        stage = self.module.tenant_console.STAGE
+        self.assertEqual(commands[-1], f"cd {stage} && sudo rm -f {self.module.SESSION_IDS_NAME}")
+        self.assertTrue(commands[-1].startswith(f"cd {stage} && sudo rm -f "),
                         "the staged reader is root-installed; only root removes it")
 
     def test_an_answer_that_is_not_a_list_is_unreadable(self) -> None:
@@ -569,11 +1009,15 @@ class CheckSurfaceTests(unittest.TestCase):
     def test_the_staged_session_id_reader_is_removed_as_root(self) -> None:
         """The console's upload installs it root-owned; a tenant `rm` fails."""
         text = CHECK.read_text(encoding="utf-8")
-        self.assertIn("cd /tmp && sudo rm -f {SESSION_IDS_NAME}", text)
-        self.assertNotIn("cd /tmp && rm -f {SESSION_IDS_NAME}", text)
+        self.assertIn("cd {tenant_console.STAGE} && sudo rm -f {SESSION_IDS_NAME}", text)
+        self.assertNotIn("cd {tenant_console.STAGE} && rm -f {SESSION_IDS_NAME}", text)
         # An absolute `sudo rm` is refused by the Webapp's dangerous_command
-        # guard, so the working shape is `cd` + the bare name.
+        # guard, so the working shape is `cd` + the bare name. The staging
+        # directory is the tenant's home: `odile-agent` has `PrivateTmp=yes`,
+        # so a file written under the Webapp's /tmp is invisible to the
+        # serial console that installs it as root (measured 2026-12-10).
         self.assertNotIn("sudo rm -f /tmp/", text)
+        self.assertNotIn("SESSION_IDS_REMOTE = \"/tmp/\"", text)
 
     def test_the_check_cleans_up_every_session_it_opens(self) -> None:
         text = CHECK.read_text(encoding="utf-8")
@@ -1070,6 +1514,126 @@ class VerifyLegBudgetTests(unittest.TestCase):
             result = host_check_arm((), ("MACHINE_URL",), statement,
                                     env={"MACHINE_URL": url})
         self.assertEqual(result.stdout.strip(), "ok", result.stderr)
+
+
+class BackupRepoChoiceTests(unittest.TestCase):
+    """t_4cb379bf: the check keeps the box the machine was provisioned with.
+
+    On 2026-12-10T10:10Z the check demoted the demo's live off-site box to
+    HQ's stand-in: its candidate regex read only the `sftp://user@host` form,
+    so the BX11 colon form (`sftp:user@host:path`) yielded no host, and the
+    stand-in's host key was never pinned, so every nightly run after that
+    failed before auth. These run the check's own choice and pin functions,
+    cut from `check_demo_host.sh`, against fixture roots.
+    """
+
+    FUNCTIONS = ("sftp_parts", "host_resolves", "landing_host", "seed_repo_url",
+                 "choose_backup_repo", "host_key_name", "known_host_entry")
+    LITERALS = ("LANDING_BACKUP_USER",)
+
+    def arm(self, body: str, etc: Path, **env: str) -> subprocess.CompletedProcess:
+        environment = {"ODILE_ETC": str(etc),
+                       "LANDING_URL": env.pop("LANDING_URL", "https://odile.fyi/")}
+        environment.update(env)
+        return host_check_arm(self.FUNCTIONS, self.LITERALS, body, env=environment)
+
+    def choice(self, etc: Path, override: str = "") -> str:
+        """The URL `choose_backup_repo` picks for one fixture root."""
+        body = ("URL=$(choose_backup_repo %s odl-test01)\n"
+                "printf '%%s\\n' \"$URL\"\nsftp_parts \"$URL\"\n"
+                "printf 'host=%%s port=%%s path=%%s user=%%s\\n'"
+                " \"$SFTP_HOST\" \"$SFTP_PORT\" \"$SFTP_PATH\" \"$SFTP_USER\""
+                % shlex.quote(override))
+        result = self.arm(body, etc)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
+
+    def make_etc(self) -> tuple[tempfile.TemporaryDirectory, Path]:
+        directory = tempfile.TemporaryDirectory(prefix="odile-repo-choice-")
+        self.addCleanup(directory.cleanup)
+        etc = Path(directory.name) / "etc"
+        etc.mkdir()
+        return directory, etc
+
+    def test_the_colon_form_is_kept_and_parsed(self) -> None:
+        """The BX11 form was invisible to the old regex and got demoted."""
+        _, etc = self.make_etc()
+        (etc / "backup-repo.txt").write_text(
+            "sftp:u728180-sub3@localhost:data/restic\n", encoding="utf-8")
+        self.assertEqual(self.choice(etc),
+                         "sftp:u728180-sub3@localhost:data/restic\n"
+                         "host=localhost port= path=data/restic user=u728180-sub3")
+
+    def test_a_url_form_keeps_its_port_and_path(self) -> None:
+        _, etc = self.make_etc()
+        (etc / "backup-repo.txt").write_text(
+            "sftp://odile-backup@localhost:2222/tenants/odl-test01\n",
+            encoding="utf-8")
+        self.assertEqual(self.choice(etc),
+                         "sftp://odile-backup@localhost:2222/tenants/odl-test01\n"
+                         "host=localhost port=2222 path=/tenants/odl-test01"
+                         " user=odile-backup")
+
+    def test_a_placeholder_candidate_falls_through_to_the_seed(self) -> None:
+        """`backup.odile.fyi` is the seed's placeholder, not a destination."""
+        _, etc = self.make_etc()
+        (etc / "backup-repo.txt").write_text(
+            "sftp://odile-backup@does-not-resolve:2222/tenants/odl-test01\n",
+            encoding="utf-8")
+        seed = {"slug": "odl-test01",
+                "backup_repo_url": "sftp:u728180-sub3@localhost:data/restic"}
+        (etc / "seed.json").write_text(json.dumps(seed), encoding="utf-8")
+        self.assertEqual(self.choice(etc),
+                         "sftp:u728180-sub3@localhost:data/restic\n"
+                         "host=localhost port= path=data/restic user=u728180-sub3")
+
+    def test_the_stand_in_names_the_account_the_sftp_sshd_allows(self) -> None:
+        """sshd_odile_backup.conf's `AllowUsers odile-backup` is the only login."""
+        _, etc = self.make_etc()
+        repo = self.choice(etc, override="")
+        self.assertEqual(repo,
+                         "sftp://odile-backup@odile.fyi:2222/tenants/odl-test01\n"
+                         "host=odile.fyi port=2222 path=/tenants/odl-test01"
+                         " user=odile-backup")
+        self.assertNotIn("***@", repo)
+
+    def test_an_override_wins_over_a_resolving_live_file(self) -> None:
+        _, etc = self.make_etc()
+        (etc / "backup-repo.txt").write_text(
+            "sftp:u728180-sub3@localhost:data/restic\n", encoding="utf-8")
+        self.assertEqual(
+            self.choice(etc, override="sftp:other@localhost:data/decoy").splitlines()[0],
+            "sftp:other@localhost:data/decoy")
+
+    def test_the_known_hosts_name_follows_the_dialled_port(self) -> None:
+        """Port 22 is the bare name; any other port is `[host]:port`."""
+        _, etc = self.make_etc()
+        body = ("REPO_HOST=localhost\n"
+                "printf '%s|' \"$(host_key_name '')\" \"$(host_key_name 22)\""
+                " \"$(host_key_name 2222)\"\n")
+        result = self.arm(body, etc)
+        self.assertEqual(result.stdout.strip(), "localhost|localhost|[localhost]:2222|")
+
+    def test_a_pinned_key_is_found_by_its_host_and_a_missing_one_is_not(self) -> None:
+        directory, etc = self.make_etc()
+        key = Path(directory.name) / "hostkey"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "",
+                        "-C", "fixture", "-f", str(key)], check=True)
+        public = (key.with_suffix(".pub")).read_text(encoding="utf-8").split()
+        known = Path(directory.name) / "known_hosts"
+        known.write_text("localhost %s %s\n[localhost]:2222 %s %s\n"
+                         % (public[0], public[1], public[0], public[1]),
+                         encoding="utf-8")
+        known_arg = shlex.quote(str(known))
+        body = ("printf '%%s|' \"$(known_host_entry localhost %s)\""
+                " \"$(known_host_entry '[localhost]:2222' %s)\""
+                " \"$(known_host_entry elsewhere %s)\"\n"
+                % (known_arg, known_arg, known_arg))
+        result = self.arm(body, etc)
+        fields = result.stdout.strip().split("|")
+        self.assertTrue(fields[0].startswith("localhost ssh-ed25519"), fields)
+        self.assertTrue(fields[1].startswith("[localhost]:2222 ssh-ed25519"), fields)
+        self.assertEqual(fields[2], "")
 
 
 if __name__ == "__main__":

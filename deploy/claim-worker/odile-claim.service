@@ -56,4 +56,17 @@ Environment=ODILE_SEALED_ROOTFS=/var/tmp/odile-build/sealed-rootfs
 # /var/tmp/bb: the initramfs chroot and blackbox-images source tree.
 # /var/tmp/odile-build: the bound scratch's unit-side name.
 # /srv/odile-releases: the published disk+UKI pair.
-ReadWritePaths=/var/lib/odile /root/.odile /var/tmp/bb /var/tmp/odile-build /srv/odile-releases
+# /run/cryptsetup: cryptsetup 2.x keeps its per-device lock there, and
+#   ProtectSystem=strict mounts /run read-only — the recycle's luksFormat then
+#   answers "Cannot format device /dev/loop0p3." (measured 2026-12-09T04:27:53Z
+#   and 04:39:39Z; reproduced green in a sandbox with only that path writable).
+#   /run is tmpfs, so the unit creates the directory before the sandbox is
+#   set up: a ReadWritePaths= path that does not exist is a 226/NAMESPACE
+#   start failure, and a boot with an empty /run would fail that way.
+# /run/lock: the loop claim's per-device flock (/var/lock is a symlink there,
+#   and the suite uses the same files). Read-only, `exec {fd}>` fails on every
+#   device and the build reports "no free loop device" while the host is idle
+#   (measured 2026-12-09T07:19Z).
+ReadWritePaths=/var/lib/odile /root/.odile /var/tmp/bb /var/tmp/odile-build /srv/odile-releases /run/cryptsetup /run/lock
+RuntimeDirectory=cryptsetup
+RuntimeDirectoryPreserve=yes

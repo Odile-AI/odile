@@ -8,8 +8,8 @@
 #
 # What it installs:
 #   * an unprivileged OS user (default `tenant`; no sudo, own home);
-#   * Hermes Agent v0.23.3 (stable, commit e89b13c77b) from Odile's published
-#     fork (branch odile/main) as that user, Webapp bundle built;
+#   * Hermes Agent v1.0.0 (the odile/v1.0.0 branch head) from Odile's published
+#     fork as that user, Webapp bundle built;
 #   * the tenant config (Webapp on loopback 9130 behind the basic-auth gate)
 #     and the .env allowlist (username, scrypt hash, signing secret only);
 #   * one Hermes cron job, `bench-heartbeat`, every minute, no agent, no
@@ -53,7 +53,7 @@ export PATH
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 TENANT_USER=${ODILE_TENANT_USER:-tenant}
-EXPECTED_VERSION=${ODILE_HERMES_VERSION:-Hermes Agent v0.23.3}
+EXPECTED_VERSION=${ODILE_HERMES_VERSION:-Hermes Agent v1.0.0}
 # The stable channel moves; the bench and the demo host were verified against
 # this commit, and `--channel stable` alone would silently install a newer
 # patch (measured 2026-11-10: the tip was v0.23.1 and the shell check failed).
@@ -62,8 +62,8 @@ EXPECTED_VERSION=${ODILE_HERMES_VERSION:-Hermes Agent v0.23.3}
 # not an ancestor of the branch it cloned, so the three travel together
 # (t_d8979175).
 HERMES_REPO_URL=${ODILE_HERMES_REPO_URL:-https://github.com/Odile-AI/hermes-agent.git}
-HERMES_BRANCH=${ODILE_HERMES_BRANCH:-odile/main}
-HERMES_COMMIT=${ODILE_HERMES_COMMIT:-e89b13c77b}
+HERMES_BRANCH=${ODILE_HERMES_BRANCH:-odile/v1.0.0}
+HERMES_COMMIT=${ODILE_HERMES_COMMIT:-3b7b27ab49e5fe24a79a0445bafbac07777e903a}
 BENCH_PASSWORD=${ODILE_BENCH_PASSWORD:-odile-bench-not-a-secret}
 WEBAPP_HOST=${ODILE_WEBAPP_HOST:-127.0.0.1}
 WEBAPP_PORT=${ODILE_WEBAPP_PORT:-9130}
@@ -702,34 +702,20 @@ if [ -d /run/systemd/system ]; then
 fi
 
 # --------------------------------------------------------------------------
-# 6b. Odile Mobile plugin (ODL-1029)
+# 6b. Odile Mobile — retired 2026-12-10 (ODL-1040, DECISION-odile-mobile §12)
 #
-# The phone surface is the pinned Hermes Mini plugin, vendored at
-# deploy/image/hermes-mini (ADR-010 §3): Odile's patch set, LICENSE,
-# THIRD_PARTY_NOTICES and UPSTREAM are the tree. The image places it at
-# /usr/local/lib/odile/hermes-mini (root, 0755/0644). The signed installer
-# carries the same tree and converges $HERMES_HOME/plugins/hermes-mini from
-# its own payload, so a machine whose image context does not carry this
-# directory still gets the plugin; the image copy is the readable source.
-MOBILE_LIB=/usr/local/lib/odile/hermes-mini
-if [ -f "$HERE/hermes-mini/UPSTREAM" ]; then
-    install -d -m 0755 "$MOBILE_LIB"
-    while IFS= read -r -d '' f; do
-        rel=${f#"$HERE/hermes-mini/"}
-        if [[ "$rel" == */* ]]; then
-            install -d -m 0755 "$MOBILE_LIB/${rel%/*}"
-        fi
-        if cmp -s "$f" "$MOBILE_LIB/$rel"; then
-            say same "$MOBILE_LIB/$rel"
-        else
-            install -m 0644 "$f" "$MOBILE_LIB/$rel"
-            say write "$MOBILE_LIB/$rel"
-        fi
-    done < <(find "$HERE/hermes-mini" -type f -print0)
-    chmod -R go-w "$MOBILE_LIB"
-    say same "$MOBILE_LIB (tree from $HERE/hermes-mini)"
+# `/` is the phone surface: Hermes v1.0.0's webapp is responsive, so the
+# vendored second renderer ADR-010 describes and the plugin payload that
+# carried it are gone. The one mention of that plugin's name left
+# in the image is this removal, and it is dated: a machine built by the retired
+# image carries a copy of the tree, and a converged machine carries none. The
+# installer a tenant runs removes the same plugin from $HERMES_HOME/plugins.
+MOBILE_LIB=/usr/local/lib/odile/hermes-mini  # retired 2026-12-10 (ODL-1040)
+if [ -d "$MOBILE_LIB" ]; then
+    rm -rf "$MOBILE_LIB"
+    say remove "$MOBILE_LIB (the plugin retired 2026-12-10, ODL-1040)"
 else
-    say skip "$MOBILE_LIB (the signed installer carries the tree)"
+    say same "$MOBILE_LIB (retired 2026-12-10; absent)"
 fi
 
 # --------------------------------------------------------------------------

@@ -1442,7 +1442,7 @@ def _provision_pooled(
     and the adoption cannot read two different answers.
     """
     pool_module.ensure(con)
-    pool_module.reap(con, now=moment)
+    pool_module.reap(con, now=moment, provider=provider)
     named = tenant["server_id"]
     if named:
         for listed in machines:
@@ -1580,7 +1580,8 @@ def _provision_pooled(
         # released it, and settle is the idempotent finally for every other
         # failure between the claim and the bind.
         try:
-            pool_module.settle(con, lease, reason=reason, now=moment)
+            pool_module.settle(con, lease, reason=reason, now=moment,
+                               provider=provider)
         except Exception as cleanup:  # a settle failure must not hide the reason
             reason += f"; pool settle failed: {_reason(cleanup)}"
         if dns_written:

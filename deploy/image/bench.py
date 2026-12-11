@@ -9,7 +9,7 @@ The checks are the card's five, stated as behaviour rather than status codes:
                      `/` with that cookie -> 200 and the Hermes Webapp shell.
   3. shell           one shell command runs as the unprivileged tenant, and
                      its own Hermes launcher answers with the pinned
-                     version (v0.23.3).
+                     version (v1.0.0).
   4. persistence     a file written by the tenant survives
                      `systemctl restart odile-agent`, and the restarted
                      gateway answers again as the tenant.
@@ -45,7 +45,7 @@ import time
 
 PREFIX = "ODILE-BENCH"
 PASSWORD_DEFAULT = "odile-bench-not-a-secret"
-EXPECTED_VERSION = "Hermes Agent v0.23.3"
+EXPECTED_VERSION = "Hermes Agent v1.0.0"
 WEBAPP_PORT = 9130
 SERVICE = "odile-agent"
 CHECK_NAMES = ("gate-anonymous", "gate-session", "shell", "persistence", "cron")

@@ -89,6 +89,15 @@ RETIRED = (
         "the weekly plan's shortened copy of the blanket revert would throw "
         "away a good card on a `drift ODL-xxx` line",
     ),
+    Retired(
+        phrase="Every open human card (assignee `savio`) with its age and "
+        "recommendation.",
+        doc="cron job 07194b265a2a (CoS gate packet)",
+        retired_by="C3 upskilling (chief-of-staff), 2026-12-11 — the packet's "
+        "open-decisions section is a read of the board, not a second store of "
+        "the question, options and recommendation; the hand copy listed 4 rows "
+        "with 1 closed and 3 live cards absent",
+    ),
 )
 
 

@@ -354,7 +354,7 @@ attached to the ready email (`templates/recovery-kit.md`). The commands are:
 
 ```sh
 curl -fsSLO https://odile.fyi/odile-verify.tar.gz
-echo '99395155ae1d08e67f81e3a64096c918300992700d8fe8ccd3f8b16762073bde  odile-verify.tar.gz' | sha256sum -c -
+echo '9ef60dfdecbbe6b47a78c1907a873cb2a6580fd52c74dc9c75e978b72153573e  odile-verify.tar.gz' | sha256sum -c -
 tar xzf odile-verify.tar.gz
 cd odile-verify && ./odile-verify --expect <measurement from your recovery kit> https://<slug>.odile.fyi
 ```
@@ -402,8 +402,12 @@ boots a UKI built from the same pair (`47be81ca…`) and measures `83bd3fce…`.
 The entry's artifact hashes describe the loose release, so a tenant's number is
 checked with `--expect`, not against those hashes; §2026.11.2 carries each
 plan's measurement. The 2026.11.1 entry stays — rotation is additive, and a
-tenant still on it must keep verifying. `provision_release` is the release a new
-order should boot (ODL-398); this verifier never reads it.
+tenant still on it must keep verifying. `provision_release` is the release a
+build bakes — `release/release.json`'s `release`, which `tools/recut_release.py`
+writes here at every cut, and which `deploy/image/sealed-image.sh` derives the
+measured line's `bb.release=` from (ODL-398 reads it when it orders; the pool's
+recycle refuses a build whose root bakes another release). This verifier never
+reads it.
 
 ## What it does not prove
 
@@ -528,13 +532,34 @@ new `releases` map is keyed by release id. A v1 verifier still reads the file.
 }
 ```
 
+`provision_release` and the `releases` keys answer two different questions. The
+first names the release a build bakes — `release/release.json`'s `release`,
+`2026.12.07-2` at this head — and `tools/recut_release.py` writes it here at
+every cut so it cannot drift again (`t_ed25f572`). The map's keys name the
+Servury image a tenant's boot was measured from (`2026.11.1`, `2026.11.2`), and
+rotation there stays additive. The sample above is a 2026-11 file, from when the
+two namespaces coincided.
+
+`provision_release_sha256` is written beside the id and is the release's real
+identity: the id **does not move on a re-cut** — `release/release.json` said
+`2026.12.07-2` before and after the 19:53Z installer re-cut on 8 December and
+after the 03:25Z manifest merge on 9 December, with a different installer and
+manifest each time — so a pin naming only the id could compare equal across
+three different builds. The field is the SHA-256 of `release/release.json` as
+the cut wrote it; `make check` fails when it disagrees with the tree, and a
+pool-drawn build refuses a document the pin does not name. A pin cut before the
+field existed carries none, and then the id check stands alone.
+
 The release entry says *which bytes and which parameters*; it deliberately
 carries no measurement, because the number is a function of the machine's
 command line. `vcpu_counts` lists only the plan sizes that were actually
 measured: 2026.11.1 carries `[4]`; 2026.11.2 carries `[2, 4, 6]` for the
 2-vCPU Core that serves the demo, the tenant's 4-vCPU Plus and the 6-vCPU plan
-the HQ host ran. `provision_release` is the release a new order should boot
-(ODL-398 reads it); the verifier never uses it.
+the HQ host ran. `provision_release` is the release a build bakes,
+`release/release.json`'s `release`: `tools/recut_release.py` writes it here at
+every cut and `make check` fails when the two differ, because a pool-drawn build
+refuses a line whose release its root does not bake (ODL-398 reads it when it
+orders); the verifier never uses it.
 
 `commit` is the `main` HEAD the demo record was generated from; the pin lands
 in the next commit, because a commit cannot contain its own hash. The card's
@@ -586,7 +611,8 @@ Only after the machine's boot image has changed or a release has been promoted.
 `--print-pin` writes only the pin document to stdout; the check transcript goes
 to stderr. It **merges**: the fresh demo record replaces `measurement`,
 `report_version`, `policy`, `fetched_at`, `pinned_at`, `source` and `commit`,
-and `schema`, `provision_release` and every `releases` entry are kept. The
+and `schema`, `provision_release`, `provision_release_sha256` and every
+`releases` entry are kept. The
 redirect below would otherwise delete the release map.
 
 ```sh

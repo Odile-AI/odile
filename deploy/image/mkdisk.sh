@@ -89,7 +89,7 @@ done
 
 if [ "$DRY_RUN" = 1 ]; then
     say would "debootstrap $SUITE from $MIRROR into $MNT ($SIZE raw image $RAW)"
-    say would "copy deploy/image/ into the root and run install-stack.sh (Hermes v0.23.3)"
+    say would "copy deploy/image/ into the root and run install-stack.sh (Hermes v1.0.0)"
     say would "serial console: ttyS0 autologin tenant (bench drill shell)"
     say would "install GRUB (i386-pc) on $RAW and regenerate the initramfs"
     say would "write $QCOW with qemu-img convert"
@@ -200,10 +200,6 @@ for f in config.yaml tenant.service odile-bench-smoke.service \
          webapp-chrome.css webapp-chrome.js; do
     install -m 0644 "$HERE/$f" "$MNT/usr/local/lib/odile-image/$f"
 done
-# Odile Mobile (ODL-1029): the vendored plugin tree, installed at its image
-# path. install-stack.sh reads $HERE/hermes-mini and places it at
-# /usr/local/lib/odile/hermes-mini; the signed installer carries the same tree.
-cp -a "$HERE/hermes-mini" "$MNT/usr/local/lib/odile-image/hermes-mini"
 
 ROOT_PARTUUID=$(blkid -s PARTUUID -o value "${LOOP}p2")
 CMDLINE="root=PARTUUID=$ROOT_PARTUUID ro console=ttyS0,115200 console=tty0 quiet systemd.show_status=1"

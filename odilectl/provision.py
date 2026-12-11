@@ -1654,6 +1654,25 @@ def pinned_release(pin: str | Path | None = None, *, prefix: str = "provision") 
     return chosen
 
 
+def pin_document_sha256(pin: str | Path | None = None) -> str | None:
+    """The pin's `provision_release_sha256`, when the cut wrote one.
+
+    The release id alone is not an identity: `release/release.json` said
+    `2026.12.07-2` before and after the 19:53Z installer re-cut on 8 December
+    and after the 03:25Z manifest merge on 9 December, with a different
+    installer and manifest each time. `tools/recut_release.py` writes the
+    document's hash beside the id; a pin cut before the field existed carries
+    none and the id check stands alone (`odilectl/recycle.require_baked_release`).
+    """
+    path = Path(pin).expanduser() if pin else DEFAULT_PIN
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    value = document.get("provision_release_sha256") if isinstance(document, dict) else None
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
 def _row_before(ctx: Context, slug: str) -> tuple[str, str | None] | None:
     """The tenant's state and machine, read without writing the database.
 
@@ -1926,7 +1945,8 @@ def _record(ctx: Context, spec: CreateSpec, machine: Machine, release: str) -> d
 
 
 def _provision_drawn(ctx: Context, spec: CreateSpec, lease, connection,
-                     *, release: str, args, bind):
+                     *, release: str, release_sha256: str | None = None,
+                     args, bind):
     """Draw, bind the token, recycle, record, and drop the pool row.
 
     ADR-009 §5/§4.6 for `odilectl provision`: the list was fetched once, the
@@ -1948,6 +1968,7 @@ def _provision_drawn(ctx: Context, spec: CreateSpec, lease, connection,
             public_key=spec.ssh_key,
             token=seed.token,
             release=release,
+            release_sha256=release_sha256,
         )
         machine = ctx.provider.poll(
             lease.server_id, timeout=args.timeout, interval=args.interval
@@ -1960,7 +1981,7 @@ def _provision_drawn(ctx: Context, spec: CreateSpec, lease, connection,
         # and a failure after the recycle returns an unbound lease.
         try:
             pool.settle(connection, lease, reason=str(error)[:500],
-                        now=_stamp())
+                        now=_stamp(), provider=ctx.provider)
         except Exception:
             pass
         raise
@@ -2015,8 +2036,68 @@ def _pool_draw_line(
     return captured[-1] if captured else "pool.draw: none"
 
 
+def _build_release_facts(ctx: Context, release: str, args_pin=None) -> dict:
+    """What a drawn machine's build would bake, read-only, never a refusal.
+
+    The dry run's job is to show an operator the release before any write. A
+    build root that cannot be read is a note rather than a usage error here:
+    the drawn run refuses in `recycle.require_baked_release` with the same
+    numbers and the same remedy (`tools/recut_release.py`), and a plan that
+    cannot name the release is worth more than no plan at all.
+    """
+    from . import recycle as recycle_module
+
+    try:
+        root, baked = recycle_module.build_root_release(ctx.config)
+        baked_sha = recycle_module.release_document_sha256(root)
+    except recycle_module.RecycleError as error:
+        return {"root": None, "release": None, "matches": None, "detail": error.reason,
+                "baked_sha256": None, "pinned_sha256": pin_document_sha256(args_pin),
+                "bytes_match": None}
+    pinned_sha = pin_document_sha256(args_pin)
+    return {"root": str(root), "release": baked, "matches": baked == release,
+            "detail": "", "baked_sha256": baked_sha, "pinned_sha256": pinned_sha,
+            "bytes_match": None if pinned_sha is None else pinned_sha == baked_sha}
+
+
+def _build_release_note(facts: dict, release: str) -> str:
+    """One sentence naming the release a draw would build, or the drift."""
+    if facts.get("release") is None:
+        return (
+            f"a drawn machine's build root cannot be read ({facts.get('detail')});"
+            " a draw would refuse at build until the pin and the tree agree"
+        )
+    baked = facts["release"]
+    if not facts.get("matches"):
+        return (
+            f"a drawn machine would be built from {facts['root']}, which bakes "
+            f"release {baked}, not the pin's {release}: the build refuses until the "
+            "two agree (run tools/recut_release.py)"
+        )
+    if facts.get("bytes_match") is False:
+        return (
+            f"the pin names release {release} document "
+            f"{facts['pinned_sha256']}, but {facts['root']}/release/release.json "
+            f"hashes to {facts['baked_sha256']}: the tree was re-cut without "
+            "writing the pin, so the build would refuse (run tools/recut_release.py)"
+        )
+    if facts.get("bytes_match") is True:
+        return (
+            f"a machine drawn from the pool is built from {facts['root']}, whose "
+            f"release/release.json bakes {baked} and hashes to "
+            f"{facts['baked_sha256']} — the pin names both: the line it composes "
+            f"carries bb.release={baked}"
+        )
+    return (
+        f"a machine drawn from the pool is built from {facts['root']}, whose "
+        f"release/release.json bakes {baked}: the line it composes carries "
+        f"bb.release={baked}"
+    )
+
+
 def run(ctx: Context, args) -> Report:
     release = pinned_release(args.pin)
+    release_sha256 = pin_document_sha256(args.pin)
     plan_id = _plan_id(ctx, args)
     days = _days(ctx, args)
     key_path = _key_path(args)
@@ -2188,6 +2269,11 @@ def run(ctx: Context, args) -> Report:
         # writes nothing: `peek` reads the pool tolerantly (a missing table is
         # an empty pool) and the action's own line carries the reason. A
         # reopen stays the first action, because it happens before the draw.
+        # The release a drawn machine's build would bake is named beside it:
+        # the pin alone is half the answer, and the 2026-12-09 refusal showed
+        # an operator the wrong half only after a machine had been drawn.
+        facts = _build_release_facts(ctx, release, args.pin)
+        notes.append(_build_release_note(facts, release))
         actions.insert(
             1 if reprovision else 0,
             {"action": _pool_draw_line(
@@ -2204,6 +2290,12 @@ def run(ctx: Context, args) -> Report:
             days=days,
             ssh_key=key_label,
             release=release,
+            release_sha256=release_sha256,
+            build_release=facts["release"],
+            build_root=facts["root"],
+            release_matches_build=facts["matches"],
+            release_document_sha256=facts["baked_sha256"],
+            release_bytes_match=facts["bytes_match"],
         )
 
     if key_path is None and not key_text:
@@ -2251,7 +2343,7 @@ def run(ctx: Context, args) -> Report:
         pool_connection.row_factory = sqlite3.Row
         try:
             pool.ensure(pool_connection)
-            pool.reap(pool_connection, now=_stamp())
+            pool.reap(pool_connection, now=_stamp(), provider=ctx.provider)
         finally:
             pool_connection.close()
         pool.log(
@@ -2295,18 +2387,21 @@ def run(ctx: Context, args) -> Report:
 
         if lease is not None:
             drawn = _provision_drawn(
-                ctx, spec, lease, pool_connection, release=release, args=args,
-                bind=bind,
+                ctx, spec, lease, pool_connection, release=release,
+                release_sha256=release_sha256, args=args, bind=bind,
             )
     except Exception as error:
         # ADR-009 §4.6: settle is the finally of everything between the draw
         # and the bind — the key mint included, not only the recycle. It is
         # idempotent: the recycle already released a failed run and `pool.bind`
-        # already deleted the row on success.
+        # already deleted the row on success. The provider seam is what undoes
+        # the draw's rename: the mint refuses before `_provision_drawn` ever
+        # runs, and without it the box stays named for an account that never
+        # got it (`2 machines are named <slug>`, measured 2026-12-09T04:23:47Z).
         if lease is not None:
             try:
                 pool.settle(pool_connection, lease, reason=str(error)[:500],
-                            now=_stamp())
+                            now=_stamp(), provider=ctx.provider)
             except Exception:  # a settle failure must not hide the cause
                 pass
         raise
@@ -2658,6 +2753,10 @@ def _provision_one(connection: sqlite3.Connection, config, row: sqlite3.Row, *,
     key label/first characters are written back on success, and a failure
     terminates anything this run created before the reason is stored.
     """
+    # A drawn machine's refusal is the recycle's own exception, not one of the
+    # provider's: the worker must catch it here or the row stays `building`.
+    from .recycle import RecycleError
+
     slug = row["slug"]
     tenant = connection.execute(
         "SELECT ssh_public_key FROM tenants WHERE slug = ?", (slug,)
@@ -2678,7 +2777,12 @@ def _provision_one(connection: sqlite3.Connection, config, row: sqlite3.Row, *,
     )
     try:
         report = run(ctx, args)
-    except (ProviderError, UsageError, StateError) as error:
+    except (ProviderError, UsageError, StateError, RecycleError) as error:
+        # A draw's own refusal is a failed order, not a crashed worker: the
+        # first live use of the draw path let `RecycleError` escape, the unit
+        # exited 1, and the row stayed `building` with no server id until an
+        # operator reset it (measured 2026-12-09T04:22:04Z, 04:27:53Z,
+        # 04:39:39Z). `str(error)` names the phase ("build: …").
         reason = str(error).strip()[:MAX_REASON] or error.__class__.__name__
         terminated = False
         for machine in recorder.created:
@@ -2853,15 +2957,48 @@ def provision_queue(config, *, apply: bool = True, slug: str | None = None,
         rows = _queue_rows(connection, slug)
         pending = _pending_guest_rows(connection, slug)
         if not apply:
+            # The dry run names the release a drawn machine would build. The
+            # 2026-12-09 refusal was invisible until the build ran, because the
+            # pin said one number and the tree baked another; an operator must
+            # be able to read both before a row is claimed.
+            release = ""
+            facts: dict = {"release": None, "matches": None, "root": None, "detail": ""}
+            try:
+                release = pinned_release(config.path_value("release_pin", DEFAULT_PIN))
+            except UsageError as error:
+                out(f"no pinned release: {error}")
+            else:
+                facts = _build_release_facts(
+                    Context(config=config), release,
+                    config.path_value("release_pin", DEFAULT_PIN),
+                )
             for row in rows[:limit] if limit else rows:
-                out(f"would provision {row['slug']} ({row['email']})")
+                suffix = ""
+                if release:
+                    suffix = f" with release {release}"
+                    if facts["release"] and facts["matches"] and facts["bytes_match"] is not False:
+                        suffix += f" (the build root bakes {facts['release']})"
+                    elif facts["release"] and facts["matches"]:
+                        suffix += ("; the build root's release document moved under"
+                                   " the same id, so a draw would refuse at build")
+                    elif facts["release"]:
+                        suffix += (f", but the build root bakes {facts['release']}:"
+                                   " a draw would refuse at build")
+                    else:
+                        suffix += (f", and its build root cannot be read"
+                                   f" ({facts['detail']})")
+                out(f"would provision {row['slug']} ({row['email']}){suffix}")
             for row in pending[:limit] if limit else pending:
                 out(f"would wait for {row['slug']}'s /verify before ready")
             return results
         # ADR-009 §4.5: the worker's tick reaps expired leases before it draws.
         # The reaper defers while a recycle holds the lock, so this is cheap.
+        # It gets a provider so an expired draw's own name goes back with the
+        # lease: this tick runs before the draw, and the account's retry would
+        # otherwise rename a second machine to the same slug (t_1739c99d).
         pool.ensure(connection)
-        pool.reap(connection, now=_stamp())
+        pool.reap(connection, now=_stamp(),
+                  provider=(provider_factory or _build_provider)(config))
         for row in rows[:limit] if limit else rows:
             stamp = _stamp()
             if not _claim_queued(connection, int(row["id"]), stamp):

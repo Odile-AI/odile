@@ -1104,6 +1104,47 @@ class PoolCommandTest(TempConfigMixin):
         self.assertEqual(pool.row(connection, "srv-a")["state"], "available")
         self.assertEqual(pool.row(connection, "srv-a")["failures"], 1)
 
+    def test_reap_apply_renames_an_expired_draw_back_through_the_provider(self) -> None:
+        """The operator command is a caller with a provider (t_1739c99d).
+
+        `pool reap --apply` is the manual recovery path for a killed worker.
+        It reaps the expired lease *and* puts the pool's own name back; a dry
+        run names the lease and renames nothing.
+        """
+        path = self.database()
+        connection = sqlite3.connect(str(path))
+        self.addCleanup(connection.close)
+        pool.ensure(connection)
+        connection.execute(
+            "INSERT INTO machine_pool (server_id, ipv4, hostname, released_at,"
+            " state, reserved_by, reserved_at, reserved_until, failures, detail)"
+            " VALUES ('srv-a', '203.0.113.120', 'odl-old',"
+            " '2026-12-01T19:02:21Z', 'reserved', 'odl-dead',"
+            " '2026-12-07T10:00:00Z', '2026-12-07T11:00:00Z', 0, ?)",
+            (json.dumps({"previous_hostname": "odl-old"}),),
+        )
+        connection.commit()
+        transport = RecordedTransport({
+            ("GET", "servers"): [(200, servers_response(
+                machine_row(id="srv-a", hostname="odl-dead", plan_id=138)))],
+            ("POST", "hostname"): [(200, {"success": True, "data": {}})],
+            ("GET", "server"): [(200, server_row(
+                id="srv-a", hostname="odl-old", plan_id=138))],
+        })
+        code, out, err = run_cli(
+            ["pool", "reap", "--apply", "--json"],
+            self.make_config(state_db=str(path)),
+            provider_factory=lambda _config: servury.ServuryProvider(
+                TEST_KEY, transport=transport),
+        )
+        self.assertEqual(code, 0, err)
+        self.assertEqual(
+            [call["action"] for call in transport.calls if call["action"] == "hostname"],
+            ["hostname"])
+        row = pool.row(connection, "srv-a")
+        self.assertEqual((row["state"], row["hostname"]), ("available", "odl-old"))
+        self.assertEqual(json.loads(row["detail"])["previous_hostname"], "")
+
     def test_reap_apply_prunes_an_old_available_row_the_account_lost(self) -> None:
         path = self.database()
         connection = sqlite3.connect(str(path))
@@ -2003,14 +2044,82 @@ class FixtureFlowTest(TempConfigMixin):
         self.assertEqual(row["failures"], 0, "the pool row counted a failure")
         self.assertIsNone(row["reserved_by"])
 
+    def test_provision_reuse_reap_puts_an_expired_draw_s_name_back(self):
+        """`provision.run`'s reuse-path reap has the provider seam (t_1739c99d).
+
+        A live row means §4.9 skips the draw, but §4.5's reap still runs at
+        the top of the run. An expired lease whose worker died after the draw's
+        rename is `available` but still named for the account; only a reap
+        holding the provider can put the pool's own name back.
+        """
+        config_path = self.make_config()
+        database = Path(config_path).parent / "waitlist.db"
+        store = state.StateStore.open(database)
+        try:
+            store.invite(SLUG)
+            store.claim(SLUG)
+            store.provision(
+                SLUG, server_id=SERVER_ID, hostname=SLUG,
+                ipv4="203.0.113.121", plan_id=138, release="2026.11.1",
+                expires_at=1_797_000_000,
+            )
+        finally:
+            store.close()
+        connection = sqlite3.connect(str(database))
+        self.addCleanup(connection.close)
+        pool.ensure(connection)
+        connection.execute(
+            "INSERT INTO machine_pool (server_id, ipv4, hostname, released_at,"
+            " state, reserved_by, reserved_at, reserved_until, failures, detail)"
+            " VALUES ('srv-stale', '203.0.113.122', 'odl-old2',"
+            " '2026-12-01T00:00:00Z', 'reserved', 'odl-dead',"
+            " '2026-12-01T00:00:00Z', '2026-12-01T01:00:00Z', 0, ?)",
+            (json.dumps({"previous_hostname": "odl-old2"}),),
+        )
+        connection.commit()
+        transport = RecordedTransport({
+            ("GET", "servers"): [
+                (200, servers_response(
+                    machine_row(hostname=SLUG, plan_id=138),
+                    machine_row(id="srv-stale", hostname="odl-dead", plan_id=108),
+                ))
+            ],
+            ("POST", "hostname"): [(200, {"success": True, "data": {}})],
+            ("GET", "server"): [
+                (200, server_row(id="srv-stale", hostname="odl-old2", plan_id=108))
+            ],
+        })
+        code, out, err = run_cli(
+            [
+                "provision", SLUG, "--key", str(self.key_file()),
+                "--pin", str(self.pin_file()), "--interval", "0",
+                "--apply", "--json",
+            ],
+            config_path,
+            provider_factory=lambda _config: servury.ServuryProvider(
+                TEST_KEY, transport=transport),
+        )
+        self.assertEqual(code, 0, err)
+        self.assertEqual(
+            [call["action"] for call in transport.calls if call["action"] == "hostname"],
+            ["hostname"], "the reuse-path reap did not rename the expired draw back")
+        stale = pool.row(connection, "srv-stale")
+        self.assertEqual((stale["state"], stale["hostname"]),
+                         ("available", "odl-old2"))
+        self.assertEqual(json.loads(stale["detail"])["previous_hostname"], "")
+
     def test_provision_settles_a_drawn_lease_when_the_key_mint_fails(self):
         """ADR-009 §4.6: settle is the finally of everything after the draw.
 
         `_issue_key` runs between `pool.acquire` and `pool.bind`. A failure
         there must return the drawn machine to `available` with `failures + 1`
         now, not leave it `reserved` for the 7200 s lease. The draw's own
-        rename has already run, so the provider sequence ends at its read-back:
-        one list, the rename, the read-back — and no recycle.
+        rename has already run, so settle puts the pool's own name back too:
+        the provider sequence is one list, the draw's rename, its read-back,
+        and the rename-back — and no recycle. A failed draw that kept the
+        account's slug made every later order refuse `2 machines are named
+        <slug>` (measured 2026-12-09T04:23:47Z and 04:40:05Z), which is why
+        this call site passes the provider seam like the other two.
         """
         config_path = self.make_config()
         database = Path(config_path).parent / "waitlist.db"
@@ -2053,12 +2162,14 @@ class FixtureFlowTest(TempConfigMixin):
         self.assertEqual(row["state"], "available", "the lease was left held")
         self.assertIsNone(row["reserved_by"])
         self.assertEqual(row["failures"], 1)
+        self.assertEqual(row["hostname"], "odl-old",
+                         "the failed draw kept the account's name on the machine")
         self.assertIn(
             "key mint refused", json.loads(row["detail"])["last_failure"]["reason"]
         )
         self.assertEqual(
             [call["action"] for call in transport.calls],
-            ["servers", "hostname", "server"],
+            ["servers", "hostname", "server", "hostname"],
         )
         self.assertEqual(recycler.call_count, 0)
 

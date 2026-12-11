@@ -1378,6 +1378,26 @@ class ClaimWorkerUnitTests(unittest.TestCase):
             self.assertNotIn(".resting", value)
             self.assertNotIn(".trimmed", value)
 
+    def test_the_unit_can_write_the_cryptsetup_lock_directory(self) -> None:
+        """Measured 2026-12-09T04:27:53Z: the draw's `luksFormat` was refused.
+
+        The claim worker's recycle builds the tenant disk under
+        `ProtectSystem=strict`, so `/run` is read-only and cryptsetup 2.x cannot
+        take its per-device lock at `/run/cryptsetup/<lock>`. A sandbox probe
+        failed with `Cannot format device /dev/loop0p3.` and passed with only
+        that path writable. `/run` is tmpfs, so the unit creates the directory
+        itself (`RuntimeDirectory=`), or a boot with an empty `/run` would hit
+        a 226/NAMESPACE start failure from the `ReadWritePaths=` path.
+        """
+        text = self.UNIT.read_text(encoding="utf-8")
+        writable = [value.lstrip("-") for value in
+                    self.directives(text, "ReadWritePaths")]
+        self.assertIn("/run/cryptsetup", writable)
+        # The loop claim's flock lives in /run/lock (/var/lock is a symlink).
+        self.assertIn("/run/lock", writable)
+        self.assertEqual(self.directives(text, "RuntimeDirectory"), ["cryptsetup"])
+        self.assertEqual(self.directives(text, "RuntimeDirectoryPreserve"), ["yes"])
+
     def test_deploy_creates_the_recycle_scratch_before_starting_the_unit(self) -> None:
         lines = self.DEPLOY.read_text(encoding="utf-8").splitlines()
         start = next(index for index, line in enumerate(lines)
@@ -1516,6 +1536,48 @@ class PooledDrawTests(ClaimBase):
             ["srv-live0001"],
             "a live machine was left under the slug with no row naming it",
         )
+
+    def test_the_reaper_puts_an_expired_draw_s_name_back(self):
+        """claim's reap has the provider: an expired draw goes back to its name.
+
+        A worker killed after `pool.acquire` renamed a pooled machine to the
+        account's slug leaves the row `reserved`; once the lease expires,
+        claim's top-of-run reap is what returns it to `available`. With the
+        provider seam it also puts the pool's own name back, so the retry
+        cannot produce `2 machines are named <slug>` (t_1739c99d).
+        """
+        self.paid_claim()
+        provider = FixtureProvider()
+        # Plan 108 is a Core: never drawn for a person, so the rename back is
+        # the only pool rename this run can make and the assertion is exact.
+        provider.machines["srv-stale"] = Machine(
+            server_id="srv-stale", hostname="odl-dead", state="active",
+            ipv4="203.0.113.121", plan_id=108, expires_at=MACHINE_EXPIRES,
+            raw_status="active",
+        )
+        pool.ensure(self.con)
+        self.con.execute(
+            "INSERT INTO machine_pool (server_id, ipv4, hostname, released_at,"
+            " state, reserved_by, reserved_at, reserved_until, failures, detail)"
+            " VALUES ('srv-stale', '203.0.113.121', 'odl-old2',"
+            " '2026-12-01T00:00:00Z', 'reserved', 'odl-dead',"
+            " '2026-11-09T09:00:00Z', '2026-11-09T10:00:00Z', 0, ?)",
+            (json.dumps({"previous_hostname": "odl-old2"}),),
+        )
+        self.con.commit()
+
+        with mock.patch.object(recycle, "recycle") as recycler:
+            result = self.provision(provider)
+
+        self.assertTrue(result.ok, result.reason)
+        self.assertIn(("rename", "srv-stale", "odl-old2"), provider.calls)
+        self.assertEqual(provider.machines["srv-stale"].hostname, "odl-old2")
+        stale = pool.row(self.con, "srv-stale")
+        self.assertEqual((stale["state"], stale["hostname"]),
+                         ("available", "odl-old2"))
+        self.assertEqual(json.loads(stale["detail"])["previous_hostname"], "")
+        self.assertEqual(json.loads(stale["detail"])["last_failure"]["step"],
+                         "lease expired")
 
     def test_a_drawn_machine_keeps_the_paid_term_the_provider_reports(self):
         """ADR-009 §4.4: the draw never restarts a paid term.
