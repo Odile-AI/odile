@@ -140,30 +140,42 @@ check-inner: prereqs secrets leak test self-test compile lint claims brand lexic
 # reviews an artifact instead of re-driving the build. CARD=ODL-472 adds the
 # per-card checks: clean tree, merges into main, evidence present.
 #
-# `acceptance` does NOT run `check` in the card's worktree. The full suite runs
-# once per acceptance, in `card_acceptance.py --full`, inside a throwaway
-# checkout of `git merge-tree --write-tree main HEAD` — the tree that lands — and
-# the stamp it writes names that tree (`gate: full-suite-on-merge-tree`). The
-# merge gate reuses the stamp only on tree equality, so one acceptance is one
-# full suite (t_123bbc46; `make check` stays the merge gate and the manual
-# gate). `check-hq` still runs first: the HQ-only test modules against the
-# branch's merge preview, where a card that was green in its worktree twice went
-# red in main.
+# The held unit here is the card's changed test modules on the merge tree, not
+# the whole suite: `card_acceptance.py --card <id>` runs them in a throwaway
+# checkout of `git merge-tree --write-tree main HEAD` — the tree that lands —
+# and stamps `gate: changed-modules-on-merge-tree` with that tree. It takes no
+# host gate lock, so a handoff no longer queues behind a full suite; only
+# `check-hq` below still takes the lock. `FULL=1 make acceptance` runs the
+# whole `make check` on the merge tree instead — the pre-2026-12-12 default,
+# `gate: full-suite-on-merge-tree` — for a card whose own DoD needs it.
+#
+# The full suite still runs on every landing: the merge gate runs `make check`
+# on the merged tree, and a changed-modules stamp never unlocked its fast path.
+# 2026-12-12 read (WORKFLOW-CHANGES, handoff/acceptance held unit): 118
+# acquires / 117 queued, waited p50 2,954.5 s, 24 cap exits, the lock held
+# 18.41 h in an 18.17 h window — with most merges re-gating anyway because
+# `main` moved past the acceptance tree (t_75a77472, t_c67bc832).
+#
+# `check-hq` still runs: the HQ-only test modules against the branch's merge
+# preview, where a card that was green in its worktree twice went red in main.
 #
 # Both tools below are private machinery at HQ (`.git/info/exclude`), so a card
 # worktree carries no copy and a relative path dies there. Resolve each the way
 # `tools/hq_gate.py` does: the tree's own file when it carries one, else the
 # checkout a linked worktree shares — the parent of `git rev-parse
 # --git-common-dir`. The resolved path is outside the card's checkout, so the
-# gate still leaves `git status` clean.
+# gate still leaves `git status` clean. `FULL` is a plain make variable:
+# `FULL=1 make acceptance` passes `--full` to whichever copy resolves.
 HQ_COMMON := $(shell $(GIT) rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
 HQ_CHECKOUT := $(patsubst %/.git,%,$(HQ_COMMON))
 acceptance_tool = $(if $(wildcard $(1)),$(1),$(if $(wildcard $(HQ_CHECKOUT)/$(1)),$(HQ_CHECKOUT)/$(1),$(1)))
 BOARD_SYNC := $(call acceptance_tool,tools/board_sync.py)
 CARD_ACCEPTANCE := $(call acceptance_tool,tools/card_acceptance.py)
+# Empty is the changed-modules unit; `FULL=1` is the whole suite on the merge tree.
+FULL ?=
 acceptance: check-hq
 	@$(PYTHON) "$(BOARD_SYNC)" check
-	@if [ -n "$(CARD)" ]; then $(PYTHON) "$(CARD_ACCEPTANCE)" --card "$(CARD)" --full; fi
+	@if [ -n "$(CARD)" ]; then $(PYTHON) "$(CARD_ACCEPTANCE)" --card "$(CARD)" $(if $(FULL),--full,); fi
 	@echo "make acceptance: OK $(CARD)"
 
 # The HQ half of the suite (ODL-479). A card worktree is a fresh checkout, so
