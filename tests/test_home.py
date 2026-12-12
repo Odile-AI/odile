@@ -50,7 +50,7 @@ ACCESS_ROW = ("No one at Odile holds a key to your machine: no standing key, "
 
 # Every destination the card names. The demo login is absolute and off-site;
 # everything else is this app's.
-LINKS = ("/register", "/login", "/verify", "/faq", "/privacy", "/terms",
+LINKS = ("/register", "/signin", "/verify", "/faq", "/privacy", "/terms",
          "/status", "https://demo.odile.fyi/login")
 
 REGION = re.compile(r'<(?:section|nav|aside|form)\b[^>]*\baria-labelledby="([^"]+)"')
@@ -118,15 +118,15 @@ class PageShapeTests(unittest.TestCase):
         # `/register` arrives through `{{DOOR_HREF}}`; the rest are the
         # template's own anchors.
         document = HOME.read_text(encoding="utf-8")
-        for link in ("/login", "/verify", "/faq", "/privacy", "/terms",
+        for link in ("/signin", "/verify", "/faq", "/privacy", "/terms",
                      "/status", "https://demo.odile.fyi/login"):
             self.assertIn('href="%s"' % link, document, link)
 
-    def test_the_header_puts_register_primary_and_log_in_secondary(self):
+    def test_the_header_puts_register_primary_and_sign_in_secondary(self):
         with door_env(ODILE_REGISTER="open"):
             page = app.render_home()
         header = page[page.index("<header"):page.index("</header>")]
-        self.assertIn('<a class="login" href="/login">Log in</a>', header)
+        self.assertIn('<a class="login" href="/signin">Sign in</a>', header)
         self.assertIn('<a class="enter" href="/register">Register</a>', header)
 
     def test_the_access_row_is_verbatim(self):
@@ -338,7 +338,7 @@ class HomeFlagSetTests(ServerBase):
         self.assertEqual(status, 200)
         self.assertIn("Full agent with full privacy.", text)
         self.assertIn(">Register</a>", text)
-        self.assertIn(">Log in</a>", text)
+        self.assertIn(">Sign in</a>", text)
         self.assertNotIn('aria-labelledby="wait-h"', text)
         self.assertNotIn("Join Waitlist", text)
 

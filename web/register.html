@@ -154,7 +154,7 @@ p.way a{display:inline-flex;align-items:center;min-height:44px}
 <p class="hint" id="password-hint">At least 16 characters.</p>
 <input id="password" name="password" type="password" minlength="16" maxlength="1024" autocomplete="new-password" required{{PASSWORD_INVALID}}>
 {{PASSWORD_ERROR}}
-<label for="password2">Repeat the password</label>
+<label for="password2">Confirm password</label>
 <input id="password2" name="password2" type="password" minlength="16" maxlength="1024" autocomplete="new-password" required{{PASSWORD2_INVALID}}>
 {{PASSWORD2_ERROR}}
 <div class="check">
@@ -176,7 +176,7 @@ p.way a{display:inline-flex;align-items:center;min-height:44px}
 <div class="stack">
 <h1>Check your email.</h1>
 <p class="lede">Confirmation email sent to <strong>{{EMAIL}}</strong>.</p>
-<p>Click the link within to confirm your email address.</p>
+<p>Follow the link within {{CONFIRM_TTL}} hours to confirm your email address.</p>
 <p>After confirming, <a href="/signin">sign in here</a>.</p>
 </div>
 <p class="foot"><a href="/">odile.fyi</a><a href="/faq">Questions</a><a href="/privacy">Privacy</a></p>
