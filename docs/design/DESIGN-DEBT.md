@@ -88,18 +88,17 @@ carried its two retired strings.
 
 ### Closure at the tree this branch lands on — 2026-12-12
 
-ODL-1047 merged at commit `dc09cef6`, after this branch was cut. At the merge tree
-of `main` and `odl/ODL-1046` (commit `2791de97`, cut on main's commit
-`31a515b9`) the retired copy
-that card owns is gone: `web/register.html:157` reads `Confirm password`, `:179`
-reads `Follow the link within {{CONFIRM_TTL}} hours to confirm your email
-address.`, and `web/home.html:223` reads `Sign in` — each reproducible with
-`git show` at commit `2791de97` (`web/register.html`, resp. `web/home.html`).
-`/register` rows
+ODL-1047 merged at commit `dc09cef6`, after this branch was cut. At the merge
+tree this card lands as — built by `git merge-tree --write-tree main
+odl/ODL-1046`, on main's commit `31a515b9` at cut — the retired copy that card
+owns is gone: `web/register.html:157` reads `Confirm password`, `:179` reads
+`Follow the link within {{CONFIRM_TTL}} hours to confirm your email address.`,
+and `web/home.html:223` reads `Sign in`; each line reproduces with
+`git show <tree>:web/register.html` (resp. `web/home.html`), and the tree's own
+hash is the one the card's acceptance stamp names. `/register` rows
 6, 7 and 12 and `home` row 7 are therefore **closed at the landing tree**, and
 their cells above carry the seed-head verdict with the closure beside it. This is
-a dated closure, not a re-measurement: §1's census and §4's baseline stay at seed
-seed-head commit `25259b89` until the cards that own those pages measure them, which is
+a dated closure, not a re-measurement: §1's census and §4's baseline stay at the seed-head commit `25259b89` until the cards that own those pages measure them, which is
 §6.2's rule. On the landing tree the retired-term census falls from seven
 strings in five pages to four in three — `forgot:155`, `first-visit:280` and
 `:374`, `account:251`.
@@ -114,7 +113,7 @@ strings in five pages to four in three — `forgot:155`, `first-visit:280` and
 | 4 one primary action | none measured; every page renders one filled control | ODL-1049 keeps the rule in one declaration |
 | 5 targets ≥44 px | measured on `/register`: the consent row's two targets are an 18×18 box — a point at the centre of the drawn box resolves to the hidden input (`checkRows[0].boxHit` and `.inputHit` are both `{tag: INPUT, id: consent}`, so a pointer click on it toggles the box) — and a label 385.2×20.8 at 1440 (324×41.6 at 390), so neither clears 44 | ODL-1049 (the checkbox row's label carries the 44 px) |
 | 6 confirm label | register (`Repeat the password`, closed at the landing tree by ODL-1047, commit `dc09cef6`), first-visit (`Repeat it`, twice), forgot (`Repeat it`), account (`Repeat the new password`) | ODL-1047 fixed register at commit `dc09cef6`; ODL-1051 fixes first-visit; ODL-1049 ships into `forgot.html` and `account.html` and carries both labels |
-| 7 every noun from §Lexicon | seven strings in five pages — register (`Repeat the password` at `:157`, `Click` at `:179`), first-visit (`Repeat it` at `:280` and `:374`), forgot (`Repeat it` at `:155`), account (`Repeat the new password` at `:251`), home (`Log in` at `:223`); `web/home.html:294` is the deck's demo sentence and stays verbatim | ODL-1047's lint closes three of the seven and the rest by hand. As cut at commit `cde05420` its table is four terms — `log in`, `instance`, `click`, `repeat the password` (`\brepeat\s+the\s+password\b`, `tools/lexicon_lint.py:66`) — so it catches home's `Log in`, register's `Click` and register's `Repeat the password`, and it exits 0 on the tree that cut leaves. It sees none of the other four strings: `Repeat it` (three labels) and `Repeat the new password` (one) match no term. Those close by hand — ODL-1051 for first-visit's two, ODL-1049 for forgot's and account's — and the lint is widened, if at all, by the card that closes the last of them. **At the landing tree** (merge tree commit `2791de97`, ODL-1047 commit `dc09cef6`) the three it owns are rewritten, so the census there is four strings in three pages: `forgot:155`, `first-visit:280` and `:374`, `account:251`. The seven-in-five figure is the seed head's. |
+| 7 every noun from §Lexicon | seven strings in five pages — register (`Repeat the password` at `:157`, `Click` at `:179`), first-visit (`Repeat it` at `:280` and `:374`), forgot (`Repeat it` at `:155`), account (`Repeat the new password` at `:251`), home (`Log in` at `:223`); `web/home.html:294` is the deck's demo sentence and stays verbatim | ODL-1047's lint closes three of the seven and the rest by hand. As cut at commit `cde05420` its table is four terms — `log in`, `instance`, `click`, `repeat the password` (`\brepeat\s+the\s+password\b`, `tools/lexicon_lint.py:66`) — so it catches home's `Log in`, register's `Click` and register's `Repeat the password`, and it exits 0 on the tree that cut leaves. It sees none of the other four strings: `Repeat it` (three labels) and `Repeat the new password` (one) match no term. Those close by hand — ODL-1051 for first-visit's two, ODL-1049 for forgot's and account's — and the lint is widened, if at all, by the card that closes the last of them. **At the landing tree** (this card's merge tree, ODL-1047 commit `dc09cef6`) the three it owns are rewritten, so the census there is four strings in three pages: `forgot:155`, `first-visit:280` and `:374`, `account:251`. The seven-in-five figure is the seed head's. |
 | 8 loading and disabled | every page whose form submits: register, first-visit, forgot, account, claim, admin, home, index (8); first-visit and first-visit-preview carry the disabled half | ODL-1048 pins the busy markup; ODL-1049 ships it; ODL-1051 re-measures first-visit |
 | 9 destructive quiet | none: `/admin`'s delete is a secondary button | ODL-1049 keeps it |
 | 10 empty state names the next action | none on the public pages; the Webapp's terminal empty state is the surface that carries it | ODL-1049 keeps the component; the Webapp's own cards own its states |
