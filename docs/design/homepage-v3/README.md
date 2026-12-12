@@ -4,9 +4,11 @@ The comp for `web/home.html`, cut 2 December 2026 after Savio's 09:02 correction
 of the editorial page ("ugly", "noise") and the round-1 vision pass on the v3
 draft. Direction A of `t_10711dfd`; the spec is
 [`../HOMEPAGE-SPEC.md`](../HOMEPAGE-SPEC.md); the sheet is
-`BRAND.md` §The landing page. The copy is `docs/product/HOMEPAGE.md` v1.4
-(`bdae6ad6…`, §4.3/§4.4 record the `H2` + `L1` placement the Product Lead
-confirmed on `t_77d10dfd`; v1.4 moves the door's account label and its route);
+`BRAND.md` §The landing page. The copy is `docs/product/HOMEPAGE.md` v1.5
+(`4134a813…`, §4.3/§4.4 record the `H2` + `L1` placement the Product Lead
+confirmed on `t_77d10dfd`; v1.5 moves §4.5's W2 line and §5's W2 row to
+`confirm your email`, the page's word since ODL-1006, and §7's waitlist
+sentence with them);
 no sentence on the page is outside its §4.
 
 ## What is here
