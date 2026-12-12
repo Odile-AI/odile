@@ -93,15 +93,17 @@ tree this card lands as — built by `git merge-tree --write-tree main
 odl/ODL-1046`, on main's commit `31a515b9` at cut — the retired copy that card
 owns is gone: `web/register.html:157` reads `Confirm password`, `:179` reads
 `Follow the link within {{CONFIRM_TTL}} hours to confirm your email address.`,
-and `web/home.html:223` reads `Sign in`; each line reproduces with
-`git show <tree>:web/register.html` (resp. `web/home.html`), and the tree's own
-hash is the one the card's acceptance stamp names. `/register` rows
-6, 7 and 12 and `home` row 7 are therefore **closed at the landing tree**, and
-their cells above carry the seed-head verdict with the closure beside it. This is
-a dated closure, not a re-measurement: §1's census and §4's baseline stay at the seed-head commit `25259b89` until the cards that own those pages measure them, which is
-§6.2's rule. On the landing tree the retired-term census falls from seven
-strings in five pages to four in three — `forgot:155`, `first-visit:280` and
-`:374`, `account:251`.
+and `web/home.html:223` reads `Sign in`. Each line reproduces with `git show
+<tree>:web/register.html` (resp. `web/home.html`), and the tree's own hash is
+the one this card's acceptance stamp names. `/register` rows 6, 7 and 12 and
+`home` row 7 are therefore **closed at the landing tree**, and their cells
+above carry the seed-head verdict with the closure beside it.
+
+This is a dated closure, not a re-measurement: §1's census and §4's baseline
+stay at the seed-head commit `25259b89` until the cards that own those pages
+measure them, which is §6.2's rule. On the landing tree the retired-term census
+falls from seven strings in five pages to four in three: `forgot:155`,
+`first-visit:280` and `:374`, `account:251`.
 
 ## 3. What the rows cost, per row
 
