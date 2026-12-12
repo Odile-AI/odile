@@ -665,15 +665,15 @@ machine's own name, and the record propagates in a minute.
   `webapp.public_url`, so `demo.odile.fyi` answers 400 until a deploy re-sets
   it, while the machine's own name answers throughout.
 
-  The forced run still rewrites the `.env` to the installer's three-key
-  template (`rewrite … (outside the allowlist: 1)`): the deploy's fourth key,
-  `HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY`, leaves the file, so
-  `check_demo_public.py`'s "the .env carries the one Near AI key" row is red
-  until the next deploy re-adds it from `/etc/odile/key.env` (present on this
-  machine: 0600 root:root, one 35-byte key, measured 2026-11-22). That store
-  is what `inference_key()` falls back to; when it is missing the deploy stops
-  at its tenant dry run with `error: … has no
-  HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY and /etc/odile/key.env is missing`.
+  The forced run leaves the `.env` alone: the deploy writes the installer's own
+  three-key template (`judge account, three keys`), so the forced run's row reads
+  `same` — the pre-t_ac8e31ef four-key shape read `rewrite … (outside the
+  allowlist: 1)` — and the inference key never enters the file, so
+  `check_demo_public.py`'s "the .env carries no inference key" row stays green.
+  The deploy depends on `/etc/odile/key.env` alone (present on this machine: 0600
+  root:root, one 35-byte key, measured 2026-11-22); when that store is missing it
+  stops at its tenant dry run with
+  `error: /etc/odile/key.env is missing (the agent unit's EnvironmentFile)`.
   **The deploy below is the recovery either way — it depends on that store, not
   on the `.env` — and the page steps below are only needed where the
   first-visit state is missing:** there the deploy prints `warn` and records
