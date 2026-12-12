@@ -1,0 +1,181 @@
+# Design debt — the convention register
+
+**Status:** 2026-12-12 · **Owner:** Designer · **Rows:** `BRAND.md` §Brand
+review, *The twelve convention rows* (ODL-1046) · **Baseline:**
+`docs/evidence/design-quality-conventions.md` · **Program:**
+`docs/product/DECISION-design-quality.md`.
+
+This is the register of what each public surface ships today against the twelve
+convention rows, and the card that closes each row. It is a census plus one
+measured baseline, not a wish list: a row's line here is *static* (read from the
+page's own source, at the head the census names) until a closing card measures
+the page and replaces the line with the value. A row closes when a measured
+verdict replaces its entry — never when a card is cut, and never by a sentence
+that says it is fixed.
+
+## 1. The census
+
+Run at the seed commit `25259b89` over `web/*.html`, `templates/verify.html` and
+`templates/status.html` (18 files: the register's seventeen rows plus
+`templates/status.html`). Four signatures, the ones that measure the component
+the rows test:
+
+```sh
+grep -l 'letter-spacing:\.28em' web/*.html templates/verify.html   # the button rule
+grep -l 'border-bottom:1px solid var(--edge)' web/*.html templates/verify.html  # the field rule
+grep -l '\.err{' web/*.html templates/verify.html                  # a private error block
+grep -l 'type="password"' web/*.html templates/verify.html         # a password field
+grep -l 'aria-busy' web/*.html templates/verify.html               # a busy state
+```
+
+| Signature | Pages | What it means |
+|---|---|---|
+| Button rule (`letter-spacing:.28em`) | 12 of 17 | the filled/secondary control is copied into each page; there is no `web/odile.css` |
+| Field rule (`border-bottom:1px solid var(--edge)`) | 13 of 17 | the field is an underline, never a boundary (row 1) |
+| Private `.err` block | 11 of 17 | the error's type and colour are page-local (row 3's offset is page-local too) |
+| Password field (`type="password"`) | 4 of 17 | register, forgot, account, first-visit |
+| Reveal (`reveal`, `show password`) | 0 of 17 | no page has one (row 2) |
+| Busy (`aria-busy`) | 0 of 17 | no page declares a busy state (row 8) |
+| Disabled, with a visible reason | 2 of 17 | first-visit and first-visit-preview draw it; the other forms do not |
+
+The register's seventeen rows are the sixteen `web/*.html` pages and
+`templates/verify.html`. Sixteen of them are in scope — every page except the
+console — and they carry **11 / 12 / 10**, the figures
+`docs/ops/DESIGN-QUALITY-ANALYSIS.md` and the card body quote. The seventeenth
+row is `web/admin.html`, the exempt console (ODL-1034 rebuilds it): it carries
+all three component blocks, so the seventeen rows read **12 / 13 / 11**. A
+`templates/status.html` row is carried as an eighteenth surface for
+completeness; it carries none of the three, so it moves no count. The signature
+text is the same in every reading.
+
+## 2. The register — one row per surface
+
+`Rows failing today` is the static verdict: the row numbers of §Brand review
+that the page's own source settles as a fail. `render` marks a row only a
+rendered page can decide; `/register` is the one page measured at this head and
+its values are in §4.
+
+| Page | Served at | Button | Field | `.err` | Password | Reveal | Busy | Rows failing today | Card |
+|---|---|---|---|---|---|---|---|---|---|
+| `web/register.html` | `/register` | yes | yes | yes | yes | no | no | 1, 2, 3, 5, 8 (measured at commit `25259b89`); 6, 7, 12 closed at the landing tree (ODL-1047, commit `dc09cef6`) | ODL-1050 for rows 1, 2, 3, 5, 8; rows 6, 7, 12: ODL-1047, commit `dc09cef6` |
+| `web/first-visit.html` | tenant `/first-visit` | yes | yes | yes | yes | no | no | 1, 2, 6, 7, 8 | ODL-1051 |
+| `web/forgot.html` | `/forgot` | yes | yes | yes | yes | no | no | 1, 2, 6, 7, 8 | ODL-1049 (the link and the label) |
+| `web/account.html` | `/account` | yes | yes | yes | yes | no | no | 1, 2, 6, 7, 8 | ODL-1049 (the link and the label) |
+| `web/claim.html` | `/claim` | yes | yes | yes | no | — | no | 1, 8 | ODL-1049 |
+| `web/admin.html` | `/admin` | yes | yes | yes | no | — | no | 1, 8 (9 passes: delete is a secondary) — exempt from the sixteen; ODL-1034 rebuilds the console | ODL-1049 for the link; ODL-1034 rebuilds the console |
+| `web/home.html` | `/` (bench, `ODILE_HOME=home`) | no | yes | no | no | — | no | 1, 8 (7 closed at the landing tree, ODL-1047 commit `dc09cef6`) | ODL-1049; row 7: ODL-1047, commit `dc09cef6` |
+| `web/index.html` | `/` (waitlist) | yes | yes | yes | no | — | no | 1, 8 | ODL-1049 |
+| `web/first-visit-preview.html` | `/first-visit-preview` | yes | yes | no | no | — | — | 1 (8 passes: one disabled control with its reason) | ODL-1049 |
+| `web/ceremony.html` | `/ceremony` | yes | yes | yes | no | — | — | none rendered; the page declares the button, field and `.err` rules (3 signatures) with no form to paint them on | ODL-1049 |
+| `web/verify.html` | `/verify` | yes | yes | yes | no | — | — | none rendered (report shell: no field, no form) | ODL-1049 |
+| `web/verify-public.html` | demo `/verify` | yes | yes | yes | no | — | — | none rendered (report shell) | ODL-1049 |
+| `templates/verify.html` | tenant `/verify` | yes | yes | yes | no | — | — | none rendered (report shell) | ODL-1049 |
+| `web/faq.html` | `/faq` | no | no | no | no | — | — | none (document shell; the deck's `can log in` sentence is allowed) | later — no component rules to consolidate |
+| `web/privacy.html` | `/privacy` | no | no | no | no | — | — | none (the two `instance` hits are column names, allowed by §Lexicon) | later — document shell |
+| `web/terms.html` | `/terms` | no | no | no | no | — | — | none (document shell) | later — document shell |
+| `web/roadmap.html` | `/roadmap` | no | no | no | no | — | — | none (generated by `tools/roadmap_page.py`; it declares no component rule) | later — the generator owns the bytes |
+| `templates/status.html` | `/status` | no | no | no | no | — | — | none (report shell; it declares no component rule) | later — report shell |
+
+`later` is a decision, not a postponement: those five pages carry none of the
+four signatures, so no component change can regress them. A card that adds a
+field, a button or an error to one of them moves it onto a card's line here.
+
+The `Card` column names the card that re-measures the page and ships the shared
+component into it; §3 is authoritative for *row* ownership, so a page whose rows
+split across cards says so in its cell rather than picking one. `/register` is
+that page: ODL-1050 re-measures the surface, and ODL-1047's cut (landed, below)
+carried its two retired strings.
+
+### Closure at the tree this branch lands on — 2026-12-12
+
+ODL-1047 merged at commit `dc09cef6`, after this branch was cut. At the merge
+tree this card lands as — built by `git merge-tree --write-tree main
+odl/ODL-1046`, on main's commit `31a515b9` at cut — the retired copy that card
+owns is gone: `web/register.html:157` reads `Confirm password`, `:179` reads
+`Follow the link within {{CONFIRM_TTL}} hours to confirm your email address.`,
+and `web/home.html:223` reads `Sign in`. Each line reproduces with `git show
+<tree>:web/register.html` (resp. `web/home.html`), and the tree's own hash is
+the one this card's acceptance stamp names. `/register` rows 6, 7 and 12 and
+`home` row 7 are therefore **closed at the landing tree**, and their cells
+above carry the seed-head verdict with the closure beside it.
+
+This is a dated closure, not a re-measurement: §1's census and §4's baseline
+stay at the seed-head commit `25259b89` until the cards that own those pages
+measure them, which is §6.2's rule. On the landing tree the retired-term census
+falls from seven strings in five pages to four in three: `forgot:155`,
+`first-visit:280` and `:374`, `account:251`.
+
+## 3. What the rows cost, per row
+
+| Row | Fails today on | Closes with |
+|---|---|---|
+| 1 field boundary visible | every page that renders a field: register, first-visit, forgot, account, claim, admin, home, index (8) | ODL-1048 writes the field's value; ODL-1049 ships it in `web/odile.css`; ODL-1050 and ODL-1051 re-measure the two pages they own |
+| 2 password reveal | the four password pages: register, first-visit, forgot, account | ODL-1048 pins the CSS-only pattern; ODL-1049/ODL-1051 build it. Until then each page carries the documented exception in §5 |
+| 3 error in place | measured on `/register`: the message's line box starts 8 px above the field's bottom border (its glyphs 6 px above it), so the invalid underline runs under the sentence | ODL-1049 (the `.err` offset is a component property); ODL-1050 re-measures register |
+| 4 one primary action | none measured; every page renders one filled control | ODL-1049 keeps the rule in one declaration |
+| 5 targets ≥44 px | measured on `/register`: the consent row's two targets are an 18×18 box — a point at the centre of the drawn box resolves to the hidden input (`checkRows[0].boxHit` and `.inputHit` are both `{tag: INPUT, id: consent}`, so a pointer click on it toggles the box) — and a label 385.2×20.8 at 1440 (324×41.6 at 390), so neither clears 44 | ODL-1049 (the checkbox row's label carries the 44 px) |
+| 6 confirm label | register (`Repeat the password`, closed at the landing tree by ODL-1047, commit `dc09cef6`), first-visit (`Repeat it`, twice), forgot (`Repeat it`), account (`Repeat the new password`) | ODL-1047 fixed register at commit `dc09cef6`; ODL-1051 fixes first-visit; ODL-1049 ships into `forgot.html` and `account.html` and carries both labels |
+| 7 every noun from §Lexicon | seven strings in five pages — register (`Repeat the password` at `:157`, `Click` at `:179`), first-visit (`Repeat it` at `:280` and `:374`), forgot (`Repeat it` at `:155`), account (`Repeat the new password` at `:251`), home (`Log in` at `:223`); `web/home.html:294` is the deck's demo sentence and stays verbatim | ODL-1047's lint closes three of the seven and the rest by hand. As cut at commit `cde05420` its table is four terms — `log in`, `instance`, `click`, `repeat the password` (`\brepeat\s+the\s+password\b`, `tools/lexicon_lint.py:66`) — so it catches home's `Log in`, register's `Click` and register's `Repeat the password`, and it exits 0 on the tree that cut leaves. It sees none of the other four strings: `Repeat it` (three labels) and `Repeat the new password` (one) match no term. Those close by hand — ODL-1051 for first-visit's two, ODL-1049 for forgot's and account's — and the lint is widened, if at all, by the card that closes the last of them. **At the landing tree** (this card's merge tree, ODL-1047 commit `dc09cef6`) the three it owns are rewritten, so the census there is four strings in three pages: `forgot:155`, `first-visit:280` and `:374`, `account:251`. The seven-in-five figure is the seed head's. |
+| 8 loading and disabled | every page whose form submits: register, first-visit, forgot, account, claim, admin, home, index (8); first-visit and first-visit-preview carry the disabled half | ODL-1048 pins the busy markup; ODL-1049 ships it; ODL-1051 re-measures first-visit |
+| 9 destructive quiet | none: `/admin`'s delete is a secondary button | ODL-1049 keeps it |
+| 10 empty state names the next action | none on the public pages; the Webapp's terminal empty state is the surface that carries it | ODL-1049 keeps the component; the Webapp's own cards own its states |
+| 11 nothing hover-only | none: all 18 pages pair every `:hover` with a `:focus-visible`; `/register`'s 12 keyboard stops carry the 2 px ink ring at 3 px (the consent row paints it on `.check`, because the hidden input's own UA ring is invisible under `opacity:0`) | ODL-1049 keeps the pair |
+| 12 no "click" in copy | register (`web/register.html:179`; closed at the landing tree by ODL-1047, commit `dc09cef6`, where the line reads `Follow the link within {{CONFIRM_TTL}} hours…`) | ODL-1047, commit `dc09cef6` |
+
+## 4. The `/register` baseline
+
+Measured, not asserted: `app.render_register` from commit `25259b89`, served from
+the checkout's own `web/`, Chromium at `device_scale_factor` 1, in eleven
+states at 390×844, 1440×900 and 320×640. The probe, the frames and every value
+are `docs/evidence/design-quality-conventions/`; the page record is
+`docs/evidence/design-quality-conventions.md`. At the seed head eight rows fail
+and four pass:
+
+| Row | Verdict | Measured |
+|---|---|---|
+| 1 field boundary | fail | `border-top/right/left: 0px none`; `border-bottom: 1px solid rgba(28,24,19,.55)` = rgb(121,114,99), 3.60:1 on paper; 354×44.5 at 390, 560×44.5 at 1440 |
+| 2 reveal | fail — exception §5 | 0 controls match `[class*=reveal], [id*=reveal], [data-reveal], label[for*=show], input[name*=show], [aria-controls]`; 2 password fields |
+| 3 error in place | fail | ARIA complete (`role="alert"` on `#password2-err`, `aria-invalid="true"`, `aria-describedby="password2-err"`), but the message's box top is −8.0 px from the field's bottom border (glyphs −6.0 px): the invalid underline runs under the sentence instead of 8 px above it |
+| 4 one primary action | pass | 1 filled control in the form states (`Create account`, 354×44 at 390, 340×44 at 1440, fill rgb(28,24,19)); 0 in the six answer states, quiet links only |
+| 5 targets ≥44 | fail | consent row: the drawn box is 18×18 and the label 385.2×20.8 at 1440 (324×41.6 at 390); fields 44.5, button 44, footer links 44, wordmark 49.6×45.1, skip link 170.7×44; inline prose links (`terms`, `privacy policy`, `sign in here`) are the sheet's documented exception |
+| 6 label names its action | fail | `#password2`'s label is `Repeat the password`; `Create account` passes the verb half |
+| 7 every noun from the lexicon | fail | `Repeat the password` (form state), `Click` (done state); 0 `log in`, 0 `instance` |
+| 8 loading and disabled | fail | 0 `[aria-busy]`, 0 `[class*=busy]`, 0 `:disabled` rules, the submit never disables |
+| 9 destructive quiet | pass | 0 destructive controls; the only secondary is the prose link `sign in here` |
+| 10 empty state names the next action | pass | no empty region on this surface; the form names its one action, and each answer state names one (`Sign in to your account`, `Open your machine`, `Register again`) |
+| 11 nothing hover-only | pass | 3 `:hover` rules, each with a `:focus-visible` counterpart; 12 keyboard stops, each with a 2 px solid rgb(28,24,19) ring at 3 px offset — except the consent stop, where the ring is painted on `.check` (`rowHas: true`) because the hidden input's own UA ring (`1px auto`) is invisible under `opacity:0` |
+| 12 no "click" in copy | fail | `Click the link within to confirm your email address.` (`web/register.html:179`), 1 hit; 0 in the other ten states |
+
+This table is the seed head's measurement. At the landing tree rows 6, 7 and 12
+pass (§2's dated closure, ODL-1047 commit `dc09cef6`); rows 1, 2, 3, 5 and 8 are
+unchanged there, and the table stays the baseline ODL-1050 takes as input.
+
+No horizontal overflow at any of the three widths (`scrollWidth ==
+clientWidth`: 320/320, 390/390, 1440/1440); body ink 13.33:1, error 7.82:1 on
+paper; 0 scripts; two same-origin requests (`/register` and `/icon-32.png`), no
+`Set-Cookie` header, `document.cookie` empty, `localStorage` and
+`sessionStorage` length 0, 0 third-party requests. Each of those is a key in
+`probe.json` (`storage`, `network`), not a sentence beside it.
+
+## 5. Documented exceptions on this register
+
+An exception is `row — reason — owner — re-open trigger` (`BRAND.md` §Brand
+review). It does not turn a fail into a pass; it records the debt and who
+re-opens it.
+
+| Row | Surfaces | Reason | Owner | Re-open trigger |
+|---|---|---|---|---|
+| 2 | register, first-visit, forgot, account | `web/` is no-JS by §Interaction, so a reveal is CSS-only and its markup is not yet pinned | Designer | `docs/design/COMPONENTS-SPEC.md` (ODL-1048) pins the pattern, or a baseline cross-engine `text-security` property ships |
+| 6 | forgot, account | neither page is in ODL-1047's or ODL-1051's touches, and the label is one line each | Designer | ODL-1049 opens both files and carries both labels; if the label does not move there, the next card that opens either page |
+| 3, 5 | every page but register | the rows are render-only and only `/register` has a measured verdict at this head | Designer | the closing card's measurement (§3) |
+| 8 | the eight submitting pages | the busy state is pinned by ODL-1048 and shipped by ODL-1049 | Designer | ODL-1049's cut |
+
+## 6. How an entry changes
+
+1. A closing card measures the page and quotes the value in its own evidence.
+2. The card replaces the page's `Rows failing today` cell with `none` for the
+   rows it closed, or with the rows that still fail and their exception line.
+3. A new page or a new field moves its surface onto the card that adds it.
+4. `docs/evidence/design-quality-conventions.md` carries the baseline's probe
+   and frames; this file carries the register. A number in one is a number in
+   the other, or the difference is named.
