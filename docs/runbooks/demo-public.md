@@ -1214,8 +1214,10 @@ the only mode in which a `sudo` runs through `shell.exec`.
 and `check_demo_host.sh --tenant` open the serial transport once before their
 first write and close it in a `finally`, so a `sudo` in either runs where the
 two programs above run theirs — on every machine, including one whose unit
-allows escalation. Both need the same two HQ pieces named above; a missing
-panel session or id stops them with exit 2 before they touch the machine.
+allows escalation. Both take `--console-server <id>` (the check also reads
+`CONSOLE_SERVER` from the environment) for the run where the id file is
+missing, and need the same two HQ pieces named above; a missing panel session
+or id stops them with exit 2 before they touch the machine.
 
 **A session the gateway reaped is replaced, not reused.** Hermes evicts an idle
 runtime (LRU / idle TTL), and a `shell.exec` on the evicted id then answers
@@ -1228,11 +1230,15 @@ the deploy and the check delete in their `finally`, so the replacement cannot
 survive as an empty row in the judge's sidebar.
 
 **A probe leaves no session behind.** Every Webapp console session is a row in
-the judge's sidebar, so `tenant_console.py`'s CLI, `deploy_demo_public.py` and
-`check_demo_public.py` each delete theirs in a `finally` — `tenant_console.delete_session()`,
-Hermes's fenced `DELETE` plus a `GET` that must answer 404 — and nothing else
-about a probe survives. The serial transport opens no Hermes session at all: it
-is a login session on the machine's own port, so a root-only probe adds no row.
+the judge's sidebar, so `tenant_console.py`'s CLI, `deploy_demo_public.py`,
+`check_demo_public.py`, `deploy_demo_icons.py` and
+`check_demo_host.sh --tenant` each delete theirs in a `finally` —
+`tenant_console.delete_session()`, Hermes's fenced `DELETE` plus a `GET` that
+must answer 404 (the icons deploy through `console_scope()`'s
+`close_sessions()`; the host check by id with the tenant's own `hermes sessions
+delete` and the `--report`'s `exists:false`) — and nothing else about a probe
+survives. The serial transport opens no Hermes session at all: it is a login
+session on the machine's own port, so a root-only probe adds no row.
 Measured 2026-12-10 after the runs above: `GET /api/sessions` as `judge`
 answered two rows — the seeded session (`local-931d9e32…`) and the 2026-12-08
 incident session (`local-2dac175e…`) — and no empty row from the deploy, the

@@ -1348,6 +1348,46 @@ def host_check_arm(functions: tuple[str, ...], literals: tuple[str, ...], body: 
                           capture_output=True, text=True)
 
 
+def host_check_result_functions() -> str:
+    """The check's own `ok`/`bad`/`expect`, labels and formats included.
+
+    `ok` and `bad` are one-line definitions, so a single-function cut runs on
+    to `expect()`'s closing brace: exactly the three helpers the §2 block
+    calls, with the labels the transcript carries.
+    """
+    return host_check_function("ok")
+
+
+def host_check_root_block() -> str:
+    """The driver's serial-root block, from `root = None` through its print.
+
+    Cut to the print rather than to the next `try:`, so the block is the same
+    text wherever a mutant moves it: a driver that opened the transport after
+    its first `client.put` must fail the caller's assertion, not this cut.
+    """
+    text = CHECK_HOST.read_text(encoding="utf-8")
+    start = text.index("root = None\n")
+    tail = '      f"(relay {root.relay}): every sudo runs there")\n'
+    end = text.index(tail, start) + len(tail)
+    return text[start:end]
+
+
+def host_check_console_server_switch() -> str:
+    """The `--console-server` switch, cut whole with its literal and export."""
+    text = CHECK_HOST.read_text(encoding="utf-8")
+    start = text.index("CONSOLE_SERVER=${CONSOLE_SERVER:-}\n")
+    end = text.index("\ndone\n", start) + len("\ndone\n")
+    return text[start:end]
+
+
+def host_check_env_allowlist_block() -> str:
+    """§2 of the check — the .env allowlist and the root-only key — cut whole."""
+    text = CHECK_HOST.read_text(encoding="utf-8")
+    start = text.index("# 2. The .env is the installer's allowlist")
+    end = text.index("\n# 3. The listeners", start)
+    return text[start:end]
+
+
 @contextlib.contextmanager
 def slow_page(delay: float, code: int = 200):
     """A local HTTP page that answers after ``delay`` seconds, on a free port.
@@ -1691,6 +1731,221 @@ class BackupRepoChoiceTests(unittest.TestCase):
         self.assertTrue(fields[0].startswith("localhost ssh-ed25519"), fields)
         self.assertTrue(fields[1].startswith("[localhost]:2222 ssh-ed25519"), fields)
         self.assertEqual(fields[2], "")
+
+
+class HostRootTransportTests(unittest.TestCase):
+    """t_48ba41a1: the `--tenant` driver's serial root, driven from cut pieces.
+
+    `serial_console.server_id()` tells a caller to *pass `--console-server`*.
+    The check printed that advice and had no such switch, and no unit test
+    drove its serial wiring at all — the only evidence was a live A/B. These
+    cut the switch and the root block out of `check_demo_host.sh` and run them
+    the way the shell and the embedded driver do.
+    """
+
+    def run_root_block(self, server: str) -> tuple[list[str], list]:
+        calls: list[str] = []
+        events: list = []
+        root = types.SimpleNamespace(server="test-console-server", relay="sv-test",
+                                     close=lambda: None)
+
+        class SerialError(RuntimeError):
+            pass
+
+        def connect(value: str):
+            calls.append(value)
+            events.append("open")
+            return root
+
+        class FakeClient:
+            def put(self, source: str, remote: str, **_kwargs) -> None:
+                events.append(("put", remote))
+
+        namespace = {
+            "os": os,
+            "serial_console": types.SimpleNamespace(SerialError=SerialError,
+                                                    connect=connect),
+            "tenant_console": types.SimpleNamespace(
+                set_root=lambda value: events.append(("set_root", value))),
+            # The block is cut up to the first put; a mutant that moves the
+            # transport below one has to fail an assertion here, not a NameError.
+            "client": FakeClient(),
+            "script_path": "/tmp/check.sh",
+            "password_path": "/tmp/pass",
+            "backup_path": "/tmp/backup.py",
+            "REMOTE_SCRIPT": "/run/check.sh",
+            "REMOTE_PW": "/run/pass",
+            "REMOTE_BACKUP": "/run/backup.py",
+        }
+        with unittest.mock.patch.dict(os.environ, {"CONSOLE_SERVER": server}):
+            exec(compile(host_check_root_block(), "check_demo_host-root", "exec"),
+                 namespace)
+        return calls, events
+
+    def test_the_root_opens_before_the_first_write(self) -> None:
+        block = host_check_root_block()
+        self.assertIn("tenant_console.set_root(root)", block)
+        self.assertNotIn("client.put(", block)
+        text = CHECK_HOST.read_text(encoding="utf-8")
+        self.assertLess(text.index("root = serial_console.connect("),
+                        text.index("    client.put(script_path, REMOTE_SCRIPT)"))
+        _, events = self.run_root_block("")
+        self.assertEqual(
+            [event if isinstance(event, str) else event[0] for event in events],
+            ["open", "set_root"])
+
+    def test_the_driver_hands_the_server_id_to_the_transport(self) -> None:
+        calls, _ = self.run_root_block("abc12345")
+        self.assertEqual(calls, ["abc12345"])
+        # No switch and no file value: the transport's own default applies.
+        calls, _ = self.run_root_block("")
+        self.assertEqual(calls, [""])
+
+    def run_switch(self, *args: str, env: dict | None = None) -> subprocess.CompletedProcess:
+        script = (
+            "set -u\n"
+            + host_check_console_server_switch()
+            + "printf 'mode=%s console=%s child=%s\\n' \"$MODE\" \"$CONSOLE_SERVER\""
+              " \"$(/bin/bash -c 'printf %s \"$CONSOLE_SERVER\"')\"\n")
+        environment = {name: value for name, value in os.environ.items()
+                       if name != "CONSOLE_SERVER"}
+        environment.update(env or {})
+        return subprocess.run(["/bin/bash", "-c", script, "check_demo_host.sh", *args],
+                              env=environment, capture_output=True, text=True)
+
+    def test_the_tenant_switch_takes_the_console_server(self) -> None:
+        result = self.run_switch("--tenant", "--console-server", "abc12345")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(),
+                         "mode=tenant console=abc12345 child=abc12345")
+
+    def test_the_equals_form_and_the_environment_carry_it_too(self) -> None:
+        result = self.run_switch("--tenant", "--console-server=abc12345")
+        self.assertEqual(result.stdout.strip(),
+                         "mode=tenant console=abc12345 child=abc12345")
+        result = self.run_switch("--tenant", env={"CONSOLE_SERVER": "envval"})
+        self.assertEqual(result.stdout.strip(),
+                         "mode=tenant console=envval child=envval")
+        result = self.run_switch("--tenant")
+        self.assertEqual(result.stdout.strip(), "mode=tenant console= child=")
+        # `--local` runs as root on the machine; the switch is accepted there
+        # too so one command line works in both modes.
+        result = self.run_switch("--local", "--console-server", "xyz98765")
+        self.assertEqual(result.stdout.strip(),
+                         "mode=local console=xyz98765 child=xyz98765")
+
+    def test_a_switch_without_a_value_is_refused(self) -> None:
+        result = self.run_switch("--tenant", "--console-server")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--console-server needs a server id", result.stderr)
+
+
+class EnvAllowlistTests(unittest.TestCase):
+    """§2 of the check: the profile `.env` allowlist and the root-only key.
+
+    Round 1 of t_ac8e31ef left these three rows pinned only by the live
+    116/116 transcript. All three are exercised here against fixture roots: a
+    profile `.env`, a fixture `/etc/odile`, a `systemctl` stub, and a real
+    process whose environment does — or does not — carry the key.
+    """
+
+    KEY = "HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY"
+    GOOD_ENV = (
+        "HERMES_DASHBOARD_BASIC_AUTH_USERNAME=***\n"
+        "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH=***\n"
+        "HERMES_DASHBOARD_BASIC_AUTH_SECRET=***\n")
+
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory(prefix="odile-env-allowlist-")
+        self.addCleanup(self.directory.cleanup)
+        base = Path(self.directory.name)
+        self.etc = base / "etc"
+        self.etc.mkdir()
+        key_env = self.etc / "key.env"
+        key_env.write_text(f"{self.KEY}=fixture\n", encoding="utf-8")
+        key_env.chmod(0o600)
+        self.profile_env = self.etc / "profile.env"
+        self.bin = base / "bin"
+        self.bin.mkdir()
+        stub = self.bin / "systemctl"
+        stub.write_text(
+            "#!/bin/bash\n"
+            'case "$*" in\n'
+            "    *EnvironmentFiles*) printf '%s\\n' \"${STUB_ENV_FILES:-}\" ;;\n"
+            "    *MainPID*) printf '%s\\n' \"${STUB_PID:-}\" ;;\n"
+            "esac\n", encoding="utf-8")
+        stub.chmod(0o755)
+
+    def process(self, *, carries: bool) -> str:
+        """A live process whose /proc/<pid>/environ does or does not carry the key."""
+        environment = {name: value for name, value in os.environ.items()
+                       if name != self.KEY}
+        if carries:
+            environment[self.KEY] = "fixture"
+        handle = subprocess.Popen(["/bin/sleep", "30"], env=environment)
+        self.addCleanup(handle.wait)
+        self.addCleanup(handle.kill)
+        return str(handle.pid)
+
+    def failures(self, profile: str, *, env_files: str | None = None,
+                 carries: bool = True) -> tuple[list[str], subprocess.CompletedProcess]:
+        self.profile_env.write_text(profile, encoding="utf-8")
+        body = (f"ENV_PATH={shlex.quote(str(self.profile_env))}\n"
+                f"ODILE_ETC={shlex.quote(str(self.etc))}\n"
+                + host_check_env_allowlist_block())
+        script = ("set -u\nPASS=0\nFAIL=0\n"
+                  + host_check_result_functions() + body + "\n")
+        environment = dict(os.environ)
+        environment.update({
+            "PATH": f"{self.bin}:{os.environ['PATH']}",
+            "STUB_ENV_FILES": (str(self.etc / "key.env")
+                               if env_files is None else env_files),
+            "STUB_PID": self.process(carries=carries),
+        })
+        result = subprocess.run(["/bin/bash", "-c", script], env=environment,
+                                capture_output=True, text=True)
+        return ([line[len("FAIL "):] for line in result.stdout.splitlines()
+                 if line.startswith("FAIL ")], result)
+
+    def test_a_clean_machine_passes_every_row(self) -> None:
+        failures, result = self.failures(self.GOOD_ENV)
+        self.assertEqual(failures, [], result.stdout + result.stderr)
+        for label in ("lines outside the allowlist: 0",
+                      "allowlisted lines: 3",
+                      "seat-secret lines: 0",
+                      "inference-key lines in the profile .env: 0",
+                      "odile-agent's EnvironmentFile names",
+                      "key.env inference-key lines: 1",
+                      "the gateway process environment carries the key: 1"):
+            self.assertIn("ok   " + label, result.stdout)
+
+    def test_an_inference_key_in_the_profile_env_fails(self) -> None:
+        failures, result = self.failures(self.GOOD_ENV + f"{self.KEY}=leaked\n")
+        # The key line is also outside the three-name allowlist; both rows
+        # red, which is what the live check does with the same bytes.
+        self.assertIn("inference-key lines in the profile .env: got '1', expected '0'",
+                      failures, result.stdout)
+        self.assertIn("lines outside the allowlist: got '1', expected '0'",
+                      failures, result.stdout)
+
+    def test_a_seat_secret_outside_the_allowlist_fails(self) -> None:
+        failures, result = self.failures(self.GOOD_ENV + "GITHUB_TOKEN=leaked\n")
+        self.assertIn("lines outside the allowlist: got '1', expected '0'",
+                      failures, result.stdout)
+        self.assertIn("seat-secret lines: got '1', expected '0'",
+                      failures, result.stdout)
+
+    def test_a_unit_without_the_environment_file_fails(self) -> None:
+        failures, result = self.failures(self.GOOD_ENV, env_files="/etc/other.env")
+        self.assertTrue(any("EnvironmentFile does not name" in failure
+                            for failure in failures), result.stdout)
+
+    def test_a_gateway_process_without_the_key_fails(self) -> None:
+        failures, result = self.failures(self.GOOD_ENV, carries=False)
+        self.assertEqual(
+            failures,
+            ["the gateway process environment carries the key: got '0', expected '1'"],
+            result.stdout)
 
 
 if __name__ == "__main__":

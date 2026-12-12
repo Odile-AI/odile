@@ -14,6 +14,15 @@
 #   DEMO_PASSWORD_FILE=/root/.odile/judge-pass.txt \
 #       ./deploy/demo-host/check_demo_host.sh --tenant
 #
+# A run whose `/root/.odile/demo-servury-server-id` is missing (or names the
+# wrong machine) names the machine on the same command line:
+#
+#   ./deploy/demo-host/check_demo_host.sh --tenant --console-server <id>
+#
+# `CONSOLE_SERVER=<id>` in the environment is the same value; the serial root
+# transport reads either. It is the switch `serial_console.py` prints in its
+# own `no Servury server id` error.
+#
 # On the machine itself, as root (serial console, or `sudo -i`):
 #
 #   sudo DEMO_PASSWORD_FILE=/run/odile-demo-secret \
@@ -47,15 +56,31 @@ ODILE_ETC=${ODILE_ETC:-/etc/odile}
 #: The account HQ's own SFTP stand-in accepts — sshd_odile_backup.conf's
 #: `AllowUsers odile-backup`. It is a stand-in, never a tenant's off-site box.
 LANDING_BACKUP_USER=${LANDING_BACKUP_USER:-odile-backup}
+#: The serial root transport's machine id. `serial_console.server_id()` prints
+#: `pass --console-server`; this is the switch that makes the sentence true for
+#: this program too. Exported so the embedded driver's `serial_console.connect()`
+#: reads it without another argv channel.
+CONSOLE_SERVER=${CONSOLE_SERVER:-}
+export CONSOLE_SERVER
 MODE=auto
 
-for arg in "$@"; do
-    case "$arg" in
+while [ $# -gt 0 ]; do
+    case "$1" in
         --local) MODE=local ;;
         --tenant) MODE=tenant ;;
-        -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
-        *) echo "check_demo_host: unknown argument $arg" >&2; exit 2 ;;
+        --console-server)
+            [ $# -ge 2 ] || {
+                echo "check_demo_host: --console-server needs a server id" >&2
+                exit 2
+            }
+            CONSOLE_SERVER=$2
+            shift
+            ;;
+        --console-server=*) CONSOLE_SERVER=${1#*=} ;;
+        -h|--help) sed -n '2,37p' "$0"; exit 0 ;;
+        *) echo "check_demo_host: unknown argument $1" >&2; exit 2 ;;
     esac
+    shift
 done
 
 # The password is read from a file at run time and never printed.
@@ -505,9 +530,14 @@ def seed_hq() -> tuple[bool, str]:
 # sudo below — the systemd-run leg that starts this check, the cleanup's
 # deletes and every state read — runs on the machine's serial console instead.
 # The Webapp socket keeps the RPC and the log polling.
+#
+# `CONSOLE_SERVER` is the value the shell's `--console-server` switch exports;
+# the id file is `server_id()`'s default. Without this the transport's own
+# `pass --console-server` advice named a switch this program did not take.
 root = None
+console_server = os.environ.get("CONSOLE_SERVER", "")
 try:
-    root = serial_console.connect()
+    root = serial_console.connect(console_server)
 except serial_console.SerialError as exc:
     print("check_demo_host: no root transport, and this machine's Webapp "
           "console cannot sudo (odile-agent may set NoNewPrivileges=true): "
@@ -932,11 +962,11 @@ expect "meter placeholder lines (DEMO_METER_TOKEN)" "0" "$(grep -c '^DEMO_METER_
 expect "inference-key lines in the profile .env" "0" "$(grep -c '^HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY=' "$ENV_PATH" || true)"
 GW_ENV_FILES=$(systemctl show odile-agent -p EnvironmentFiles --value 2>/dev/null || true)
 case "$GW_ENV_FILES" in
-    *"/etc/odile/key.env"*) ok "odile-agent's EnvironmentFile names /etc/odile/key.env: $GW_ENV_FILES" ;;
-    *) bad "odile-agent's EnvironmentFile does not name /etc/odile/key.env: ${GW_ENV_FILES:-none}" ;;
+    *"$ODILE_ETC/key.env"*) ok "odile-agent's EnvironmentFile names $ODILE_ETC/key.env: $GW_ENV_FILES" ;;
+    *) bad "odile-agent's EnvironmentFile does not name $ODILE_ETC/key.env: ${GW_ENV_FILES:-none}" ;;
 esac
-expect "/etc/odile/key.env mode and owner" "600 root:root" "$(stat -c '%a %U:%G' /etc/odile/key.env 2>&1)"
-expect "key.env inference-key lines" "1" "$(grep -c '^HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY=' /etc/odile/key.env || true)"
+expect "$ODILE_ETC/key.env mode and owner" "600 root:root" "$(stat -c '%a %U:%G' "$ODILE_ETC/key.env" 2>&1)"
+expect "key.env inference-key lines" "1" "$(grep -c '^HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY=' "$ODILE_ETC/key.env" || true)"
 GW_PID=$(systemctl show odile-agent -p MainPID --value 2>/dev/null || true)
 case "$GW_PID" in
     ''|0) bad "odile-agent has no MainPID; the gateway's environment is unreadable" ;;

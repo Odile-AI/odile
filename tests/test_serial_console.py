@@ -664,6 +664,26 @@ class DeployIconsRootTests(unittest.TestCase):
         self.assertEqual(opened, [])
         self.assertIn("no panel session", error.getvalue())
 
+    def test_the_console_server_flag_reaches_the_transport(self) -> None:
+        """`server_id()` says *pass --console-server*; this program's parser
+        rejected it (measured on main: rc 2, `unrecognized arguments`), so a
+        run without `/root/.odile/demo-servury-server-id` had no rescue."""
+        class Stop(Exception):
+            pass
+
+        connect = unittest.mock.Mock(side_effect=Stop)
+        with unittest.mock.patch.object(self.icons.serial_console, "connect", connect):
+            with self.assertRaises(Stop):
+                self.icons.main(["--console-server", "abc12345"])
+        connect.assert_called_once_with("abc12345")
+
+        # No switch: the id file (or its absence) is the transport's own call.
+        connect = unittest.mock.Mock(side_effect=Stop)
+        with unittest.mock.patch.object(self.icons.serial_console, "connect", connect):
+            with self.assertRaises(Stop):
+                self.icons.main([])
+        connect.assert_called_once_with("")
+
 
 class PutStagingTests(unittest.TestCase):
     """An upload stages where the root transport can see it, not in its /tmp."""
