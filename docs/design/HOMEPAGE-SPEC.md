@@ -2,7 +2,7 @@
 
 **Designer:** `t_09971430`. **Builder:** `t_a7052e95`. **Copy owner:** Product
 lead, `docs/product/HOMEPAGE.md` v1.4
-(`sha256 d05ef803627e388b45178a033c82ca6e5c6589a1088a06bda3efae09570cdc86`;
+(`sha256 bdae6ad63a69a31916fe5ad8dfba818bc0d14447220a261e5184788a62bbc9a7`;
 §4.3 and §4.4 record the v3 placement — `H2` under the headline, `L1` as §1's
 intro — and no sentence moved since v1.1's `e851f535…`: v1.4 moves the door's
 account label and its route, and nothing else).
