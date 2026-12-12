@@ -238,7 +238,7 @@ and it switches at the tick (D6-A).
 - **H1** `Register an account` (sentence case, `BRAND.md:1266`). No lede, no
   pre-submit promise, no money notice; Savio's 03:52 walk cut all three. The
   confirmation promise lives on the next screen.
-- **Fields:** invitation code, email, password, repeat, consent, plus the
+- **Fields:** invitation code, email, password, confirm, consent, plus the
   honeypot. Labels 18 px/600; the password carries a **persistent** 16 px hint
   “At least 16 characters.” under its label (the no-JS equivalent of Resend's
   live checklist), tied by `aria-describedby`; the invitation-code hint stays.
@@ -281,7 +281,9 @@ and it switches at the tick (D6-A).
 
 1. `Confirmation email sent to <email>.` — the email is the first thing,
    in bold, so a typo is visible before the reader hunts for it.
-2. `Click the link within to confirm your email address.`
+2. `Follow the link within 24 hours to confirm your email address.` — the
+   number is `app.CONFIRM_TTL_HOURS` (`app.py:123`, 24), rendered rather than
+   typed, and the comp's `CONFIRM_TTL_HOURS` is the same 24.
 3. `After confirming, sign in here.` — “sign in here” is the only control.
 
 No resend, no “we emailed you a link”, no notice. The h1 is `Check your email.`
@@ -458,7 +460,7 @@ It must be worth landing on:
   links and buttons, so a pointer click does not paint a ring. The walk at 390
   runs to the wrap, not to a fixed stop count (`probe.py` follows focus until
   it returns to the skip link, cap 40): `register-empty` is 14 stops — skip
-  link → wordmark → code → email → password → repeat → consent → terms →
+  link → wordmark → code → email → password → confirm → consent → terms →
   privacy → Create account → the four footer links (`odile.fyi`, Questions,
   Privacy, Terms) — and `account-ready` is 19: the state's three controls,
   then the three settings sections' eleven, then the three footer links. Every

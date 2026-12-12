@@ -157,12 +157,19 @@ SOURCES = ["docs/CLAIMS.md", "BRAND.md", "app.py",
 SOURCE_GLOBS = ["web/*.html", "templates/emails/*.txt", "templates/*.html"]
 # The operator's 2026-12-04 walk of the live register flow (Savio, via the
 # chief-of-staff note on this card): his own sentences are approved copy for
-# this wave, and they are not in the tree yet.
+# this wave, and they are not in the tree yet. The first block is the walk as
+# recorded and is kept beside the second rather than rewritten — it is the
+# record of what he read. The second block is what ODL-1047 ships in place of
+# two of those lines (`Confirm password`, and the confirmation sentence with
+# the derived 24-hour window), added 2026-12-12 with this comp's migration so
+# the census resolves the words the comp now carries.
 OPERATOR = """
 Register an Account. Confirmation email sent to the address. Click the link
 within to confirm your email address. After confirming, sign in here. Address
 confirmed. Your machine is being built. Go to your account. At least 16
 characters.
+Confirm password. Follow the link within 24 hours to confirm your email
+address.
 """
 
 

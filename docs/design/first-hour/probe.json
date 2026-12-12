@@ -4228,7 +4228,7 @@
      900
     ],
     "scrollW": 1440,
-    "scrollH": 467,
+    "scrollH": 496,
     "h1": {
      "text": "Check your email.",
      "size": "65.6px",
@@ -4358,7 +4358,7 @@
      640
     ],
     "scrollW": 320,
-    "scrollH": 475,
+    "scrollH": 503,
     "h1": {
      "text": "Check your email.",
      "size": "40px",
@@ -4507,7 +4507,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -4617,7 +4617,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -4727,7 +4727,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -4839,7 +4839,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -4949,7 +4949,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -5059,7 +5059,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -5171,7 +5171,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -5281,7 +5281,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -5391,7 +5391,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -5503,7 +5503,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -5613,7 +5613,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -5723,7 +5723,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -5830,12 +5830,12 @@
       "h": 45,
       "label": "Password",
       "invalid": "true",
-      "describedby": "password-hint"
+      "describedby": "password-hint password-err"
      },
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -5940,12 +5940,12 @@
       "h": 45,
       "label": "Password",
       "invalid": "true",
-      "describedby": "password-hint"
+      "describedby": "password-hint password-err"
      },
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -6050,12 +6050,12 @@
       "h": 45,
       "label": "Password",
       "invalid": "true",
-      "describedby": "password-hint"
+      "describedby": "password-hint password-err"
      },
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -6167,7 +6167,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": "true",
       "describedby": "password2-err"
      },
@@ -6277,7 +6277,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": "true",
       "describedby": "password2-err"
      },
@@ -6387,7 +6387,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": "true",
       "describedby": "password2-err"
      },
@@ -6499,7 +6499,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -6609,7 +6609,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -6719,7 +6719,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -6831,7 +6831,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -6941,7 +6941,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -7051,7 +7051,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -7163,7 +7163,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -7273,7 +7273,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -7383,7 +7383,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -7495,7 +7495,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -7605,7 +7605,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -7715,7 +7715,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -9085,7 +9085,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -9195,7 +9195,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -9711,7 +9711,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
@@ -9821,7 +9821,7 @@
      {
       "name": "password2",
       "h": 45,
-      "label": "Repeat the password",
+      "label": "Confirm password",
       "invalid": null,
       "describedby": null
      },
