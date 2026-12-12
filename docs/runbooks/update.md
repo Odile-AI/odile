@@ -19,6 +19,101 @@ applied tree rebuilds the release's manifest byte for byte, and rollback
 restores the previous version byte for byte. Installing the command, the key and
 the HTTPS route on a real tenant, and the live update there, are ODL-332.
 
+## 0. HQ: upgrading Hermes on the box itself — one command (ODL-1044)
+
+**Savio's answer, and the only one:** say *"upgrade HQ to vX"* in the Odile
+room. From the Odile checkout on HQ, the command is
+
+```sh
+tools/hq_upgrade.sh --release vX
+```
+
+and the dry run that starts nothing is
+
+```sh
+tools/hq_upgrade.sh --check
+```
+
+Do **not** click Upgrade in Hermes Desktop and do **not** run `hermes update` on
+HQ. The stable updater checks out the release tag, autostashes local changes,
+restarts services mid-update and leaves HQ on a bare upstream tree without the
+Odile branch — the 2026-12-10 postmortem's four rollbacks and 40 crashed runs.
+The wrapper never runs `hermes update`, never checks out a release tag, never
+leaves a detached HEAD, never passes `--force`, and never calls a switch to an
+older branch an upgrade. The rule it enforces is `docs/ops/OPERATING.md`
+§ *Hermes upgrades — forward only* (the page is HQ-only/git-excluded, like
+every `docs/ops/` file): HQ runs the newest `odile/v*` fork branch, and only a
+branch that already contains the release can be landed.
+
+### What the wrapper does
+
+1. **Board gate.** `tools/restart_window.py --for update` must prove zero live
+   runs. A live board refuses an upgrade; a dry run only reports it.
+2. **Update gate.** A live `hermes update` marker, checkout lock or pull claim
+   refuses. A stale one is cleared only when `ps -p <pid>` proves its pid dead (or
+   the checkout flock is free), and the log keeps its bytes before and its
+   absence after. An owed `source-completion-pending` tail is reported by
+   `--check` and finished/cleared by `--release` before any restart.
+3. **Checkout gate.** Clean tree, on the newest `odile/v*` branch. A detached
+   HEAD, a dirty tree or an older fork branch refuses.
+4. **Containment.** `git merge-base --is-ancestor <release> <branch>`. If false,
+   the wrapper clones the checkout into `/var/tmp/odile-hq-<tag>`, attempts the
+   merge there, records `STAGE-REPORT.txt` (merge rc and the conflict list) and
+   exits 3; the merge is left in progress for the rebase card. HQ stays where it
+   was, on the branch.
+5. **The rerun lands.** The rebase card resolves the conflict *in the stage*,
+   commits the merge, runs `make check` and the image bench, and pushes the
+   branch. The rerun is the same one line. When the running branch does not
+   contain the release but a tree that holds it exists, the wrapper moves HQ onto
+   it — the completed stage first, then an existing local `odile/v*` branch, then
+   a branch on the fork remote (every remote is fetched once; nothing is pushed).
+   It fetches that tree into a local `odile/<tag>` branch and switches to it (or
+   `git merge --ff-only` when HQ's branch is already named for the release),
+   then runs the landing below. It never checks the release tag out, so HQ is
+   never detached and never on a bare upstream tree; and it never moves
+   backwards: a landing whose tree sits below a newer local fork branch is
+   refused. A stage that is complete but has uncommitted work is not landed —
+   the rebase card must commit it — and `--check` calls a completed stage
+   `ready to land`, still switching nothing.
+6. **Landing**, only when the branch contains the release: `hermes pm install`
+   and `hermes webapp --build-only` (a release can move `uv.lock` and the
+   bundle), the `deploy/hermes-gateway/check-takeover.py` checker on the tree
+   *before* the restart, then the gateway restarted from a transient unit outside
+   the gateway cgroup, `127.0.0.1:9120/api/health` polling until it reports
+   `git rev-parse HEAD`, then **serve last** and `9119/api/health` the same way,
+   then `hermes resume`, and finally the canary `hermes -z "Reply with exactly:
+   OK"`.
+7. **Proof.** Exit 0 means both listeners report the branch HEAD and the worker
+   answered `OK`. Every run writes `/var/log/odile/hq-upgrade-<UTC>.log`, and
+   the CoS room gets one Matrix line: `HQ upgrade landed: …` or
+   `HQ upgrade FAILED: …`.
+
+### The CoS runbook
+
+1. `tools/hq_upgrade.sh --check` (add `--release vX` if the release is known).
+   Read the exit code before doing anything else.
+2. **Exit 0** — nothing to do: the box is healthy and on its HEAD, and either
+   no newer release exists or the branch already contains the one named. Land it
+   only when Savio asked for it.
+3. **Exit 3** — `staged, rebase needed`. The stage path is printed. File (or
+   reuse) the rebase card it names: the card resolves the conflicts in the stage,
+   commits the merge, runs `make check` and the image bench, and pushes the
+   branch. HQ has not moved. Rerun the *same* command — `tools/hq_upgrade.sh
+   --release vX` — once the stage holds the merge (or the branch is on the fork):
+   that rerun fetches the tree onto a local `odile/vX` branch, switches HQ to it
+   and runs the landing. No `git fetch`/`git checkout` by hand.
+4. **Exit 2** — refused by a gate; the line above it names which (live board,
+   live lock, `--force`, detached HEAD, dirty tree, older branch). Fix the cause;
+   do not force.
+5. **Exit 4** — the proof failed. The log and the Matrix `FAILED` line say
+   whether it was a listener, the canary or the environment. The box is left on
+   the branch (never on the release tag); quote the log and the one line, and do
+   not re-drive it by hand.
+
+Never run `hermes update` to "finish" a wrapper run, never `--force`, and never
+a second upgrade in the same window. `--check` is safe at any hour; a landing
+needs the zero-live-run gate, so it belongs in the quiet window.
+
 ## 1. Committed files
 
 | File | Role |
