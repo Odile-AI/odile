@@ -252,13 +252,17 @@ class KeyboardContractTests(unittest.TestCase):
                 self.assertNotIn(".skip:focus{", document,
                                  "the link shows on a mouse focus too; the sheet says "
                                  ":focus-visible")
-                narrow = (css_block(document, "@media (max-width:560px)")
-                          if "@media (max-width:560px)" in document else "")
-                if not narrow:
-                    # The console stacks at the comp's 700 px (spec §10's
-                    # 560 px is the field width; the shell's own row wraps at
-                    # 700), so the inset lives there.
-                    narrow = css_block(document, "@media (max-width:700px)")
+                # The inset lives in the narrow block that carries the skip
+                # link: the console has two narrow at-rules now (the page
+                # title's hold at 560, the shell's own stack at 700), and the
+                # shell's block is the one that moves the link.
+                narrow = ""
+                for opener in ("@media (max-width:560px)",
+                               "@media (max-width:700px)"):
+                    if opener in document:
+                        block = css_block(document, opener)
+                        if ".skip:focus-visible" in block:
+                            narrow = block
                 self.assertIn(".skip:focus-visible{left:18px}", narrow,
                               "the link does not follow main's 18 px inset at 390")
 
