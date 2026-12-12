@@ -1605,6 +1605,10 @@ def render_register(*, state: str = "form", email: str = "",
     body = ACCOUNT_BLOCK_RE.sub(
         lambda match: match.group(2) if match.group(1) == state else "", body)
     body = body.replace("{{CONFIRM_NEXT}}", CONFIRM_NEXT.get(next_action, ""))
+    # The success page's window is the code's own constant, so the sentence
+    # ("Follow the link within 24 hours…") cannot drift from the TTL that
+    # `mint_confirmation` enforces (ODL-1047).
+    body = body.replace("{{CONFIRM_TTL}}", str(CONFIRM_TTL_HOURS))
     body = body.replace(
         "{{CONFIRM_ERROR}}",
         form_err_slot(error) if error and state == "confirm" else "",

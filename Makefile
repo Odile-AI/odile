@@ -59,7 +59,7 @@ PY_FILES = $(shell find . $(PRUNE) -o -name '*.py' -print | sort)
 SH_FILES = $(shell find . $(PRUNE) -o \( -name '*.sh' -o -path './.githooks/pre-commit' -o -path './.githooks/commit-msg' -o -path './.githooks/pre-push' \) -print | sort)
 endif
 
-.PHONY: check check-fast check-hq check-inner acceptance prereqs test test-fast test-unit self-test compile lint claims brand roadmap secrets leak hooks fresh-check deploy-dry \
+.PHONY: check check-fast check-hq check-inner acceptance prereqs test test-fast test-unit self-test compile lint claims brand lexicon roadmap secrets leak hooks fresh-check deploy-dry \
 	demo demo-check demo-reset uki-cycle release-sign seed-cert
 
 # `make check` is the CPU ceiling on this host: the sealed-image fixture drives
@@ -98,9 +98,9 @@ check:
 # The test set is the modules the index touches (by basename), plus a smoke set
 # that covers the app, the claims/brand linters and the lock/machinery code.
 FAST_SMOKE ?= tests/test_flow.py tests/test_claims.py tests/test_brand.py \
-              tests/test_check_lock.py tests/test_public_tree_shape.py
+              tests/test_lexicon.py tests/test_check_lock.py tests/test_public_tree_shape.py
 FAST_HEAVY ?= tests/test_sealed_image.py
-check-fast: prereqs secrets leak compile lint claims brand roadmap
+check-fast: prereqs secrets leak compile lint claims brand lexicon roadmap
 	@$(MAKE_BIN) --no-print-directory test-fast
 
 test-fast:
@@ -133,7 +133,7 @@ test-fast:
 # The gate proper. Separate from `check` so the lock spans every step -- the
 # light linters as well as `test` and `self-test` -- and two runs cannot
 # interleave their halves on a six-vCPU host.
-check-inner: prereqs secrets leak test self-test compile lint claims brand roadmap
+check-inner: prereqs secrets leak test self-test compile lint claims brand lexicon roadmap
 	@echo "make check: OK"
 
 # The handoff gate. A card runs this before it asks for review, so the verifier
@@ -250,6 +250,13 @@ claims:
 
 brand:
 	$(PYTHON) tools/brand_lint.py
+
+# BRAND.md §Lexicon and ODL-1046's four retired terms: "log in" as a control
+# label or in the product's voice, "instance", "click", "repeat the password".
+# The deck's own quoted sentences stay verbatim (the lint allow-lists them by
+# sentence), and a code comment or a docstring is not copy.
+lexicon:
+	$(PYTHON) tools/lexicon_lint.py
 
 # The roadmap page is rendered from the private board, so this check runs on HQ
 # and not on a public runner. Two renders at one --now against an empty board

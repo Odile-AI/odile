@@ -1755,6 +1755,12 @@ class WordlistSlugFlow(unittest.TestCase):
             "password2": "a long enough password", "consent": "yes",
         })
         self.assertEqual(res.status, 200, body[:300])
+        # The success page's one instruction is the code's own TTL: the sentence
+        # and `CONFIRM_TTL_HOURS` cannot drift apart (ODL-1047).
+        expected = ("Follow the link within %d hours to confirm your email address."
+                    % app.CONFIRM_TTL_HOURS)
+        self.assertIn(expected, body)
+        self.assertNotIn("{{", body)
         con = sqlite3.connect(self.db, timeout=10)
         con.row_factory = sqlite3.Row
         try:
