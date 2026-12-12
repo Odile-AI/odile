@@ -170,21 +170,28 @@ published password lands in, no sudo needed.
   `2026.12.07-2` pins Hermes commit `3b7b27ab`, whose `_is_hermes_internal_secret`
   strips every `HERMES_CUSTOM_*_API_KEY` from `shell.exec`'s child environment —
   and this machine's build (`2bd378ed1b`, release `2026.11.2`) predates the
-  rule, so its `env` carries the key while a static-blocklist key
-  (`OPENROUTER_API_KEY`) does not. The scrub would still leave two paths to the
-  same value: `/proc/<gateway>/environ` (same uid `tenant`,
+  rule, so its `env` carries the key. The scrub is still demonstrably running on
+  this machine, and it is name-based: of the three
+  `HERMES_DASHBOARD_BASIC_AUTH_*` names the same 272-byte profile `.env`
+  carries, the one the demo's static blocklist names is dropped (`…_SECRET` →
+  `0`) while `…_USERNAME` and `…_PASSWORD_HASH` survive with the file's own
+  values (`1` each; the hash equals the `.env` line) — the unit's
+  `Environment=` and the gateway's `/proc/<pid>/environ` carry none of the
+  three. At the pin the same probe drops the inference key and `…_SECRET` and
+  still keeps `…_USERNAME` and `…_PASSWORD_HASH`. The scrub would still leave
+  two paths to the same value: `/proc/<gateway>/environ` (same uid `tenant`,
   `kernel.yama.ptrace_scope` = `0`) and `sudo cat /etc/odile/key.env` (the
   judge's `tenant` is `NOPASSWD: ALL`, measured `sudo -n id -un` → `root`; the
   value read through `sudo` hashes equal to the value in `env`). The key is the
   demo's own `sk-6ab…`, and the provider's per-key limit is the ceiling: the
-  09:30:01Z usage snapshot reads `spent_nano 398407008` of `500000000`. So a
+  12:00:00Z usage snapshot reads `spent_nano 412156152` of `500000000`. So a
   child-environment scrub changes which command prints the key, not who may
   read it; the demo's published-password root shell is the boundary, and option
   A keeps it. Decision record:
   `docs/security/DECISION-demo-inference-key-scrub-2026-12-12.md`; the demo's
-  upgrade to the pin (where `env` is clean) is a builder follow-up, and the
-  deck's v3.8 "a judge can no longer read the key" clause is a Product Lead
-  correction.
+  upgrade to the pin (where `env` is clean of the key) is a builder follow-up,
+  and the deck's v3.8 "a judge can no longer read the key" clause is a Product
+  Lead correction.
 - **Dead copies remain on disk**, as the 2026-12-09 verdict recorded: the old
   SFTP key and heartbeat key as `.pre-20261209` files. The box denies the SFTP
   key, HQ no longer verifies the heartbeat key, and both have no live use.

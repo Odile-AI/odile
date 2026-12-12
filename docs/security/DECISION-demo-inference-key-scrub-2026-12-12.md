@@ -28,9 +28,13 @@ rebuild (a follow-up card, §7).
    records `hermes.commit 2bd378ed1b8d…` (generated 2026-11-15T06:15Z; release
    `2026.11.2` in HQ's tenant row). That build's `_is_hermes_internal_secret`
    covers only `AUXILIARY_*` and `GATEWAY_RELAY_*`; the custom-provider family
-   was added afterwards. Measured in the judge's shell: the inference key
-   survives the scrub (`1`), a static-blocklist key does not
-   (`OPENROUTER_API_KEY` → `0`) — the scrub runs, it does not know this name.
+   was added afterwards. The scrub itself runs in the judge's shell, and its
+   rule is the name: of the three `HERMES_DASHBOARD_BASIC_AUTH_*` names the
+   same 272-byte profile `.env` carries, the one the demo's static blocklist
+   names is dropped (`…_SECRET` → `0`) while its two siblings survive with the
+   file's own values (`…_USERNAME` → `1`, `…_PASSWORD_HASH` → `1`, the hash
+   equal to the `.env` line) — §2 measures it. The inference key survives only
+   because this build has never heard of the `HERMES_CUSTOM_*_API_KEY` family.
 3. **Even the shipped scrub leaves the key readable by every judge.** Two
    measured paths are untouched by any child-environment scrub:
    `/proc/<gateway>/environ` — same uid `tenant`, and this machine's
@@ -48,17 +52,19 @@ rebuild (a follow-up card, §7).
    what the published-password root shell means; a child-environment scrub
    changes which command prints it, not who may read it.
 5. **The exposure is capped and it is the demo's own key.** The provider's
-   per-key `spendLimit` is `500000000` nano-USD and the usage snapshot written
-   at 2026-12-12T09:30:01Z reads `spent_nano 398407008`, `last_used_at
-   2026-12-12T09:16:00Z`. The worst case is one visitor finishes the remaining
-   ~$0.10 and the demo's inference stops until a top-up — availability, not
+   per-key `spendLimit` is `500000000` nano-USD and the usage snapshot fetched
+   at 2026-12-12T12:00:00Z reads `spent_nano 412156152`, `last_used_at
+   2026-12-12T11:49:26Z`. The worst case is one visitor finishes the remaining
+   ~$0.09 and the demo's inference stops until a top-up — availability, not
    confidentiality. The key is the demo's own `sk-6ab…`; the seed fallback is
    `sk-006…` (verdict §4), so burning it reaches no tenant.
 
-A scrub today would buy one thing: `env | grep` in the judge's shell would
-answer `0` after the demo is upgraded to the pin. The key would remain one
-command away through `/proc/<gateway>/environ` and one `sudo` away through the
-file the unit reads. That is optics, not a boundary.
+A scrub today would buy one thing: `env | grep` for the inference key in the
+judge's shell would answer `0` after the demo is upgraded to the pin — not a
+clean `env` (the dashboard username and the scrypt verifier survive there,
+§3). The key would remain one command away through `/proc/<gateway>/environ`
+and one `sudo` away through the file the unit reads. That is optics, not a
+boundary.
 
 ## 2. What was measured on the machine
 
@@ -94,44 +100,103 @@ passwordless sudo. The third is the store the unit's `EnvironmentFile=` loads;
 the second is the exec-time copy of it; the first is `shell.exec` handing that
 copy to every command.
 
+The control that proves the scrub runs — and that its rule is the name, not
+the value — is the profile `.env`'s dashboard allowlist, the only input on this
+machine that carries those names. Same shell, same transport, 2026-12-12
+12:0xZ:
+
+```sh
+$ stat -c '%s %U:%G %a' ~/.hermes/.env
+272 tenant:tenant 600
+$ grep -o '^HERMES_DASHBOARD_BASIC_AUTH_[A-Z_]*' ~/.hermes/.env | sort
+HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH
+HERMES_DASHBOARD_BASIC_AUTH_SECRET
+HERMES_DASHBOARD_BASIC_AUTH_USERNAME
+$ env | grep -o '^HERMES_DASHBOARD_BASIC_AUTH_[A-Z_]*' | sort
+HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH
+HERMES_DASHBOARD_BASIC_AUTH_USERNAME
+$ env | grep -c '^HERMES_DASHBOARD_BASIC_AUTH_SECRET='      # in the file, not in the child
+0
+$ env | sed -n 's/^HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH=//p' | sha256sum | cut -c1-12
+109dc8895ecd
+$ sed -n 's/^HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH=//p' ~/.hermes/.env | sha256sum | cut -c1-12
+109dc8895ecd
+$ env | sed -n 's/^HERMES_DASHBOARD_BASIC_AUTH_USERNAME=//p'; sed -n 's/^HERMES_DASHBOARD_BASIC_AUTH_USERNAME=//p' ~/.hermes/.env
+judge
+judge
+$ tr '\0' '\n' < /proc/221622/environ | grep -c '^HERMES_DASHBOARD_BASIC_AUTH_'
+0
+$ systemctl show -p Environment --value odile-agent
+HOME=/home/tenant HERMES_HOME=/home/tenant/.hermes PATH=…
+```
+
+Read the zero and the ones as one sentence: the unit's `Environment=` and the
+gateway's exec block (`/proc/221622/environ`) carry **none** of the three
+names, so the two that reach the child with the file's own values can only come
+from Hermes loading `~/.hermes/.env` into its live `os.environ`
+(`hermes_cli/env_loader.py`'s `_load_dotenv_with_fallback` assigns every
+parsed line at `2bd378ed1b`; `_SPAWN_CREDENTIAL_KEYS` carves out only
+`HERMES_DASHBOARD_SESSION_TOKEN`). The third line was in that same load and is
+gone from the child: the scrub dropped the one name this build knows and kept
+the three it does not (the two siblings and the inference key). A synthetic
+`OPENROUTER_API_KEY` would say nothing here — the machine never holds that
+name; this file is the input the scrub actually sees.
+
 The spend snapshot (`odile-keys-usage.service`, `/var/lib/odile/keys-usage.json`,
-written 2026-12-12T09:30:01Z) for the demo's key:
+fetched 2026-12-12T12:00:00Z) for the demo's key:
 
 ```
 label            odile-…-demo-20261209
 prefix           sk-6ab****
 is_active        true
-last_used_at     2026-12-12T09:16:00Z
+last_used_at     2026-12-12T11:49:26Z
 spend_limit_nano 500000000
-spent_nano       398407008
+spent_nano       412156152
 ```
 
 ## 3. The A/B that decides the Hermes question
 
-The card asks whether Hermes should scrub. Hermes does, at the pin. Both trees
-are in the fork (HQ checkout `odile/v1.0.2`, worktrees at the two commits); the
-functions are the real ones, imported and called, not read:
+The card asks whether Hermes should scrub. Hermes does, at the pin — for the
+inference key. Both commits are in the fork; the probe checked each one out
+(`git -C /root/.hermes/hermes-agent worktree add --detach
+/var/tmp/odile-t_b981bed1-hermes-<demo|pin> <commit>`, an empty `HERMES_HOME`)
+and imported and called the real factory `shell.exec` uses
+(`gateway/session_shell.py:65` at the demo commit, `:67` at the pin →
+`build_subprocess_env(strip_launch_profile=True)`), not read it:
 
-| Hermes commit | Which release uses it | `_sanitize_subprocess_env({KEY, OPENROUTER_API_KEY, HERMES_DASHBOARD_BASIC_AUTH_SECRET, HERMES_DASHBOARD_BASIC_AUTH_USERNAME, PATH})` keeps |
+| Hermes commit | Which release uses it | `build_subprocess_env({KEY, OPENROUTER_API_KEY, HERMES_DASHBOARD_BASIC_AUTH_SECRET, HERMES_DASHBOARD_BASIC_AUTH_USERNAME, HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH, PATH}, strip_launch_profile=True)` keeps |
 |---|---|---|
-| `2bd378ed1b` | the demo (`2bd378ed1b`, manifest 2026-11-15) | `HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY`, `HERMES_DASHBOARD_BASIC_AUTH_USERNAME`, `PATH` |
-| commit `3b7b27ab` | the shipped release (`2026.12.07-2`) | `PATH` and the Hermes profile plumbing only |
+| `2bd378ed1b` | the demo (`2bd378ed1b`, manifest 2026-11-15) | the inference key, `…_USERNAME`, `…_PASSWORD_HASH`, `PATH` |
+| commit `3b7b27ab` | the shipped release (`2026.12.07-2`) | `…_USERNAME`, `…_PASSWORD_HASH`, `PATH` and the Hermes plumbing — the inference key, `OPENROUTER_API_KEY` and `…_SECRET` are dropped |
 
 ```
 $ # 2bd378ed1b (the demo's build)
-demo-build survivors: ['HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY',
-                       'HERMES_DASHBOARD_BASIC_AUTH_USERNAME', 'PATH']
+demo survivors: ['HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY',
+                 'HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH',
+                 'HERMES_DASHBOARD_BASIC_AUTH_USERNAME',
+                 'HERMES_DELEGATED_CHILD_CONTEXT', 'HERMES_REAL_HOME',
+                 'HERMES_SCRATCH_DIR', 'PATH', 'TEMP', 'TMP', 'TMPDIR']
 $ # 3b7b27ab (release 2026.12.07-2's pin)
-pin survivors: ['HERMES_DELEGATED_CHILD_CONTEXT', 'HERMES_REAL_HOME',
+pin survivors: ['HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH',
+                'HERMES_DASHBOARD_BASIC_AUTH_USERNAME',
+                'HERMES_DELEGATED_CHILD_CONTEXT', 'HERMES_REAL_HOME',
                 'HERMES_SCRATCH_DIR', 'PATH', 'TEMP', 'TMP', 'TMPDIR']
 ```
 
 At the pin, `terminal_backends/local_env_policy.py` returns `True` from
 `_is_hermes_internal_secret` for `HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY` and
 `HERMES_CUSTOM_OTHER_API_KEY`, `False` for `OPENROUTER_API_KEY` and the
-dashboard names (those are caught by the static blocklist). At the demo's
-`2bd378ed1b` the same call covers `AUXILIARY_*` and `GATEWAY_RELAY_*` only —
-which is exactly what the judge's shell shows.
+dashboard names (those go through the static blocklist, which names
+`HERMES_DASHBOARD_BASIC_AUTH_SECRET` and `…_PASSWORD` — not `…_PASSWORD_HASH`
+or `…_USERNAME`). At the demo's `2bd378ed1b` the same call covers `AUXILIARY_*`
+and `GATEWAY_RELAY_*` only — which is exactly what the judge's shell shows.
+
+**Two names survive on both builds**: the dashboard username and the scrypt
+verifier. The pin buys exactly one thing in `env`: the inference key leaves it.
+The first version of this table called `_sanitize_subprocess_env` alone and
+reported the pin as keeping `PATH` and plumbing only; the factory `shell.exec`
+actually calls keeps the two dashboard names, and this table is the re-run at
+that factory.
 
 ## 4. Why not the scrub, as a card today
 
@@ -177,7 +242,7 @@ key; the check never asserted the judge's shell was clean.
 | Residual | Who accepts | Revisit |
 |---|---|---|
 | Any judge reads the demo's `$0.50`-capped inference key — inherited `env`, `/proc/<gateway>/environ`, or `sudo cat /etc/odile/key.env` — and can burn the cap out of band | Security (this audit), inside option A's "secret-free" (option A: Savio, 2026-12-09, `t_2893ebd0`) | when the demo's inference must survive a hostile visitor: remove the judge's root and keep the key out of the gateway's exec environment (an access-model change) |
-| The demo runs release `2026.11.2` / Hermes `2bd378ed1b` while the release is `2026.12.07-2` (Hermes commit `3b7b27ab`): its `shell.exec` carries the key in `env` (and leaves the dashboard username and scrypt verifier in it), where the shipped build strips all three | builder follow-up (this card files it) | at the demo's next upgrade or rebuild |
+| The demo runs release `2026.11.2` / Hermes `2bd378ed1b` while the release is `2026.12.07-2` (Hermes commit `3b7b27ab`): its `shell.exec` carries the inference key in `env`, where the shipped build drops it (and the dashboard `…_SECRET`); both builds still leave the dashboard username and the scrypt verifier in `env` | builder follow-up (this card files it) | at the demo's next upgrade or rebuild |
 | `docs/CLAIMS.md`'s v3.8 change-log row still says "a judge can no longer read the key" — true of the meter's `0600 root` file in 2026-11-10, false of this head | Product Lead follow-up (this card files it; a dated correction, no new claim) | now |
 
 ## 8. Files this card touches
