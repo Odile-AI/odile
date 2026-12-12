@@ -40,10 +40,10 @@ restarts services mid-update and leaves HQ on a bare upstream tree without the
 Odile branch — the 2026-12-10 postmortem's four rollbacks and 40 crashed runs.
 The wrapper never runs `hermes update`, never checks out a release tag, never
 leaves a detached HEAD, never passes `--force`, and never calls a switch to an
-older branch an upgrade. The rule it enforces is OPERATING
-[*Hermes upgrades — forward only*](../ops/OPERATING.md#hermes-upgrades--forward-only):
-HQ runs the newest `odile/v*` fork branch, and only a branch that already
-contains the release can be landed.
+older branch an upgrade. The rule it enforces is `docs/ops/OPERATING.md`
+§ *Hermes upgrades — forward only* (the page is HQ-only/git-excluded, like
+every `docs/ops/` file): HQ runs the newest `odile/v*` fork branch, and only a
+branch that already contains the release can be landed.
 
 ### What the wrapper does
 
