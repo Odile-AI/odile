@@ -57,6 +57,10 @@ claim.
 
 ## What the Builder copies
 
+**Retired 2026-12-10 (t_eb52d186, DECISION-odile-mobile §12):** nothing here
+is copied into a plugin any more; the files are kept as the record of
+ODL-1028's cut.
+
 `docs/brand/MOBILE.md` §4 (Asset inventory — paths, sizes, hashes) carries
 every path, size and sha256; §9 (Builder conditions) is the apply order. The
 short form: `odile-mobile.css` and the six icon files go into `dashboard/`;
