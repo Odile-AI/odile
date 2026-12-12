@@ -1,0 +1,274 @@
+{
+ "split": {
+  "tenant": {
+   "model": "Qwen/Qwen3-VL-30B-A3B-Instruct",
+   "why": "Private TEE vision model; /register and /first-visit are tenant-adjacent"
+  },
+  "landing_pair": {
+   "model": "anthropic/claude-sonnet-5-5",
+   "why": "public bytes; Frontier allowed for the pairwise selection"
+  },
+  "landing_defects": {
+   "model": "anthropic/claude-opus-5-5",
+   "why": "public bytes; one Opus pass for the defect list"
+  }
+ },
+ "calls": [
+  {
+   "model": "Qwen/Qwen3-VL-30B-A3B-Instruct",
+   "images": [
+    "register-empty-390.png"
+   ],
+   "text": "1) The one filled (dark) control is the \"CREATE ACCOUNT\" button. There is only one such control.\n\n2) The eye reads first: \"Register an account\" (the main heading). Second: \"Invitation code\" (the first input label). Third: \"CREATE ACCOUNT\" button (the primary action).\n\n3) Defects:\n- Misalignment: The \"CREATE ACCOUNT\" button is not aligned with the left edge of the input fields; it is inset slightly to the right.\n- Cramped spacing: The spacing between the \"Confirm password\" field and the checkbox is too tight, making the checkbox difficult to interact with.\n- Unclear label: The label \"terms\" and \"privacy\" in the checkbox line are not clearly linked to the checkbox; the text reads as a continuous sentence without visual separation.\n- Text too small: The footer links (\"odile.fyi\", \"Questions\", etc.) are too small and lack contrast, making them hard to read.\n- Noise: The thin horizontal line below the footer links is unnecessary and adds visual clutter.\n- Disabled appearance: The checkbox appears visually disabled (light grey) even though it is not, which may mislead the user into thinking it cannot be selected.\n\n4) Yes. The dark button (\"CREATE ACCOUNT\") uses color to convey primary action, while the rest of the interface uses a light, neutral background. This color contrast implies hierarchy and importance.\n\n5) The screen is for creating a new user account using an invitation code, email, and password.",
+   "usage": {
+    "prompt_tokens": 459,
+    "total_tokens": 770,
+    "completion_tokens": 311,
+    "prompt_tokens_details": {
+     "cached_tokens": 0,
+     "created_cache_tokens": 448,
+     "multimodal_tokens": {
+      "image": 312
+     }
+    }
+   },
+   "surface": "/register",
+   "direction": "a",
+   "state": "register-empty",
+   "width": 390
+  },
+  {
+   "model": "Qwen/Qwen3-VL-30B-A3B-Instruct",
+   "images": [
+    "register-empty-1440.png"
+   ],
+   "text": "1) The one filled (dark) control is the \"CREATE ACCOUNT\" button. There is only one such control.\n\n2) The eye reads first: \"Register an account\" (the main heading). Second: \"Invitation code\" (the first input label). Third: \"CREATE ACCOUNT\" button (the primary action).\n\n3) Defects:\n- Misalignment: The \"CREATE ACCOUNT\" button is left-aligned, while the form fields above it are left-aligned but with a consistent margin from the left edge. The button is not centered relative to the form fields, creating visual imbalance.\n- Cramped spacing: The vertical spacing between the \"Confirm password\" field and the checkbox below it is too small, making the checkbox and its label feel cramped and potentially difficult to interact with.\n- Unclear label: The label \"Invitation code\" is not clearly connected to the input field; the field is visually separate and the label lacks a direct visual link (e.g., a line or proximity) to the input.\n- Text too small: The footer text (\"odile.fyi\", \"Questions\", etc.) is small and may be hard to read, especially on smaller screens.\n- Noise: The thin horizontal line below the footer appears as a visual artifact without clear purpose, adding unnecessary visual noise.\n- Inconsistent styling: The input fields have a thin border, but the \"CREATE ACCOUNT\" button is a solid dark rectangle. This creates a visual inconsistency in control styling.\n- Disabled appearance: The \"CREATE ACCOUNT\" button appears disabled due to its dark fill and lack of hover/active state feedback, but it is not actually disabled (no indication of interactivity).\n- Unclear link: The \"terms\" and \"privacy policy\" links are underlined, but the text is not clearly distinguishable as interactive elements without a hover state.\n\n4) Yes, colour alone carries meaning: The dark fill of the \"CREATE ACCOUNT\" button implies a primary action, while the lighter background and text suggest non-interactive or secondary elements. However, the dark button may be misinterpreted as disabled due to its solid fill, indicating a misuse of colour for state indication.\n\n5) The screen is for registering a new user account with an invitation code, email, and password.",
+   "usage": {
+    "prompt_tokens": 1407,
+    "total_tokens": 1865,
+    "completion_tokens": 458,
+    "prompt_tokens_details": {
+     "cached_tokens": 128,
+     "created_cache_tokens": 1264,
+     "multimodal_tokens": {
+      "image": 1260
+     }
+    }
+   },
+   "surface": "/register",
+   "direction": "a",
+   "state": "register-empty",
+   "width": 1440
+  },
+  {
+   "model": "Qwen/Qwen3-VL-30B-A3B-Instruct",
+   "images": [
+    "first-visit-recovery-390.png"
+   ],
+   "text": "1) The one filled (dark) control is the \"DOWNLOAD YOUR RECOVERY FILE\" button. There is only one such control.\n\n2) The eye reads first: \"Save these two things\" (the main heading). Second: \"YOUR RECOVERY CODE\" and its value (the code field). Third: \"DOWNLOAD YOUR RECOVERY FILE\" button.\n\n3) Defects:\n- Misalignment: The \"DOWNLOAD YOUR RECOVERY FILE\" button is not horizontally centered relative to the surrounding content; it is left-aligned with the text above it.\n- Cramped spacing: The space between the \"YOUR RECOVERY CODE\" label and the code field is too tight, making the label feel cramped against the field.\n- Uneven spacing: The vertical spacing between the code field and the \"DOWNLOAD YOUR RECOVERY FILE\" button is inconsistent with the spacing above and below other elements.\n- Unclear label: The label \"YOUR RECOVERY CODE\" is in all caps and uses a different font weight than the rest of the text, making it visually distinct but not clearly tied to the field it describes.\n- Text too small: The body text (describing the recovery code and file) is small and may be difficult to read, especially on smaller screens.\n- Noise: The text \"A recovery code and a recovery file are the way back...\" contains a grammatical error (\"the code resets your sign-in, the file opens your backup\") and uses a passive voice that is hard to parse quickly.\n- Control that reads disabled when it is not: The \"OPEN YOUR WORKSPACE\" button appears disabled due to its low opacity and grey color, but the checkbox is unchecked, so the button should be disabled; however, the visual state is ambiguous and could be misread as active.\n\n4) Yes, colour alone carries meaning: The dark grey/black button implies an actionable control, while the lighter grey background and text imply non-interactive or informational content. The contrast between the dark button and light background creates a visual hierarchy, but no critical meaning (like error or warning) is conveyed solely by colour.\n\n5) This screen is for saving the recovery code and recovery file after initial setup.",
+   "usage": {
+    "prompt_tokens": 459,
+    "total_tokens": 899,
+    "completion_tokens": 440,
+    "prompt_tokens_details": {
+     "cached_tokens": 128,
+     "created_cache_tokens": 320,
+     "multimodal_tokens": {
+      "image": 312
+     }
+    }
+   },
+   "surface": "/first-visit",
+   "direction": "a",
+   "state": "first-visit-recovery",
+   "width": 390
+  },
+  {
+   "model": "Qwen/Qwen3-VL-30B-A3B-Instruct",
+   "images": [
+    "first-visit-recovery-1440.png"
+   ],
+   "text": "1) The one filled (dark) control is the \"DOWNLOAD YOUR RECOVERY FILE\" button. There is only one such control.\n\n2) The eye reads first: the large title \"Save these two things\". Second: the recovery code displayed in the light beige box. Third: the \"DOWNLOAD YOUR RECOVERY FILE\" button.\n\n3) Defects:\n- The \"DOWNLOAD YOUR RECOVERY FILE\" button is a dark, filled control that visually implies a disabled or destructive action, but it is not disabled and is the primary action.\n- The text \"I have saved the code and the file\" is misaligned with the checkbox; the checkbox is not vertically centered with the label.\n- The label text is too small and lacks sufficient contrast with the background, making it hard to read.\n- The \"OPEN YOUR WORKSPACE\" button is disabled (grayscale and faded) but is the only actionable control below the checkbox, which creates confusion about the workflow.\n- The text \"A recovery code and a recovery file are the way back: the code resets your sign-in, the file opens your backup. Your first visit gives you both; keep them off the machine. While the machine is still running, the agent can replace the code and show you the new one.\" is overly long and dense, creating visual noise.\n- The layout uses inconsistent spacing: the gap between the recovery code and the download button is smaller than the gap between the download button and the explanatory text.\n\n4) Yes, colour alone carries meaning: the dark grey/black button for \"DOWNLOAD YOUR RECOVERY FILE\" implies a primary or critical action, while the disabled button (\"OPEN YOUR WORKSPACE\") uses grey to signal inactivity. The light beige background and dark text create a low-contrast, subdued palette that may be intended to feel calm, but the colour contrast between text and background is insufficient for readability.\n\n5) The screen is for the user to save a recovery code and download a recovery file, then confirm they have saved both before opening their workspace.",
+   "usage": {
+    "prompt_tokens": 1407,
+    "total_tokens": 1817,
+    "completion_tokens": 410,
+    "prompt_tokens_details": {
+     "cached_tokens": 128,
+     "created_cache_tokens": 1264,
+     "multimodal_tokens": {
+      "image": 1260
+     }
+    }
+   },
+   "surface": "/first-visit",
+   "direction": "a",
+   "state": "first-visit-recovery",
+   "width": 1440
+  },
+  {
+   "model": "Qwen/Qwen3-VL-30B-A3B-Instruct",
+   "images": [
+    "register-empty-390.png"
+   ],
+   "text": "1) The one filled (dark) control is the \"CREATE ACCOUNT\" button. There is only one such control.\n\n2) The eye reads first: \"Register an account\" (large, bold title). Second: \"Invitation code\" (top input field label). Third: \"CREATE ACCOUNT\" button (prominent dark button at the bottom).\n\n3) Defects:\n- Misalignment: The \"CREATE ACCOUNT\" button is not horizontally centered relative to the form fields above it; it aligns with the left edge of the input fields, not the center of the layout.\n- Cramped spacing: The vertical spacing between the \"Password\" label and its input field is tight, making the label and field feel compressed.\n- Uneven spacing: The spacing between the \"Confirm password\" field and the checkbox below it is inconsistent with the spacing above and below other elements.\n- Unclear label: The label \"Invitation code\" is ambiguous\u2014\u201ccode\u201d could be misinterpreted as a password or a random string; \u201cInvitation code\u201d should be more clearly defined.\n- Control that reads disabled when it is not: The checkbox next to \"I agree to the terms and the privacy policy\" is not visually disabled, but its label is not clearly tied to the checkbox (no visual connection or click target).\n- Text too small: The footer text (\"odile.fyi Questions Privacy Terms\") is small and could be hard to read, especially on smaller screens.\n- Noise: The horizontal line above the footer is unnecessary and adds visual clutter without providing functional value.\n\n4) Yes. The dark color of the \"CREATE ACCOUNT\" button implies a primary, actionable state, while the light background of the form fields suggests passive input areas. The color contrast creates a visual hierarchy, but no meaning is carried solely by color (e.g., no red/green or other semantic color coding).\n\n5) This screen is for a user to register a new account using an invitation code, email, and password.",
+   "usage": {
+    "prompt_tokens": 459,
+    "total_tokens": 864,
+    "completion_tokens": 405,
+    "prompt_tokens_details": {
+     "cached_tokens": 128,
+     "created_cache_tokens": 320,
+     "multimodal_tokens": {
+      "image": 312
+     }
+    }
+   },
+   "surface": "/register",
+   "direction": "b",
+   "state": "register-empty",
+   "width": 390
+  },
+  {
+   "model": "Qwen/Qwen3-VL-30B-A3B-Instruct",
+   "images": [
+    "register-empty-1440.png"
+   ],
+   "text": "1) The one filled (dark) control is the \"CREATE ACCOUNT\" button. There is only one such control.\n\n2) The eye reads first: \"Register an account\" (the main heading). Second: \"Invitation code\" (the first input field label). Third: \"CREATE ACCOUNT\" (the primary action button).\n\n3) Defects:\n- Misalignment: The \"CREATE ACCOUNT\" button is horizontally centered, but the form fields and labels are left-aligned, creating a visual imbalance.\n- Cramped spacing: The space between the \"I agree to the terms and the privacy policy\" checkbox and the button is too small, making the button feel crowded.\n- Unclear label: The label \"Invitation code\" is ambiguous; it should specify whether it's a code to be entered or a code to be provided.\n- Text too small: The footer links (\"odile.fyi\", \"Questions\", \"Privacy\", \"Terms\") are small and may be hard to read.\n- Noise: The thin horizontal line below the button is unnecessary and adds visual clutter without function.\n- Disabled control: The checkbox is not disabled, but its label \"I agree to the terms and the privacy policy\" suggests a required action, which may be misinterpreted as a disabled state if the user doesn't understand the relationship.\n- Inconsistent typography: The \"CREATE ACCOUNT\" button uses uppercase text, which contrasts with the lowercase labels, creating visual inconsistency.\n\n4) Yes, color is used to carry meaning: the dark background of the \"CREATE ACCOUNT\" button signals a primary action, while the lighter background of the input fields indicates interactive but secondary elements.\n\n5) The screen is for registering a new user account with Odile using an invitation code, email, and password.",
+   "usage": {
+    "prompt_tokens": 1407,
+    "total_tokens": 1765,
+    "completion_tokens": 358,
+    "prompt_tokens_details": {
+     "cached_tokens": 128,
+     "created_cache_tokens": 1264,
+     "multimodal_tokens": {
+      "image": 1260
+     }
+    }
+   },
+   "surface": "/register",
+   "direction": "b",
+   "state": "register-empty",
+   "width": 1440
+  },
+  {
+   "model": "Qwen/Qwen3-VL-30B-A3B-Instruct",
+   "images": [
+    "first-visit-recovery-390.png"
+   ],
+   "text": "1) The one filled (dark) control is the \"DOWNLOAD YOUR RECOVERY FILE\" button. There is only one such control.\n\n2) The eye reads first: the title \"Save these two things\", second: the \"DOWNLOAD YOUR RECOVERY FILE\" button, third: the checkbox labeled \"I have saved the code and the file\".\n\n3) Defects:\n- Misalignment: The \"YOUR RECOVERY CODE\" label is left-aligned, but the input box is not aligned with the left edge of the label; it appears slightly inset.\n- Cramped spacing: The text block below the download button is tightly spaced, with no clear visual separation from the button or the checkbox, creating a dense block of text.\n- Unclear label: The checkbox label \"I have saved the code and the file\" is ambiguous\u2014it doesn't specify what \"the code and the file\" refers to, and the label is not clearly associated with the recovery code or file.\n- Text too small: The body text is small and lacks sufficient line height, making it hard to read.\n- Noise: The horizontal line below the title is unnecessary and adds visual clutter.\n- Inconsistent formatting: The \"YOUR RECOVERY CODE\" and \"YOUR RECOVERY FILE\" labels are styled differently\u2014uppercase sans-serif for the first, but the second is not\u2014creating inconsistency.\n- Control reads disabled when it is not: The \"OPEN YOUR WORKSPACE\" button is greyed out, suggesting it is disabled, but it is not clear whether this is intentional (e.g., due to the checkbox not being checked) or a design flaw. The state is not clearly communicated.\n- Uneven spacing: The vertical spacing between the recovery code box, the download button, and the explanatory text is inconsistent.\n\n4) Yes, color carries meaning alone: The dark background of the \"DOWNLOAD YOUR RECOVERY FILE\" button suggests it is a primary action, while the grey \"OPEN YOUR WORKSPACE\" button suggests it is secondary or inactive. This uses color (dark vs. light) to convey functional hierarchy without accompanying labels.\n\n5) This screen is for saving a recovery code and downloading a recovery file, with a confirmation that the user has saved both before proceeding.",
+   "usage": {
+    "prompt_tokens": 459,
+    "total_tokens": 909,
+    "completion_tokens": 450,
+    "prompt_tokens_details": {
+     "cached_tokens": 128,
+     "created_cache_tokens": 320,
+     "multimodal_tokens": {
+      "image": 312
+     }
+    }
+   },
+   "surface": "/first-visit",
+   "direction": "b",
+   "state": "first-visit-recovery",
+   "width": 390
+  },
+  {
+   "model": "Qwen/Qwen3-VL-30B-A3B-Instruct",
+   "images": [
+    "first-visit-recovery-1440.png"
+   ],
+   "text": "1) The one filled (dark) control is the \"DOWNLOAD YOUR RECOVERY FILE\" button. There is only one such control.\n\n2) The eye reads first: the title \"Save these two things\". Second: the recovery code \"OSD7-QK4M-2HPX-8RTN\". Third: the \"DOWNLOAD YOUR RECOVERY FILE\" button.\n\n3) Defects:\n- Misalignment: The \"YOUR RECOVERY CODE\" label is left-aligned, but the input box is indented, creating a visual disconnect. The \"YOUR RECOVERY FILE\" label is not aligned with the button below it.\n- Cramped spacing: The space between the recovery code input and the \"DOWNLOAD YOUR RECOVERY FILE\" button is tight, making the button feel cramped.\n- Unclear label: The label \"YOUR RECOVERY FILE\" is ambiguous; it could be misread as a field name rather than a section heading.\n- Control that reads disabled when it is not: The \"OPEN YOUR WORKSPACE\" button is greyed out, but it is not disabled\u2014its state is ambiguous because the checkbox next to it is unchecked, yet the button is not explicitly disabled.\n- Text too small: The explanatory paragraph below the button is small and difficult to read at a glance.\n- Noise: The horizontal line under \"Odile\" is unnecessary and adds visual clutter without function.\n\n4) Yes. The dark fill of the \"DOWNLOAD YOUR RECOVERY FILE\" button carries meaning\u2014it signals a primary action. The greyed-out \"OPEN YOUR WORKSPACE\" button uses color to imply a disabled state, even though it is not actually disabled.\n\n5) This screen is for saving a recovery code and recovery file after a first-time setup or sign-in, enabling future access to the system.",
+   "usage": {
+    "prompt_tokens": 1407,
+    "total_tokens": 1770,
+    "completion_tokens": 363,
+    "prompt_tokens_details": {
+     "cached_tokens": 128,
+     "created_cache_tokens": 1264,
+     "multimodal_tokens": {
+      "image": 1260
+     }
+    }
+   },
+   "surface": "/first-visit",
+   "direction": "b",
+   "state": "first-visit-recovery",
+   "width": 1440
+  },
+  {
+   "model": "anthropic/claude-sonnet-5-5",
+   "images": [
+    "landing-open-390.png",
+    "landing-open-390.png"
+   ],
+   "text": "**(a)** Image 2.\n\n**(b)** Image 2 sets its text on a flat, uniform paper ground and keeps the painting in its own framed block. In image 1 the painting sits behind the text, so the background tone under the copy and form varies from pale cream to muddy olive. That makes contrast vary across the page. Image 2's near-black on pale grey-green stays high and constant (roughly 12:1 or better by eye for the headline and button). Image 1's grey italic placeholder and small link labels drop to about 3:1 over the mottled wash. These are estimates from the screenshot, not sampled values.\n\n**(c)** Image 1's worst defect is that the email field and its placeholder sit translucently on the painting. The input's edge and its \"you@example.com\" text blur into the flowers, so the one action the page exists for is the least legible element. The washed-out painting also makes the page look dirty rather than paper-like, which undercuts trust at 390 px.",
+   "usage": {
+    "prompt_tokens": 1028,
+    "completion_tokens": 888,
+    "total_tokens": 1916
+   },
+   "surface": "landing (public)",
+   "order": [
+    "a",
+    "b"
+   ],
+   "width": 390,
+   "kind": "pairwise"
+  },
+  {
+   "model": "anthropic/claude-sonnet-5-5",
+   "images": [
+    "landing-open-390.png",
+    "landing-open-390.png"
+   ],
+   "text": "**(a)** Image 1.\n\n**(b)** Image 1 keeps the painting in its own banner, so all text sits on one flat, light ground. Its body copy is dark grey on pale grey-green, which I estimate at about 7:1 contrast, and that is the same everywhere on the page. In image 2 the painting runs behind the text, so the ground under the copy changes from line to line. I estimate its brown-grey body text at about 4.5:1 or lower in places. That makes image 1 calmer and easier for a stranger to read at 390 px. These figures are estimated by eye, not sampled.\n\n**(c)** In image 2 the text and the email field sit directly on the washed-out painting, and the yellow and cream blobs show through behind them. The tagline, the italic placeholder \"you@example.com\" and the small-caps links lose contrast where they cross those patches. The placeholder is the weakest, as pale italic on a mottled field. The bottom third then turns into dark, saturated foliage that is cut off by the screen edge. The page ends up looking blotchy rather than paper-like, and the form is harder to trust.",
+   "usage": {
+    "prompt_tokens": 1028,
+    "completion_tokens": 1378,
+    "total_tokens": 2406
+   },
+   "surface": "landing (public)",
+   "order": [
+    "b",
+    "a"
+   ],
+   "width": 390,
+   "kind": "pairwise"
+  },
+  {
+   "model": "anthropic/claude-opus-5-5",
+   "images": [
+    "landing-open-1440.png"
+   ],
+   "text": "## 1) Filled control\n\n**JOIN WAITLIST** is the only filled (near-black) control. There is no second one. Everything else is an outline (the email field), small caps with a rule (the two secondary links), or underlined body text (the footer).\n\n## 2) Reading order\n\n1. **The painting**, specifically the orange flower and pink-striped tulip at centre, and the white dandelion. The painting takes about two-thirds of the canvas and is the most saturated, highest-contrast thing on screen. It wins over the wordmark.\n2. **\"Odile\"**, the wordmark.\n3. **JOIN WAITLIST**, the only solid dark block.\n\nThe tagline, field and links come after that. The painting outranking the product name is the main hierarchy problem.\n\n## 3) Defects\n\n**Background intruding on the text column**\n- The fade does not clear the content column. An orange lily (around x 440\u2013600, y 290\u2013460) sits directly against the ends of the tagline lines (\"Always-on\", \"computers\").\n- A white petunia butts against the right edge of the field and button.\n- A ghosted tulip shows through behind and below the footer (bottom-left), and a cut-off pink tulip shows at the top-left.\n- The text column should sit on clean ground. Right now it reads as noise.\n\n**Ragged right edges**\n- The tagline runs to about x 459.\n- The field and button end at about 416.\n- \"CHECK THE MACHINE\" ends at about 380.\n- The footer ends at about 297.\n- Nothing shares a right edge. The tagline should be constrained to the 340 px form width, or the form widened to match.\n\n**Wordmark alignment**\n- The \"O\" of Odile starts about 3\u20134 px right of the text's left edge (x 76). It needs optical compensation so it lines up.\n\n**Field and button sizing**\n- The field is about 48 px tall and the button about 43 px. They are stacked as a pair but are different heights.\n\n**Uneven vertical gaps**\n- About 17 px from field to button.\n- About 40 px from button to links.\n- About 38 px from the link rules to the footer.\n- About 50 px from tagline to field.\n- The field\u2013button gap is tight relative to everything else, and no consistent rhythm is visible.\n\n**Text too small**\n- The button label and both secondary links are about 10\u201311 px, heavily letterspaced small caps. The arrows (\"\u2192\") are smaller still and nearly illegible.\n- This is the most important text on the page and it is the smallest.\n\n**Inverted link hierarchy**\n- The footer links (Questions \u00b7 Privacy \u00b7 Terms) are about 16 px.\n- The secondary CTAs are about 11 px.\n- So the tertiary links are larger and more legible than the secondary ones. The page also uses two unrelated link styles: caps with a detached rule, and underlined serif.\n\n**Detached underline rules**\n- The rules under LIVE DEMO and CHECK THE MACHINE sit about 20 px below the text.\n- They read as dividers or field borders rather than link underlines. They also don't match the text widths exactly; each rule stops short of the arrow.\n\n**Email field**\n- There is no label. The placeholder (`you@example.com`) is the only cue, and it disappears on typing.\n- The thin grey border, pale fill matching the background, and grey italic placeholder make the field read faintly disabled.\n\n**Unclear labels**\n- \"CHECK THE MACHINE\": check what? Specs? Verify integrity? Hardware page? Ambiguous.\n- \"The waitlist hears first\": hears what? It is unclear whether this is a promise, a disclaimer, or a caption.\n\n**Tagline copy**\n- \"Full agent with full privacy\" repeats \"full\".\n- \"confidential computers \u2026 confidential models\" repeats \"confidential\".\n- \"Full agent\" is jargon a non-technical reader won't parse.\n\n**Tone**\n- The saturated reds and oranges and the dense, busy floral fight the \"calm enough to trust with a passphrase\" brief.\n- As a backdrop it is beautiful, but it is louder than the product.\n\n## 4) Meaning carried by colour alone\n\nNo. Links are distinguished by underline, caps or rules. The primary action is distinguished by fill and shape, not hue. Placeholder versus typed text is distinguished by italics as well as grey.\n\nOne caution: the placeholder's grey on cream is low contrast. That is a legibility issue, not a colour-only-meaning issue.\n\n## 5) Purpose\n\nA landing page that collects an email address for the Odile waitlist, with secondary routes to a live demo and a page about the hardware.",
+   "usage": {
+    "prompt_tokens": 1917,
+    "completion_tokens": 2615,
+    "total_tokens": 4532
+   },
+   "surface": "landing (public)",
+   "direction": "a",
+   "width": 1440,
+   "kind": "defects"
+  },
+  {
+   "model": "anthropic/claude-opus-5-5",
+   "images": [
+    "landing-open-1440.png"
+   ],
+   "text": "## 1) Filled control\n\n**JOIN WAITLIST** is the only filled control. Nothing else is a filled button.\n\nThe hero painting is a second large dark mass, though, and it outweighs the button. Visually there are two dark anchors, and the button is the smaller one.\n\n## 2) Reading order\n\n1. **The floral painting.** It has the highest contrast, the only colour on the page, and the largest area.\n2. **The headline**, \"Your own computer, with an agent inside it.\"\n3. **The JOIN WAITLIST button**, which pulls the eye before the subhead or the email field does.\n\nThe subhead, the field, and the two text links come after these, roughly in that order.\n\n## 3) Defects\n\n**Alignment and grid**\n- The header wordmark and rule run from x\u2248368 to 1072. The content column runs from 396 to 1044. That 28px offset creates two left edges.\n- The footer rule (396\u20131044) and header rule (368\u20131072) have different lengths. They read as two different systems.\n- The button is about 46px tall and the input about 50px. These adjacent controls don't share a height.\n\n**Spacing**\n- The vertical rhythm is uneven:\n  - image \u2192 headline: ~32px\n  - headline \u2192 subhead: ~16px (tight)\n  - subhead \u2192 input: ~25px\n  - input \u2192 button: ~36px\n  - button row \u2192 rule: ~44px\n  - rule \u2192 footer: ~28px\n- The field-to-button gap is the largest gap in the form. It separates the input from its own submit action.\n- JOIN WAITLIST sits only ~20px from LIVE DEMO, so the primary and secondary actions crowd each other.\n\n**Text and labels**\n- The email field has no label, only placeholder text. The placeholder is pale grey, disappears on input, and could be mistaken for a prefilled value.\n- The button text and both secondary links are about 11px, uppercase, and letter-spaced. That is too small and too shouty for a calm interface, and the hardest type on the page to read is attached to the actions.\n- \"CHECK THE MACHINE\" is unclear. It could mean compatibility, specs, attestation, or order status.\n- \"LIVE DEMO\" doesn't say what is being demoed or whether it leaves the page.\n- \"The waitlist hears first.\" doesn't say what the waitlist hears.\n- The subhead breaks \"No / one\" across lines. Read at a glance, line one ends on \"No.\"\n- The subhead repeats \"Your own\" from the headline.\n- Footer text and links are about 14px, grey on grey-green, so contrast is marginal.\n\n**Typography**\n- The serif wordmark and headline are paired with a generic fallback-looking sans (DejaVu-like) for the body and controls. The pairing feels unstyled rather than classical.\n\n**Noise**\n- The painting is busy and saturated. It is arbitrarily cropped through blooms on every edge, including the orange flower cut off at the bottom. It carries no information.\n- It pushes the form down and works against \"calm enough to trust with a passphrase.\"\n- The thin border around the image adds another hard edge.\n\n**Disabled-looking controls**\n- Nothing reads as fully disabled.\n- The tiny bold-caps links read more like section labels than controls.\n- The grey footer links read as muted.\n\n## 4) Meaning carried by colour alone\n\nNo. Links are underlined and the primary action is distinguished by fill and shape. No status or error is shown by colour, and the painting's colour carries no meaning.\n\n## 5) Purpose\n\nThe page collects an email address for the waitlist of a privately held, user-keyed personal computer with a built-in agent.",
+   "usage": {
+    "prompt_tokens": 1917,
+    "completion_tokens": 2662,
+    "total_tokens": 4579
+   },
+   "surface": "landing (public)",
+   "direction": "b",
+   "width": 1440,
+   "kind": "defects"
+  }
+ ]
+}
