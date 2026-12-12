@@ -20,9 +20,10 @@
 #
 # The landing order is the postmortem's (docs/ops/POSTMORTEM-2026-12-10-hermes-v1.0.0.md
 # section 6), because a restart certifies whatever tree it finds:
-#   gate -> pm install + webapp build -> gateway restart (transient unit outside
-#   the gateway cgroup) -> 9120 health == HEAD -> serve restart last -> 9119
-#   health == HEAD -> resume the board -> `hermes -z` canary.
+#   gate -> checker on the tree -> pm install + webapp build -> the owed tail
+#   cleared -> gateway restart (transient unit outside the gateway cgroup) ->
+#   9120 health == HEAD -> serve restart last -> 9119 health == HEAD -> resume
+#   the board -> `hermes -z` canary.
 # Exit 0 means both listeners report the branch HEAD and a fresh worker answered
 # `OK`; anything else is 2 (refused), 3 (staged, rebase needed) or 4 (landed or
 # checked and the proof failed).
