@@ -1451,6 +1451,27 @@ class RepointTests(AdminBase):
         self.assertRegex(text, r'<input id="new_email"[^>]* autofocus>')
         self.assertNotRegex(text, r'<input id="delete_email"[^>]* autofocus>')
 
+        # The shipped console had a slot under the *current* email field too;
+        # the redesign dropped it, so a mistyped current address answered with
+        # no sentence and no focus.
+        status, _headers, body = self.repoint(
+            "nobody@example.com", "x@example.com", account_id=int(before["id"]))
+        self.assertEqual(status, 404, body[:300])
+        text = html.unescape(body.decode("utf-8"))
+        self.assertIn("No account has that email.", text)
+        self.assertIn('id="current_email-err"', text)
+        self.assertIn('aria-invalid="true" aria-describedby="current_email-err"', text)
+        self.assertRegex(text, r'<input id="current_email"[^>]* autofocus>')
+        self.assertNotIn('id="new_email-err"', text)
+
+        status, _headers, body = self.repoint(
+            "not an address", "x@example.com", account_id=int(before["id"]))
+        self.assertEqual(status, 422, body[:300])
+        text = html.unescape(body.decode("utf-8"))
+        self.assertIn("That doesn't look like an email address.", text)
+        self.assertIn('id="current_email-err"', text)
+        self.assertIn('value="not an address"', text)
+
         status, _headers, body = self.repoint(target, target)
         self.assertEqual(status, 422, body[:300])
         self.assertIn("That is already the account's email.",

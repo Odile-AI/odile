@@ -3273,6 +3273,14 @@ def detail_view(row, usage: dict, backup: dict, *, notice: str = "",
     # An error state puts focus back on the invalid field (spec §4.9), the way
     # the delete field already does below (Brand gate round 3, finding 6).
     new_focus = ' autofocus' if error and field == "new_email" else ""
+    # The shipped console had a slot under the current-email field too
+    # (`{{CURRENT_EMAIL_ERROR}}`); the redesign dropped it, so a 404 or 422 for
+    # a mistyped *current* address answered with no sentence at all.
+    current_err = ('<p class="err" id="current_email-err" role="alert">%s</p>'
+                   % html.escape(error) if error and field == "current_email" else "")
+    current_invalid = (' aria-invalid="true" aria-describedby="current_email-err"'
+                       if error and field == "current_email" else "")
+    current_focus = ' autofocus' if error and field == "current_email" else ""
     page_err = ('<p class="err" role="alert">%s</p>' % html.escape(error)
                 if error and field == "" else "")
     repoint = (
@@ -3283,7 +3291,7 @@ def detail_view(row, usage: dict, backup: dict, *, notice: str = "",
         '<input type="hidden" name="account_id" value="%d">\n%s\n'
         '<label for="current_email">The account\'s current email</label>\n'
         '<input id="current_email" name="current_email" type="email" value="%s"'
-        ' maxlength="254" autocomplete="off" spellcheck="false">\n'
+        ' maxlength="254" autocomplete="off" spellcheck="false"%s%s>\n%s\n'
         '<label for="new_email">The new email</label>\n'
         '<input id="new_email" name="new_email" type="email" value="%s"'
         ' maxlength="254" autocomplete="off" spellcheck="false"%s%s>%s\n'
@@ -3291,6 +3299,7 @@ def detail_view(row, usage: dict, backup: dict, *, notice: str = "",
         '<p class="note">%s</p>\n</section>' % (
             html.escape(NOTE_REPOINT), _notice_block(notice), account_id,
             page_err, html.escape(str(repoint_values["current_email"]), quote=True),
+            current_invalid, current_focus, current_err,
             html.escape(str(repoint_values["new_email"]), quote=True), new_invalid,
             new_focus, new_err, html.escape(NOTE_REPOINT_AFTER)))
 
