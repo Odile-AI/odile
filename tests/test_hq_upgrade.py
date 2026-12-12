@@ -165,17 +165,20 @@ FAKE_SYSTEMCTL = r"""#!/usr/bin/env bash
 set -u
 STATE="${FAKE_STATE:?}"
 printf 'systemctl %s\n' "$*" >>"$STATE/order.log"
+# A restart certifies whatever tree the checkout has: the fake listener comes up
+# on the checkout's real HEAD, not on a snapshot taken when the fixture was made.
+head=$(git -C "${HQ_UPGRADE_CHECKOUT:?}" rev-parse HEAD 2>/dev/null) || head=$(cat "$STATE/head")
 case " $* " in
     *" hermes-gateway.service "*)
         [ -f "$STATE/gateway-fails" ] && exit 1
         if [ ! -f "$STATE/gateway-stays-old" ]; then
-            cat "$STATE/head" >"$STATE/gateway.commit"
+            printf '%s\n' "$head" >"$STATE/gateway.commit"
         fi
         ;;
     *" hermes-serve.service "*)
         [ -f "$STATE/serve-fails" ] && exit 1
         if [ ! -f "$STATE/serve-stays-old" ]; then
-            cat "$STATE/head" >"$STATE/serve.commit"
+            printf '%s\n' "$head" >"$STATE/serve.commit"
         fi
         ;;
 esac
@@ -290,6 +293,12 @@ class Fixture:
         checker.write_text(FAKE_CHECKER, encoding="utf-8")
         checker.chmod(0o755)
         (self.state / "board.rc").write_text("0\n", encoding="utf-8")
+
+    def add_release(self, tag: str, files: dict[str, str]) -> str:
+        """A new upstream tag the fork does not contain yet (the upgrade path)."""
+        commit = self._commit(self.upstream, f"upstream {tag}", files)
+        git("tag", tag, commit, cwd=self.upstream)
+        return commit
 
     # -- state -------------------------------------------------------------
 
@@ -582,6 +591,163 @@ class StagingTests(FixtureCase):
         done = self.fx.run("--release", "v1.0.2")
         self.assertEqual(done.returncode, 3, done.stdout + done.stderr)
         self.assertTrue(marker.exists(), "the rebase card's work must survive a rerun")
+
+
+# --------------------------------------------------------------------------- moving onto the release
+
+
+class ReleaseMoveTests(FixtureCase):
+    """The rerun lands: a completed stage, a local branch or a fork branch moves HQ.
+
+    The card's headline is that a real upgrade is one command, so the wrapper must
+    take HQ onto the release-containing tree itself. `run -> conflict -> the rebase
+    card resolves the stage -> rerun -> exit 0` is the lifecycle these cases walk.
+    """
+
+    SETTLE = "upstream v1.0.3 re-cut the boot sweep\n"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.fx.add_release("v1.0.3", {"tests/settle.txt": self.SETTLE})
+
+    def stage_for(self, tag: str = "v1.0.3") -> Path:
+        return self.fx.stage_root / f"odile-hq-{tag}"
+
+    def resolve_stage(self, tag: str = "v1.0.3") -> str:
+        """The rebase card's half: resolve the conflict in the stage and commit it."""
+        stage = self.stage_for(tag)
+        (stage / "tests" / "settle.txt").write_text("resolved by the rebase card\n", encoding="utf-8")
+        git("add", "tests/settle.txt", cwd=stage)
+        git("-c", "user.name=Rebase", "-c", "user.email=rebase@example.invalid",
+            "commit", "-q", "--no-edit", cwd=stage)
+        return git("rev-parse", "HEAD", cwd=stage)
+
+    def checked_out(self) -> tuple[str, str]:
+        return (git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.fx.checkout),
+                git("rev-parse", "HEAD", cwd=self.fx.checkout))
+
+    def assert_listeners_on(self, head: str) -> None:
+        self.assertEqual(self.fx.gateway.commit(), head)
+        self.assertEqual(self.fx.serve.commit(), head)
+        order = self.fx.order()
+        gateway = next(i for i, line in enumerate(order) if "hermes-gateway.service" in line)
+        serve = next(i for i, line in enumerate(order) if "hermes-serve.service" in line)
+        self.assertLess(gateway, serve, "serve is restarted last")
+        log = self.fx.log_text()
+        self.assertIn(f"gateway 9120: /api/health reports {head}", log)
+        self.assertIn(f"serve 9119: /api/health reports {head}", log)
+        self.assertIn("canary: OK", log)
+
+    def test_the_rerun_after_the_rebase_card_lands_the_completed_stage(self) -> None:
+        self.fx.health_at("a" * 40)
+        first = self.fx.run("--release", "v1.0.3")
+        self.assertEqual(first.returncode, 3, first.stdout + first.stderr)
+        self.assertIn("staged, rebase needed", first.stdout)
+        self.assert_on_branch()
+
+        new_head = self.resolve_stage()
+        second = self.fx.run("--release", "v1.0.3")
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        # HQ is on the fork branch that carries the release, at the merged tree —
+        # never on the release tag, never detached.
+        self.assertEqual(self.checked_out(), ("odile/v1.0.3", new_head))
+        self.assertNotEqual(new_head, self.fx.tag_newer)
+        self.assert_listeners_on(new_head)
+        self.assertIn("landed", self.fx.matrix())
+
+    def test_a_local_branch_that_contains_the_release_is_switched_to(self) -> None:
+        self.fx.health_at("a" * 40)
+        self.assertEqual(self.fx.run("--release", "v1.0.3").returncode, 3)
+        new_head = self.resolve_stage()
+        stage = self.stage_for()
+        # The branch exists on HQ but the switch has not run (the state the review
+        # probed): only the local ref carries the merge.
+        git("fetch", "-q", str(stage), "stage/v1.0.3:refs/heads/odile/v1.0.3", cwd=self.fx.checkout)
+        shutil.rmtree(stage)
+
+        done = self.fx.run("--release", "v1.0.3")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.checked_out(), ("odile/v1.0.3", new_head))
+        self.assert_listeners_on(new_head)
+
+    def test_a_branch_pushed_to_the_fork_is_fetched_and_landed(self) -> None:
+        self.fx.health_at("a" * 40)
+        self.assertEqual(self.fx.run("--release", "v1.0.3").returncode, 3)
+        new_head = self.resolve_stage()
+        stage = self.stage_for()
+        fork = self.fx.root / "fork.git"
+        git("init", "-q", "--bare", str(fork), cwd=self.fx.root)
+        git("remote", "add", "odile", str(fork), cwd=stage)
+        git("push", "-q", "odile", "HEAD:refs/heads/odile/v1.0.3", cwd=stage)
+        git("remote", "add", "odile", str(fork), cwd=self.fx.checkout)
+        shutil.rmtree(stage)  # the fork branch is the only source left
+
+        done = self.fx.run("--release", "v1.0.3")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("== fetch odile looking for the fork branch", done.stdout)
+        self.assertEqual(self.checked_out(), ("odile/v1.0.3", new_head))
+        self.assert_listeners_on(new_head)
+        self.assertEqual(git("rev-parse", "refs/heads/odile/v1.0.3", cwd=self.fx.checkout), new_head)
+
+    def test_a_branch_named_for_the_release_is_fast_forwarded(self) -> None:
+        git("branch", "-m", "odile/v1.0.3", cwd=self.fx.checkout)
+        self.fx.health_at("a" * 40)
+        self.assertEqual(self.fx.run("--release", "v1.0.3").returncode, 3)
+        new_head = self.resolve_stage()
+
+        done = self.fx.run("--release", "v1.0.3")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("fast-forward", done.stdout)
+        self.assertEqual(self.checked_out(), ("odile/v1.0.3", new_head))
+        self.assert_listeners_on(new_head)
+
+    def test_check_names_a_completed_stage_as_ready_to_land_without_moving_hq(self) -> None:
+        self.fx.health_at(self.fx.head)
+        self.assertEqual(self.fx.run("--release", "v1.0.3").returncode, 3)
+        self.resolve_stage()
+
+        done = self.fx.run("--check", "--release", "v1.0.3")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("ready to land", done.stdout)
+        self.assert_on_branch()
+        self.assertEqual(self.fx.order(), [], "a dry run restarts nothing")
+
+    def test_a_completed_stage_with_uncommitted_work_is_not_landed(self) -> None:
+        self.fx.health_at("a" * 40)
+        self.assertEqual(self.fx.run("--release", "v1.0.3").returncode, 3)
+        self.resolve_stage()
+        (self.stage_for() / "docs" / "fork.txt").write_text("not committed\n", encoding="utf-8")
+
+        done = self.fx.run("--release", "v1.0.3")
+        self.assertEqual(done.returncode, 3, done.stdout + done.stderr)
+        self.assertIn("uncommitted work", done.stdout)
+        self.assert_on_branch()
+        self.assertEqual(self.fx.order(), [])
+
+    def test_landing_below_a_newer_local_branch_is_refused(self) -> None:
+        self.fx.health_at("a" * 40)
+        self.assertEqual(self.fx.run("--release", "v1.0.3").returncode, 3)
+        self.resolve_stage()
+        git("branch", "odile/v9.0.0", self.fx.head, cwd=self.fx.checkout)
+
+        done = self.fx.run("--release", "v1.0.3")
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn("REFUSE", done.stdout)
+        self.assertIn("odile/v9.0.0", done.stdout)
+        self.assert_on_branch()
+        self.assertEqual(self.fx.order(), [])
+
+    def test_a_stage_that_cannot_clone_is_exit_4_with_one_matrix_line(self) -> None:
+        self.fx.health_at("a" * 40)
+        blocker = self.fx.state / "blocker"
+        blocker.write_text("a file, not a directory\n", encoding="utf-8")
+        done = self.fx.run("--release", "v1.0.2",
+                           HQ_UPGRADE_STAGE_DIR=str(blocker / "stage"))
+        self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+        self.assertIn("FAIL stage", done.stdout)
+        self.assertIn("FAILED", self.fx.matrix())
+        self.assertIn("Log:", self.fx.matrix())
+        self.assert_on_branch()
 
 
 # --------------------------------------------------------------------------- landing

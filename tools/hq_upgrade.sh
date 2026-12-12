@@ -18,6 +18,15 @@
 # merge in a scratch clone under /var/tmp, leaves HQ where it is, and exits 3
 # with `staged, rebase needed` plus the name of the rebase card to file.
 #
+# The rerun lands. When the release is not contained in the running branch but a
+# tree that holds it exists — the completed stage for that tag, a local
+# `odile/v*` branch, or a branch on a fork remote (fetched, never pushed) — the
+# wrapper fetches it into a local `odile/<tag>` branch and switches HQ onto it
+# (a `--ff-only` when the branch is already named for the release), then runs the
+# landing below. It never checks the release tag out, so HQ is never detached and
+# never on a bare upstream tree; and it moves only forward: a landing whose tree
+# sits below a newer local fork branch is refused, not called an upgrade.
+#
 # The landing order is the postmortem's (docs/ops/POSTMORTEM-2026-12-10-hermes-v1.0.0.md
 # section 6), because a restart certifies whatever tree it finds:
 #   gate -> checker on the tree -> pm install + webapp build -> the owed tail
@@ -63,6 +72,7 @@ POLL=${HQ_UPGRADE_POLL_INTERVAL:-2}
 PM_TIMEOUT=${HQ_UPGRADE_PM_TIMEOUT:-1800}
 BUILD_TIMEOUT=${HQ_UPGRADE_BUILD_TIMEOUT:-1200}
 DISPATCHER_TIMEOUT=${HQ_UPGRADE_DISPATCHER_TIMEOUT:-90}
+FETCH_TIMEOUT=${HQ_UPGRADE_FETCH_TIMEOUT:-90}
 REBASE_CARD=${HQ_UPGRADE_REBASE_CARD:-}
 GATEWAY_LOG=${HQ_UPGRADE_GATEWAY_LOG:-$HERMES_HOME/logs/gateway.log}
 CANARY_PROMPT='Reply with exactly: OK'
@@ -149,16 +159,6 @@ preflight() {
         odile/*) ;;
         *) say "REFUSE branch $branch: HQ runs an odile/v* fork branch"; return 2 ;;
     esac
-    local newest
-    newest=$(git_ for-each-ref --sort=-v:refname --format='%(refname:short)' 'refs/heads/odile/v*' | head -n 1)
-    if [ -z "$newest" ]; then
-        say "REFUSE branch $branch: no odile/v* fork branch to compare it with"
-        return 2
-    fi
-    if [ "$branch" != "$newest" ]; then
-        say "REFUSE branch $branch: the newest fork branch is $newest — a switch to an older branch is a downgrade, not an upgrade"
-        return 2
-    fi
     local dirty
     dirty=$(git_ status --porcelain)
     if [ -n "$dirty" ]; then
@@ -167,6 +167,47 @@ preflight() {
         return 2
     fi
     say "checkout: $branch $head clean"
+}
+
+newest_local_branch() {
+    git_ for-each-ref --sort=-v:refname --format='%(refname:short)' 'refs/heads/odile/v*' | head -n 1
+}
+
+# Run after the release tree is resolved: with a landing there is one switch to
+# the branch that contains the release, and the branch it lands on must be the
+# newest. A switch onto an older branch is a downgrade, not an upgrade.
+newest_gate() {
+    local newest
+    newest=$(newest_local_branch)
+    if [ -z "$newest" ]; then
+        say "REFUSE branch $branch: no odile/v* fork branch to compare it with"
+        return 2
+    fi
+    if [ "$branch" != "$newest" ]; then
+        say "REFUSE branch $branch: the newest fork branch is $newest — a switch to an older branch is a downgrade, not an upgrade"
+        return 2
+    fi
+    return 0
+}
+
+# `sort -V` orders the two names; true when $2 is not behind $1.
+branch_not_older() {
+    local newest=$1 candidate=$2
+    [ -z "$newest" ] && return 0
+    [ "$newest" = "$candidate" ] && return 0
+    [ "$(printf '%s\n%s\n' "$newest" "$candidate" | sort -V | tail -n 1)" = "$candidate" ]
+}
+
+# The tree a landing moves HQ onto must not sit below a fork branch HQ already
+# has: that would be a switch to an older branch, which is a downgrade.
+forward_gate() {
+    local newest
+    newest=$(newest_local_branch)
+    if ! branch_not_older "$newest" "$land_branch"; then
+        say "REFUSE upgrade: $newest is newer than $land_branch, so landing $release would move HQ backwards"
+        return 2
+    fi
+    return 0
 }
 
 # --------------------------------------------------------------------------- gates
@@ -343,8 +384,185 @@ staged_line() {
     say "staged, rebase needed: $release ($tag_sha) is not contained in $branch ($head)"
     say "HQ stays on $branch at $head; it was never checked out on the bare release"
     say "rebase card: $(rebase_card_title)"
-    say "  the card merges the release into $branch, runs the tests and the image bench;"
+    say "  the card merges the release into $branch, runs the tests and the image bench,"
+    say "  and commits the merge in the stage;"
     say "  then rerun: tools/hq_upgrade.sh --release $release"
+    say "  (the rerun fetches that tree onto odile/$release and moves HQ onto it)"
+}
+
+stage_dir_for() {
+    printf '%s\n' "${HQ_UPGRADE_STAGE_DIR:-$STAGE_ROOT/odile-hq-$release}"
+}
+
+target_branch_for() {
+    printf 'odile/%s\n' "$release"
+}
+
+# The stage is the wrapper's own artifact and the place the rebase card resolves
+# the merge, so it is the first source a rerun lands. It counts only when it was
+# made for this tag from this branch, is not mid-merge, and its HEAD contains the
+# release: a half-merged or unrebased stage is still "rebase needed".
+stage_is_complete() {
+    local dir=$1
+    [ -d "$dir/.git" ] || return 1
+    [ "$(sed -n '1p' "$dir/.hq-upgrade-stage" 2>/dev/null)" = "tag=$release" ] || return 1
+    [ "$(sed -n '2p' "$dir/.hq-upgrade-stage" 2>/dev/null)" = "branch=$branch" ] || return 1
+    git -C "$dir" rev-parse --verify --quiet MERGE_HEAD >/dev/null 2>&1 && return 1
+    git -C "$dir" merge-base --is-ancestor "$tag_sha" HEAD 2>/dev/null
+}
+
+# Untracked scaffolding (.hq-upgrade-stage, STAGE-REPORT.txt) is the wrapper's
+# own; anything tracked and uncommitted is the rebase card's work in flight, and
+# landing HEAD would silently drop it.
+stage_is_dirty() {
+    local dir=$1
+    [ -n "$(git -C "$dir" status --porcelain --untracked-files=no 2>/dev/null)" ]
+}
+
+# The newest (by version) local fork branch that already contains the release,
+# other than the one HQ is on. Read-only.
+local_branch_with_release() {
+    local ref
+    while IFS= read -r ref; do
+        [ -n "$ref" ] || continue
+        [ "$ref" = "refs/heads/$branch" ] && continue
+        git_ merge-base --is-ancestor "$tag_sha" "$ref" 2>/dev/null && {
+            printf '%s\n' "${ref#refs/heads/}"
+            return 0
+        }
+    done < <(git_ for-each-ref --sort=-v:refname --format='%(refname)' 'refs/heads/odile/v*')
+    return 1
+}
+
+# The same, over the remote-tracking refs a fetch has already recorded.
+remote_branch_with_release() {
+    local ref
+    while IFS= read -r ref; do
+        [ -n "$ref" ] || continue
+        case $ref in */HEAD) continue ;; esac
+        git_ merge-base --is-ancestor "$tag_sha" "$ref" 2>/dev/null && {
+            printf '%s\n' "$ref"
+            return 0
+        }
+    done < <(git_ for-each-ref --sort=-v:refname --format='%(refname)' 'refs/remotes/*/odile/v*')
+    return 1
+}
+
+# A fork branch can be pushed by the rebase card and otherwise never seen on HQ:
+# refresh every configured remote once, quietly, when no local source holds the
+# release. Failing to reach a remote is not fatal — the stage and the local
+# branches still stand, and the run stages as before.
+remotes_refreshed=0
+refresh_remotes() {
+    [ "$remotes_refreshed" -eq 1 ] && return 0
+    remotes_refreshed=1
+    local remote
+    for remote in $(git_ remote); do
+        say "== fetch $remote looking for the fork branch ($(now))"
+        if ! timeout "$FETCH_TIMEOUT" git -C "$CHECKOUT" fetch --quiet --no-tags "$remote" 2>&1; then
+            say "fetch: $remote did not answer; the local refs stand"
+        fi
+    done
+    return 0
+}
+
+# Where does a tree that contains the release already exist? Sets land_mode,
+# land_source, land_branch, land_ref and land_why, and prints the reason when it
+# finds a stage it must not land. Read-only: a dry run calls it too.
+land_blocked=""
+find_landable() {
+    local dir ref remote name
+    land_mode=""; land_source=""; land_branch=""; land_ref=""; land_why=""; land_blocked=""
+    dir=$(stage_dir_for)
+    if stage_is_complete "$dir"; then
+        if stage_is_dirty "$dir"; then
+            land_blocked="the stage at $dir already contains $release but has uncommitted work; the rebase card must commit it"
+            return 1
+        fi
+        land_mode=stage
+        land_source=$dir
+        land_branch=$(target_branch_for)
+        land_why="the completed stage at $dir"
+        return 0
+    fi
+    if name=$(local_branch_with_release); then
+        land_mode=local
+        land_source=$name
+        land_branch=$name
+        land_why="the local fork branch $name"
+        return 0
+    fi
+    refresh_remotes
+    if ref=$(remote_branch_with_release); then
+        remote=${ref#refs/remotes/}
+        remote=${remote%%/*}
+        name=${ref#refs/remotes/"$remote"/}
+        land_mode=remote
+        land_source=$remote
+        land_ref=refs/heads/$name
+        land_branch=$name
+        land_why="the fork branch $ref"
+        return 0
+    fi
+    return 1
+}
+
+ready_to_land() {
+    say "ready to land: $release ($tag_sha) is in $land_why"
+    if [ "$land_branch" = "$branch" ]; then
+        say "  --release $release would fast-forward $branch to it, restart the gateway then serve, and answer the canary"
+    else
+        say "  --release $release would switch $branch $head -> $land_branch, restart the gateway then serve, and answer the canary"
+    fi
+}
+
+# Move HQ onto the tree find_landable named. Only ever a local odile/<name>
+# branch: never the release tag, never a detached HEAD, and never backwards.
+move_onto_release() {
+    local target=$land_branch other src
+    forward_gate || return $?
+    say "== move HQ onto $land_why ($(now))"
+    if [ "$land_mode" = stage ] || [ "$land_mode" = remote ]; then
+        src=${land_ref:-refs/heads/stage/$release}
+        if [ "$target" = "$branch" ]; then
+            # Named for the release already, but behind the merge: fast-forward.
+            say "== fast-forward $branch to the merge for $release ($(now))"
+            if ! git_ fetch --quiet --no-tags "$land_source" "$src" 2>&1; then
+                say "FAIL switch: could not fetch $land_source"
+                return 2
+            fi
+            if ! git_ merge --ff-only --quiet FETCH_HEAD 2>&1; then
+                say "REFUSE switch: $branch does not fast-forward to the merge for $release"
+                return 2
+            fi
+            head=$(git_head)
+            say "switch: $branch fast-forwarded to $head, which contains $release"
+            return 0
+        fi
+        if ! git_ fetch --quiet --no-tags "$land_source" "$src:refs/heads/$target" 2>&1; then
+            say "switch: $src did not fast-forward $target"
+            if other=$(local_branch_with_release); then
+                target=$other
+                say "switch: using the local branch $target, which also contains $release"
+            else
+                say "REFUSE switch: $target is not a descendant of $src, and no local branch holds $release"
+                return 2
+            fi
+        fi
+    fi
+    say "== switch $branch $head -> $target ($(now))"
+    if ! git_ checkout --quiet "$target" 2>&1; then
+        say "REFUSE switch: git checkout $target failed; the tree did not stay clean"
+        return 2
+    fi
+    branch=$target
+    head=$(git_head)
+    if ! git_ merge-base --is-ancestor "$tag_sha" HEAD 2>/dev/null; then
+        say "REFUSE switch: $branch at $head does not contain $release"
+        return 2
+    fi
+    say "switch: HQ is on $branch $head, which contains $release"
+    return 0
 }
 
 # A scratch clone, never the live checkout: the merge is attempted where a
@@ -505,7 +723,13 @@ release_query() {
         say "release $tag is contained in $branch: ready to land"
         return 0
     fi
+    if find_landable; then
+        forward_gate || return $?
+        ready_to_land
+        return 0
+    fi
     staged_line
+    [ -n "$land_blocked" ] && say "stage: $land_blocked"
     return 3
 }
 
@@ -673,6 +897,15 @@ fail_land() {
     return 4
 }
 
+# A stage that could not even be built is the same failure class as a landing
+# that did not verify: one line to the CoS, and the exit code says it failed.
+fail_stage() {
+    local why=$1
+    say "FAILED: $why"
+    matrix_line "HQ upgrade FAILED: $why. HQ is on $branch at $head. Log: $LOG"
+    return 4
+}
+
 # The checker runs on the tree before the restart: a restart certifies whatever
 # tree it finds (docs/ops/OPERATING.md, Hermes upgrades — forward only).
 tree_checker() {
@@ -758,15 +991,29 @@ main() {
     lock_gate || return $?
     pending_gate
 
+    landable=0
+    land_mode=""; land_source=""; land_branch=""; land_ref=""; land_why=""; land_blocked=""
     if [ -n "$release" ]; then
         resolve_release || return $?
         containment=0
         contained || containment=$?
+        if [ "$containment" -ne 0 ] && find_landable; then
+            landable=1
+            # Refused before any switch in both modes: a tree below a fork branch
+            # HQ already has is a downgrade, not an upgrade.
+            forward_gate || return $?
+        fi
     else
         containment=1
     fi
 
     if [ "$check" -eq 1 ]; then
+        # A dry run switches nothing, so it reports the branch as it is — unless a
+        # landing would move it onto the release tree, which makes the older
+        # branch the intended state, not a revert.
+        if [ "$landable" -eq 0 ]; then
+            newest_gate || return $?
+        fi
         verify_live || { say "FAIL check: the live install does not name its checkout; run tools/hq_upgrade.sh --release <tag> once it is staged"; return 4; }
         if [ "$tail_present" -eq 1 ]; then
             say "FAIL check: an owed update tail is still present (--release finishes and clears it)"
@@ -777,7 +1024,12 @@ main() {
             return $?
         fi
         if [ "$containment" -ne 0 ]; then
+            if [ "$landable" -eq 1 ]; then
+                ready_to_land
+                return 0
+            fi
             staged_line
+            [ -n "$land_blocked" ] && say "stage: $land_blocked"
             say "(dry run: nothing was staged; run --release to stage the merge)"
             return 3
         fi
@@ -785,9 +1037,25 @@ main() {
         return 0
     fi
 
+    if [ "$landable" -eq 1 ]; then
+        move_onto_release || return $?
+        containment=0
+    fi
+    newest_gate || return $?
+
     if [ "$containment" -ne 0 ]; then
-        stage_dir=${HQ_UPGRADE_STAGE_DIR:-$STAGE_ROOT/odile-hq-$release}
-        stage_release "$stage_dir" || return $?
+        stage_dir=$(stage_dir_for)
+        if [ -n "$land_blocked" ]; then
+            staged_line
+            say "stage: $land_blocked"
+            say "stage: $stage_dir"
+            matrix_line "HQ upgrade STAGED, rebase needed: $release; $land_blocked. Log: $LOG"
+            return 3
+        fi
+        stage_release "$stage_dir" || {
+            fail_stage "the stage for $release did not complete ($stage_dir)"
+            return 4
+        }
         staged_line
         say "stage: $stage_dir"
         matrix_line "HQ upgrade STAGED, rebase needed: $release is not contained in $branch; stage $stage_dir. Log: $LOG"

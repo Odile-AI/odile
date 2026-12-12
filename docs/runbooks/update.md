@@ -61,7 +61,21 @@ branch that already contains the release can be landed.
    merge there, records `STAGE-REPORT.txt` (merge rc and the conflict list) and
    exits 3; the merge is left in progress for the rebase card. HQ stays where it
    was, on the branch.
-5. **Landing**, only when the branch contains the release: `hermes pm install`
+5. **The rerun lands.** The rebase card resolves the conflict *in the stage*,
+   commits the merge, runs `make check` and the image bench, and pushes the
+   branch. The rerun is the same one line. When the running branch does not
+   contain the release but a tree that holds it exists, the wrapper moves HQ onto
+   it — the completed stage first, then an existing local `odile/v*` branch, then
+   a branch on the fork remote (every remote is fetched once; nothing is pushed).
+   It fetches that tree into a local `odile/<tag>` branch and switches to it (or
+   `git merge --ff-only` when HQ's branch is already named for the release),
+   then runs the landing below. It never checks the release tag out, so HQ is
+   never detached and never on a bare upstream tree; and it never moves
+   backwards: a landing whose tree sits below a newer local fork branch is
+   refused. A stage that is complete but has uncommitted work is not landed —
+   the rebase card must commit it — and `--check` calls a completed stage
+   `ready to land`, still switching nothing.
+6. **Landing**, only when the branch contains the release: `hermes pm install`
    and `hermes webapp --build-only` (a release can move `uv.lock` and the
    bundle), the `deploy/hermes-gateway/check-takeover.py` checker on the tree
    *before* the restart, then the gateway restarted from a transient unit outside
@@ -69,7 +83,7 @@ branch that already contains the release can be landed.
    `git rev-parse HEAD`, then **serve last** and `9119/api/health` the same way,
    then `hermes resume`, and finally the canary `hermes -z "Reply with exactly:
    OK"`.
-6. **Proof.** Exit 0 means both listeners report the branch HEAD and the worker
+7. **Proof.** Exit 0 means both listeners report the branch HEAD and the worker
    answered `OK`. Every run writes `/var/log/odile/hq-upgrade-<UTC>.log`, and
    the CoS room gets one Matrix line: `HQ upgrade landed: …` or
    `HQ upgrade FAILED: …`.
@@ -83,9 +97,11 @@ branch that already contains the release can be landed.
    only when Savio asked for it.
 3. **Exit 3** — `staged, rebase needed`. The stage path is printed. File (or
    reuse) the rebase card it names: the card resolves the conflicts in the stage,
-   merges the release into the fork branch, runs `make check` and the image
-   bench, and pushes the branch. HQ has not moved. Rerun the wrapper after the
-   branch lands.
+   commits the merge, runs `make check` and the image bench, and pushes the
+   branch. HQ has not moved. Rerun the *same* command — `tools/hq_upgrade.sh
+   --release vX` — once the stage holds the merge (or the branch is on the fork):
+   that rerun fetches the tree onto a local `odile/vX` branch, switches HQ to it
+   and runs the landing. No `git fetch`/`git checkout` by hand.
 4. **Exit 2** — refused by a gate; the line above it names which (live board,
    live lock, `--force`, detached HEAD, dirty tree, older branch). Fix the cause;
    do not force.
