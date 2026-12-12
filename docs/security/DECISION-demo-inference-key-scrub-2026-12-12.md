@@ -232,10 +232,11 @@ key" must keep checking both halves.
 
 No rotation (`/etc/odile/key.env`'s sha256 is `1526d366…` before and after this
 card), no move of the key, no unit change, no access-model change, no approved
-sentence. `check_demo_public.py` still passes at this head — 74/74, with real
-turns answered (`deploy-249acf10`, `seed-bce64a85`, 2026-12-12 09:5xZ) —
-because the profile `.env` carries no key and the provider row names the one
-key; the check never asserted the judge's shell was clean.
+sentence. `check_demo_public.py` still passes — 74/74, real turns answered
+(`deploy-249acf10`, `seed-bce64a85` at 2026-12-12 09:5xZ; `deploy-afb65847`,
+`seed-35ceed55` at 12:3xZ, the rework's own run) — because the profile `.env`
+carries no key and the provider row names the one key; the check never asserted
+the judge's shell was clean.
 
 ## 7. Residuals, named
 
