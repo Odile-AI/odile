@@ -886,8 +886,8 @@ door.
 
 The home page's copy is `docs/product/HOMEPAGE.md` §4, letter for letter
 (Product lead, `t_9478160a`; **v1.5** `4134a813…`, whose §4.3 and §4.4 record
-the v3 placement — `H2` under the headline and `L1` as §1's intro — with no
-sentence added, removed or reworded, whose change log moved the door's label
+the v3 placement — `H2` under the headline and `L1` as §1's intro — and
+reworded no sentence, whose change log moved the door's label
 and its route — `Sign in` at `/signin` — and no §4 sentence, and whose v1.5 row
 moved §4.5's W2 line and §5's W2 row to `confirm your email`, the word the page
 has shipped since ODL-1006 (`15129fa`), and §7's waitlist sentence with them;
