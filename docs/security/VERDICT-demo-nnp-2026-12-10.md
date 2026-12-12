@@ -164,6 +164,27 @@ published password lands in, no sudo needed.
   spending the old key). The key was **not** rotated by this card; its sha256 is
   unchanged (`1526d366…`), and §6's `$0.50`-cap row still describes the residual.
   A Hermes-side scrub of the shell's inherited environment is a separate change.
+
+  **The scrub question answered 2026-12-12 (t_b981bed1): accept.** The Hermes
+  change the follow-up contemplated already exists at the release pin —
+  `2026.12.07-2` pins Hermes commit `3b7b27ab`, whose `_is_hermes_internal_secret`
+  strips every `HERMES_CUSTOM_*_API_KEY` from `shell.exec`'s child environment —
+  and this machine's build (`2bd378ed1b`, release `2026.11.2`) predates the
+  rule, so its `env` carries the key while a static-blocklist key
+  (`OPENROUTER_API_KEY`) does not. The scrub would still leave two paths to the
+  same value: `/proc/<gateway>/environ` (same uid `tenant`,
+  `kernel.yama.ptrace_scope` = `0`) and `sudo cat /etc/odile/key.env` (the
+  judge's `tenant` is `NOPASSWD: ALL`, measured `sudo -n id -un` → `root`; the
+  value read through `sudo` hashes equal to the value in `env`). The key is the
+  demo's own `sk-6ab…`, and the provider's per-key limit is the ceiling: the
+  09:30:01Z usage snapshot reads `spent_nano 398407008` of `500000000`. So a
+  child-environment scrub changes which command prints the key, not who may
+  read it; the demo's published-password root shell is the boundary, and option
+  A keeps it. Decision record:
+  `docs/security/DECISION-demo-inference-key-scrub-2026-12-12.md`; the demo's
+  upgrade to the pin (where `env` is clean) is a builder follow-up, and the
+  deck's v3.8 "a judge can no longer read the key" clause is a Product Lead
+  correction.
 - **Dead copies remain on disk**, as the 2026-12-09 verdict recorded: the old
   SFTP key and heartbeat key as `.pre-20261209` files. The box denies the SFTP
   key, HQ no longer verifies the heartbeat key, and both have no live use.
@@ -207,7 +228,7 @@ key.
 | Risk | Who accepts | Revisit |
 |---|---|---|
 | Every visitor is root on the demo through the published password; a root visitor reads the demo's six secrets and can rewrite or delete the demo's own backup | **accepted** — Savio, 2026-12-09, `t_2893ebd0` option A; restated by this verdict | if the demo ever holds a secret that is not its own, or stops being declared secret-free |
-| Any judge (no root needed) reads the demo's `$0.50`-capped inference key from `~/.hermes/.env` and can burn the cap out of band | Security (this audit), inside option A's "secret-free"; follow-up card filed for the `.env` copy | when the demo's inference must survive a hostile visitor |
+| Any judge reads the demo's `$0.50`-capped inference key and can burn the cap out of band — from the inherited `shell.exec` environment (`env`), from `/proc/<gateway>/environ` (same uid, `yama` `0`, no sudo), or with `sudo cat /etc/odile/key.env` (the judge's `tenant` is `NOPASSWD: ALL`, no root password) | Security (this audit), inside option A's "secret-free" (option A: Savio, 2026-12-09, `t_2893ebd0`). `t_ac8e31ef` removed the `.env` copy; `t_b981bed1` measured the three paths and accepted them (`docs/security/DECISION-demo-inference-key-scrub-2026-12-12.md`) | when the demo's inference must survive a hostile visitor — the fix is the access model (no judge root, no key in the gateway's exec environment), not a child-environment scrub |
 | Dead `.pre-20261209` key copies remain on disk | Security (this audit, as the 2026-12-09 verdict) | at the next rebuild |
 | A test left a `20-no-new-privileges.conf` drop-in and forgot to remove it, so the machine silently carries `yes` | the card that owns the test | every such proof ends with `systemctl show … -p NoNewPrivileges` → `no` and `DropInPaths` naming no NNP drop-in |
 

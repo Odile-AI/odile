@@ -374,8 +374,16 @@ Read it as three facts, not one:
   `get_env_prefer_dotenv` prefers it, so rotating `key.env` alone would keep
   spending the old key — but it did **not** make the key root-only on the demo.
   The exposure is option A's, and its cap is the provider's per-key `$0.50`
-  limit (`docs/ops/evidence/2026-12-09-demo-key-spend-limit/`); a Hermes-side
-  scrub of the shell's inherited environment is a separate change.
+  limit (`docs/ops/evidence/2026-12-09-demo-key-spend-limit/`). A Hermes-side
+  scrub of the shell's inherited environment was decided on t_b981bed1
+  (2026-12-12): **accept** — the shipped release (`2026.12.07-2`, Hermes
+  commit `3b7b27ab`) already strips `HERMES_CUSTOM_*_API_KEY` from `shell.exec`'s
+  child environment, this machine's Hermes (`2bd378ed1b`, release `2026.11.2`)
+  predates the rule, and the scrub would still leave two paths to the same
+  value: `/proc/<gateway>/environ` (same uid, `yama` `0`, no sudo) and
+  `sudo cat /etc/odile/key.env` (the judge's `tenant` is `NOPASSWD: ALL`; the
+  value read through `sudo` hashes equal to the value in `env`). See
+  `docs/security/DECISION-demo-inference-key-scrub-2026-12-12.md`.
 - The meter and the egress shape are unchanged (below).
 
 The 2026-11-14 01:39–01:46Z transcript, kept as history: `sudo -n id -un` →
@@ -856,7 +864,7 @@ transcript.
 
 | What | Where |
 |---|---|
-| The shell, the root and the key | The six-command block in §3, with its outputs: `id -un` → `tenant`, `sudo -n id -un` → `root`, the `0600` 348-byte `.env` owned by `tenant` with one `HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY` (`grep -c` → 1), the meter (`masked` at 01:4xZ, `not-found` after t_e237e261), `/var/lib/odile` (`odile-meter` at 01:4xZ, `root` at 17:54Z) and no `nft`; measured 2026-11-14 01:39–01:46Z, re-checked 15:05–15:35Z and re-measured 17:54:57Z through `tenant_console.py` with the published password. **Since t_ac8e31ef (2026-12-11) the profile `.env` carries no inference key** — three dashboard keys, 272 B — the key is root-only in the unit's `EnvironmentFile=/etc/odile/key.env` and is still readable from the judge's inherited process environment (the shell's `env` carries it, `grep -c` → 1); §3 carries the re-measured block. The threat note that carried these facts as prose is deleted history (t_9d7ee536, commit `1257777`); this row and the §3 block are their surviving record. |
+| The shell, the root and the key | The six-command block in §3, with its outputs: `id -un` → `tenant`, `sudo -n id -un` → `root`, the `0600` 348-byte `.env` owned by `tenant` with one `HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY` (`grep -c` → 1), the meter (`masked` at 01:4xZ, `not-found` after t_e237e261), `/var/lib/odile` (`odile-meter` at 01:4xZ, `root` at 17:54Z) and no `nft`; measured 2026-11-14 01:39–01:46Z, re-checked 15:05–15:35Z and re-measured 17:54:57Z through `tenant_console.py` with the published password. **Since t_ac8e31ef (2026-12-11) the profile `.env` carries no inference key** — three dashboard keys, 272 B — the key is root-only in the unit's `EnvironmentFile=/etc/odile/key.env` and is still readable from the judge's inherited process environment (the shell's `env` carries it, `grep -c` → 1); §3 carries the re-measured block. **t_b981bed1 (2026-12-12)** measured the other two paths (the gateway's `/proc/<pid>/environ` at the same uid and `yama` `0`, and `sudo cat /etc/odile/key.env` through the judge's `NOPASSWD` sudo) and decided the scrub question: accept, because the shipped release's Hermes already strips the key from `shell.exec`'s child environment and the demo's build predates that rule — `docs/security/DECISION-demo-inference-key-scrub-2026-12-12.md`. The threat note that carried these facts as prose is deleted history (t_9d7ee536, commit `1257777`); this row and the §3 block are their surviving record. |
 
 **The freeze removal (t_69f1a5f3, 2026-11-14).** At that head the committed
 block was `deploy/caddy/demo-tenant-site.caddy` sha256 `64fd9d64…` (3,213 B,
