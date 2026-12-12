@@ -413,6 +413,10 @@ class RefusalTests(FixtureCase):
         self.assertTrue(marker.exists(), "a live lock must not be cleared")
         self.assertEqual(self.fx.order(), [])
 
+    def test_a_missing_hermes_binary_is_refused(self) -> None:
+        done = self.fx.run("--check", HQ_UPGRADE_HERMES_BIN=str(self.fx.root / "no-hermes"))
+        self.assert_refused(done, "REFUSE hermes")
+
     def test_a_detached_head_is_refused(self) -> None:
         git("checkout", "-q", "--detach", "HEAD", cwd=self.fx.checkout)
         done = self.fx.run("--check")

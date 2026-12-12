@@ -137,6 +137,7 @@ git_head() { git_ rev-parse --verify --quiet HEAD 2>/dev/null; }
 
 preflight() {
     [ -d "$CHECKOUT" ] || { say "REFUSE checkout: $CHECKOUT is not a directory"; return 2; }
+    [ -x "$HERMES_BIN" ] || { say "REFUSE hermes: $HERMES_BIN is not executable"; return 2; }
     git_ rev-parse --is-inside-work-tree >/dev/null 2>&1 ||
         { say "REFUSE checkout: $CHECKOUT is not a git worktree"; return 2; }
     head=$(git_head) && [ -n "$head" ] ||
