@@ -2617,6 +2617,13 @@ ACCOUNT_SORTS = ("email", "credit")
 CONSOLE_DIRECTIONS = ("asc", "desc")
 
 EMPTY_ACCOUNTS = "No account has registered yet."
+# A bucket's empty sentence is written, not assembled from its control label:
+# "No account is failed." / "No account is not bound." read wrong (Brand gate
+# round 3, finding 5). The remaining buckets keep the generated sentence.
+ACCOUNT_EMPTY_STATES = {
+    "failed": "No account has a failed order.",
+    "not-bound": "No account is waiting for its machine.",
+}
 EMPTY_CODES = "No code has been minted yet."
 EMPTY_LOG = "No admin action has been logged yet."
 NO_SUCH_ID = "No account has that id."
@@ -2648,8 +2655,11 @@ NOTE_CODES = ("One code per person, handed over by hand. A code works until "
 
 # The chip's tone is supplementary; the word is the signal (spec §4.5). The
 # closed sets below are the comp's, so a state never paints a tone it was not
-# measured with, and `Unconfirmed` never matches on a suffix.
-CHIP_OK = ("confirmed", "active", "outstanding", "redeemed")
+# measured with, and `Unconfirmed` never matches on a suffix. A mint, a re-point
+# and a revoke are completed actions, so the Log paints them `ok` and only a
+# delete `bad` (comp `states/log-22.html`; Brand gate round 3, finding 3).
+CHIP_OK = ("confirmed", "active", "outstanding", "redeemed",
+           "mint", "repoint", "revoke")
 CHIP_BAD = ("order failed", "build failed", "expired", "revoked", "delete")
 
 
@@ -2959,7 +2969,9 @@ def accounts_view(rows, usage: dict, query: dict, *, notice: str = "") -> str:
                      ("Clear", "/admin"))
         else:
             label = dict(ACCOUNT_FILTERS).get(query["state"], query["state"])
-            empty = ("No account is %s." % label.lower(), ("Show all", "/admin"))
+            empty = (ACCOUNT_EMPTY_STATES.get(
+                query["state"], "No account is %s." % label.lower()),
+                     ("Show all", "/admin"))
         body_rows = [_empty_row(empty[0], empty[1], 6)]
 
     headers = "".join([
@@ -3061,7 +3073,7 @@ def invitations_view(codes, query: dict, *, confirm: str = "", notice: str = "",
     autofocus = ' autofocus' if days_error else ""
     mint = (
         '<form id="invitations" class="filters mint" method="post"'
-        ' action="/admin/codes#invitations" aria-label="Mint an invitation code"'
+        ' action="/admin/codes" aria-label="Mint an invitation code"'
         ' novalidate>\n'
         '<div class="field days"><label for="days">Days until the code expires</label>'
         '<input id="days" name="days" type="number" inputmode="numeric" min="1"'
@@ -3117,6 +3129,25 @@ def invitations_view(codes, query: dict, *, confirm: str = "", notice: str = "",
              filters + "\n" + codes_err + "\n" + table, pager))
 
 
+def log_caption(query: dict) -> str:
+    """The Log's caption names the filter it kept (spec §4.4, §7).
+
+    The comp's filtered state says `Filtered to deletes.`; an unfiltered log
+    keeps the view's own sentence. A stored action is pluralised with one `s`
+    because the closed set is delete/repoint/mint/revoke (Brand gate round 3,
+    finding 4).
+    """
+    action = query["action"]
+    actor = query["actor"]
+    if action == "all" and actor == "all":
+        return "Every console action, newest first."
+    if action != "all" and actor != "all":
+        return "Filtered to %ss by %s." % (action, actor)
+    if action != "all":
+        return "Filtered to %ss." % action
+    return "Filtered to lines by %s." % actor
+
+
 def log_view(entries, shown: int, total: int, query: dict, *, actions, actors) -> str:
     """The Log view (`/admin/log`): what was done, by whom, when."""
     rows = []
@@ -3143,7 +3174,7 @@ def log_view(entries, shown: int, total: int, query: dict, *, actions, actors) -
         rows = [_empty_row(empty[0], empty[1], 4)]
     headers = "".join('<th scope="col">%s</th>' % label for label in (
         "Time (UTC)", "Actor", "Action", "Account"))
-    table = _table("Every console action, newest first.", headers, rows,
+    table = _table(log_caption(query), headers, rows,
                    _empty_row(EMPTY_LOG, None, 4))
     # The reconciles-the-rows rule (spec §4.2): the first number is the lines
     # this page paints, the second every line, so page 2 of 51 reads
@@ -3239,6 +3270,9 @@ def detail_view(row, usage: dict, backup: dict, *, notice: str = "",
                % html.escape(error) if error and field == "new_email" else "")
     new_invalid = (' aria-invalid="true" aria-describedby="new_email-err"'
                    if error and field == "new_email" else "")
+    # An error state puts focus back on the invalid field (spec §4.9), the way
+    # the delete field already does below (Brand gate round 3, finding 6).
+    new_focus = ' autofocus' if error and field == "new_email" else ""
     page_err = ('<p class="err" role="alert">%s</p>' % html.escape(error)
                 if error and field == "" else "")
     repoint = (
@@ -3252,13 +3286,13 @@ def detail_view(row, usage: dict, backup: dict, *, notice: str = "",
         ' maxlength="254" autocomplete="off" spellcheck="false">\n'
         '<label for="new_email">The new email</label>\n'
         '<input id="new_email" name="new_email" type="email" value="%s"'
-        ' maxlength="254" autocomplete="off" spellcheck="false"%s>\n%s\n'
+        ' maxlength="254" autocomplete="off" spellcheck="false"%s%s>%s\n'
         '<button type="submit">Re-point the email</button>\n</form>\n'
         '<p class="note">%s</p>\n</section>' % (
             html.escape(NOTE_REPOINT), _notice_block(notice), account_id,
             page_err, html.escape(str(repoint_values["current_email"]), quote=True),
             html.escape(str(repoint_values["new_email"]), quote=True), new_invalid,
-            new_err, html.escape(NOTE_REPOINT_AFTER)))
+            new_focus, new_err, html.escape(NOTE_REPOINT_AFTER)))
 
     del_err = ('<p class="err" id="delete_email-err" role="alert">%s</p>'
                % html.escape(error) if error and field == "delete_email" else "")

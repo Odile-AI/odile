@@ -189,8 +189,7 @@ class ConsoleRouteTests(AdminBase):
         """The URL is the view: the filter is a GET, and the only POSTs are forms."""
         expected = {"/admin": ["/account/signout"],
                     "/admin/log": ["/account/signout"],
-                    "/admin/invitations": ["/account/signout",
-                                           "/admin/codes#invitations"]}
+                    "/admin/invitations": ["/account/signout", "/admin/codes"]}
         for path, posts in expected.items():
             with self.subTest(path=path):
                 _status, _headers, text = self.get(path)
@@ -198,6 +197,12 @@ class ConsoleRouteTests(AdminBase):
                                      text)
                 self.assertEqual(sorted(actions), sorted(posts))
                 self.assertIn('method="get"', text, "the filter is a GET form")
+                for action in actions:
+                    # A fragment in a form action kills the error state's
+                    # `autofocus`: the browser scrolls to the anchor instead of
+                    # focusing the invalid field (Brand gate round 3, finding 6).
+                    self.assertNotIn("#", action,
+                                     "a POST target carries a fragment: %s" % action)
 
 
 # ---------------------------------------------------------------------------
@@ -324,6 +329,47 @@ class AccountsQueryTests(AdminBase):
         self.assertIn(app.KEYS_USAGE_SOURCE, text)
 
 
+class AccountsEmptySentenceTests(AdminBase):
+    """A bucket with no rows says a written sentence, not its control's label.
+
+    Brand gate round 3 found `No account is failed.` and `No account is not
+    bound.` were assembled from the select's option label. These two buckets
+    have their own sentences (spec §4.8); the buckets whose generated sentence
+    reads correctly keep it.
+    """
+
+    def setUp(self) -> None:
+        # One ordinary account: `ready` with an `invited` tenant row, so it is
+        # in the `bound` bucket and neither of the two below has a row.
+        self.seed_account("only@example.com")
+
+    def page(self, query: str = "") -> str:
+        status, _headers, body = request(
+            self.port, "GET", "/admin" + query, cookie=self.admin_cookie)
+        self.assertEqual(status, 200, body[:300])
+        return body.decode("utf-8")
+
+    def test_the_failed_and_not_bound_buckets_read_as_sentences(self):
+        for state, sentence, wrong in (
+                ("failed", "No account has a failed order.",
+                 "No account is failed."),
+                ("not-bound", "No account is waiting for its machine.",
+                 "No account is not bound.")):
+            with self.subTest(state=state):
+                text = self.page("?state=%s" % state)
+                self.assertEqual(row_count(text), 0, visible(text))
+                self.assertIn(sentence, visible(text))
+                self.assertNotIn(wrong, visible(text))
+                self.assertIn('<a href="/admin">Show all</a>', text)
+
+    def test_the_buckets_whose_generated_sentence_reads_keep_it(self):
+        for state, sentence in (("building", "No account is building."),
+                                ("queued", "No account is queued."),
+                                ("live", "No account is live.")):
+            with self.subTest(state=state):
+                self.assertIn(sentence, visible(self.page("?state=%s" % state)))
+
+
 class AccountsPagingTests(AdminBase, BulkSeed):
     """Fifty to a page, older/newer links, and a page past the end answers last."""
 
@@ -423,6 +469,20 @@ class InvitationsQueryTests(AdminBase):
         # The row's own control is empty while the panel is open.
         self.assertNotIn('href="/admin/invitations?confirm=%s">Revoke</a>' % prefix,
                          panel)
+
+    def test_a_refused_mint_focuses_its_field_and_posts_without_a_fragment(self):
+        """The field error's `autofocus` only works if no fragment wins.
+
+        Brand gate round 3: the mint's 422 carried `autofocus`, but the form
+        posted to `/admin/codes#invitations`, so the browser scrolled to the
+        anchor and left focus on the body.
+        """
+        status, _headers, text = self.mint("0")
+        self.assertEqual(status, 422, text[:300])
+        self.assertIn('id="days-err"', text)
+        self.assertRegex(text, r'<input id="days"[^>]* autofocus>')
+        self.assertIn('action="/admin/codes"', text)
+        self.assertNotIn("#invitations", text)
 
     def test_a_redeemed_code_carries_no_revoke_control(self):
         plain, _digest, prefix = app.new_invitation_code()
@@ -637,6 +697,24 @@ class LogQueryTests(AdminBase):
         self.assertIn("someone@example.com", visible(text))
         self.assertIn("1 of 3 lines", visible(text))
 
+    def test_a_filtered_log_caption_names_the_filter(self):
+        """The caption says what the log was filtered to (comp `log-filtered`)."""
+        self.assertIn("Filtered to deletes.", visible(self.page("?action=delete")))
+        self.assertIn("Filtered to lines by someone@example.com.",
+                      visible(self.page("?actor=someone%40example.com")))
+        both = self.page("?action=delete&actor=someone%40example.com")
+        self.assertIn("Filtered to deletes by someone@example.com.", visible(both))
+        self.assertIn("Every console action, newest first.", visible(self.page()))
+
+    def test_an_action_chip_is_ok_unless_the_action_deletes(self):
+        """A mint, a re-point and a revoke are completed; only a delete is bad."""
+        text = self.page()
+        self.assertIn('class="chip ok">repoint', text)
+        self.assertIn('class="chip bad">delete', text)
+        for action in ("mint", "repoint", "revoke"):
+            self.assertEqual(app.chip_tone(action), "ok", action)
+        self.assertEqual(app.chip_tone("delete"), "bad")
+
     def test_a_filter_link_carries_the_other_filter(self):
         text = self.page("?action=delete")
         self.assertIn('<option value="delete" selected>Delete</option>', text)
@@ -838,6 +916,36 @@ class Sheet:
         assert found is not None, "the console page carries no <style>"
         return re.sub(r"/\*.*?\*/", "", found.group(1), flags=re.S).replace(
             "\n", "")
+
+
+class SheetTitleAndPlaceholderTests(unittest.TestCase):
+    """Brand gate round 3: the held 200 % title and the placeholder contrast.
+
+    The 200 % title was a `.text200 h1` rule no served page could match (the
+    console sets no `text200` class), so a 32 px root painted 80 px and split
+    `Invitations.` inside the word at 320. The placeholder had no rule at all,
+    so the browser's grey measured 3.48:1 on paper.
+    """
+
+    def sheet(self) -> str:
+        document = app.render_admin(
+            allowed=True, view="accounts",
+            body=app.accounts_view([], ConsoleFixture.usage(),
+                                   ConsoleFixture.query()))
+        return Sheet.of(document)
+
+    def test_the_200_percent_title_is_held_and_no_rule_is_dead(self):
+        sheet = self.sheet()
+        self.assertIn("@media (max-width:560px){h1{font-size:clamp(40px,"
+                      "2.2rem,56px)}}", sheet)
+        self.assertNotIn("text200", sheet,
+                         "a rule no served page can match is dead weight")
+
+    def test_the_placeholder_is_the_soft_token_not_the_browser_grey(self):
+        sheet = self.sheet()
+        self.assertIn("::placeholder{color:var(--soft)", sheet)
+        self.assertIn("opacity:1", sheet)
+        self.assertNotIn("--placeholder", sheet)
 
 
 if __name__ == "__main__":

@@ -833,11 +833,11 @@ class ConsoleListTests(InvitationBase):
         self.assertNotIn("<script", page.lower())
         self.assertIsNone(re.search(
             r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', page))
-        self.assertIn('action="/admin/codes#invitations"', page)
-        # The mint's answer is this section, so the POST lands back on it
-        # rather than at the top of the page (ODL-1013): a no-JS form's
-        # fragment is applied to the response, and the operator sees the
-        # message the mint just made.
+        # The form posts to the path, with no fragment: the one-time answer is
+        # on the first screen, and a fragment would scroll past the invalid
+        # field and beat its `autofocus` (Brand gate round 3, finding 6).
+        self.assertIn('action="/admin/codes"', page)
+        self.assertNotIn("#invitations", page)
 
 
 class RedemptionTests(InvitationBase):

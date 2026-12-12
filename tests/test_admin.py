@@ -1445,6 +1445,11 @@ class RepointTests(AdminBase):
         self.assertIn('id="new_email-err"', text)
         self.assertIn('aria-invalid="true" aria-describedby="new_email-err"', text)
         self.assertIn('value="not an address"', text)
+        # The refusal returns focus to the invalid field (spec §4.9); the
+        # delete field below has done this since ODL-1010, and Brand gate
+        # round 3 found the re-point field was the one without it.
+        self.assertRegex(text, r'<input id="new_email"[^>]* autofocus>')
+        self.assertNotRegex(text, r'<input id="delete_email"[^>]* autofocus>')
 
         status, _headers, body = self.repoint(target, target)
         self.assertEqual(status, 422, body[:300])
@@ -2167,12 +2172,13 @@ class ConsoleSheetTests(unittest.TestCase):
                                  "spent_nano": 250_000_000,
                                  "spend_limit_nano": 10_000_000_000}},
     }
-    # The sheet carries three classes no console state paints: they arrived
-    # with the comp's shared sheet (`page` and `text200` from the comp's own
-    # page frame, `k` from the account page's key line), and not one of the
-    # four views uses them. Naming them here keeps the assertion exhaustive:
-    # a fourth styled-but-unpainted class still fails.
-    UNRENDERED = {"k", "page", "text200"}
+    # The sheet carries two classes no console state paints: they arrived with
+    # the comp's shared sheet (`page` from the comp's own page frame, `k` from
+    # the account page's key line), and not one of the four views uses them.
+    # Naming them here keeps the assertion exhaustive: a third
+    # styled-but-unpainted class still fails. (`text200` left this set when
+    # ODL-1034's round-3 Brand fix replaced its dead rule with a media query.)
+    UNRENDERED = {"k", "page"}
 
     @classmethod
     def accounts(cls, rows=None, **fields) -> str:

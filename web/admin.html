@@ -92,6 +92,10 @@ input[type=search],input[type=email],input[type=number],select{
   border:0;border-bottom:1px solid var(--edge);font:400 1.05rem/1.4 var(--text);
   color:var(--ink);padding:9px 2px 11px}
 input[aria-invalid=true],select[aria-invalid=true]{border-bottom-color:var(--error)}
+/* The browser's own placeholder grey is 3.48:1 on paper (WCAG 1.4.3 wants
+   4.5); the sheet's soft token is 7.55:1 and no control moves. `opacity:1`
+   stops a UA from fading it back under the floor. */
+::placeholder{color:var(--soft);opacity:1}
 .err{margin:-8px 0 0;font-size:.94rem;line-height:1.5;font-style:italic;
   color:var(--error);overflow-wrap:anywhere}
 /* The success line is a paragraph role; scoped to `p` so it never reaches
@@ -205,7 +209,10 @@ form.inline button{width:auto}
   table.data td.cell-empty{padding-top:24px}
   .pager{margin-top:16px}
 }
-.text200 h1{font-size:clamp(1.75rem,6vw,2.5rem)}
+/* A view name is one line at every width and at 200 % text: 40 px at a
+   16 px root, 56 px at a 32 px root. The base clamp above yields 40 px at
+   390 and 80 px at 1440, so only the narrow page needs holding. */
+@media (max-width:560px){h1{font-size:clamp(40px,2.2rem,56px)}}
 @media (max-width:700px){
   .stage{padding:24px 18px 48px}
   .skip:focus-visible{left:18px}
