@@ -884,13 +884,17 @@ approves the flip; the bench serves the home page behind `ODILE_HOME=home` only
 door.
 
 The home page's copy is `docs/product/HOMEPAGE.md` §4, letter for letter
-(Product lead, `t_9478160a`; **v1.3** `7cb57a4b…`, whose §4.3 and §4.4 record
+(Product lead, `t_9478160a`; **v1.4** `bdae6ad6…`, whose §4.3 and §4.4 record
 the v3 placement — `H2` under the headline and `L1` as §1's intro — with no
-sentence added, removed or reworded); section order is its §2 and every URL its
-§6. No sentence on the page is outside that deck, and a later seat that needs
-one sends it back rather than writing it on the page. The spec behind these
-rows is `docs/design/HOMEPAGE-SPEC.md` §2–§9 and the comp is
-`docs/design/homepage-v3/`.
+sentence added, removed or reworded, and whose v1.4 row moved the door's label
+and its route — `Sign in` at `/signin` — and no §4 sentence), **one line
+excepted**: §4.5's W2 ships as `We email you a link to confirm your email.`
+where the deck and the comp still read `confirm the address` — ODL-1006
+(`15129fa`) moved the page alone, and the re-cut is `t_199b6333`; section
+order is its §2 and every URL its §6. No other sentence on the page is outside
+that deck, and a later seat that needs one sends it back rather than writing it
+on the page. The spec behind these rows is `docs/design/HOMEPAGE-SPEC.md` §2–§9
+and the comp is `docs/design/homepage-v3/`.
 
 ### The home page — the quiet split (v3)
 
@@ -975,7 +979,7 @@ each rule was; a builder reads this section.
 - **The door pair** is two 10 px caps / 600 / `.20em` controls in the quiet
   role, 44 px tall: the door's action (`Register` at `/register` when
   `register_open()` is true, `Join waitlist` at `#waitlist` when it is not)
-  carries a 1 px `--ink` underline, `Log in` a 1 px `--edge` one. Neither is
+  carries a 1 px `--ink` underline, `Sign in` a 1 px `--edge` one. Neither is
   filled — the hero holds the page's only fill. Neither label is hard-coded.
 - The header scrolls away; it is not sticky.
 
@@ -1064,7 +1068,7 @@ numeral on the page.
   at 390): the label and `One machine per person. Nothing is shared.` (Display,
   13 ch) on the left; `L1` as the lede (20 px/1.5 `--ink`, 40 ch) and `F3` and
   `F4` (19 px/1.58 `--soft`, 36 ch, 20 px apart) on the right. `L1` is the
-  section's lead sentence and the page's only `L1` (deck v1.3 §4.4).
+  section's lead sentence and the page's only `L1` (deck v1.4 §4.4).
 - **How it works** — a definition list, not a numbered one: `<ol class="steps">`
   with a 1 px `--ink` rule on top, four `<li>` on `280px minmax(0,1fr)`, 48 px
   gap, 24 px padding, a 1 px `--line` under each. The label is Display 26 px
@@ -1308,7 +1312,7 @@ and of the product's own voice; the deck is untouched.
 | log in | sign in — the action and the control label (`Sign in`) | the deck's three sentences stay verbatim: `docs/CLAIMS.md` §1 *Access*'s two `can log in` rows and the FAQ heading `Can Odile log in to my machine?` |
 | instance | the machine | a column, field or file name is an identifier, not prose (`seed_tokens.instance_id` in `web/privacy.html`'s inventory) |
 | click | follow, open, choose, select — and *the link* for the thing itself | a code comment is not copy |
-| repeat the password, repeat it, repeat the new password | `Confirm password`, the confirmation field's label (§Brand review, row 6) | the field is the confirmation field in every state, registration, reset and new sign-in alike |
+| repeat the password; repeat it; repeat the new password | `Confirm password`, the confirmation field's label (§Brand review, row 6) | the field is the confirmation field in every state, registration, reset and new sign-in alike |
 
 The lint reads `web/`, `templates/` and the string constants of `app.py`,
 `installer/first_visit.py` and `verify/verify.py`; it strips `<style>`,
@@ -1678,17 +1682,20 @@ marketing veil, the painting or the confirmation copy. The comp is
   absent on the failed state and the signed-in 404, which carry the trial date
   as a 16 px note instead.
 - **Register is one thing.** H1 `Register an account`; the five fields (code,
-  email, password, repeat, consent) and the honeypot; no lede, no pre-submit
-  promise, no money notice. The password's hint `At least 16 characters.` is
-  persistent, 16 px under its label and tied by `aria-describedby`. Fields
-  paint as typed without a POST: `:user-invalid` gives the `--error` underline,
-  `:user-valid` the ink one, with `novalidate` so the platform bubble never
-  replaces the brand's line. No JavaScript checklist. The confirmation promise
-  is the next screen's, not this one's.
+  email, password, confirm password, consent) and the honeypot; no lede, no
+  pre-submit promise, no money notice. The password's hint `At least 16
+  characters.` is persistent, 16 px under its label and tied by
+  `aria-describedby`. Fields paint as typed without a POST: `:user-invalid`
+  gives the `--error` underline, `:user-valid` the ink one, with `novalidate`
+  so the platform bubble never replaces the brand's line. No JavaScript
+  checklist. The confirmation promise is the next screen's, not this one's.
 - **Check your email reads in the reader's order:** the email first
   (`Confirmation email sent to <email>.`), then
-  `Click the link within to confirm your email address.`, then
-  `After confirming, sign in here.` One quiet action; no resend on this screen.
+  `Follow the link within 24 hours to confirm your email address.` — the number
+  comes from `app.CONFIRM_TTL_HOURS` (`app.py:123`, `24` today), the one source
+  the page substitutes into `{{CONFIRM_TTL}}`, so the sentence cannot drift from
+  the TTL the token enforces — then `After confirming, sign in here.` One quiet
+  action; no resend on this screen.
 - **Confirm has no button.** The GET spends the token; a first open lands on
   the account's building state, or on the machine's `/login` when the machine
   is already ready. A second open is the already-confirmed page; an expired
@@ -1982,7 +1989,7 @@ decided on, and a row that was not measured is not a pass. The record is
 | 9 | Destructive actions quiet | Revoke, delete and cancel are never the filled button: quiet, underlined or outlined, and they say what they destroy. | §Interaction, *Destructive actions are never the filled button* |
 | 10 | The empty state names the next action | One sentence naming what is missing, one action, nothing else — never a bare “No data”, never three competing actions. | §Interaction, *The empty state is an invitation*; §Component states, *Empty* |
 | 11 | Nothing hover-only | Every hover state has a `:focus-visible` equivalent, every drag has a keyboard path, and no action exists only under a pointer. The measured value is the ring on each keyboard stop, not the presence of a `:hover` rule. | §Interaction, *Nothing is hover-only*; §Accessibility tokens, *Keyboard*; §Component states, *Focus (global)* |
-| 12 | No “click” in copy | **Copy names the thing to do, not the pointing device:** *the link*, *follow*, *open*, *choose*, *select* — never *click*, *click here*, *tap*, *hit* or *press the button*, in a sentence or on a control. The shipped sentence this row retires is `Click the link within to confirm your email address.` (`web/register.html:179`); its replacement names the window from the constant (`Follow the link within 24 hours…`, ODL-1047) rather than typing a number. | §Voice, *Formats* (punctuation: a label is a name, not a sentence); §Lexicon, *Retired terms*; new rule in this section (ODL-1046) |
+| 12 | No “click” in copy | **Copy names the thing to do, not the pointing device:** *the link*, *follow*, *open*, *choose*, *select* — never *click*, *click here*, *tap*, *hit* or *press the button*, in a sentence or on a control. The shipped sentence this row retired (`web/register.html:179`) opened on `Click …`; its replacement names the window from the constant (`Follow the link within 24 hours…`, ODL-1047) rather than typing a number. | §Voice, *Formats* (punctuation: a label is a name, not a sentence); §Lexicon, *Retired terms*; new rule in this section (ODL-1046) |
 
 Nine of the twelve were already rules here — one primary action (4), the target
 size (5), the error's place and its ARIA (3), the destructive rule (9), the
@@ -2115,6 +2122,7 @@ names the `docs/CLAIMS.md` row that moved with it.
 | 2026-12-10 | **Odile Mobile: the section gains its dated supersede, and no value moves.** §Odile Mobile recorded ODL-1028's cut with `/m/` as the pinned Hermes Mini plugin; ODL-1040 (`DECISION-odile-mobile` §12) retires that renderer — `/m` and every path under it answer `302 /` with `Cache-Control: no-store`, and the next layer is ODL-1041's installable + Web Push + branding layer with no vendor UI — so the section now opens with `> Superseded 2026-12-10 (t_eb52d186, DECISION-odile-mobile §12)` and the two named lists ADR-010's header carries: **still true, and the rule for ODL-1041's layer** (the manifest `theme_color`/`background_color` `--paper` `#EADFC4`; light only; the one painted head and the icon set; the install and notification sheets' copy and shape; "Hermes Mini" never user-visible) and **retired with the renderer** (the plugin's header, chat, composer, 320 px drawer with `Desktop version`, the handoff link's `/m/` target, the plugin's `/login` re-cut, the viewport meta it set — the 200 % floor stays §Accessibility tokens'). The old prose is kept as the record, the way ADR-010 is kept, and `docs/design/mobile/README.md`'s opening sentence gains the same dated qualifier so its "`BRAND.md` §Odile Mobile is the rule" points at the surviving layer rules, not the retired renderer. No palette value, typeface, artwork or public sentence changed — nothing in `docs/CLAIMS.md` moves, and `make check`'s claims and brand lints stay green. | Designer | verifier, t_63f33052 |
 | 2026-12-12 | **Brand review: the verdict gains twelve convention rows.** The five tests certified the sheet and not the convention a surface ships — 677 `Brand: pass` against 112 `Brand: fail` at the 2026-12-11 analysis, every fail a sheet rule or a false sentence, never a dated control — so §Brand review now carries the twelve rows the Designer records for every visual card, each naming the rule it tests and the sheet section it tests: the field boundary (1); the password reveal, or a documented exception (2); the error in place with its ARIA triad (3); one primary action (4); 44 px targets (5); the label naming its action and the confirmation field labelled `Confirm password` (6); every noun from §Lexicon (7); loading and disabled designed, not implied (8); destructive actions quiet (9); the empty state naming the next action (10); nothing hover-only (11); no “click” in copy (12). Rows 1, 2, 6 and 12 are new rules written in full, and §Lexicon gains *Retired terms* — `log in`, `instance`, `click`, `repeat the password` — with the deck's three `can log in` sentences and machine identifiers named as boundaries, for `tools/lexicon_lint.py` (ODL-1047) to enforce. An exception reads `fail — exception` and carries the row, the reason, the owner and the re-open trigger; a fail with no exception is not a pass. The measured baseline — `/register` at commit `25259b89`, rows 1, 2, 3, 5, 6, 7, 8 and 12 failing, 4, 9, 10 and 11 passing — is `docs/evidence/design-quality-conventions.md`; the register of the surfaces that fail today is `docs/design/DESIGN-DEBT.md`. No palette, typeface, artwork or public sentence changed. | Designer | verifier, ODL-1046 |
 | 2026-12-12 | **Contents indexes §Odile Mobile.** The table listed every section but the phone surface's, which ODL-1028 added at `## Odile Mobile (the phone surface)` while the sheet's own rule says every section is indexed; the row now names that heading and the question it answers — the cut, what ODL-1041's layer keeps after ODL-1040 and what retired with the renderer. No palette value, typeface, artwork or public sentence changed; nothing in `docs/CLAIMS.md` moves. | Designer | verifier, t_c67bc832 |
+| 2026-12-12 | **The sheet's live landing and register rows are made to match the pages they describe.** Measured at `main` `b71dd1d`: §The landing page's door-pair rule named an account control the page has not shipped since ODL-1047, §Account and machine pages quoted a confirmation sentence the page has not rendered since the same cut, and the home page's copy citation pinned a deck version that no longer names the file on disk (ODL-1054). Now: the door pair's second control reads `Sign in` and keeps its 1 px `--edge` underline beside the door's action and its 1 px `--ink` one; the copy citation names `docs/product/HOMEPAGE.md` **v1.4** `bdae6ad6…` — the sha256 the file hashes to at HQ — whose §4.3/§4.4 placement record stands, whose v1.4 row moved the door label and its route to `Sign in` / `/signin` and changed no §4 sentence, and whose §2 section order and §6 URLs the page still follows letter for letter, save one word the sheet now measures and names: §4.5's W2 line ships as `We email you a link to confirm your email.` where the deck and the comp still read `confirm the address` (ODL-1006, `15129fa`, moved the page alone; the re-cut is `t_199b6333`); `web/home.html:223` reads `Sign in` at `/signin`; the deck's §2 header row, §4.2 C3 row, §5 labels row and §6 rows read it too, and its only `/login` lines are the demo host's two absolute URLs; the `L1` row names the same version (§4.4); the register flow's reading-order row quotes the sentence the success state renders — `Follow the link within 24 hours to confirm your email address.` — and names `app.CONFIRM_TTL_HOURS` (`app.py:123`, `24` today) as the one source of the number, substituted into the page's `{{CONFIRM_TTL}}`; and its field list names the shipped label `Confirm password`. **Two rows of ODL-1046's cut are re-worded in the same edit, with their rules unchanged:** §Lexicon's retired-terms row separates the confirmation label's three forms with semicolons, and §Brand review's row 12 names the retired sentence as `Click …` instead of re-printing it, so no live row in the sheet carries a retired string. No palette, typeface, artwork or surface rule moved; no `docs/CLAIMS.md` sentence changed (the deck's E1 sentence is untouched); the diff is `BRAND.md` alone. | Designer | verifier, ODL-1057 |
 
 ## Do / Don't
 
