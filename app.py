@@ -47,18 +47,23 @@ from odilectl.dns import new_slug
 from status import status as status_page
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-WEB = os.path.join(ROOT, "web")
+# ODL-1049: the page root is overridable so a test can serve a tree with
+# one file absent; the shipped value is the repository's own `web/`.
+WEB = os.environ.get("ODILE_WEB", os.path.join(ROOT, "web"))
 EMAILS = os.path.join(ROOT, "templates", "emails")
 
-# The website icon set (ODL-504). One set, first-party, immutable: a browser
-# that has seen a byte of it never asks again. The bytes are the committed
-# files; tests/test_web_icon.py pins status, type and body.
+# The first-party static set (ODL-504, ODL-1049). One set, immutable: a
+# browser that has seen a byte of it never asks again. The bytes are the
+# committed files; tests/test_web_icon.py pins status, type, body and cache.
+# `/odile.css` is the one component sheet every page links (ODL-1049): the
+# same file the signed installer writes on a tenant machine.
 ICON_FILES = {
     "/favicon.ico": ("favicon.ico", "image/x-icon"),
     "/icon-32.png": ("icon-32.png", "image/png"),
     "/icon-192.png": ("icon-192.png", "image/png"),
     "/icon-512.png": ("icon-512.png", "image/png"),
     "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
+    "/odile.css": ("odile.css", "text/css"),
 }
 DB_PATH = os.environ.get("ODILE_DB", "/var/lib/odile/waitlist.db")
 ATTEST_PATH = os.environ.get("ODILE_ATTEST", "/var/lib/odile/attestation.json")
@@ -3757,7 +3762,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; "
+            "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
             "font-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
         )
         self.end_headers()

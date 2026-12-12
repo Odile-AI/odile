@@ -105,7 +105,7 @@ class PageShapeTests(unittest.TestCase):
                 continue
             self.assertNotIn(request, document, "the page makes a third-party request")
         self.assertIn(
-            "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; "
+            "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
             "font-src data:; form-action 'self'; base-uri 'none'", document)
 
     def test_the_card_s_links_are_all_on_the_rendered_page(self):
@@ -152,8 +152,11 @@ class CompNumbersTests(unittest.TestCase):
         self.assertNotIn("min-height:100vh", self.document)
 
     def test_the_plate_is_one_ink_frame_and_one_card_mat(self):
-        self.assertIn("--frame:4px", self.document)
-        self.assertIn("--mat:16px", self.document)
+        # The two tokens are the one component sheet's (ODL-1049); the plate's
+        # own rule stays the page's.
+        sheet = (ROOT / "web" / "odile.css").read_text(encoding="utf-8")
+        self.assertIn("--frame:4px", sheet)
+        self.assertIn("--mat:16px", sheet)
         self.assertIn(
             ".plate img{width:100%;height:auto;background:var(--card);"
             "border:var(--frame) solid var(--ink);padding:var(--mat)}",
@@ -173,9 +176,14 @@ class CompNumbersTests(unittest.TestCase):
                       self.document)
 
     def test_the_primary_action_is_the_landing_variant(self):
-        self.assertIn("min-height:52px", self.document)
-        self.assertIn("font:600 12px/1 var(--text);letter-spacing:.22em",
-                      self.document)
+        # `.btn`/`.ghost` are the sheet's landing classes now (ODL-1049), at
+        # the sheet's `.28em` — the page keeps only its margins and arrows.
+        sheet = (ROOT / "web" / "odile.css").read_text(encoding="utf-8")
+        self.assertIn("min-height:52px", sheet)
+        self.assertIn("font:600 12px/1 var(--text);text-transform:uppercase;"
+                      "letter-spacing:.28em", sheet)
+        self.assertNotIn(".btn{display:inline-flex", self.document,
+                         "the page kept its private copy of the landing button")
 
 
 class DoorStateTests(unittest.TestCase):

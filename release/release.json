@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "0212eb2cd189a8ec0d059e553b3918b266a0b9d5bbf8bd9a0854b140dd45ec0c",
-      "size": 1859318,
+      "sha256": "7f84eae1e4a85b66fec2ab8be0feba73b18333c0105c5df6a994b21d2f4587ee",
+      "size": 1861922,
       "url": "odile_install.py"
     },
     "skills": {
@@ -16,11 +16,11 @@
   },
   "generated_at": "2026-12-11T03:00:00Z",
   "manifest": {
-    "sha256": "3ac63a17b55eb7615de74bf9e42ef5eebf301a77bfa5cb173c09ee51577d7fc0",
+    "sha256": "fc9fffc1a9701f5b6be644ff18ba016489a3c7653e6bd646f4fd3ba0ef3a29df",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "2026-12-11 fresh-root cut of 2026.12.07-2 (t_6e5d4367, ADR-011): the Hermes pin moves to Odile's replayed branch `odile/v1.0.0` at commit `3b7b27ab` (v1.0.0) and the manifest is rebuilt from a fresh scratch tenant (`installer/sim_tenant.py --reset --apply`, 29/29) the shipped installer made. The hermes block moves as one: commit `3b7b27ab`, `install_script_sha256` `834210f0` (71,922 B, the served script), `pnpm-lock.yaml` and a new `uv.lock`; the webapp row moves to the v1.0.0 bundle; the skills bundle and the 48 skill rows are the fresh root's. The installer, its signature, the manifest, this document and `odile-verify.pin` are re-cut and re-signed (`tools/recut_release.py`); the id does not move and `provision_release_sha256` follows the document. No public page changed and no sentence changed.",
+  "notes": "2026-12-11 fresh-root cut of 2026.12.07-2 (t_6e5d4367, ADR-011): the Hermes pin moves to Odile's replayed branch `odile/v1.0.0` at commit `3b7b27ab` (v1.0.0) and the manifest is rebuilt from a fresh scratch tenant (`installer/sim_tenant.py --reset --apply`, 29/29) the shipped installer made. The hermes block moves as one: commit `3b7b27ab`, `install_script_sha256` `834210f0` (71,922 B, the served script), `pnpm-lock.yaml` and a new `uv.lock`; the webapp row moves to the v1.0.0 bundle; the skills bundle and the 48 skill rows are the fresh root's. The installer, its signature, the manifest, this document and `odile-verify.pin` are re-cut and re-signed (`tools/recut_release.py`); the id does not move and `provision_release_sha256` follows the document. No public page changed and no sentence changed. 2026-12-12 re-cut for ODL-1049 (one component source): `web/odile.css` is the one declaration of the eight components, every public and account page links it, and the signed installer carries the same bytes for the tenant's pages; the installer, manifest and this document are re-cut and re-signed, the id does not move, and no public sentence changed.",
   "product": "odile",
   "release": "2026.12.07-2",
   "schema": 1

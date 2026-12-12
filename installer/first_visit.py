@@ -254,6 +254,11 @@ DEFAULT_CADDY_STORES = (
 # them by the site paths below. A request path is a key in this table — the
 # filename never comes from the request — so the route cannot traverse.
 DEFAULT_ICONS = "/usr/local/lib/odile/icons"
+# The one component sheet (ODL-1049). The installer writes it here from its
+# pinned copy; both pages link it at `/odile.css`, and this service answers
+# that exact path for `/first-visit` and for `/verify` (Caddy routes the sheet
+# here beside the icons). One file, no third-party request.
+DEFAULT_CSS = "/usr/local/lib/odile/odile.css"
 ICON_ROUTES = {
     "/favicon.ico": ("favicon.ico", "image/x-icon"),
     "/icon-32.png": ("icon-32.png", "image/png"),
@@ -1269,7 +1274,7 @@ class FieldError(NamedTuple):
 
 
 def error_slot(message: str) -> str:
-    return '<p class="error" id="error" role="alert">%s</p>' % html.escape(message)
+    return '<p class="err" id="error" role="alert">%s</p>' % html.escape(message)
 
 
 def notice_slot(message: str) -> str:
@@ -1277,7 +1282,7 @@ def notice_slot(message: str) -> str:
     ``#error`` and both can announce independently."""
     if not message:
         return ""
-    return '<p class="error" id="notice" role="alert">%s</p>' % html.escape(message)
+    return '<p class="err" id="notice" role="alert">%s</p>' % html.escape(message)
 
 
 def field_attrs(field: str, error: FieldError | None, hint: str = "") -> str:
@@ -1340,6 +1345,11 @@ def render(template: str, keep: str, *, title: str, error: FieldError | None = N
 
     body = BLOCK_RE.sub(pick, template)
     body = body.replace("{{BRAND}}", wordmark(keep))
+    # The restore's busy state is the page the server answers with, so the
+    # attribute belongs to the one state whose work is in flight (spec §4.1);
+    # every other state's <main> carries no busy claim.
+    body = body.replace("{{MAIN_ATTRS}}",
+                        ' aria-busy="true"' if keep == "restoring" else "")
     for field in ERROR_FIELDS:
         if error is not None and error.field == field:
             body = body.replace("<!--%s-error-->" % field, error_slot(error.message))
@@ -1610,6 +1620,7 @@ class FirstVisit:
                  attest: Path = Path(DEFAULT_ATTEST),
                  report_command: list[str] | None = None,
                  icons: Path = Path(DEFAULT_ICONS),
+                 css: Path = Path(DEFAULT_CSS),
                  push_command: list[str] | None = None,
                  restore_command: list[str] | None = None,
                  webapp_host: str = DEFAULT_WEBAPP_HOST,
@@ -1627,6 +1638,7 @@ class FirstVisit:
         self.attest = attest
         self.report_command = report_command or []
         self.icons = icons
+        self.css = css
         self.push_command = push_command or []
         self.restore_command = restore_command or []
         self.webapp_host = webapp_host or DEFAULT_WEBAPP_HOST
@@ -1948,6 +1960,20 @@ class FirstVisit:
             return 404, "text/plain; charset=utf-8", b"not found\n"
         return 200, ctype, data
 
+    def stylesheet(self) -> tuple[int, str, bytes]:
+        """The component sheet's bytes, or a 404 that must not be cached.
+
+        The body is the installed file — the bytes the signed installer pinned
+        — read per request like the page, so a re-install is served without a
+        restart. A missing file is a 404, never a 500: the sheet must not be
+        the reason a page fails to load its icons or its form.
+        """
+        try:
+            data = self.css.read_bytes()
+        except OSError:
+            return 404, "text/plain; charset=utf-8", b"not found\n"
+        return 200, "text/css", data
+
     # -- /verify (ODL-473) -----------------------------------------------
 
     def verify(self) -> tuple[int, str]:
@@ -2077,7 +2103,7 @@ def build_handler(service: FirstVisit):
             )
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; "
+                "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
                 "font-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
             )
             self.end_headers()
@@ -2192,6 +2218,12 @@ def build_handler(service: FirstVisit):
             icon = service.icon(path)
             if icon is not None:
                 code, ctype, data = icon
+                return self._send_bytes(code, data, head, ctype,
+                                        cache=ICON_CACHE if code == 200 else "no-store")
+            # The one component sheet (ODL-1049): one exact path, the same
+            # immutable cache as the icons and a no-store 404 beside it.
+            if path == "/odile.css":
+                code, ctype, data = service.stylesheet()
                 return self._send_bytes(code, data, head, ctype,
                                         cache=ICON_CACHE if code == 200 else "no-store")
             if path in ("/login", "/login/"):
@@ -2722,6 +2754,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--icons", default=DEFAULT_ICONS,
                         help="the website-icon set this service serves "
                              "(default %s)" % DEFAULT_ICONS)
+    parser.add_argument("--css", default=DEFAULT_CSS,
+                        help="the component sheet both pages link "
+                             "(default %s)" % DEFAULT_CSS)
     parser.add_argument("--print-state", action="store_true",
                         help="print a secret-free summary of the state file and exit")
     return parser
@@ -2789,6 +2824,7 @@ def main(argv: list[str] | None = None) -> int:
         attest=Path(args.attest_file),
         report_command=report_command,
         icons=Path(args.icons),
+        css=Path(args.css),
         push_command=push_command,
         restore_command=restore_command,
         webapp_host=args.webapp_host,

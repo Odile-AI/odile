@@ -13,6 +13,9 @@ the plain-text email templates for:
     wordmark and the h2 role as one of the sheet's two pairs, never a mix
   * a tracked form field — the sheet letterspaces capitals only, and no
     `input`, `textarea` or `select` rule may declare `letter-spacing`
+  * the one component source (ODL-1049): a page outside `web/odile.css` that
+    declares an owned component property, or its own `:root{`, fails — the
+    eight components live in one file and a page keeps only its layout
   * the Cormorant face and embedded font on the landing page and the brand
     documents; the Ruysch backdrop on the landing page
   * the sheet's required sections and unfinished markers
@@ -254,6 +257,135 @@ def strip_base64(text: str) -> str:
     return BASE64_RE.sub("base64,", text)
 
 
+# ---- ODL-1049: one declaration of the eight components --------------------
+#
+# `docs/design/COMPONENTS-SPEC.md` §7 is this table's source. A rule fails
+# when one of its comma members' base simple selector (the member with its
+# pseudo-classes, pseudo-elements and attribute selectors removed) is a base
+# scope and the body declares one of that scope's properties, or when any
+# simple-selector token in a member is a block head, whatever the body says.
+# The declaration site is `web/odile.css`; a page keeps only its layout —
+# width, margins and a standalone link's 44 px target are deliberately not
+# owned, so `web/account.html`'s `.top button{width:auto}` and the footer's
+# `.foot a` stay the page's.
+BUTTON_SCOPES = {"button", ".button", ".primary", ".secondary", ".quiet",
+                 ".download", ".btn", ".ghost"}
+BUTTON_PROPS = {
+    "letter-spacing",
+    "font", "font-size", "font-weight", "font-family", "line-height",
+    "text-transform", "min-height",
+    "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
+    "border", "border-color", "border-radius",
+    "background", "background-color", "color", "cursor", "opacity",
+    "text-decoration", "text-decoration-color", "text-decoration-thickness",
+    "text-underline-offset", "outline", "outline-offset",
+    "display", "align-items", "justify-content", "transition", "white-space",
+}
+FIELD_SCOPES = {"input", "textarea", "select"}
+FIELD_PROPS = {
+    "border", "border-top", "border-right", "border-bottom", "border-left",
+    "border-color", "border-top-color", "border-right-color",
+    "border-bottom-color", "border-left-color", "border-radius",
+    "background", "background-color",
+    "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
+    "min-height", "height",
+    "font", "font-size", "font-weight", "font-family", "line-height",
+    "color", "opacity", "outline", "outline-offset", "display", "cursor",
+    "appearance", "-webkit-appearance", "resize", "overflow-wrap",
+    "-webkit-text-security",
+}
+LABEL_SCOPES = {"label"}
+LABEL_PROPS = {"font", "font-size", "font-weight", "font-family", "line-height",
+               "color", "letter-spacing", "text-transform", "display"}
+BLOCK_HEADS = {".err", ".hint", ".check", ".box", ".check-text",
+               ".disabled-reason", ".progress", ".table", ".table--stack",
+               ".empty"}
+# A rule that styles the drawn checkbox itself is the .check component, even
+# though its base simple selector is `input`.
+CHECKBOX_RE = re.compile(r"^input\[type=checkbox\]", re.IGNORECASE)
+REDECLARATION_GLOBS = ("web/*.html", "templates/*.html")
+# The one declaration site. The sheet is not a `.html` page, so it is out of
+# the globs already; the name is kept so the rule's scope is explicit.
+ALLOWED_REDECLARATION = {"web/odile.css"}
+# ODL-1034 rebuilds the A6 console from ODL-1033's comp; it keeps its private
+# copy until that build lands. A name, not a pattern: no second page may join
+# it without a sheet change.
+EXEMPT_REDECLARATION = {"web/admin.html"}
+# ODL-1049's DoD keeps the status page out of the rule by name: it is a
+# self-contained report with its own CSP and an inlined font, and it declares
+# no component rule (0 `[.]28em`, 0 `--edge` underline). Its `:root` is the
+# page's own, not a component copy.
+OUT_OF_RULE = {"templates/status.html"}
+
+
+def base_simple(member: str) -> str:
+    """A member's base simple selector: no pseudo, no attribute, no combinator."""
+    member = re.split(r"\s+|>|\+|~", member.strip())[-1]
+    return re.split(r"::|:|\[", member)[0].strip()
+
+
+def selector_tokens(member: str) -> set[str]:
+    """Every simple-selector token in a member (its class/element parts)."""
+    out = set()
+    for part in re.split(r"\s+|>|\+|~", member.strip()):
+        out.add(re.split(r"::|:|\[", part)[0].strip())
+    return out
+
+
+def declared_properties(body: str) -> list[str]:
+    return [declaration.split(":", 1)[0].strip().lower()
+            for declaration in body.split(";") if ":" in declaration]
+
+
+def page_redeclarations(path: Path, name: str | None = None) -> list[str]:
+    """One page's findings: its own `:root{`, and every owned component rule."""
+    findings: list[str] = []
+    if name is None:
+        name = path.as_posix()
+    plain = css_text(strip_base64(path.read_text(encoding="utf-8")))
+    for selector, members, body, line in css_rules(plain):
+        if selector.strip() == ":root":
+            findings.append(
+                f"{name}:{line}: declares its own :root{{; the token block is "
+                f"web/odile.css"
+            )
+            continue
+        declared = declared_properties(body)
+        owned: list[str] = []
+        for member in members:
+            scope = base_simple(member)
+            props = (BUTTON_PROPS if scope in BUTTON_SCOPES else
+                     FIELD_PROPS if scope in FIELD_SCOPES else
+                     LABEL_PROPS if scope in LABEL_SCOPES else set())
+            for prop in declared:
+                if prop in props and prop not in owned:
+                    owned.append(prop)
+            if CHECKBOX_RE.match(member) or any(
+                    token in BLOCK_HEADS for token in selector_tokens(member)):
+                if "*" not in owned:
+                    owned.append("*")
+        if owned:
+            what = "the whole rule" if "*" in owned else ", ".join(owned)
+            findings.append(
+                f"{name}:{line}: re-declares {selector} ({what}); the component "
+                f"lives in web/odile.css"
+            )
+    return findings
+
+
+def check_redeclaration(root: Path) -> list[str]:
+    """Every page outside the one declaration site and its named exemption."""
+    findings: list[str] = []
+    for pattern in REDECLARATION_GLOBS:
+        for path in sorted(root.glob(pattern)):
+            name = path.relative_to(root).as_posix()
+            if (name in EXEMPT_REDECLARATION or name in ALLOWED_REDECLARATION
+                    or name in OUT_OF_RULE):
+                continue
+            findings.extend(page_redeclarations(path, name))
+    return findings
+
+
 def brand_palette(sheet: Path) -> dict[str, str]:
     """Parse the token/hex rows from the brand sheet's tables."""
     tokens: dict[str, str] = {}
@@ -413,6 +545,7 @@ def main(argv: list[str] | None = None) -> int:
     legacy = legacy_palette(sheet)
     findings.extend(check_sheet(sheet))
     findings.extend(check_shell_surfaces(root))
+    findings.extend(check_redeclaration(root))
     # The count on the OK line is the whole sheet: the colours every surface
     # may paint, and how many of them are the legacy-only exceptions.
     legacy_only = {value for value in legacy.values() if value.startswith("#")}
@@ -434,15 +567,25 @@ def main(argv: list[str] | None = None) -> int:
                                       name=path.relative_to(root).as_posix()))
 
     landing = root / "web/index.html"
+    declared: dict[str, str] = {}
+    drift_name = "web/index.html"
     if landing.is_file():
         declared = css_root(strip_base64(landing.read_text(encoding="utf-8")))
-        for token in ("paper", "ink", "soft"):
-            if token in palette and token in declared:
-                if palette[token] != declared[token]:
-                    findings.append(
-                        f"BRAND.md / web/index.html: --{token} is "
-                        f"{palette[token]} in the sheet but {declared[token]} in CSS"
-                    )
+    if not declared:
+        # ODL-1049: the token block moved to the one component sheet, so the
+        # palette is compared where the values now live. A landing page with
+        # no `:root` of its own is the model, not a silent skip.
+        sheet_css = root / "web/odile.css"
+        if sheet_css.is_file():
+            declared = css_root(strip_base64(sheet_css.read_text(encoding="utf-8")))
+            drift_name = "web/odile.css"
+    for token in ("paper", "ink", "soft"):
+        if token in palette and token in declared:
+            if palette[token] != declared[token]:
+                findings.append(
+                    f"BRAND.md / {drift_name}: --{token} is "
+                    f"{palette[token]} in the sheet but {declared[token]} in CSS"
+                )
 
     if findings:
         print("brand lint: FAIL", file=sys.stderr)
