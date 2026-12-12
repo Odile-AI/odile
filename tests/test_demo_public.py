@@ -417,32 +417,91 @@ class DryRunCleanupTests(unittest.TestCase):
     `~/odile-demo-public-dryrun`. `UPLOADS` grew the seed's boot step
     (t_54a85d4b) while `cleanup_dry_run` kept its own hand-written tuple, so
     the `rmdir` silently failed and every later run inherited the leftovers.
-    The behaviour under test is the command the deploy sends, not its source:
-    every name the dry run uploads must appear in what it deletes.
+
+    The expectation is what the deploy *did*, not the constants it read
+    (t_75a77472): the dry-run branch of `_run` is driven against a recording
+    console, and every destination it wrote is compared with the destinations
+    it asked root to delete. A write made anywhere in the dry-run path — the
+    `UPLOADS` loop, the icons, the judge password, or a line added beside
+    them later — is covered by construction; deriving both sides from
+    `UPLOADS`/`ICONS` stays green while a bare `console.put` leaves the
+    directory behind.
     """
 
     class _Console:
-        """Records the commands; the deploy only reads their exit codes."""
+        """Records what the deploy asks it to write and to run.
 
-        def __init__(self):
+        `put` is the write: its second positional argument is the destination
+        on the tenant, which is what must be deleted. The `install` line a
+        real `put` ends with is recorded as a command too, so the stub's
+        command list stays the shape the deploy expects.
+        """
+
+        def __init__(self) -> None:
             self.commands: list[str] = []
+            self.uploads: list[tuple[str, str]] = []
+            self.ready: dict = {}
+            self.base = "https://demo.odile.fyi"
+            self.on_session = None
+
+        def open_session(self) -> None:
+            """The deploy opens one console session; the stub has none."""
 
         def run(self, command: str, check: bool = True) -> dict:
             self.commands.append(command)
             return {"code": 0, "stdout": "", "stderr": ""}
 
+        def put(self, local: str, remote: str, *, mode: str = "0644") -> None:
+            self.uploads.append((local, remote))
+            self.commands.append(
+                f"sudo install -m {mode} -o root -g root {local} {remote}")
+
+    def dry_run(self, deploy, *args: str) -> "DryRunCleanupTests._Console":
+        """`_run --dry-run` over a recording console, with the transport stubbed.
+
+        Only the machine and DNS are stubbed: the upload loops, the cleanup
+        calls and the judge-password write are the program's own.
+        """
+        console = self._Console()
+        root = mock.Mock(server="servury-test", relay="relay-test")
+        with mock.patch.object(deploy.serial_console, "connect", return_value=root), \
+             mock.patch.object(deploy.tenant_console, "set_root"), \
+             mock.patch.object(deploy.create_dns, "ensure", return_value=0), \
+             mock.patch.object(deploy.tenant_console, "connect_any",
+                               return_value=console), \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(deploy._run(["--dry-run", *args]), 0, output.getvalue())
+        self.assertTrue(console.commands, "the stub recorded no command at all")
+        return console
+
     def test_the_cleanup_removes_every_file_the_dry_run_uploads(self):
         deploy = load(DEMO / "deploy_demo_public.py", "demo_deploy_cleanup_test")
-        console = self._Console()
-        deploy.cleanup_dry_run(console)
-        removals = " ".join(command for command in console.commands
-                            if " sudo rm -f " in command
-                            and deploy.DRY_RUN_NAME in command)
-        self.assertTrue(removals, console.commands)
-        for name, _mode in deploy.UPLOADS:
-            self.assertIn(f"{deploy.DRY_RUN_NAME}/{name}", removals)
-        for name, _pin, _type in deploy.ICONS:
-            self.assertIn(f"{deploy.DRY_RUN_NAME}/{name}", removals)
+        with tempfile.NamedTemporaryFile("w", prefix="odile-judge-", suffix=".txt",
+                                         delete=False) as handle:
+            handle.write("the-published-judge-password\n")
+            password_file = Path(handle.name)
+        self.addCleanup(password_file.unlink)
+        console = self.dry_run(deploy, "--judge-password-file", str(password_file))
+
+        self.assertTrue(console.uploads, console.commands)
+        # What root was told to delete, as whole path tokens: a name is either
+        # in the command or it is not, so a shared prefix cannot pass for it.
+        removed: set[str] = set()
+        for command in console.commands:
+            if " sudo rm -f " in command:
+                removed.update(command.split(" sudo rm -f ", 1)[1].split())
+        self.assertTrue(removed, console.commands)
+
+        self.assertTrue(any(remote.startswith(deploy.DRY_RUN_DIR + "/")
+                            for _local, remote in console.uploads),
+                        console.uploads)
+        for _local, remote in console.uploads:
+            # A `rm -f` argument is relative to the tenant's home (the Webapp's
+            # command guard refuses the absolute form); an upload is absolute.
+            name = (remote[len(deploy.HOME_DIR) + 1:]
+                    if remote.startswith(deploy.HOME_DIR + "/") else remote)
+            self.assertIn(name, removed,
+                          f"the dry run uploaded {remote} and nothing deletes it")
 
 
 MATCH = "9f" * 48
