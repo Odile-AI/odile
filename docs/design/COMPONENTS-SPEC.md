@@ -26,8 +26,14 @@ line, and the sheet's row is re-cut in the same commit.
 
 `web/odile.css` carries one `:root`. A page declares no `:root` of its own:
 the census over `web/*.html`, `templates/verify.html` and
-`templates/status.html` finds **24 token names**, and every one of them moves
-into the sheet.
+`templates/status.html` finds **24 token names** over 18 files and 19 `:root`
+blocks (`web/first-visit-preview.html` carries two). The table below has 25
+rows: the 24 names the pages declare, plus `--placeholder-on-paper`, which no
+page in the census declares or references — it is the sheet's token and the
+canonical field uses it. Every page-declared name moves into the sheet from
+the sixteen `web/` pages and `templates/verify.html`;
+`templates/status.html` keeps its own `:root` (ODL-1049's DoD names it out of
+the rule), so its tokens do not move.
 
 | Token | Value | Used by |
 |---|---|---|
@@ -59,7 +65,9 @@ into the sheet.
 
 A page may keep a layout token of its own only after ODL-1049's census names
 it; the rule the lint holds is narrower and exact: **a page's `:root{` is a
-fail**, because the token block is the sheet's.
+fail**, because the token block is the sheet's. The one exception is
+`templates/status.html`, which ODL-1049's DoD keeps out of the rule and which
+therefore keeps its own `:root`.
 
 ## 2. The field boundary — decision
 
@@ -97,12 +105,16 @@ input[type=number],select{
   makes the control's extent visible without focus, at the same colour the
   sheet already measured for the edge.
 - **The waitlist page takes it too.** Its field is the same control; the
-  `--paper` fill on the paper veil is the same pool, and the border composite
-  over the veil measures 3.58:1 at 390 and 3.63:1 at 1440 (computed from the
-  sheet's measured veil colours `#E6D8BA` and `#E5DBC0`), so the boundary
-  clears 3:1 on that page too. The page's three frozen optical gaps (6/22/34
-  px) and its 80 px wordmark are untouched. §9 re-cuts the sheet's "No box"
-  sentence.
+  `--paper` fill on the paper veil is the same pool. The border is painted over
+  the field's own `--paper` background (`background-clip` is `border-box`), so
+  the pixel is the same `rgb(121,114,98)` and the adjacent surface is the veil:
+  **3.39:1 at 390** (veil `#E6D8BA`) and **3.46:1 at 1440** (veil `#E5DBC0`),
+  measured from the render — both clear 1.4.11's 3:1 on the page too. (A
+  composite of `--edge` over the veil would read 3.58/3.63, but that is not the
+  pixel the element paints.) Against the field's own `--paper` interior the
+  border is 3.61:1 at both widths. The page's three frozen optical gaps
+  (6/22/34 px) and its 80 px wordmark are untouched. §9 re-cuts the sheet's
+  "No box" sentence.
 
 ## 3. The password reveal — decision (b), a documented exception
 
@@ -111,16 +123,21 @@ faked.** `BRAND.md` §Interaction bans JavaScript on a public page, so a reveal
 must be CSS-only. It is not possible on a genuine password field in the
 engines measured:
 
-| Test (Chromium, DSF 1, one 306 × 45 px field, 13,770 pixels) | Pixels that differ from the masked field | Pixels that differ from the same value in a text field |
-|---|---|---|
-| `input[type="password"]`, author `-webkit-text-security: none` | 304 (a different mask glyph) | 1,478 — still masked |
-| the same with `!important` (inline or author rule) | **0** | **1,782** — still masked |
-| `-webkit-text-security: inherit`, parent set to `none` | **0** | **1,782** — still masked |
-| `input[type="text"]`, author `-webkit-text-security: disc` | **0** | **1,782** (and 1,782 from the mask once the declaration is removed) |
+| Probe (`docs/evidence/…/ts2-*.png`) | Declaration | Text region, y<44 (13,464 px), vs the masked field | The whole 306 × 45 crop vs it | Text region vs the same value in a text field |
+|---|---|---|---|---|
+| `ts2-pwi.png` | `input[type="password"]`, inline `-webkit-text-security: none !important` | **0** | 304 — every differing pixel at y=44, the 1 px crop offset (pw's last row is `rgb(234,223,196)` except 2 px; pwi's is `rgb(121,114,99)` across all 306) | 1,478 — still masked |
+| `ts2-pwii.png` | `-webkit-text-security: inherit`, the parent set to `none` | **0** | **0** | 1,478 — still masked |
+| `ts2-txtd.png` | `input[type="text"]`, author `-webkit-text-security: disc` | **0** | **0** | **0** — the mask, pixel-identical |
+| `ts2-txt.png` | `input[type="text"]`, no author declaration (the control) | 1,478 | 1,782 (1,478 + the 304 border row) | — |
 
-The first column is the question — does the field show its value? — and the
-answer is 0 changed pixels for every author declaration on a password field:
-the computed `-webkit-text-security` reads `disc` in all four cases.
+Each field is a 306 × 45 px crop (13,770 pixels; the text region is the 13,464
+above the border row). The text region is the question — does the field show
+its value? — and the answer is **0** changed pixels for every author
+declaration on a password field: the computed `-webkit-text-security` reads
+`disc` in each case, and the 304 that a whole-crop diff reports for the
+`!important` form is the frame's one-pixel bottom-border offset, not a mask
+glyph. The same value in a `type="text"` field moves 1,478 text-region pixels,
+which is the reveal a reader would need.
 
 The only CSS-reachable reveal is therefore a **`type="text"` field that masks
 itself** with an author `-webkit-text-security: disc` and unmasks when a
@@ -160,8 +177,11 @@ The exception, in the register's form `row — reason — owner — re-open trig
 
 A submit in `web/` navigates. Nothing on the page can change at the moment of
 the press, so the busy state is the page the server answers with, and its `h1`
-is the state word. The shipped reference is `web/first-visit.html`'s
-`<!--restoring-->` state:
+is the state word. The shipped page is the **visual reference**:
+`web/first-visit.html:263` renders `<main id="main" class="main report">`
+with the `h1`, the line and the 2 px rule, but it does not carry `aria-busy`
+today. The block below is the **target** — the attribute is the one change
+that page takes, and it is in §9's first-visit row:
 
 ```html
 <main id="main" aria-busy="true">
@@ -729,7 +749,7 @@ sheet now owns.
 
 | Where | Today | After |
 |---|---|---|
-| The sixteen pages that link the sheet | a private `:root` on every one of them (17 blocks; `first-visit-preview` has two) | one `:root` in `web/odile.css`; a page's `:root{` fails the lint |
+| The sixteen `web/` pages and `templates/verify.html` | a private `:root` on every one of them (18 blocks over 17 files; `first-visit-preview` has two) | one `:root` in `web/odile.css`; a page's `:root{` fails the lint. `templates/status.html` keeps its own (ODL-1049's DoD), so its tokens do not move |
 | `web/register.html` (and the other ten `web/` pages) | `button,.button{…15px 24px 14px 26px…letter-spacing:.28em…}` — 11 `web/` pages and `templates/verify.html` carry the rule | the sheet's one button rule; the page keeps only its own widths and contexts |
 | `web/register.html:160` | `<div class="check">` with a nested `<label>` (label 385.2 × 20.8 at 1440) | `<label class="check">` (row 44 px, the row is the target) |
 | `web/index.html`, `web/home.html` | the field is an underline ("No box") | §2's four-sided boundary on the `--paper` fill; the page's 6/22/34 px gaps and 80 px wordmark stay |
@@ -737,9 +757,9 @@ sheet now owns.
 | `web/roadmap.html` | its own `:focus-visible` ring and mono skip label | generated: the edit lands in `tools/roadmap_page.py`; the mono skip label is the sheet's one exception |
 | `templates/verify.html`, `web/verify.html`, `web/verify-public.html` | the same component copies | the sheet; the page keeps its report shell |
 | `templates/status.html` | its own link rule and report tables | untouched (outside the lane's pages; the owned list leaves it clean) |
-| `web/first-visit.html` | `.consent`, `.progress`, the disabled gate | `.check`, the sheet's `.progress`, the sheet's `.disabled-reason`; the embed and the release re-cut are ODL-1049's |
+| `web/first-visit.html` | `.consent`, `.progress`, the disabled gate; `main` at `:263` carries no `aria-busy` | `.check`, the sheet's `.progress`, the sheet's `.disabled-reason`, and `aria-busy="true"` on the state's `<main>` (§4.1's target markup); the embed and the release re-cut are ODL-1049's |
 | `/register` (ODL-1050) | rows 1, 2, 3, 5, 8 fail at the seed head | re-measured against this spec; row 2 keeps the exception of §3 |
-| `/first-visit` (ODL-1051) | rows 1, 2, 6, 7, 8 fail | re-measured; the busy page of §4.1 is already the page's own |
+| `/first-visit` (ODL-1051) | rows 1, 2, 6, 7, 8 fail | re-measured; the page is §4.1's visual reference and takes `aria-busy` (§9, first-visit row) |
 
 `BRAND.md` §Component states carries the values once, re-cut in this commit;
 §Brand review row 1's "the Text input default row still carries the shipped
