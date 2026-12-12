@@ -148,6 +148,22 @@ published password lands in, no sudo needed.
   the demo's inference cap directly against NEAR and the demo's chat then stops.
   A follow-up card is filed to decide whether the `.env` copy stays
   (`t_ac8e31ef`, P60; not a blocker, and not this card's scope to change).
+
+  **F1 closed 2026-12-11 (t_ac8e31ef).** The profile `.env` no longer carries
+  the key: `apply_demo_public.py` writes the installer's own three-key dashboard
+  allowlist (0600 `tenant:tenant`, 272 B) and `/etc/odile/key.env` (0600
+  `root:root`) is the one store, read by `odile-agent.service` through
+  `EnvironmentFile=`. Measured after the deploy and restart, from the judge's
+  shell: `grep -c` in `~/.hermes/.env` → `0`, `cat /etc/odile/key.env` →
+  `Permission denied`, and a real turn answered on the same key. **The exposure
+  is unchanged in kind**: `shell.exec` is a child of the gateway, so the judge's
+  own `env` still carries `HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY` (`env | grep
+  -c` → `1`) — the key is no longer on disk twice and the unit's
+  `EnvironmentFile=` is now authoritative (a `.env` line would be preferred by
+  Hermes's `get_env_prefer_dotenv`, so rotating `key.env` alone would have kept
+  spending the old key). The key was **not** rotated by this card; its sha256 is
+  unchanged (`1526d366…`), and §6's `$0.50`-cap row still describes the residual.
+  A Hermes-side scrub of the shell's inherited environment is a separate change.
 - **Dead copies remain on disk**, as the 2026-12-09 verdict recorded: the old
   SFTP key and heartbeat key as `.pre-20261209` files. The box denies the SFTP
   key, HQ no longer verifies the heartbeat key, and both have no live use.

@@ -676,8 +676,9 @@ def tenant_checks(console, password: str = "") -> tenant_console.Console:
     check(provider.get("key_env") == NEAR_KEY_ENV,
           f"the provider row names the one key: {provider.get('key_env')!r}")
     keys = state.get("env_keys") or []
-    check("HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY" in keys,
-          "the .env carries the one Near AI key")
+    check(NEAR_KEY_ENV not in keys,
+          "the .env carries no inference key (it is root-only in "
+          "/etc/odile/key.env, the unit's EnvironmentFile)")
 
     print("== the /verify page (this machine's)")
     verify = state.get("verify") or {}

@@ -914,16 +914,35 @@ fi
 # The recovery code is the one secret the machine writes for its owner.
 expect "/etc/odile/recovery.txt mode and owner" "600 root:root" "$(stat -c '%a %U:%G' /etc/odile/recovery.txt 2>&1)"
 
-# 2. The .env is an allowlist: four keys, the inference key among them.
+# 2. The .env is the installer's allowlist — three dashboard keys, no inference
+# key — and the gateway's own environment carries the root-only key.
 echo "== .env allowlist"
-ALLOW='HERMES_DASHBOARD_BASIC_AUTH_(USERNAME|PASSWORD_HASH|SECRET)|HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY'
+ALLOW='HERMES_DASHBOARD_BASIC_AUTH_(USERNAME|PASSWORD_HASH|SECRET)'
 OUTSIDE=$(grep -vE "^($ALLOW)=" "$ENV_PATH" | grep -cvE '^[[:space:]]*(#|$)' || true)
 expect "lines outside the allowlist" "0" "$OUTSIDE"
-expect "allowlisted lines" "4" "$(grep -cE "^($ALLOW)=" "$ENV_PATH")"
+expect "allowlisted lines" "3" "$(grep -cE "^($ALLOW)=" "$ENV_PATH")"
 SEAT=$(grep -cE '^(GITHUB_TOKEN|SUDO_PASSWORD|EMAIL_PASSWORD|HERMES_DASHBOARD_SESSION_TOKEN|TELEGRAM_|MATRIX_)=' "$ENV_PATH" || true)
 expect "seat-secret lines" "0" "$SEAT"
 expect "meter placeholder lines (DEMO_METER_TOKEN)" "0" "$(grep -c '^DEMO_METER_TOKEN=' "$ENV_PATH" || true)"
-expect "inference-key lines" "1" "$(grep -c '^HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY=' "$ENV_PATH")"
+# The key is root-only in the unit's EnvironmentFile. Three witnesses: the
+# probe `.env` carries none (a line there is readable by `tenant`, every judge),
+# the unit names the store, and the running gateway's own environment carries
+# it. /proc/<MainPID>/environ is the witness the file is not: a gateway that
+# exec'd before the store existed still serves the gate and answers 401.
+expect "inference-key lines in the profile .env" "0" "$(grep -c '^HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY=' "$ENV_PATH" || true)"
+GW_ENV_FILES=$(systemctl show odile-agent -p EnvironmentFiles --value 2>/dev/null || true)
+case "$GW_ENV_FILES" in
+    *"/etc/odile/key.env"*) ok "odile-agent's EnvironmentFile names /etc/odile/key.env: $GW_ENV_FILES" ;;
+    *) bad "odile-agent's EnvironmentFile does not name /etc/odile/key.env: ${GW_ENV_FILES:-none}" ;;
+esac
+expect "/etc/odile/key.env mode and owner" "600 root:root" "$(stat -c '%a %U:%G' /etc/odile/key.env 2>&1)"
+expect "key.env inference-key lines" "1" "$(grep -c '^HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY=' /etc/odile/key.env || true)"
+GW_PID=$(systemctl show odile-agent -p MainPID --value 2>/dev/null || true)
+case "$GW_PID" in
+    ''|0) bad "odile-agent has no MainPID; the gateway's environment is unreadable" ;;
+    *) expect "the gateway process environment carries the key" "1" \
+         "$(tr '\0' '\n' < "/proc/$GW_PID/environ" 2>/dev/null | grep -c '^HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY=' || true)" ;;
+esac
 
 # 3. The listeners: 9130 on loopback only, owned by the machine's owner;
 # Caddy is the only public listener beside sshd.

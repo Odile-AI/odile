@@ -36,10 +36,13 @@ What it owns, each step idempotent and printed as `same` / `write` / `restart`:
   2. the `demo.odile.fyi` block in /etc/caddy/Caddyfile — spliced between its
      markers, whole file backed up, `caddy validate`, then `systemctl restart
      caddy` (the machine runs Caddy with `admin off`), rolled back on failure;
-  3. the demo's Hermes settings: Near AI direct (no meter in the path), one
-     key, and `webapp.public_url` (the Host-header gate);
-  4. the judge account in /home/tenant/.hermes/.env, with the cookie secret
-     kept byte-for-byte, and — once the file verifies the published password —
+  3. the demo's Hermes settings: Near AI direct (no meter in the path), the
+     provider row's `key_env` naming the root-only key, and `webapp.public_url`
+     (the Host-header gate);
+  4. the judge account in /home/tenant/.hermes/.env — the installer's three-key
+     allowlist, with the cookie secret kept byte-for-byte and **no inference
+     key** (it is root-only in /etc/odile/key.env, which the unit reads through
+     `EnvironmentFile=`) — and, once the file verifies the published password,
      `used_at`/`signin_set_at` in /etc/odile/first-visit.json, so the next
      `odile-release-setup.sh --force` keeps this sign-in instead of reading it
      as a placeholder (t_27f378cc; the state stays the first-visit service's
@@ -219,8 +222,10 @@ STATE_DB = HERMES_HOME / "state.db"
 AGENT_LOG = HERMES_HOME / "logs" / "agent.log"
 AGENT_LOG_TAIL = 4000
 #: The release installer's key store (t_e237e261): root-only, one line. It is
-#: what a machine rebuilt from the release carries when the profile `.env` has
-#: not been written yet; it replaces the retired meter key file.
+#: the machine's only inference credential — `odile-agent.service` reads it
+#: through `EnvironmentFile=` — and it replaces the retired meter key file. The
+#: profile `.env` carries no copy: that file is 0600 `tenant:tenant`, so a line
+#: there is readable by every judge on the demo.
 KEY_STORE = Path("/etc/odile/key.env")
 #: The first-visit service's state. `installer/first_visit.py` owns its schema
 #: (version, the setup-token SHA-256, every recovery/download field); this
@@ -259,7 +264,8 @@ PRINCIPAL_ID = f"uid:{TENANT_UID}"
 DEMO_PUBLIC_URL = "https://demo.odile.fyi"
 
 # The demo's inference route and its caps. Near AI direct: the meter is not in
-# the path, so the single key in the .env is the machine's only credential.
+# the path, so the one key — root-only in /etc/odile/key.env, named by the
+# provider row's `key_env` — is the machine's only credential.
 NEAR_BASE_URL = "https://cloud-api.near.ai/v1"
 NEAR_KEY_ENV = "HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY"
 NEAR_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated"
@@ -1197,7 +1203,7 @@ def ensure_config(dry: bool) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# 4. the judge account, the one key, and no meter
+# 4. the judge account, the root-only key, and no meter
 
 
 def hash_password(password: str) -> str:
@@ -1234,25 +1240,27 @@ def parse_env(text: str) -> dict[str, str]:
     return values
 
 
-def inference_key(current: dict[str, str] | None = None) -> str:
-    """The machine's one inference key.
+def inference_key() -> str:
+    """The machine's one inference key, from the unit's root-only store.
 
-    The machine's own `.env` is authoritative when it already carries the key:
-    that is the credential Hermes uses, and on this machine it is where the
-    demo's key lives. A machine rebuilt from the release writes the key to the
-    installer's root-only store instead (t_e237e261), so that store is read as
-    the one fallback; a missing key is an error, never a silent empty value.
+    `odile-agent.service` carries `EnvironmentFile=/etc/odile/key.env` and the
+    provider row names that variable (`key_env:`), so Hermes resolves the key
+    from the gateway's own process environment. The profile `.env` carries no
+    inference credential: a line there is readable by `tenant` (on this demo,
+    every judge) and, because Hermes's dotenv load overrides the launch
+    environment, it would also be the value the gateway actually uses.
+
+    The store is the one source; a missing or short key is an error, never a
+    silent empty value (the gateway would then answer 401 to every turn).
     """
-    existing = ((current or {}).get(NEAR_KEY_ENV) or "").strip()
-    if len(existing) >= 16:
-        return existing
     if KEY_STORE.is_file():
         values = parse_env(KEY_STORE.read_text(encoding="utf-8"))
         key = (values.get(NEAR_KEY_ENV) or "").strip()
         if len(key) >= 16:
             return key
         raise SystemExit(f"error: {KEY_STORE} does not hold a usable key")
-    raise SystemExit(f"error: {ENV_FILE} has no {NEAR_KEY_ENV} and {KEY_STORE} is missing")
+    raise SystemExit(f"error: {KEY_STORE} is missing "
+                     f"(the agent unit's EnvironmentFile)")
 
 
 def state_format_problem(state: object) -> str:
@@ -1351,11 +1359,20 @@ def stamp_first_visit_state(dry: bool) -> bool:
 
 
 def ensure_env(password: str, *, dry: bool) -> tuple[bool, bool]:
-    """Write the tenant .env: judge account + the one Near AI key.
+    """Write the tenant .env: the judge account, and no inference key.
 
-    Returns (changed, hash_changed). The cookie secret is kept byte-for-byte:
-    it is what keeps judges signed in across a restart. The file carries
-    exactly one inference credential — the Near AI key — and no meter token.
+    Returns (changed, hash_changed). The file is the installer's own three-key
+    allowlist — username, scrypt hash, cookie secret — like a customer
+    machine's. The cookie secret is kept byte-for-byte: it is what keeps judges
+    signed in across a restart. There is no inference credential and no meter
+    token: the key is root-only in `/etc/odile/key.env`, which the agent unit
+    reads through `EnvironmentFile=`, so the store itself is not readable by
+    `tenant` (every judge on this demo) and no profile `.env` line can override
+    the unit's value. (The key's *value* still reaches the judge's shell through
+    the gateway's inherited environment — measured, runbook §3 — which is the
+    residual this card does not change.)
+    `inference_key()` is still called, as the guard that the root-only store
+    holds a usable key before this program leaves a key-less demo behind.
 
     Once the `.env` verifies the published password (written now, or already
     the same bytes) the deploy records the sign-in in the first-visit state, so
@@ -1372,7 +1389,7 @@ def ensure_env(password: str, *, dry: bool) -> tuple[bool, bool]:
         raise SystemExit(f"error: {ENV_FILE} has no HERMES_DASHBOARD_BASIC_AUTH_SECRET")
     username = values.get("HERMES_DASHBOARD_BASIC_AUTH_USERNAME", "")
     stored = values.get("HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH", "")
-    key = inference_key(values)
+    inference_key()  # the unit's EnvironmentFile must hold it; not written here
 
     hash_ok = bool(stored) and verify_password(password, stored)
     desired_hash = hash_password(password) if not hash_ok else stored
@@ -1383,16 +1400,16 @@ def ensure_env(password: str, *, dry: bool) -> tuple[bool, bool]:
         f"HERMES_DASHBOARD_BASIC_AUTH_USERNAME=judge",
         f"HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH={desired_hash}",
         f"HERMES_DASHBOARD_BASIC_AUTH_SECRET={secret}",
-        f"{NEAR_KEY_ENV}={key}",
     ]
     rendered = "\n".join(lines) + "\n"
     if rendered == current:
-        say("same", f"{ENV_FILE} (judge account, one Near AI key, mode 0600)")
+        say("same", f"{ENV_FILE} (judge account, three keys, mode 0600; "
+                    "no inference key — it is root-only in /etc/odile/key.env)")
         changed = hash_changed = False
     else:
         hash_changed = username != "judge" or bool(password and not hash_ok)
         say("would write" if dry else "write",
-            f"{ENV_FILE} (judge account, one Near AI key)")
+            f"{ENV_FILE} (judge account, three keys; no inference key)")
         if not dry:
             write_atomic(ENV_FILE, rendered.encode("utf-8"), 0o600,
                          TENANT_UID, TENANT_GID)
