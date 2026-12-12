@@ -3170,7 +3170,9 @@ def log_view(entries, shown: int, total: int, query: dict, *, actions, actors) -
         '<select id="actor" name="actor">%s</select></div>\n'
         '<div class="acts"><button class="secondary" type="submit">Filter</button>%s</div>\n'
         '</form>' % (options([("all", "All actions")] + [
-            (action, action) for action in actions], query["action"]),
+            # The value is the store's string; the label is the comp's
+            # capitalised control ("All actions", "Delete", …).
+            (action, action.capitalize()) for action in actions], query["action"]),
             options([("all", "All actors")] + [
                 (actor, actor) for actor in actors], query["actor"]), clear))
     pages = max(1, (shown + CONSOLE_PAGE_SIZE - 1) // CONSOLE_PAGE_SIZE)

@@ -639,7 +639,7 @@ class LogQueryTests(AdminBase):
 
     def test_a_filter_link_carries_the_other_filter(self):
         text = self.page("?action=delete")
-        self.assertIn('<option value="delete" selected>delete</option>', text)
+        self.assertIn('<option value="delete" selected>Delete</option>', text)
         self.assertIn('<option value="someone@example.com">'
                       'someone@example.com</option>', text)
 
