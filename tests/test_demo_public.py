@@ -678,16 +678,21 @@ class FirstVisitStateTests(unittest.TestCase):
 
     # -- fixtures -----------------------------------------------------------
 
-    def deploy_env(self, *, three_keys: bool = False,
+    def deploy_env(self, *, with_key: bool = False,
                    password_hash: str = "") -> str:
-        """The deploy's own `.env` writer's shape (`ensure_env` :1071-1083)."""
+        """The deploy's own `.env` writer's shape (`ensure_env`).
+
+        Three keys — the installer's own allowlist. `with_key=True` rebuilds
+        the pre-card demo shape, where a fourth line carried the live NEAR AI
+        key and `tenant` (every judge) could read it.
+        """
         lines = [
             "HERMES_DASHBOARD_BASIC_AUTH_USERNAME=judge",
             "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH=%s"
             % (password_hash or self.apply.hash_password(self.password)),
             f"HERMES_DASHBOARD_BASIC_AUTH_SECRET={self.secret}",
         ]
-        if not three_keys:
+        if with_key:
             lines.append(f"{self.apply.NEAR_KEY_ENV}={'k' * 35}")
         self.env.write_text("\n".join(lines) + "\n", encoding="utf-8")
         self.env.chmod(0o600)
@@ -751,12 +756,10 @@ class FirstVisitStateTests(unittest.TestCase):
     def test_a_deploy_set_signin_survives_the_first_visit_run(self):
         """The card's defect: the forced run replaces what the deploy wrote.
 
-        On the deploy's own `.env` (four keys) the installer takes its rewrite
-        branch — the Near AI key is outside its three-key template — so
-        `changed` is True; the hash must still be kept byte for byte and the
-        published password must still verify. On a copy cut down to the three
-        allowlisted keys the same run is `changed=False`. Both shapes are
-        asserted, so the test says which one produces which `changed`.
+        The deploy writes the installer's own three-key allowlist, so a forced
+        run is `changed=False` and the hash is kept. The pre-card four-key shape
+        is asserted too: the installer still takes its rewrite branch there (the
+        key is outside its template), keeps the hash, and drops the fourth key.
         """
         self.deploy_env()
         self.write_state()
@@ -765,23 +768,56 @@ class FirstVisitStateTests(unittest.TestCase):
         hash_before = self.stored()["HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH"]
 
         changed, _ = self.first_visit_run()
-        self.assertTrue(changed, self.installer_output)
-        self.assertIn("outside the allowlist: 1", self.installer_output)
+        self.assertFalse(changed, self.installer_output)
+        self.assertIn("same", self.installer_output)
         after = self.stored()
         self.assertEqual(after["HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH"], hash_before)
         self.assertTrue(self.installer.verify_password(self.password, hash_before))
-        self.assertNotIn(self.apply.NEAR_KEY_ENV, after,
-                         "the fourth key survived the installer's three-key template")
 
-        # The three-allowlisted-key copy: the same run is a no-op. The deploy
-        # is not re-run here, or it would put its fourth key back.
-        self.deploy_env(three_keys=True)
+        # The pre-card four-key copy: the installer rewrites it to its own
+        # allowlist, keeps the hash, and the inference key does not come back.
+        self.deploy_env(with_key=True)
         kept = self.stored()["HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH"]
         changed, _ = self.first_visit_run()
-        self.assertFalse(changed, self.installer_output)
-        self.assertIn("same", self.installer_output)
+        self.assertTrue(changed, self.installer_output)
+        self.assertIn("outside the allowlist: 1", self.installer_output)
         self.assertEqual(self.stored()["HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH"], kept)
         self.assertTrue(self.installer.verify_password(self.password, kept))
+        self.assertNotIn(self.apply.NEAR_KEY_ENV, self.stored(),
+                         "the fourth key survived the installer's three-key template")
+
+    def test_the_deploy_leaves_the_inference_key_root_only(self):
+        """The `.env` carries no inference key; the unit's key store is the source.
+
+        A `.env` line is readable by `tenant` — every judge on the demo — and it
+        overrides the unit's `EnvironmentFile=` at Hermes's dotenv load. The
+        deploy therefore writes the installer's three-key allowlist and no
+        inference credential; `inference_key()` reads `/etc/odile/key.env`,
+        which systemd passes into the gateway's own environment.
+        """
+        self.deploy_env(with_key=True)  # the pre-card shape, four keys
+        changed, _ = self.deploy()
+        self.assertTrue(changed)
+        keys = set(self.stored())
+        self.assertEqual(keys, set(self.installer.TENANT_ENV_KEYS))
+        self.assertNotIn(self.apply.NEAR_KEY_ENV, keys)
+        self.assertEqual(self.apply.inference_key(), "k" * 35)
+
+        # Idempotent: the deploy's own shape is `same` and writes nothing.
+        changed, hash_changed = self.deploy()
+        self.assertFalse(changed)
+        self.assertFalse(hash_changed)
+        self.assertIn("same", self.output)
+
+    def test_a_missing_key_store_is_a_loud_error(self):
+        """No root-only key means no gateway key: refuse, never write an empty one."""
+        self.deploy_env()
+        self.key_store.unlink()
+        with self.assertRaises(SystemExit) as raised:
+            self.deploy()
+        self.assertIn(str(self.key_store), str(raised.exception))
+        self.assertNotIn(self.apply.NEAR_KEY_ENV,
+                         self.env.read_text(encoding="utf-8"))
 
     def test_without_the_stamp_the_image_hash_still_dies(self):
         """The ODL-521 fence: no `signin_set_at` means the hash is a placeholder.
@@ -790,7 +826,7 @@ class FirstVisitStateTests(unittest.TestCase):
         hash that verifies a known password is still replaced on the next run.
         This must stay green: absent state is fail-closed, never keep.
         """
-        self.deploy_env(three_keys=True)
+        self.deploy_env()
         self.write_state()
         stored = self.stored()["HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH"]
         self.assertTrue(self.installer.verify_password(self.password, stored))
@@ -848,7 +884,7 @@ class FirstVisitStateTests(unittest.TestCase):
         program created would break the next boot. The installer then replaces
         the hash — the fail-closed half.
         """
-        self.deploy_env(three_keys=True)
+        self.deploy_env()
         self.assertFalse(self.state.exists())
         self.deploy()
         self.assertIn("warn", self.output)
@@ -871,7 +907,7 @@ class FirstVisitStateTests(unittest.TestCase):
         and the release run's `ensure_first_visit` stops by name after
         `ensure_env` has already replaced the hash.
         """
-        self.deploy_env(three_keys=True)
+        self.deploy_env()
         self.state.parent.mkdir(parents=True, exist_ok=True)
         malformed = b"{not json\n"
         self.state.write_bytes(malformed)

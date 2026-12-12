@@ -154,6 +154,12 @@ tenant **dry run** with `error: the tenant dry run failed` before the apply's
 write path starts. On the demo the store is present (§2), so the deploy is still
 the recovery — the recovery depends on the store, not on the `.env`.
 
+**2026-12-11 (t_ac8e31ef):** the deploy's `.env` is now the installer's three
+keys — no fourth key — so a forced run on the demo reads `same`, not `rewrite …
+(outside the allowlist: 1)`; the deploy depends on `/etc/odile/key.env` alone.
+The B′ row above and §8's forced-run item describe the 22 November shape and
+stay as history.
+
 **The writer rules this decision adds:**
 
 1. A writer stamps `signin_set_at` only after it has established the `.env`

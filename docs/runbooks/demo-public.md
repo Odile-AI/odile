@@ -29,7 +29,7 @@ page a judge should be sent to. It does not demonstrate a user-held key.
 | Report refresh | `odile-attest-refresh.timer` on the tenant: every five minutes, root runs `/usr/local/lib/odile/attest.py` into `/var/lib/odile/attestation.json` (atomic rename). This is the row's "refreshes every five minutes" made true (t_145ca49c); the check fails any served `fetched_at` older than ten minutes |
 | Seeded session | `Start here — Odile demo`, pinned, two messages, id `local-931d9e32…` (the identity the tenant's seeded row carries; `/judge` is a 301 since ODL-901 and no longer reads it); written **once**, when the row is absent, and never rewritten. A delete of it does not stick — this is one shared demo and the seed is every visitor's front door, so the next apply puts it back; it is the only session an apply ever writes, and until an apply runs, a live check reports the seed missing. Every password run's own apply — the deploy-changes-no-session leg of `check_demo_public.py` (§4) — writes it back, so the next run is green. `Sessions` below is about a judge's own sessions, not this seed |
 | Sessions | **a judge's own** sessions persist across deploys and reboots; a deploy writes no session and deletes none. Every R&D or testing session the team creates is deleted after use — `docs/ops/OPERATING.md` § *Demo host — a test leaves no session* — so the sidebar carries only the seed, the incident row and judges' own sessions |
-| Meter | none in the path: model route is Near AI direct, `.env` carries one key; on this machine the meter is **removed** (unit not installed, no key file, user gone — t_e237e261), so nothing masks or starts it |
+| Meter | none in the path: model route is Near AI direct, and the one key is root-only in `/etc/odile/key.env` (the unit's `EnvironmentFile=`; the `.env` carries none — t_ac8e31ef); on this machine the meter is **removed** (unit not installed, no key file, user gone — t_e237e261), so nothing masks or starts it |
 | HQ copy | **retired 2026-11-13; code deleted 2026-11-14** (t_9d7ee536): no account, home, unit or Caddy block on HQ, and this tree carries no deployer for one; the record still switches with one command, but HQ no longer serves the Host without a restore |
 
 ## 1. Committed files
@@ -278,19 +278,23 @@ machine**: on `odl-fake01` the unit is not installed
 (`systemctl is-enabled odile-meter` → `not-found`), `/etc/odile/meter.key` is
 gone and the `odile-meter` user is deleted (t_e237e261, merged into `main` at
 `0a4b726`; the installer no longer installs the meter product-wide). The
-`.env` carries the machine's one Near AI key, and `apply_demo_public.py` reads
-it from there; the old `/etc/odile/meter.key` fallback is deleted (t_dd815e89,
-the CoS's 2026-11-14 13:55Z directive), and a machine rebuilt from the release
-reads `/etc/odile/key.env` instead. `apply_demo_public.py --report` no longer
+`.env` carries **no** inference key: the machine's one key is root-only in
+`/etc/odile/key.env`, which `odile-agent.service` reads through
+`EnvironmentFile=`, and `apply_demo_public.py` reads it from there as its guard
+(t_ac8e31ef). The old `/etc/odile/meter.key` fallback is deleted (t_dd815e89,
+the CoS's 2026-11-14 13:55Z directive), and so is the profile `.env` copy.
+`apply_demo_public.py --report` no longer
 prints the unit's state; the check asserts the report carries no meter object
 and that `systemctl is-enabled odile-meter` is `not-found`.
 
 ## 3. The spend risk, stated plainly
 
 **There is no meter by decision.** The tenant's Hermes calls NEAR AI directly
-with the single key in its `.env`; nothing counts or caps tokens. A stranger
-who has the published password can spend the trial credit up to the provider's
-own balance. That is the same exposure a real tenant has on the same route.
+with the machine's one key — `/etc/odile/key.env`, 0600 root:root, which
+`odile-agent.service` reads through `EnvironmentFile=` — and nothing counts or
+caps tokens. A stranger who has the published password can spend the trial
+credit up to the provider's own balance. That is the same exposure a real tenant
+has on the same route.
 
 **There are no run caps either** (t_ee5aac66, Savio 2026-11-13: *"they are free
 to make changes, can see past sessions, no unexpected reverts / locks /
@@ -302,7 +306,9 @@ deleted. A fourth concurrent session runs — `check_demo_public.py --sessions`
 measures exactly that.
 
 The provider fallback / spare key is Savio's to set up in Hermes settings; the
-tenant `.env` carries exactly one inference key. There is no daily spend check
+tenant `.env` carries **no** inference key — it is the installer's three-key
+dashboard allowlist, and the one key is root-only in the unit's
+`EnvironmentFile=` (t_ac8e31ef, 2026-12-11). There is no daily spend check
 and no daily reset and no prune: **a judge's own sessions** persist across
 deploys and reboots, and the seeded session is written once. A session the team
 opens for R&D or testing is not a judge's and is deleted after use — the
@@ -326,40 +332,60 @@ one command per `shell.exec` as `tenant` — an account with passwordless sudo
 (`sudo -n id -un` → `root`). That is the demo's design: one shared machine,
 Odile holds the boot key, and the public copy says so. These are the commands
 that measure it, run through the tenant's own Webapp transport
-(`tenant_console.py`); this is the 2026-11-14 01:39–01:46Z transcript:
+(`tenant_console.py`); this is the 2026-12-11 23:44–23:47Z transcript:
 
 ```sh
 $ id -un; sudo -n id -un
 tenant
 root
-$ ls -l /home/tenant/.hermes/.env
--rw------- 1 tenant tenant 348 Nov 13 10:41 /home/tenant/.hermes/.env
-$ grep -c '^HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY=' ~/.hermes/.env
+$ ls -l ~/.hermes/.env
+-rw------- 1 tenant tenant 272 Dec 11 23:44 /home/tenant/.hermes/.env
+$ grep -c "^HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY=" ~/.hermes/.env
+0
+$ ls -l /etc/odile/key.env; cat /etc/odile/key.env
+-rw------- 1 root root 76 Dec  9 05:46 /etc/odile/key.env
+cat: /etc/odile/key.env: Permission denied
+$ env | grep -c "^HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY="
 1
+$ env | sed -n "s/^HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY=//p" | cut -c1-6
+sk-6ab
 $ systemctl is-active odile-meter; systemctl is-enabled odile-meter
 inactive
-masked
+not-found
 $ ls -ld /var/lib/odile
-drwxr-xr-x 2 odile-meter odile-meter 4096 Nov 13 10:40 /var/lib/odile
+drwxr-xr-x 2 root root 4096 Dec 11 23:45 /var/lib/odile
 $ sudo -n nft list ruleset
 sudo: nft: command not found
 ```
 
-Measured 2026-11-14 01:39–01:46Z and re-checked 15:05–15:35Z; re-measured
-17:54:57Z. Two readings are not the same at every probe, and both are kept:
+Read it as three facts, not one:
 
-- `systemctl is-enabled odile-meter` → `masked` at 01:4xZ (the unit was still
-  installed), `not-found` from 15:05Z on (the unit is gone — t_e237e261, §2);
-- `ls -ld /var/lib/odile` → `odile-meter odile-meter`, mtime 2026-11-13 10:40
-  at 01:4xZ; `root root`, mtime 2026-11-14 04:51 at 17:54Z. The directory
-  remains; its owner moved.
+- **The profile `.env` carries no inference key** (t_ac8e31ef, 2026-12-11). It
+  is the installer's own three-key dashboard allowlist — 0600 `tenant:tenant`,
+  272 B — and `/etc/odile/key.env` is 0600 `root:root`, so `tenant` cannot read
+  the store. Before this card the same block read `grep -c` → 1 in a 348-byte
+  profile `.env`; that copy is gone, and the key was **not** rotated.
+- **The key is still readable by any judge, without root, from the process
+  environment.** `shell.exec` is a child of the gateway, whose environment
+  systemd built from `EnvironmentFile=/etc/odile/key.env`, so `env | grep` in
+  the judge's own shell answers `1` and prints the key's prefix (`sk-6ab`).
+  Dropping the `.env` line removed a duplicate plaintext file and made the
+  unit's `EnvironmentFile=` authoritative — with a `.env` line present Hermes's
+  `get_env_prefer_dotenv` prefers it, so rotating `key.env` alone would keep
+  spending the old key — but it did **not** make the key root-only on the demo.
+  The exposure is option A's, and its cap is the provider's per-key `$0.50`
+  limit (`docs/ops/evidence/2026-12-09-demo-key-spend-limit/`); a Hermes-side
+  scrub of the shell's inherited environment is a separate change.
+- The meter and the egress shape are unchanged (below).
 
-The other four readings are identical at every probe: the shell is `tenant`,
-`sudo -n` is root, the tenant's one Near AI key is readable from it
-(`grep -c` → 1 in a `0600` `.env` owned by `tenant`, 348 B), and there is no
-`nft` on the machine. So the key the agent spends against is the key the
-published password can read; the only cap is the provider's own balance (§3),
-because there is no meter to mask or start.
+The 2026-11-14 01:39–01:46Z transcript, kept as history: `sudo -n id -un` →
+`root`; the `.env` was 348 B with `grep -c` → 1; `systemctl is-enabled
+odile-meter` answered `masked` at 01:4xZ and `not-found` from 15:05Z on (the
+unit is gone — t_e237e261, §2); `ls -ld /var/lib/odile` read `odile-meter
+odile-meter` at 01:4xZ and `root root` from 17:54Z; `sudo -n nft list ruleset`
+answered `nft: command not found`. So the key the agent spends against was, and
+is, the key the published password can read; the only cap is the provider's own
+balance, because there is no meter to mask or start.
 
 ### Egress: no `nft` or `iptables` ruleset
 
@@ -639,15 +665,15 @@ machine's own name, and the record propagates in a minute.
   `webapp.public_url`, so `demo.odile.fyi` answers 400 until a deploy re-sets
   it, while the machine's own name answers throughout.
 
-  The forced run still rewrites the `.env` to the installer's three-key
-  template (`rewrite … (outside the allowlist: 1)`): the deploy's fourth key,
-  `HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY`, leaves the file, so
-  `check_demo_public.py`'s "the .env carries the one Near AI key" row is red
-  until the next deploy re-adds it from `/etc/odile/key.env` (present on this
-  machine: 0600 root:root, one 35-byte key, measured 2026-11-22). That store
-  is what `inference_key()` falls back to; when it is missing the deploy stops
-  at its tenant dry run with `error: … has no
-  HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY and /etc/odile/key.env is missing`.
+  The forced run leaves the `.env` alone: the deploy writes the installer's own
+  three-key template (`judge account, three keys`), so the forced run's row reads
+  `same` — the pre-t_ac8e31ef four-key shape read `rewrite … (outside the
+  allowlist: 1)` — and the inference key never enters the file, so
+  `check_demo_public.py`'s "the .env carries no inference key" row stays green.
+  The deploy depends on `/etc/odile/key.env` alone (present on this machine: 0600
+  root:root, one 35-byte key, measured 2026-11-22); when that store is missing it
+  stops at its tenant dry run with
+  `error: /etc/odile/key.env is missing (the agent unit's EnvironmentFile)`.
   **The deploy below is the recovery either way — it depends on that store, not
   on the `.env` — and the page steps below are only needed where the
   first-visit state is missing:** there the deploy prints `warn` and records
@@ -830,7 +856,7 @@ transcript.
 
 | What | Where |
 |---|---|
-| The shell, the root and the key | The six-command block in §3, with its outputs: `id -un` → `tenant`, `sudo -n id -un` → `root`, the `0600` 348-byte `.env` owned by `tenant` with one `HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY` (`grep -c` → 1), the meter (`masked` at 01:4xZ, `not-found` after t_e237e261), `/var/lib/odile` (`odile-meter` at 01:4xZ, `root` at 17:54Z) and no `nft`; measured 2026-11-14 01:39–01:46Z, re-checked 15:05–15:35Z and re-measured 17:54:57Z through `tenant_console.py` with the published password. The threat note that carried these facts as prose is deleted history (t_9d7ee536, commit `1257777`); this row and the §3 block are their surviving record. |
+| The shell, the root and the key | The six-command block in §3, with its outputs: `id -un` → `tenant`, `sudo -n id -un` → `root`, the `0600` 348-byte `.env` owned by `tenant` with one `HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY` (`grep -c` → 1), the meter (`masked` at 01:4xZ, `not-found` after t_e237e261), `/var/lib/odile` (`odile-meter` at 01:4xZ, `root` at 17:54Z) and no `nft`; measured 2026-11-14 01:39–01:46Z, re-checked 15:05–15:35Z and re-measured 17:54:57Z through `tenant_console.py` with the published password. **Since t_ac8e31ef (2026-12-11) the profile `.env` carries no inference key** — three dashboard keys, 272 B — the key is root-only in the unit's `EnvironmentFile=/etc/odile/key.env` and is still readable from the judge's inherited process environment (the shell's `env` carries it, `grep -c` → 1); §3 carries the re-measured block. The threat note that carried these facts as prose is deleted history (t_9d7ee536, commit `1257777`); this row and the §3 block are their surviving record. |
 
 **The freeze removal (t_69f1a5f3, 2026-11-14).** At that head the committed
 block was `deploy/caddy/demo-tenant-site.caddy` sha256 `64fd9d64…` (3,213 B,
