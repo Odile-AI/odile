@@ -52,6 +52,7 @@ on a converged bundle, and the Caddy splice is content-compared.
     ./deploy/demo-host/deploy_demo_icons.py --dry-run
     ./deploy/demo-host/deploy_demo_icons.py
     ./deploy/demo-host/deploy_demo_icons.py --verify-only
+    ./deploy/demo-host/deploy_demo_icons.py --console-server <id>   # no id file
 
 Exit codes: 0 converged and measured, 1 a failed apply or measurement, 2 bad
 input, 3 a console session this run minted survived its delete.
@@ -450,6 +451,14 @@ def main(argv: list[str] | None = None) -> int:
                         help="measure the live surface and exit")
     parser.add_argument("--password-file", default="",
                         help="the published demo password (default: deploy/demo-host/login.html)")
+    # `serial_console.server_id()`'s own advice names this switch, and the
+    # deploy and the check already take it: the run where the id file is
+    # missing (or names another machine) has to be rescuable on the command
+    # line, or the transport's error tells the reader to pass a flag this
+    # program rejects (measured on main: rc 2, `unrecognized arguments`).
+    parser.add_argument("--console-server", default="",
+                        help="the Servury server id whose serial console runs the sudo "
+                             f"(default: the one in {serial_console.SERVER_ID_FILE})")
     args = parser.parse_args(argv)
 
     local_checks()
@@ -469,7 +478,7 @@ def main(argv: list[str] | None = None) -> int:
     # `odile-agent` sets NoNewPrivileges (the demo did from 2026-12-08), so
     # every sudo below runs on the machine's serial console instead.
     try:
-        root = serial_console.connect()
+        root = serial_console.connect(args.console_server)
     except serial_console.SerialError as exc:
         print("error: no root transport, and this machine's Webapp console "
               "cannot sudo (odile-agent may set NoNewPrivileges=true): "
