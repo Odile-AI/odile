@@ -264,6 +264,12 @@ lock_gate() {
                 say "stale update artifact: $path (ps -p $pid proves the pid dead)"
                 stale+=("$path")
             fi
+        elif [ "$(basename -- "$path")" = "hermes-update-pull" ]; then
+            # The interrupted-pull marker is not a lock: it is the recovery's own
+            # record (`pre`, `git`), and clearing it would tell the next launch the
+            # tree it half-moved is fine. It has no pid; only hermes repairs it.
+            say "REFUSE owed pull recovery: $path has no pid; run \`hermes --version\` (the launcher repairs the pull), then rerun"
+            locked=0
         elif (exec 9<"$path"; flock -n 9) 2>/dev/null; then
             say "stale update artifact: $path (no pid; the flock is free)"
             stale+=("$path")

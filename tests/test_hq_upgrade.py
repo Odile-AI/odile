@@ -422,6 +422,15 @@ class RefusalTests(FixtureCase):
         self.assert_refused(done, "live update artifact")
         self.assertTrue(claim.exists(), "a live claim must not be cleared")
 
+    def test_a_pidless_pull_marker_refuses_because_recovery_is_owed(self) -> None:
+        common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir",
+                          cwd=self.fx.checkout))
+        marker = common / "hermes-update-pull"
+        marker.write_text("pre=" + "0" * 40 + "\n", encoding="utf-8")
+        done = self.fx.run("--release", "v1.0.1")
+        self.assert_refused(done, "owed pull recovery")
+        self.assertTrue(marker.exists(), "the recovery marker must not be cleared")
+
     def test_a_missing_hermes_binary_is_refused(self) -> None:
         done = self.fx.run("--check", HQ_UPGRADE_HERMES_BIN=str(self.fx.root / "no-hermes"))
         self.assert_refused(done, "REFUSE hermes")
