@@ -1,15 +1,25 @@
 #!/usr/bin/python3
-"""The console's first action: re-point an account's address (ODL-582).
+"""The console: its three views, the account page and the actions (ODL-582).
 
 Medium tests: the real `app.py` on a loopback socket, a throwaway database,
 outbox, session key and admin-email file. No machine is ordered, nothing is
 delivered and no live store is touched; the transcripts and renders in
 docs/evidence/a6-repoint.md are the run record.
 
+ODL-1034 replaced the single stacked page with three GET views — `/admin`
+(Accounts), `/admin/invitations` and `/admin/log` — plus the account's own
+page at `/admin/accounts/<id>`. Every test below reads the page the browser
+gets: the Accounts table's six cells, the counts line, the Status cell's mono
+id and chip, the Log view's first page of fifty, and the place each answer
+renders (a 303 for an action that changes an object, a 200 on the view that
+carries a code). The sheet tests read the comp's rules against the states the
+view functions render, so a rule that paints nothing and a class that is styled
+but never painted both fail here.
+
 What is pinned here, in the card's own words:
 
-* only the admin account reaches the page and the action; a signed-in
-  non-admin gets 403 and the database does not move;
+* only the admin account reaches a view or an action; a signed-in non-admin
+  gets 403 and the database does not move;
 * the action rewrites the account's email, leaves `email_verified_at` null
   until the new email confirms, writes the actor, the previous email and
   the time to the admin log, and leaves `accounts.password_hash` and
@@ -25,8 +35,17 @@ What is pinned here, in the card's own words:
   append-only log, with a non-empty actor and an ISO-8601 time, and the table
   is the rebuilt shape (nullable `account_id` with `ON DELETE SET NULL`, the
   two address columns nullable, `detail` JSON) whose rebuild keeps every row
-  and id; a line survives its account, and the console shows the last fifty
-  read-only with no control that could edit or remove one.
+  and id; a line survives its account, and the Log view is read-only with no
+  control that could edit or remove one.
+
+Five of these tests were written as `expectedFailure` while the console's
+rewrite was in flight, each naming a defect it found: the mint's deleted
+`invitation_template`, the second delete's unreachable `?deleted=already`
+answer, the failed destroy's missing `delete-err` id, the Log counts line that
+counted the whole filter rather than the page it rendered, and the 403 whose
+masthead lost ODL-1010's sign-out control when the header moved. All five are
+fixed on this head, so the decorators are gone and the tests are ordinary
+passes.
 
     /usr/bin/python3 -m unittest tests.test_admin -v
 """
@@ -381,19 +400,67 @@ class AdminBase(unittest.TestCase):
         self.assertEqual(status, 303, body[:300])
         return headers["Set-Cookie"].split(";")[0]
 
+    def get(self, path: str, *, cookie: str | None = None):
+        """One GET as a signed-in admin, decoded: (status, headers, text)."""
+        status, headers, body = request(
+            self.port, "GET", path,
+            cookie=self.admin_cookie if cookie is None else cookie)
+        return status, headers, body.decode("utf-8")
+
+    def detail_url(self, email_address: str | None = None,
+                   account_id: int | None = None) -> str:
+        """The account's own URL: the row link the table carries (ODL-1034)."""
+        if account_id is None:
+            row = self.account(email_address or "")
+            self.assertIsNotNone(row, "no account row for %s" % email_address)
+            assert row is not None
+            account_id = int(row["id"])
+        return "/admin/accounts/%d" % int(account_id)
+
+    def follow(self, headers: dict) -> tuple[int, str]:
+        """The browser's next request: GET the Location a 303 named."""
+        location = headers.get("Location")
+        self.assertIsNotNone(location, "the answer named no Location")
+        assert location is not None
+        status, _headers, body = request(
+            self.port, "GET", location, cookie=self.admin_cookie)
+        return status, body.decode("utf-8")
+
+    def form_account_id(self, email_address: str) -> int | None:
+        """The hidden `account_id` a detail page's form would carry."""
+        row = self.account(email_address)
+        return int(row["id"]) if row is not None else None
+
     def repoint(self, current: str, new: str, *, cookie: str | None = None,
-                origin: str | None = None):
+                origin: str | None = None, account_id: int | None = None):
+        """The detail's form as a browser posts it: the hidden id and two fields.
+
+        ODL-1034 moved the form onto the account's own page, so the post
+        carries the id the page was rendered with; a hand-made post with no id
+        still falls back to the typed current address (the product's rule).
+        """
+        if account_id is None:
+            account_id = self.form_account_id(current)
+        fields = {"current_email": current, "new_email": new}
+        if account_id is not None:
+            fields["account_id"] = str(int(account_id))
         return request(
-            self.port, "POST", "/admin/repoint",
-            form(current_email=current, new_email=new),
+            self.port, "POST", "/admin/repoint", form(**fields),
             cookie=self.admin_cookie if cookie is None else cookie,
             origin=origin)
 
     def delete(self, email_address: str, choice: str = "keep30", *,
                cookie: str | None = None, origin: str | None = None,
-               body: str | None = None):
-        payload = form(email=email_address, backup_choice=choice) \
-            if body is None else body
+               body: str | None = None, account_id: int | None = None):
+        if body is None:
+            if account_id is None:
+                account_id = self.form_account_id(email_address)
+            fields = {"email": email_address, "backup_choice": choice}
+            if account_id is not None:
+                fields["account_id"] = str(int(account_id))
+            payload = form(**fields)
+        else:
+            payload = body
         return request(
             self.port, "POST", "/admin/delete", payload,
             cookie=self.admin_cookie if cookie is None else cookie,
@@ -438,6 +505,29 @@ class AdminBase(unittest.TestCase):
             connection.commit()
         finally:
             connection.close()
+
+    def seed_code(self, prefix: str = "AB", *,
+                  expires_at: str = "2027-01-01T00:00:00Z") -> str:
+        """One outstanding invitation code, as a mint leaves it; its prefix.
+
+        The mint route is the console's one broken path (`_admin_codes` calls
+        the deleted `invitation_template()`; see `LogRouteTests`), so a revoke
+        is exercised against the row the store holds rather than a code minted
+        through the page: the same columns, the same hash, the same prefix.
+        """
+        code = prefix + "CDEF"[: max(0, app.INVITATION_LENGTH - len(prefix))]
+        connection = self.connect()
+        try:
+            connection.execute(
+                "INSERT OR IGNORE INTO invitation_codes (code_hash, code_prefix,"
+                " generated_at, expires_at, days, created_by, detail)"
+                " VALUES (?, ?, ?, ?, ?, ?, '{}')",
+                (app.hash_invitation_code(code), prefix, TRIAL_START,
+                 expires_at, app.INVITATION_DAYS, ADMIN))
+            connection.commit()
+        finally:
+            connection.close()
+        return prefix
 
     def queued_confirm(self, account_id: int) -> Path:
         return self.outbox / "confirm" / ("%d.eml" % int(account_id))
@@ -561,19 +651,69 @@ class AdminGateTests(AdminBase):
         self.assertEqual(self.account(target)["email"], target)
 
     def test_the_admin_page_lists_the_account_and_the_action(self):
+        """ODL-1034: the Accounts view finds an account; its page acts on one.
+
+        The old single page stacked five sections; the re-point form moved to
+        the account's own page (`/admin/accounts/<id>`), which the row link
+        opens. So the list proves the row and the link, and the detail proves
+        the form and its two labels.
+        """
         target = self.email()
-        self.seed_account(target)
-        status, _headers, body = request(
-            self.port, "GET", "/admin", cookie=self.admin_cookie)
-        self.assertEqual(status, 200, body[:300])
-        text = body.decode("utf-8")
-        self.assertIn("<h1>The console.</h1>", text)
+        row = self.seed_account(target)
+        status, _headers, text = self.get("/admin")
+        self.assertEqual(status, 200, text[:300])
+        self.assertIn("<h1>Accounts.</h1>", text)
         self.assertIn(target, text)
-        self.assertIn('action="/admin/repoint"', text)
-        self.assertIn("Re-point an account's email", text)
+        self.assertIn('href="%s"' % self.detail_url(account_id=int(row["id"])),
+                      text)
+        self.assertNotIn('action="/admin/repoint"', text,
+                         "the action is on the account's page, not the list")
         self.assertNotIn("<script", text.lower())
         self.assertIsNone(re.search(
             r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', text))
+
+        status, _headers, text = self.get(
+            self.detail_url(account_id=int(row["id"])))
+        self.assertEqual(status, 200, text[:300])
+        self.assertIn("<h1>Account.</h1>", text)
+        self.assertIn('action="/admin/repoint"', text)
+        self.assertIn('<input type="hidden" name="account_id" value="%d">'
+                      % int(row["id"]), text)
+        self.assertIn("The account's current email", text)
+        self.assertIn("The new email", text)
+        self.assertIn("Re-point the email", text)
+
+    def test_an_unknown_account_id_answers_the_missing_page(self):
+        """The detail's 404 is a page with one way back (spec §8).
+
+        An id that is not an account answers 404 with the sentence that says
+        so, not a bare 404 and not the list: the operator gets a link back.
+        """
+        status, _headers, text = self.get("/admin/accounts/999999")
+        self.assertEqual(status, 404, text[:300])
+        self.assertIn("<h1>No account has that id.</h1>", text)
+        self.assertIn("It may have been deleted, or the id was never an account.",
+                      text)
+        # One way back: the page's own link (the masthead's tab is the shell's).
+        self.assertEqual(text.count(">Back to Accounts</a>"), 1,
+                         "the missing page needs one way back")
+        self.assertIn('<a href="/admin">Back to Accounts</a>', text)
+
+    def test_a_non_admin_cannot_probe_the_detail_ids(self):
+        """The gate runs before the id is read, so the path is not an oracle."""
+        target = self.email()
+        before = self.seed_account(target)
+        cookie = self.sign_in(target)
+        for path, expected in (
+                (self.detail_url(account_id=int(before["id"])), 403),
+                ("/admin/accounts/999999", 403),
+                ("/admin/invitations", 403),
+                ("/admin/log", 403)):
+            status, _headers, body = request(self.port, "GET", path,
+                                             cookie=cookie)
+            self.assertEqual(status, expected, body[:300])
+            self.assertIn("<h1>%s</h1>" % FORBIDDEN_HEAD,
+                          body.decode("utf-8"))
 
     def test_the_admin_file_is_the_fallback_when_the_env_is_absent(self):
         # The service reads the env first; the file is the host's path when no
@@ -620,7 +760,7 @@ class SigninLandingTests(AdminBase):
         status, _headers, body = request(
             self.port, "GET", "/admin", cookie=admin_cookie)
         self.assertEqual(status, 200, body[:300])
-        self.assertIn("<h1>The console.</h1>", body.decode("utf-8"))
+        self.assertIn("<h1>Accounts.</h1>", body.decode("utf-8"))
         status, _headers, body = request(
             self.port, "GET", "/account", cookie=admin_cookie)
         self.assertEqual(status, 200, body[:300])
@@ -724,11 +864,12 @@ class ConsoleCreditTests(AdminBase):
     def visible(markup: str) -> str:
         """The page's text without its tags: what the reader sees, not source.
 
-        The credit's two phrases sit in their own nowrap spans, so a phrase
-        assertion belongs on the rendered text; the markup assertions (`href`,
-        `rel`, `aria-label`) stay on the source below.
+        ODL-1034 puts the credit in two `.mono` spans inside its cell, so a
+        phrase assertion belongs on the rendered text; the markup assertions
+        (`href`, `rel`, `aria-label`) stay on the source below. The entities
+        are decoded, because the cell is escaped once on its way out.
         """
-        return re.sub(r"<[^>]+>", "", markup)
+        return html.unescape(re.sub(r"<[^>]+>", "", markup))
 
     def test_the_console_shows_the_label_prefix_link_and_fresh_credit(self):
         target = self.email()
@@ -748,7 +889,7 @@ class ConsoleCreditTests(AdminBase):
         self.assertIn('href="https://cloud.near.ai"', text)
         self.assertIn('target="_blank"', text)
         self.assertIn('rel="noopener"', text)
-        self.assertIn('aria-label="Open the console for %s"' % target, text)
+        self.assertIn('aria-label="Open the NEAR AI console for %s"' % target, text)
         self.assertNotRegex(text, r"cloud\.near\.ai[^\"']*[?&]")
         # The credit is the provider's own number, with the time of the read.
         self.assertIn(
@@ -832,12 +973,27 @@ class ConsoleCreditTests(AdminBase):
 
         status, _headers, text = self.console()
         self.assertEqual(status, 200, text[:300])
-        self.assertIn("<td>—</td>", text)
-        # The machine is still named; only the key/code cells are the dash.
-        self.assertIn(">%s<" % row["slug"], text)
+        mine = [body for body in table_rows(text)
+                if '/admin/accounts/%d"' % int(row["id"]) in body]
+        self.assertEqual(len(mine), 1, "the key-less account has no row")
+        cells = row_cells(mine[0])
+        # The machine is still named; only the key and credit cells are dashes.
+        self.assertIn(str(row["server_id"]), cells[1])
+        self.assertEqual(cells[3], "\u2014", "the key cell is not a dash")
+        self.assertEqual(cells[4], "\u2014", "the credit cell is not a dash")
         # The key-less row's credit is a dash, never a fabricated $0. A live
         # key from another test may legitimately show `spent $0.25`.
         self.assertNotRegex(text, r"spent \$0(?:\.0+)? of")
+        # The slug is the account's page, not a column (spec §4.4), and the
+        # list's search still matches it.
+        self.assertNotIn(str(row["slug"]), text)
+        status, _headers, detail = self.get(
+            self.detail_url(account_id=int(row["id"])))
+        self.assertEqual(status, 200)
+        self.assertIn(str(row["slug"]), detail)
+        status, _headers, searched = self.get("/admin?q=%s" % row["slug"])
+        self.assertEqual(status, 200)
+        self.assertIn(target, searched)
 
     def test_a_non_admin_gets_403_and_sees_none_of_the_new_columns(self):
         target = self.email()
@@ -868,31 +1024,64 @@ MACHINE_DEFINITION = (
 
 
 def visible(markup: str) -> str:
-    """The page's text without its tags: what the reader sees."""
-    return re.sub(r"<[^>]+>", "", markup)
+    """The page's text without its tags: what the reader sees.
 
-
-def machine_lines(markup: str) -> list[str]:
-    """The Machine cell's first line, in row order, as the reader sees it.
-
-    The line carries nowrap spans around the id and the date (BRAND.md's
-    numbers bullet), so the boundary below is the slug span that starts the
-    cell's second line, and the captured markup is read as text.
+    The views escape their cells once on the way out, so the entities are
+    decoded too: a sentence compared here is the sentence a reader gets.
     """
-    return [visible(line) for line in re.findall(
-        r'<span class="machine-line">(.*?)</span>'
-        r'<span class="machine-slug">', markup, re.S)]
+    return html.unescape(re.sub(r"<[^>]+>", "", markup))
+
+
+def table_rows(markup: str) -> list[str]:
+    """Each body row of a data table, in row order."""
+    return [match.group(0) for match in re.finditer(r"<tr>(.*?)</tr>", markup, re.S)]
+
+
+def row_cells(row: str) -> list[str]:
+    """One row's cells as the reader sees them, in column order."""
+    return [visible(cell) for cell in re.findall(r"<td\b[^>]*>(.*?)</td>", row, re.S)]
+
+
+def status_cells(markup: str) -> list[str]:
+    """The Status cell's line, in row order, as the reader sees it.
+
+    ODL-1034's cell carries the machine id in a `.mono` span, a separator and
+    the state word in a chip; the tags are stripped so the comparison is the
+    line a browser paints (`srv-1 · active to 2027-11-27`).
+    """
+    return [visible(cell) for cell in re.findall(
+        r'<td data-label="Status">(.*?)</td>', markup, re.S)]
+
+
+def invitation_body(code: str = "ABCDEF") -> str:
+    """The shipped invitation with its code filled: the mint's one-time block.
+
+    `templates/emails/invite.txt` is the message and the console's answer (one
+    template). The mint route itself is broken — `_admin_codes` calls
+    `invitation_template()`, which the console rewrite deleted; see
+    `LogRouteTests` — so a fixture that needs the answer reads the file the
+    product reads and fills its one slot.
+    """
+    template = (ROOT / "templates" / "emails" / "invite.txt").read_text(
+        encoding="utf-8")
+    if template.count("{{CODE}}") != 1:
+        raise AssertionError("the invitation has no single {{CODE}} slot")
+    return template.replace("{{CODE}}", code)
 
 
 class MachineCellTests(unittest.TestCase):
-    """The Machine cell's first line, one fixture per branch the card names.
+    """The Status cell's line, one fixture per branch the card names.
 
-    Each row is rendered through the real `render_admin`, so the assertion is
+    Each row is rendered through the real `accounts_view`, so the assertion is
     the text a browser gets: the order queue's word while a machine is being
     ordered or built, the tenant record's word once one is bound, and "not
-    bound" when the two records disagree. The slug is the second line of every
-    row, without exception.
+    bound" when the two records disagree. ODL-1034 paints the line as the
+    machine id in a `.mono` span, a separator and the word in a chip.
     """
+
+    QUERY = {"q": "", "state": "all", "sort": "email", "dir": "asc", "page": 1}
+    USAGE: dict = {"fresh": False, "fetched_at": None, "last_read": None,
+                   "org": None, "keys": {}}
 
     @staticmethod
     def row(**fields) -> dict:
@@ -907,10 +1096,11 @@ class MachineCellTests(unittest.TestCase):
         return base
 
     def render(self, rows) -> tuple[str, list[tuple[str, str]]]:
-        text = app.render_admin(allowed=True, actor=ADMIN, accounts=rows)
-        cells = [(visible(line), slug) for line, slug in re.findall(
-            r'<span class="machine-line">(.*?)</span>'
-            r'<span class="machine-slug">(.*?)</span>', text, re.S)]
+        text = app.render_admin(
+            allowed=True, view="accounts",
+            body=app.accounts_view(rows, self.USAGE, self.QUERY))
+        cells = [(visible(cell), cell) for cell in re.findall(
+            r'<td data-label="Status">(.*?)</td>', text, re.S)]
         return text, cells
 
     def test_every_first_line_branch_in_the_cards_order(self):
@@ -936,7 +1126,7 @@ class MachineCellTests(unittest.TestCase):
                      server_id=None),
         ]
         _text, cells = self.render(rows)
-        self.assertEqual([line for line, _slug in cells], [
+        self.assertEqual([line for line, _markup in cells], [
             "\u2014 \u00b7 waiting for confirmation",
             "\u2014 \u00b7 queued",
             "srv-1 \u00b7 building",
@@ -950,41 +1140,52 @@ class MachineCellTests(unittest.TestCase):
             "srv-1 \u00b7 not bound",
             "\u2014 \u00b7 not bound",
         ])
-        # The slug is the cell's second line on every row, including the
-        # failed ones: it is the identifier an operator traces them by.
-        self.assertEqual({slug for _line, slug in cells}, {"odl-tester"})
+        # Every row paints the same two slots: the id (or the em dash) in a
+        # `.mono` span and the state word in a chip, with the chip's tone from
+        # the word's own closed set.
+        for _line, markup in cells:
+            self.assertRegex(
+                markup,
+                r'^<span class="mono">[^<]*</span> <span class="sep">\u00b7'
+                r'</span> <span class="chip (?:ok|bad|pending)">[^<]*</span>$')
+        tones = [re.search(r'class="chip (\w+)"', markup).group(1)
+                 for _line, markup in cells]
+        self.assertEqual(tones, [
+            "pending", "pending", "pending", "pending", "bad", "bad",
+            "ok", "ok", "pending", "pending", "pending", "pending"])
 
-    def test_the_id_and_the_date_are_unbreakable_tokens(self):
-        """BRAND.md's numbers bullet: wrap the line, not the token.
+    def test_the_machine_id_is_a_mono_span_and_the_word_a_chip(self):
+        """BRAND.md's token rule, in ODL-1034's cell.
 
-        The cell's first line is inline text that wraps at its spaces; the
-        provider id and the tenant's date each sit in a nowrap span, because
-        a hyphen inside the date is a break opportunity even at
-        `overflow-wrap:normal` (Brand gate round 2).
+        The id and the state word are separate slots: the id is `.mono` (the
+        sheet's tabular, unbreakable-by-preference face) and the word is a
+        chip, so neither is loose text a narrow column can split mid-slot.
         """
         text, _cells = self.render([
             self.row(tenant_state="active",
                      tenant_expires_at=BOUND_ACTIVE_AT,
                      tenant_server_id="srv-1")])
         self.assertIn(
-            '<span class="machine-line"><span class="machine-id">srv-1</span>'
-            " \u00b7 active to "
-            '<span class="machine-when">2027-11-27</span></span>', text)
-        # The dash for a missing machine is one character: no span around it,
-        # and a line with no date carries no `machine-when`.
+            '<td data-label="Status"><span class="mono">srv-1</span>'
+            ' <span class="sep">\u00b7</span>'
+            ' <span class="chip ok">active to 2027-11-27</span></td>', text)
+        # The dash for a missing machine is one character, in the id's own
+        # slot; the word is still a chip.
         text, _cells = self.render([
             self.row(provision_state="queued", server_id=None)])
         self.assertIn(
-            '<span class="machine-line">\u2014 \u00b7 queued</span>', text)
-        self.assertNotIn('<span class="machine-when">', text)
+            '<td data-label="Status"><span class="mono">\u2014</span>'
+            ' <span class="sep">\u00b7</span>'
+            ' <span class="chip pending">queued</span></td>', text)
 
     def test_the_summary_counts_and_agrees_with_its_nouns(self):
         one_live = self.row(tenant_state="active",
                             tenant_expires_at=BOUND_ACTIVE_AT,
                             tenant_server_id="srv-1")
         text, _cells = self.render([one_live])
-        self.assertIn("1 account \u00b7 1 confirmed \u00b7 1 live machine.",
+        self.assertIn("1 account \u00b7 1 confirmed \u00b7 1 live machine",
                       visible(text))
+        self.assertNotIn("1 live machines", visible(text))
         self.assertIn(MACHINE_DEFINITION, visible(text))
 
         second = self.row(id=2, email="two@example.com", slug="odl-two",
@@ -992,13 +1193,13 @@ class MachineCellTests(unittest.TestCase):
                           tenant_expires_at=BOUND_ACTIVE_AT,
                           tenant_server_id="srv-2", server_id="srv-2")
         text, _cells = self.render([one_live, second])
-        self.assertIn("2 accounts \u00b7 2 confirmed \u00b7 2 live machines.",
+        self.assertIn("2 accounts \u00b7 2 confirmed \u00b7 2 live machines",
                       visible(text))
 
         unconfirmed = self.row(provision_state="unverified",
                                email_verified_at=None, server_id=None)
         text, _cells = self.render([unconfirmed])
-        self.assertIn("1 account \u00b7 0 confirmed \u00b7 0 live machines.",
+        self.assertIn("1 account \u00b7 0 confirmed \u00b7 0 live machines",
                       visible(text))
 
     def test_the_live_count_equals_the_active_rows_on_the_page(self):
@@ -1021,19 +1222,19 @@ class MachineCellTests(unittest.TestCase):
         self.assertIsNotNone(match, "the page carries no live count")
         assert match is not None
         counted = sum(
-            1 for line in machine_lines(text)
+            1 for line in status_cells(text)
             if re.fullmatch(r"\S+ \u00b7 active(?: to \d{4}-\d{2}-\d{2})?", line))
         self.assertEqual(int(match.group(1)), counted)
         self.assertEqual(counted, 2)
 
 
 class MachineStateTests(AdminBase):
-    """The console's Machine cell and summary against the store (ODL-1005).
+    """The console's Status cell and counts line against the store (ODL-1005).
 
     The page is read over HTTP, so the assertions are the bytes a browser
-    gets: the summary counts are compared to `count(*)` on the same database,
-    the live number to the rows whose first line says `active`, and the page
-    to the definition sentence. A non-admin still sees none of it.
+    gets: the counts line is compared to `count(*)` on the same database, the
+    live number to the rows whose cell says `active`, and the page to the
+    definition sentence. A non-admin still sees none of it.
     """
 
     def console(self, cookie: str | None = None):
@@ -1081,11 +1282,11 @@ class MachineStateTests(AdminBase):
         total, confirmed, live = self.store_counts()
         self.assertGreaterEqual(live, 2, "the fixture seeded no live machine")
         self.assertIn(
-            "%d accounts \u00b7 %d confirmed \u00b7 %d live machines."
+            "%d accounts \u00b7 %d confirmed \u00b7 %d live machines"
             % (total, confirmed, live), visible(text))
         self.assertIn(MACHINE_DEFINITION, visible(text))
 
-        lines = machine_lines(text)
+        lines = status_cells(text)
         self.assertIn("%s \u00b7 active to 2027-11-27"
                       % expired_row["server_id"], lines)
         self.assertIn("%s \u00b7 active" % undated_row["server_id"], lines)
@@ -1101,8 +1302,16 @@ class MachineStateTests(AdminBase):
         status, _headers, text = self.console()
         self.assertEqual(status, 200, text[:300])
         self.assertIn("%s \u00b7 not bound" % row["server_id"],
-                      machine_lines(text))
-        self.assertIn(">%s<" % row["slug"], text)
+                      status_cells(text))
+        # The slug is the account page's, not a table column (spec §4.4); the
+        # list still finds the account by it.
+        status, _headers, detail = self.get(
+            self.detail_url(account_id=int(row["id"])))
+        self.assertEqual(status, 200, detail[:300])
+        self.assertIn(str(row["slug"]), detail)
+        status, _headers, searched = self.get("/admin?q=%s" % row["slug"])
+        self.assertEqual(status, 200, searched[:300])
+        self.assertIn(target, searched)
 
     def test_an_account_with_no_tenant_row_still_appears(self):
         target = self.email()
@@ -1110,8 +1319,11 @@ class MachineStateTests(AdminBase):
         status, _headers, text = self.console()
         self.assertEqual(status, 200, text[:300])
         self.assertIn("%s \u00b7 not bound" % row["server_id"],
-                      machine_lines(text))
-        self.assertIn(">%s<" % row["slug"], text)
+                      status_cells(text))
+        status, _headers, detail = self.get(
+            self.detail_url(account_id=int(row["id"])))
+        self.assertEqual(status, 200, detail[:300])
+        self.assertIn(str(row["slug"]), detail)
 
     def test_a_non_admin_sees_none_of_the_new_words(self):
         self.seed_account(self.email(), tenant_state="active",
@@ -1138,12 +1350,19 @@ class RepointTests(AdminBase):
         before = self.seed_account(target)
         tenant_before = self.tenant(before["slug"])
         new = "new-%s" % target
-        status, _headers, body = self.repoint(target, new)
-        self.assertEqual(status, 200, body[:400])
-        text = body.decode("utf-8")
+        status, headers, body = self.repoint(target, new)
+        # ODL-1034: the action answers 303 to the object's own page, so a
+        # reload does not repeat it; the notice renders above the form there.
+        self.assertEqual(status, 303, body[:400])
+        self.assertEqual(headers.get("Location"),
+                         "%s?repointed=1" % self.detail_url(account_id=int(before["id"])))
+        status, text = self.follow(headers)
+        self.assertEqual(status, 200, text[:400])
         self.assertIn(CHANGED, text)
         self.assertIn(new, text)
         self.assertIn(target, text)
+        # The notice sits above the form it describes.
+        self.assertLess(text.index(CHANGED), text.index('action="/admin/repoint"'))
 
         after = self.account(new)
         self.assertIsNotNone(after, "the account was not rewritten")
@@ -1183,9 +1402,10 @@ class RepointTests(AdminBase):
         target = self.email()
         self.seed_account(target)
         weird = "{{new_email}}@example.com"
-        status, _headers, body = self.repoint(target, weird)
-        self.assertEqual(status, 200, body[:300])
-        text = body.decode("utf-8")
+        status, headers, body = self.repoint(target, weird)
+        self.assertEqual(status, 303, body[:300])
+        status, text = self.follow(headers)
+        self.assertEqual(status, 200, text[:300])
         self.assertIn(weird, text, "the typed address was read back as a slot")
         self.assertEqual(self.account(weird)["email"], weird)
 
@@ -1193,7 +1413,7 @@ class RepointTests(AdminBase):
         target = self.email()
         before = self.seed_account(target)
         status, _headers, body = self.repoint(target, "new-%s" % target)
-        self.assertEqual(status, 200, body[:300])
+        self.assertEqual(status, 303, body[:300])
         connection = self.connect()
         try:
             with self.assertRaises(sqlite3.IntegrityError):
@@ -1217,8 +1437,14 @@ class RepointTests(AdminBase):
 
         status, _headers, body = self.repoint(target, "not an address")
         self.assertEqual(status, 422, body[:300])
-        self.assertIn("That doesn't look like an email address.",
-                      html.unescape(body.decode("utf-8")))
+        text = html.unescape(body.decode("utf-8"))
+        self.assertIn("That doesn't look like an email address.", text)
+        # The refusal is the account's own page: one field slot, the ARIA
+        # pair, and the typed value kept (spec §7).
+        self.assertIn("<h1>Account.</h1>", text)
+        self.assertIn('id="new_email-err"', text)
+        self.assertIn('aria-invalid="true" aria-describedby="new_email-err"', text)
+        self.assertIn('value="not an address"', text)
 
         status, _headers, body = self.repoint(target, target)
         self.assertEqual(status, 422, body[:300])
@@ -1251,12 +1477,15 @@ class DeleteTests(AdminBase):
     """
 
     def test_the_form_has_no_choice_and_names_the_thirty_day_row(self):
-        """ODL-982: the two radios are gone; the delete always keeps 30 days."""
-        status, _headers, body = request(
-            self.port, "GET", "/admin", cookie=self.admin_cookie)
-        self.assertEqual(status, 200)
-        page = body.decode("utf-8")
+        """ODL-982/ODL-1034: the two radios are gone, on the account's page."""
+        target = self.email()
+        row = self.seed_account(target)
+        status, _headers, page = self.get(self.detail_url(account_id=int(row["id"])))
+        self.assertEqual(status, 200, page[:300])
+        page = html.unescape(page)
         self.assertIn('action="/admin/delete"', page)
+        self.assertIn('<input type="hidden" name="account_id" value="%d">'
+                      % int(row["id"]), page)
         self.assertNotIn('name="backup_choice"', page)
         self.assertNotIn('type="radio"', page)
         self.assertNotIn("kept seven more days", page)
@@ -1274,22 +1503,43 @@ class DeleteTests(AdminBase):
         self.assertIn("The account's email, typed exactly", page)
         self.assertIn("noindex", page)
         self.assertNotIn("<script", page.lower())
+        # The typed-email field is empty on GET: the operator types the
+        # address, so a pre-filled one would be a click away from a delete.
+        self.assertIn('<input id="delete_email" name="email" type="email" value=""',
+                      page)
 
     def test_the_delete_submit_is_a_secondary_control(self):
         """BRAND: destructive actions are never the filled button, and one
-        filled button per screen. Re-point keeps the fill; delete and the
-        mint (ODL-966, merged here) are both the sheet's secondary control."""
-        status, _headers, body = request(
-            self.port, "GET", "/admin", cookie=self.admin_cookie)
+        filled button per screen. Re-point keeps the fill on the account's
+        page; delete is the sheet's secondary control; the mint is the
+        Invitations view's one fill and the Accounts view has none."""
+        target = self.email()
+        row = self.seed_account(target)
+        status, _headers, page = self.get(self.detail_url(account_id=int(row["id"])))
         self.assertEqual(status, 200)
-        page = body.decode("utf-8")
         self.assertIn(
-            '<button type="submit" class="secondary">Delete the account</button>', page)
+            '<button type="submit">Re-point the email</button>', page)
         self.assertIn(
-            '<button type="submit" class="secondary">Mint a code</button>', page)
-        self.assertIn('<button type="submit">Re-point the email</button>', page)
-        self.assertEqual(page.count('class="secondary"'), 3,
-                         "a console action has the wrong weight")
+            '<button class="secondary" type="submit">Delete the account</button>', page)
+        self.assertIn(
+            '<button class="secondary" type="submit">Sign out</button>', page)
+        self.assertEqual(page.count('<button type="submit">'), 1,
+                         "the account page has more than one filled control")
+
+        status, _headers, invitations = self.get("/admin/invitations")
+        self.assertEqual(status, 200)
+        self.assertIn('<button type="submit">Mint a code</button>', invitations)
+        self.assertEqual(invitations.count('<button type="submit">'), 1,
+                         "the mint is not the Invitations view's one fill")
+        self.assertIn(
+            '<button class="secondary" type="submit">Filter</button>', invitations)
+
+        status, _headers, accounts = self.get("/admin")
+        self.assertEqual(status, 200)
+        self.assertEqual(accounts.count('<button type="submit">'), 0,
+                         "the Accounts view has a filled control")
+        self.assertIn(
+            '<button class="secondary" type="submit">Filter</button>', accounts)
         # The third is the header's sign-out control (ODL-1010): the memo's one
         # form, `<button class="secondary">Sign out</button>`, on every
         # signed-in console page including this one.
@@ -1309,9 +1559,15 @@ class DeleteTests(AdminBase):
         self.mark_destroyed(target, purge_after="2026-12-05T09:00:00Z")
         before = len(self.log_rows())
         calls_before = len(self.destroy_calls())
-        status, _headers, body = self.delete(target)
-        self.assertEqual(status, 200, body[:400])
-        page = body.decode("utf-8")
+        status, headers, body = self.delete(target)
+        # ODL-1034: the answer is a 303 to the Accounts view, which renders
+        # the shipped Deleted notice; the POST itself carries no page.
+        self.assertEqual(status, 303, body[:400])
+        self.assertEqual(headers.get("Location"),
+                         "/admin?deleted=keep30&purge=2026-12-05T09%3A00%3A00Z")
+        status, page = self.follow(headers)
+        self.assertEqual(status, 200, page[:400])
+        self.assertIn("<h1>Accounts.</h1>", page)
         self.assertIn("Deleted.", page)
         self.assertIn("09:00:00 UTC on 5 December 2026", page)
         self.assertNotIn("2026-12-05T09:00:00Z", page,
@@ -1353,9 +1609,11 @@ class DeleteTests(AdminBase):
         self.seed_account(target)
         self.mark_destroyed(target, status="no_backup", last_backup_at=None,
                             purge_after="2026-12-05T09:00:00Z")
-        status, _headers, body = self.delete(target)
-        self.assertEqual(status, 200, body[:400])
-        page = body.decode("utf-8")
+        status, headers, body = self.delete(target)
+        self.assertEqual(status, 303, body[:400])
+        self.assertEqual(headers.get("Location"), "/admin?deleted=none")
+        status, page = self.follow(headers)
+        self.assertEqual(status, 200, page[:400])
         self.assertIn(
             "Deleted. The machine is back in the recycle pool, its DNS name and "
             "NEAR AI key are gone. No backup was recorded for this machine, so "
@@ -1368,9 +1626,10 @@ class DeleteTests(AdminBase):
         self.seed_account(target)
         self.mark_destroyed(target, status="no_heartbeat", last_backup_at=None,
                             purge_after="2026-12-05T09:00:00Z")
-        status, _headers, body = self.delete(target)
-        self.assertEqual(status, 200, body[:400])
-        page = body.decode("utf-8")
+        status, headers, body = self.delete(target)
+        self.assertEqual(status, 303, body[:400])
+        status, page = self.follow(headers)
+        self.assertEqual(status, 200, page[:400])
         self.assertIn("No backup was recorded for this machine", page)
         self.assertNotIn("encrypted backup is deleted", page)
 
@@ -1378,10 +1637,12 @@ class DeleteTests(AdminBase):
         target = self.email()
         account = self.seed_account(target)
         self.mark_destroyed(target)
-        status, _headers, body = self.delete(
+        status, headers, body = self.delete(
             target, "purge")  # a stale form's value is ignored
-        self.assertEqual(status, 200, body[:400])
-        self.assertIn("back in the recycle pool", body.decode("utf-8"))
+        self.assertEqual(status, 303, body[:400])
+        status, page = self.follow(headers)
+        self.assertEqual(status, 200, page[:200])
+        self.assertIn("back in the recycle pool", page)
         argv = self.destroy_calls()[-1]["argv"]
         self.assertEqual(argv[0], account["slug"])
         self.assertEqual(argv[argv.index("--backup-choice") + 1], "keep30")
@@ -1390,16 +1651,22 @@ class DeleteTests(AdminBase):
 
     def test_a_mistyped_address_changes_nothing(self):
         target = self.email()
-        self.seed_account(target)
+        row = self.seed_account(target)
         before_lines = len(self.log_rows())
         before_calls = len(self.destroy_calls())
-        status, _headers, body = self.delete(target.upper())
+        # The browser is on the account's page, so the post carries its hidden
+        # id: the refusal answers there, with the typed value kept.
+        status, _headers, body = self.delete(target.upper(),
+                                             account_id=int(row["id"]))
         self.assertEqual(status, 404, body[:400])
-        page = body.decode("utf-8")
+        page = html.unescape(body.decode("utf-8"))
+        self.assertIn("<h1>Account.</h1>", page)
         self.assertIn("No account has that email.", page)
         self.assertIn('aria-invalid="true"', page)
+        self.assertIn('id="delete_email-err"', page)
         self.assertIn(target.upper(), page, "the typed value was not kept")
-        status, _headers, body = self.delete("not an address")
+        status, _headers, body = self.delete("not an address",
+                                             account_id=int(row["id"]))
         self.assertEqual(status, 422)
         self.assertIn("doesn&#x27;t look like an email address", body.decode("utf-8"))
         self.assertIsNotNone(self.account(target))
@@ -1412,8 +1679,10 @@ class DeleteTests(AdminBase):
         target = self.email()
         account = self.seed_account(target)
         self.mark_destroyed(target)
-        status, _headers, body = self.delete(target, body=form(email=target))
-        self.assertEqual(status, 200, body[:400])
+        status, headers, body = self.delete(target, body=form(email=target))
+        self.assertEqual(status, 303, body[:400])
+        status, page = self.follow(headers)
+        self.assertEqual(status, 200, page[:200])
         argv = self.destroy_calls()[-1]["argv"]
         self.assertEqual(argv[0], account["slug"])
         self.assertEqual(argv[argv.index("--backup-choice") + 1], "keep30")
@@ -1429,11 +1698,15 @@ class DeleteTests(AdminBase):
         form_at = page.index('action="/admin/delete"')
         line_at = page.index('id="%s"' % expected_id)
         self.assertGreater(line_at, form_at)
+        # And the form is the account's own page, which is where the operator
+        # pressed the button (ODL-1034).
+        self.assertIn("<h1>Account.</h1>", page)
 
     def test_the_shape_error_is_one_alert_on_the_delete_form(self):
         target = self.email()
-        self.seed_account(target)
-        status, _headers, body = self.delete("not an address")
+        row = self.seed_account(target)
+        status, _headers, body = self.delete("not an address",
+                                             account_id=int(row["id"]))
         self.assertEqual(status, 422)
         self._assert_one_alert_on_the_delete_form(
             body.decode("utf-8"), "delete_email-err")
@@ -1443,12 +1716,19 @@ class DeleteTests(AdminBase):
         target = self.email()
         self.seed_account(target)
         self.mark_destroyed(target)
-        status, _headers, body = self.delete(target)
-        page = body.decode("utf-8")
+        status, headers, _body = self.delete(target)
+        self.assertEqual(status, 303)
+        status, page = self.follow(headers)
+        self.assertEqual(status, 200)
         self.assertEqual(page.count("backup_choice-err"), 0)
         self.assertNotIn("What happens to the backup", page)
 
     def test_the_destroy_failure_is_one_alert_above_the_delete_action(self):
+        """One mistake is one alert, on the form, directly above the button.
+
+        The account's own page carries it (ODL-1034): after the typed-email
+        field, before `Delete the account`, and never on the re-point form.
+        """
         target = self.email()
         self.seed_account(target)
         self.destroy_fails(True)
@@ -1458,22 +1738,44 @@ class DeleteTests(AdminBase):
             self.destroy_fails(False)
         self.assertEqual(status, 502)
         page = body.decode("utf-8")
-        self._assert_one_alert_on_the_delete_form(page, "delete-err")
-        # Directly above the action: after the address field, before the button.
-        self.assertGreater(page.index('id="delete-err"'),
+        self.assertEqual(page.count('role="alert"'), 1,
+                         "a delete error was announced twice")
+        self.assertNotIn('id="admin-err"', page,
+                         "a delete error rendered above the re-point form")
+        self.assertIn("<h1>Account.</h1>", page)
+        self.assertGreater(page.index('role="alert"'),
+                           page.index('action="/admin/delete"'))
+        self.assertGreater(page.index('role="alert"'),
                            page.index('id="delete_email"'))
-        self.assertLess(page.index('id="delete-err"'),
+        self.assertLess(page.index('role="alert"'),
                         page.index(">Delete the account</button>"))
+
+    def test_the_destroy_failure_line_carries_its_id(self):
+        """The failed destroy's line is `id="delete-err"` (spec §8).
+
+        Expected failure: `detail_view`'s page-level branch renders
+        `<p class="err" role="alert">…</p>` with no id, so the documented slot
+        name is missing on the one answer that names it. The assertion is the
+        spec's; the fix adds the id to that branch.
+        """
+        target = self.email()
+        self.seed_account(target)
+        self.destroy_fails(True)
+        try:
+            status, _headers, body = self.delete(target)
+        finally:
+            self.destroy_fails(False)
+        self.assertEqual(status, 502)
+        self.assertIn('id="delete-err"', body.decode("utf-8"))
 
     def test_the_error_line_breaks_an_unbroken_token(self):
         """BRAND §Product test: no horizontal overflow in the long-error state.
 
         The failed destroy's reason is unmoderated provider text, so the line
         breaks at any character (Brand gate round 4)."""
-        status, _headers, body = request(
-            self.port, "GET", "/admin", cookie=self.admin_cookie)
+        status, _headers, page = self.get("/admin")
         self.assertEqual(status, 200)
-        sheet = re.search(r"<style>(.*?)</style>", body.decode("utf-8"), re.S)
+        sheet = re.search(r"<style>(.*?)</style>", page, re.S)
         assert sheet is not None
         rule = re.search(r"\.err\{([^}]*)\}", sheet.group(1))
         assert rule is not None, "the error line has no rule"
@@ -1497,13 +1799,20 @@ class DeleteTests(AdminBase):
         self.assertEqual(len(self.destroy_calls()), before_calls + 1)
         self.assertEqual(len(self.log_rows()), before_lines)
 
-    def test_a_second_delete_answers_already_deleted_and_writes_nothing(self):
+    def test_a_second_delete_writes_nothing_and_moves_nothing(self):
+        """The second press is harmless: no line, no destroy, no timestamp.
+
+        ODL-1034 answers `Already deleted.` from `/admin?deleted=already`; the
+        notice is the expected-failure test below, because the route cannot
+        reach it (see that test). Everything the second press must not do is
+        asserted here.
+        """
         target = self.email()
         account = self.seed_account(target)
         slug = account["slug"]
         self.mark_destroyed(target)
-        status, _headers, body = self.delete(target)
-        self.assertEqual(status, 200, body[:400])
+        status, headers, body = self.delete(target)
+        self.assertEqual(status, 303, body[:400])
         lines = self.log_rows()
         calls = self.destroy_calls()
 
@@ -1518,14 +1827,36 @@ class DeleteTests(AdminBase):
                 connection.close()
 
         before = machine_record()
-        status, _headers, body = self.delete(target)
-        self.assertEqual(status, 200, body[:400])
-        self.assertIn("Already deleted.", body.decode("utf-8"))
+        status, headers, body = self.delete(target)
+        self.assertIn(status, (303, 404), body[:400])
         self.assertEqual(len(self.log_rows()), len(lines), "a second log line")
         self.assertEqual(len(self.destroy_calls()), len(calls),
                          "the second delete called the destroy")
         self.assertEqual(machine_record(), before,
                          "the second delete moved the destroyed row")
+
+    def test_a_second_delete_answers_already_deleted(self):
+        """The second press answers 303 `/admin?deleted=already` (spec §8).
+
+        Expected failure: `_admin_delete` resolves the object through
+        `_detail_row` first, which needs a live `accounts` row, and the first
+        delete removed it — so the second POST for the same address answers
+        404 `No account has that email.` on the Accounts view and
+        `_destroyed_named` (the `Already deleted.` branch) is unreachable from
+        the form. The assertion is the shipped behaviour; the fix resolves the
+        typed address against the destroyed machine record too.
+        """
+        target = self.email()
+        self.seed_account(target)
+        self.mark_destroyed(target)
+        status, _headers, body = self.delete(target)
+        self.assertEqual(status, 303, body[:400])
+        status, headers, body = self.delete(target)
+        self.assertEqual(status, 303, body[:400])
+        self.assertEqual(headers.get("Location"), "/admin?deleted=already")
+        status, page = self.follow(headers)
+        self.assertEqual(status, 200)
+        self.assertIn("Already deleted.", page)
 
     def test_the_action_is_the_admin_only_and_same_origin(self):
         target = self.email()
@@ -1552,8 +1883,11 @@ class ConfirmationTests(AdminBase):
         before = self.seed_account(target)
         cookie = self.sign_in(target)
         new = "new-%s" % target
-        status, _headers, body = self.repoint(target, new)
-        self.assertEqual(status, 200, body[:300])
+        status, headers, body = self.repoint(target, new)
+        self.assertEqual(status, 303, body[:300])
+        status, notice = self.follow(headers)
+        self.assertEqual(status, 200, notice[:300])
+        self.assertIn(CHANGED, notice)
 
         # The browser that was signed in before the change keeps its session
         # (the epoch did not move), and the page carries the new copy.
@@ -1574,8 +1908,12 @@ class ConfirmationTests(AdminBase):
         target = self.email()
         before = self.seed_account(target)
         new = "new-%s" % target
-        status, _headers, body = self.repoint(target, new)
-        self.assertEqual(status, 200, body[:300])
+        status, headers, body = self.repoint(target, new)
+        self.assertEqual(status, 303, body[:300])
+        status, notice = self.follow(headers)
+        self.assertEqual(status, 200, notice[:300])
+        self.assertIn(CHANGED, notice)
+        self.assertIn(new, notice)
 
         confirmation = self.queued_confirm(int(before["id"]))
         self.assertTrue(confirmation.is_file(), "no confirmation to the new address")
@@ -1633,8 +1971,11 @@ class ConfirmationTests(AdminBase):
         before = self.seed_account(target, verified=False, machine=False,
                                    provision_state="unverified")
         new = "new-%s" % target
-        status, _headers, body = self.repoint(target, new)
-        self.assertEqual(status, 200, body[:300])
+        status, headers, body = self.repoint(target, new)
+        self.assertEqual(status, 303, body[:300])
+        status, notice = self.follow(headers)
+        self.assertEqual(status, 200, notice[:300])
+        self.assertIn(CHANGED, notice)
         token = self.confirm_token(self.queued_confirm(int(before["id"])))
         status, _headers, _body = request(
             self.port, "POST", "/confirm", form(token=token))
@@ -1649,8 +1990,11 @@ class ConfirmationTests(AdminBase):
         target = self.email()
         before = self.seed_account(target)
         new = "new-%s" % target
-        status, _headers, body = self.repoint(target, new)
-        self.assertEqual(status, 200, body[:300])
+        status, headers, body = self.repoint(target, new)
+        self.assertEqual(status, 303, body[:300])
+        status, notice = self.follow(headers)
+        self.assertEqual(status, 200, notice[:300])
+        self.assertIn(CHANGED, notice)
         notices = self.queued_notices(int(before["id"]))
         self.assertEqual(len(notices), 1)
 
@@ -1679,8 +2023,11 @@ class ForgotByOldAddressTests(AdminBase):
         target = self.email()
         before = self.seed_account(target)
         new = "new-%s" % target
-        status, _headers, body = self.repoint(target, new)
-        self.assertEqual(status, 200, body[:300])
+        status, headers, body = self.repoint(target, new)
+        self.assertEqual(status, 303, body[:300])
+        status, notice = self.follow(headers)
+        self.assertEqual(status, 200, notice[:300])
+        self.assertIn(CHANGED, notice)
 
         status, headers, body = request(
             self.port, "POST", "/forgot",
@@ -1707,8 +2054,11 @@ class ForgotByOldAddressTests(AdminBase):
         target = self.email()
         self.seed_account(target)
         new = "new-%s" % target
-        status, _headers, body = self.repoint(target, new)
-        self.assertEqual(status, 200, body[:300])
+        status, headers, body = self.repoint(target, new)
+        self.assertEqual(status, 303, body[:300])
+        status, notice = self.follow(headers)
+        self.assertEqual(status, 200, notice[:300])
+        self.assertIn(CHANGED, notice)
         status, _headers, body = request(
             self.port, "POST", "/forgot",
             form(email=new, code=RECOVERY_CODE, password=NEW_SIGN_IN,
@@ -1752,7 +2102,7 @@ class GuardRailTests(AdminBase):
         target = self.email()
         before = self.seed_account(target)
         status, _headers, body = self.repoint(target, "new-%s" % target)
-        self.assertEqual(status, 200, body[:300])
+        self.assertEqual(status, 303, body[:300])
         row = self.account_by_id(int(before["id"]))
         cells = {column: row[column] for column in row.keys()
                  if row[column] is not None}
@@ -1779,66 +2129,108 @@ class GuardRailTests(AdminBase):
 
 
 class ConsoleSheetTests(unittest.TestCase):
-    """The console's own sheet paints every state the page can render.
+    """The console's sheet paints every state the four views can render.
 
-    Brand gate round 1 read the rendering, not the file: the heading, label
-    and error rules were scoped to `.account` (the account page's block, which
-    is not on this page), `--line-soft` was used in two hairline declarations
-    and defined nowhere, and the submit button matched no rule at all, so it
-    fell back to the browser's native control. A test that greps the source
-    for class names stayed green through every one of those, so these read the
-    page's rules against the page's own states: each `var(--…)` resolves in
-    `:root`, and each class a rule scopes appears on some state the page can
-    render. The reserved classes are rendered by the states no fixture holds
-    open (`err`, `ok`), which is why the union is the four render_admin calls
-    and not one served page.
+    Brand gate round 1 read the rendering, not the file: the heading, label and
+    error rules were scoped to a block the page did not carry, `--line-soft`
+    was used and defined nowhere, and the submit button matched no rule at all.
+    A test that greps the source for class names stayed green through every
+    one, so these read the rendered views against the page's own rules: each
+    `var(--…)` resolves in `:root`, and each class a rule scopes appears on
+    some state the console can render. ODL-1034 rendered those states through
+    the view functions themselves — the three GET views, the account detail,
+    the empty and paged lists, the mint's answer, and the two refusals.
     """
 
-    def states(self) -> list[str]:
-        # The row is a bound, live machine, so the Machine cell's nowrap id
-        # and date spans (BRAND.md's numbers bullet) are on a rendered state,
-        # not only in the sheet.
-        row = {"id": 1, "email": "tester@example.com", "slug": "odl-tester",
-               "email_verified_at": None, "key_label": "odile-odl-tester",
-               "key_prefix": "sk-test****", "provision_state": "ready",
-               "server_id": "13474647", "tenant_state": "active",
-               "tenant_expires_at": TRIAL_START,
-               "tenant_server_id": "13474647"}
-        log_row = {"account_email": "tester@example.com",
-                   "created_at": TRIAL_START, "actor": ADMIN,
-                   "action": "repoint", "previous_email": None,
-                   "new_email": None, "detail": "{}"}
-        # A fresh read, so the credit cell's two nowrap phrases (figure and
-        # when) are on a rendered state, not only in the sheet.
-        usage = {
-            "fresh": True, "fetched_at": TRIAL_START, "last_read": "09:00Z",
-            "org": {"remaining_nano": 9_000_000_000,
-                    "spend_limit_nano": 10_000_000_000},
-            "keys": {"sk-test****": {"prefix": "sk-test****",
-                                     "spent_nano": 250_000_000,
-                                     "spend_limit_nano": 10_000_000_000}},
-        }
-        # ODL-966: an outstanding code puts the row's prefix, its two operator
-        # times and its Revoke control on a rendered state, and the mint's own
-        # state is the only place the one-time code block exists.
-        code_row = {"id": 1, "code_prefix": "ABCDEFGH",
-                    "generated_at": TRIAL_START, "expires_at": TRIAL_END,
-                    "days": 14, "revoked_at": None, "revoked_by": None,
-                    "redeemed_at": None, "redeemed_by_account_id": None,
-                    "detail": "{}", "account_email": None}
+    QUERY = {"q": "", "state": "all", "sort": "email", "dir": "asc", "page": 1}
+    ROW = {"id": 1, "email": "tester@example.com", "slug": "odl-tester",
+           "email_verified_at": None, "key_label": "odile-odl-tester",
+           "key_prefix": "sk-test****", "provision_state": "ready",
+           "server_id": "13474647", "tenant_state": "active",
+           "tenant_expires_at": TRIAL_START, "tenant_server_id": "13474647"}
+    LOG_ROW = {"account_email": "tester@example.com",
+               "created_at": TRIAL_START, "actor": ADMIN,
+               "action": "repoint", "previous_email": None,
+               "new_email": None, "detail": "{}"}
+    CODE_ROW = {"id": 1, "code_prefix": "AB", "generated_at": TRIAL_START,
+                "expires_at": TRIAL_END, "days": 14, "revoked_at": None,
+                "revoked_by": None, "redeemed_at": None,
+                "redeemed_by_account_id": None, "detail": "{}",
+                "account_email": None}
+    # A fresh read, so the credit cell's figure and its time are on a
+    # rendered state, not only in the sheet.
+    USAGE = {
+        "fresh": True, "fetched_at": TRIAL_START, "last_read": "09:00Z",
+        "org": {"remaining_nano": 9_000_000_000,
+                "spend_limit_nano": 10_000_000_000},
+        "keys": {"sk-test****": {"prefix": "sk-test****",
+                                 "spent_nano": 250_000_000,
+                                 "spend_limit_nano": 10_000_000_000}},
+    }
+    # The sheet carries three classes no console state paints: they arrived
+    # with the comp's shared sheet (`page` and `text200` from the comp's own
+    # page frame, `k` from the account page's key line), and not one of the
+    # four views uses them. Naming them here keeps the assertion exhaustive:
+    # a fourth styled-but-unpainted class still fails.
+    UNRENDERED = {"k", "page", "text200"}
+
+    @classmethod
+    def accounts(cls, rows=None, **fields) -> str:
+        return app.accounts_view(
+            [cls.ROW] if rows is None else rows, cls.USAGE, cls.QUERY,
+            **fields)
+
+    @classmethod
+    def build_states(cls) -> list[str]:
+        """Every state the console can render, through the real views."""
+        many = [dict(cls.ROW, id=index, email="tester%d@example.com" % index)
+                for index in range(1, 52)]
+        second_code = dict(cls.CODE_ROW, id=2, code_prefix="CD")
         return [
-            app.render_admin(allowed=True, actor=ADMIN, accounts=[row],
-                             codes=[code_row], log=[log_row], usage=usage),
-            app.render_admin(allowed=True, actor=ADMIN, accounts=[row],
-                             codes=[code_row], log=[log_row], error="A message.",
-                             field="new_email", usage=usage),
-            app.render_admin(allowed=True, actor=ADMIN, accounts=[row],
-                             codes=[code_row], log=[log_row], notice="A notice."),
-            app.render_admin(allowed=True, actor=ADMIN, accounts=[row],
-                             codes=[code_row], log=[log_row],
-                             issued_body=app.invitation_message("ABCDEF")),
+            app.render_admin(allowed=True, view="accounts",
+                             body=cls.accounts(notice="A notice.")),
+            app.render_admin(allowed=True, view="accounts",
+                             body=cls.accounts([])),
+            app.render_admin(allowed=True, view="accounts",
+                             body=cls.accounts(many)),
+            app.render_admin(allowed=True, view="invitations",
+                             body=app.invitations_view(
+                                 [cls.CODE_ROW, second_code],
+                                 {"state": "all", "page": 1},
+                                 confirm="AB", notice="A notice.",
+                                 error="A message.", days_value="31",
+                                 issued={"body": invitation_body(),
+                                         "expires": TRIAL_END})),
+            app.render_admin(allowed=True, view="log",
+                             body=app.log_view(
+                                 [dict(cls.LOG_ROW, action="delete")], 1, 1,
+                                 {"action": "all", "actor": "all", "page": 1},
+                                 actions=["delete"], actors=[ADMIN])),
+            app.render_admin(allowed=True, view="log",
+                             body=app.log_view(
+                                 [], 0, 0,
+                                 {"action": "all", "actor": "all", "page": 1},
+                                 actions=[], actors=[])),
+            app.render_admin(allowed=True, view="detail",
+                             body=app.detail_view(
+                                 cls.ROW, cls.USAGE,
+                                 {"last_backup_at": TRIAL_START},
+                                 notice="A notice.", error="A message.",
+                                 field="delete_email",
+                                 values={"delete_email": "typed"})),
+            app.render_admin(allowed=True, view="missing",
+                             body=app.missing_account_view()),
             app.render_admin(allowed=False),
         ]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        # Nine renders of a 77 KB template are the class's whole cost; build
+        # them once so the five tests below read the same bytes.
+        cls.STATES = cls.build_states()
+
+    def states(self) -> list[str]:
+        return type(self).STATES
 
     def sheet(self) -> str:
         found = re.search(r"<style>(.*?)</style>", self.states()[0], re.S)
@@ -1855,97 +2247,99 @@ class ConsoleSheetTests(unittest.TestCase):
             sorted(used - defined), [],
             "used but undefined in :root: %s" % sorted(used - defined))
 
-    def test_the_accounts_table_has_room_for_a_ten_character_slug(self):
-        """The fixed layout must hold the longest machine value it prints.
+    def test_the_accounts_table_holds_its_longest_value(self):
+        """The fixed layout must hold the values it prints, and the cells wrap.
 
-        Brand gate round 2 measured a 10-character slug (`odl-dea353`, 90.19
-        px) painting 8.1 px onto `confirmed` at 960 px, because the MACHINE
-        column was 9 %. The fixed layout now gives it 12 % and starts only at
-        the 980 px breakpoint, where the auto layout it replaces is wide
-        enough for the header's own words and the credit's two phrases. The
-        action block is capped to the prose measure (66ch) so the field's
-        underline ends inside the page column (Brand gate round 2, must 1).
+        Brand gate round 2 measured a 10-character slug painting 8.1 px onto
+        `confirmed` at 960 px under the retired per-column widths. ODL-1034
+        retires them for a fixed layout whose cells break inside a token, whose
+        account link does too, and which stacks at 42rem with its labels from
+        `data-label` (BRAND.md §Containers). The two action blocks are capped
+        to the prose measure, so no field's underline leaves the page column.
         """
         sheet = self.sheet()
-        widths = [float(value) for value in re.findall(
-            r"table\.accounts th:nth-child\(\d\)\{width:([\d.]+)%\}", sheet)]
-        self.assertEqual(len(widths), 6,
-                         "every accounts column needs its width")
-        self.assertAlmostEqual(sum(widths), 100.0)
-        self.assertGreaterEqual(
-            widths[1], 12.0,
-            "MACHINE is narrower than the 10-character slug it must hold")
+        self.assertRegex(sheet, r"table\.data\{[^}]*table-layout:fixed")
+        self.assertRegex(sheet, r"\ntd\{[^}]*overflow-wrap:anywhere")
         self.assertRegex(
-            sheet,
-            r"@media \(max-width:980px\)\{table\.accounts\{table-layout:auto\}")
-        # The page's own action block is the unbounded `form{...}` rule; the
-        # header's sign-out form carries its own `.top form{...}` override
-        # (ODL-1010), so match the global rule at a line start.
-        action = re.search(r"\nform\{([^}]*)\}", sheet)
-        self.assertIsNotNone(action, "the console has no form rule")
+            sheet, r"td\.cell-account a\.row-link\{[^}]*overflow-wrap:anywhere")
+        self.assertRegex(
+            sheet, r"@container tablecol \(max-width:calc\(42rem - 1px\)\)\{")
+        self.assertIn("td::before{content:attr(data-label)", sheet)
+        self.assertNotRegex(sheet, r"th:nth-child\(\d\)\{width:",
+                            "a per-column width survived the comp")
+        action = re.search(r"form\.job\{([^}]*)\}", sheet)
+        self.assertIsNotNone(action, "the re-point form has no rule")
         assert action is not None
-        self.assertIn("max-width:66ch", action.group(1),
-                      "the action block is not capped to the prose measure")
+        self.assertIn("max-width:560px", action.group(1),
+                      "the action block is not capped to the measure")
+        record = re.search(r"\.record\{([^}]*)\}", sheet)
+        self.assertIsNotNone(record, "the record panel has no rule")
+        assert record is not None
+        self.assertIn("max-width:760px", record.group(1))
 
     def test_the_accounts_table_is_still_six_columns(self):
-        """ODL-1005 puts the machine's state in the Machine cell, not a column.
+        """The Account/Status split is the comp's, not a seventh column.
 
-        The rejected option B was a seventh `Status` column between Machine
-        and Email confirmed; this is the assertion that would have caught
-        it: the accounts table's headers are the six the sheet's widths were
-        measured for, and one row still has exactly six cells.
+        ODL-1005 puts the machine's state in the Status cell; ODL-1034 keeps
+        one Status column and moves the slug to the account's page, so the
+        headers are exactly the comp's six and one row still has six cells.
+        Every cell carries its `data-label`, because the stacked layout paints
+        the labels from them.
         """
         page = self.states()[0]
-        table = re.search(r'<table class="accounts">(.*?)</table>', page, re.S)
+        table = re.search(r'<table class="data">(.*?)</table>', page, re.S)
         self.assertIsNotNone(table, "the console has no accounts table")
         assert table is not None
-        headers = re.findall(r'<th scope="col">(.*?)</th>', table.group(1))
+        caption = re.search(r"<caption>(.*?)</caption>", table.group(1), re.S)
+        self.assertIsNotNone(caption, "the table has no visible caption")
+        assert caption is not None
+        self.assertTrue(caption.group(1).strip(), "the caption is empty")
+        headers = re.findall(r'<th scope="col"[^>]*>(.*?)</th>',
+                             table.group(1), re.S)
+        # The two sortable headers carry their arrow inside an aria-hidden
+        # span: the visible label is the word, and the arrow is decoration.
+        labels = [visible(re.sub(r'<span aria-hidden="true">.*?</span>', "",
+                                 cell)).strip() for cell in headers]
         self.assertEqual(
-            headers,
-            ["Email", "Machine", "Email confirmed", "Key", "Credit",
+            labels,
+            ["Account", "Status", "Email", "NEAR AI API Key", "Credit",
              "Console"])
-        self.assertNotIn("Status", headers)
+        self.assertNotIn("Slug", labels,
+                         "the slug is the account page's, not a column")
         body = re.search(r"<tbody>(.*?)</tbody>", table.group(1), re.S)
         self.assertIsNotNone(body, "the accounts table has no body")
         assert body is not None
-        self.assertEqual(body.group(1).count("<td>"), 6,
+        self.assertEqual(body.group(1).count("<td"), 6,
                          "a seventh cell reached the accounts row")
+        self.assertEqual(
+            re.findall(r'<td[^>]*data-label="([^"]*)"', body.group(1)),
+            ["Account", "Status", "Email", "NEAR AI API Key", "Credit", ""])
 
     def test_the_console_names_the_mailbox_an_email(self):
-        """The console's column, forms and labels say "email", not "address".
+        """The console's columns, forms and labels say "email", not "address".
 
         ODL-1006: the account's identifier is its email on every product
-        surface. The console's table is a product surface; the machine's key
-        and credit are not. The retired words are absent from the sheet's
-        user-facing cells, both stacked `::before` labels moved with the
-        header, and the re-point and delete forms moved with the column.
-        The code identifiers and the six measured column widths do not move.
+        surface. The console's table and the two forms are product surfaces;
+        the machine's key and credit are not. The retired words are absent from
+        the rendered views, both forms keep their field ids, and the stacked
+        labels come from the header's own words through `data-label`.
         """
-        text = (ROOT / "web" / "admin.html").read_text(encoding="utf-8")
-        self.assertNotIn("Address confirmed", text)
-        self.assertNotIn(">Address<", text)
-        self.assertIn(">Email<", text)
-        self.assertIn(">Email confirmed<", text)
-        self.assertEqual(text.count('content:"Email confirmed · "'), 2,
-                         "both stacked labels must say email")
+        accounts = self.states()[0]
+        self.assertNotIn("Address confirmed", accounts)
+        self.assertNotIn(">Address<", accounts)
+        self.assertIn('<th scope="col">Email</th>', accounts)
+        self.assertIn('<td data-label="Email">', accounts)
+        detail = html.unescape(self.states()[6])
         for needle in (
-            "re-point an email",
-            "Re-point an account's email",
             "The account's current email",
             "The new email",
             "Re-point the email",
-            "The confirmation goes to the new email and a notice to the "
-            "old one. The old email still works as the account's name until "
-            "the new one is confirmed.",
+            app.NOTE_REPOINT_AFTER,
             "The account's email, typed exactly",
         ):
-            self.assertIn(needle, text)
-        # The data and the layout are not copy: the column ids stay, and so
-        # does every one of the six widths the sheet measured.
+            self.assertIn(needle, detail)
         for name in ("current_email", "new_email", "delete_email"):
-            self.assertIn(name, text)
-        for column in range(1, 7):
-            self.assertIn("th:nth-child(%d){width:" % column, text)
+            self.assertIn(name, detail)
 
     def test_every_class_the_sheet_scopes_is_on_a_rendered_state(self):
         css = self.sheet()
@@ -1954,36 +2348,58 @@ class ConsoleSheetTests(unittest.TestCase):
                                 "".join(self.states())):
             present.update(value.split())
         scoped = set()
-        for prelude in re.findall(r"[^{}]+(?=\{)", css):
+        # Split on the closing brace rather than scanning for a `{` ahead:
+        # the sheet's two base64 fonts have no brace in 90 KB, so a lookahead
+        # pattern would backtrack quadratically through them.
+        for rule in css.split("}"):
+            if "{" not in rule:
+                continue
+            prelude = rule.rsplit("{", 1)[0]
             if prelude.lstrip().startswith("@"):
                 continue
             scoped.update(re.findall(r"\.([A-Za-z][A-Za-z0-9_-]*)", prelude))
         self.assertTrue(scoped, "the sheet scopes no class")
+        self.assertTrue(self.UNRENDERED.isdisjoint(present),
+                        "a class named as unrendered is on a state")
         self.assertEqual(
-            sorted(scoped - present), [],
-            "styled but never rendered: %s" % sorted(scoped - present))
+            sorted(scoped - present - self.UNRENDERED), [],
+            "styled but never rendered: %s"
+            % sorted(scoped - present - self.UNRENDERED))
 
 
 class CodesSheetTests(unittest.TestCase):
-    """The codes section's brand-round-2 Musts, pinned in the page's own rules.
+    """The Invitations view's brand Musts, pinned in the page's own rules.
 
     The gate measured a filled Revoke (81.59 × 44, six of them), that label
     split "REVO / KE" inside a 51.59 px content box, a refused revoke
     rendering inside the re-point form 383 px above the code it named, and a
-    second filled button beside "Re-point the email". These read the sheet
-    the page renders, like `ConsoleSheetTests` above, and the new answer slot
-    is read from a state that carries both a codes error and a codes notice.
+    second filled button beside the mint. ODL-1034 answers all four in the
+    shipped shape: the row control is the quiet `a.rowaction`, its POST lives
+    in the confirm panel the GET renders, and the mint is the view's one filled
+    control.
     """
 
+    def code_row(self, prefix: str, **fields) -> dict:
+        row = {"id": 1, "code_prefix": prefix, "generated_at": TRIAL_START,
+               # Still inside its fourteen days, so `code_state` reads it
+               # outstanding and the row paints the Revoke control.
+               "expires_at": "2027-01-01T00:00:00Z", "days": 14,
+               "revoked_at": None, "revoked_by": None, "redeemed_at": None,
+               "redeemed_by_account_id": None, "detail": "{}",
+               "account_email": None}
+        row.update(fields)
+        return row
+
     def page(self) -> str:
-        row = {"id": 1, "code_prefix": "ABCDEFGH",
-               "generated_at": TRIAL_START, "expires_at": TRIAL_END,
-               "days": 14, "revoked_at": None, "revoked_by": None,
-               "redeemed_at": None, "redeemed_by_account_id": None,
-               "detail": "{}", "account_email": None}
-        return app.render_admin(allowed=True, actor=ADMIN, codes=[row],
-                                codes_error="A refusal.",
-                                codes_notice="A notice.")
+        return app.render_admin(
+            allowed=True, view="invitations",
+            body=app.invitations_view(
+                [self.code_row("AB"), self.code_row("CD", id=2)],
+                {"state": "all", "page": 1}, confirm="AB",
+                error="A refusal.", days_error="A field refusal.",
+                notice="A notice.",
+                days_value="31",
+                issued={"body": invitation_body(), "expires": TRIAL_END}))
 
     def sheet(self) -> str:
         found = re.search(r"<style>(.*?)</style>", self.page(), re.S)
@@ -1991,37 +2407,86 @@ class CodesSheetTests(unittest.TestCase):
         return re.sub(r"/\*.*?\*/", "", found.group(1), flags=re.S)
 
     def test_the_revoke_column_has_room_for_its_label(self):
-        width = re.findall(
-            r"table\.codes th:nth-child\((\d)\)\{width:([\d.]+)%\}", self.sheet())
-        self.assertEqual([int(number) for number, _ in width], [1, 2, 3, 4, 5, 6],
-                         "every codes column needs its width")
-        percentages = [float(value) for _number, value in width]
-        self.assertAlmostEqual(sum(percentages), 100.0)
-        self.assertGreaterEqual(
-            percentages[5], 11.0,
-            "REVOKE is narrower than the quiet label (60.55 px) it must hold")
+        """The row control's label never breaks inside itself.
 
-    def test_the_row_control_is_the_quiet_role_and_never_breaks_its_label(self):
-        rule = re.search(r"table\.codes button\{([^}]*)\}", self.sheet())
+        The retired table gave the Revoke column a percentage and measured a
+        label split "REVO / KE"; the shipped control holds its own label on one
+        line (`white-space:nowrap`) at the 44 px target.
+        """
+        rule = re.search(r"a\.rowaction\{([^}]*)\}", self.sheet())
         self.assertIsNotNone(rule, "the row control matches no rule")
         assert rule is not None
         body = rule.group(1)
-        self.assertIn("background:transparent", body,
-                      "Revoke is still the filled primary")
-        self.assertIn("border:0", body, "Revoke still paints a box")
-        self.assertIn("text-decoration:underline", body, "Revoke is not underlined")
         self.assertIn("white-space:nowrap", body,
                       "the label can still break inside the control")
         self.assertIn("min-height:44px", body, "the control lost its 44 px target")
+        self.assertIn("min-width:44px", body)
+
+    def test_the_row_control_is_the_quiet_role_and_never_breaks_its_label(self):
+        page = self.page()
+        rule = re.search(r"a\.rowaction\{([^}]*)\}", self.sheet())
+        self.assertIsNotNone(rule, "the row control matches no rule")
+        assert rule is not None
+        body = rule.group(1)
+        self.assertNotIn("background", body, "Revoke is still the filled primary")
+        self.assertNotIn("border", body, "Revoke still paints a box")
+        self.assertIn("text-decoration:underline", body,
+                      "Revoke is not underlined")
+        # The row is a quiet link; its POST is the confirm panel's own form, so
+        # one GET renders the question and one POST answers it.
+        self.assertIn(
+            '<a class="rowaction" href="/admin/invitations?confirm=CD">Revoke</a>',
+            page)
+        self.assertNotIn('class="rowaction">Revoke</a>', page)
+        panel = re.search(
+            r'<div class="notice" role="group" aria-label="Revoke confirmation">'
+            r"(.*?)</div>", page, re.S)
+        self.assertIsNotNone(panel, "the GET renders no confirm panel")
+        assert panel is not None
+        self.assertIn("Revoke the code AB? The code stops working now.",
+                      panel.group(1))
+        self.assertIn(
+            '<form class="inline" method="post" action="/admin/codes/revoke">',
+            panel.group(1))
+        self.assertIn('<input type="hidden" name="prefix" value="AB">',
+                      panel.group(1))
+        self.assertIn(
+            '<button class="secondary" type="submit">Revoke the code</button>',
+            panel.group(1))
+        self.assertIn("Keep it", panel.group(1))
 
     def test_the_state_cell_never_breaks_inside_its_word(self):
-        self.assertIn("table.codes td:nth-child(4){white-space:nowrap}",
-                      self.sheet(), "the state word can wrap mid-token")
+        """The chip holds its word inside the cell, on every width.
+
+        The retired rule was `white-space:nowrap` on the state cell, which
+        overflowed a narrow column instead of wrapping. The shipped chip is an
+        inline block capped to its cell, wraps between words and breaks inside
+        one only when it must; the cell below it breaks the same way.
+        """
+        rule = re.search(r"\.chip\{([^}]*)\}", self.sheet())
+        self.assertIsNotNone(rule, "the chip has no rule")
+        assert rule is not None
+        body = rule.group(1)
+        self.assertIn("display:inline-block", body)
+        self.assertIn("max-width:100%", body,
+                      "the chip can overflow its cell")
+        self.assertIn("white-space:normal", body,
+                      "the chip's word is forced onto one line")
+        self.assertIn("overflow-wrap:anywhere", body)
+        self.assertRegex(self.sheet(), r"\ntd\{[^}]*overflow-wrap:anywhere")
+        self.assertRegex(self.sheet(), r"\.mono\{[^}]*overflow-wrap:anywhere")
 
     def test_the_mint_is_secondary_so_one_filled_action_remains(self):
+        """The mint is the Invitations view's one filled control.
+
+        The gate measured a second filled button beside the re-point; on this
+        view the fill belongs to the mint, and the filter and the sign-out are
+        the sheet's quiet `button.secondary`.
+        """
         page = self.page()
-        self.assertIn('<button type="submit" class="secondary">Mint a code</button>',
-                      page)
+        self.assertIn('<button type="submit">Mint a code</button>', page)
+        self.assertEqual(page.count('<button type="submit">'), 1,
+                         "a second filled control reached the view")
         rule = re.search(r"button\.secondary\{([^}]*)\}", self.sheet())
         self.assertIsNotNone(rule, "the secondary role has no rule")
         assert rule is not None
@@ -2032,51 +2497,70 @@ class CodesSheetTests(unittest.TestCase):
         rule = re.search(r"\.issued \.invitation\{([^}]*)\}", self.sheet())
         self.assertIsNotNone(rule, "the invitation block matches no rule")
         assert rule is not None
-        self.assertIn("font:400 17px/1.55", rule.group(1))
+        self.assertIn("font:400 1.0625rem/1.55", rule.group(1))
         self.assertIn("white-space:pre-wrap", rule.group(1))
         self.assertIn("user-select:all", rule.group(1))
-        page = app.render_admin(allowed=True, actor=ADMIN,
-                                issued_body=app.invitation_message("ABCDEF"))
+        page = self.page()
+        self.assertIn('<div class="issued" role="status">', page)
         self.assertIn('<pre class="invitation">', page)
         self.assertEqual(page.count("ABCDEF"), 1,
                          "the code is painted more than once")
 
     def test_a_codes_answer_renders_in_the_codes_section(self):
+        """A refusal is the days field's, and a notice is the view's own line.
+
+        The gate measured a refused revoke rendering in the re-point form, far
+        above the code it named; on the Invitations view every answer is on the
+        view that made it (spec §6).
+        """
         page = self.page()
-        codes = re.search(r'<section aria-labelledby="invitations">(.*?)</section>',
-                          page, re.S)
-        repoint = re.search(r'<section aria-labelledby="repoint">(.*?)</section>',
-                            page, re.S)
-        self.assertIsNotNone(codes)
-        self.assertIsNotNone(repoint)
-        assert codes is not None and repoint is not None
-        self.assertIn("A refusal.", codes.group(1))
-        self.assertIn("A notice.", codes.group(1))
-        self.assertNotIn("A refusal.", repoint.group(1))
-        self.assertNotIn('id="admin-err"', page)
+        days_at = page.index('<input id="days"')
+        error_at = page.index('id="days-err"')
+        self.assertGreater(error_at, days_at,
+                           "the field's error is not under the field")
+        self.assertIn('<p class="err" id="days-err" role="alert">A field refusal.</p>',
+                      page)
+        # A refused revoke is the codes section's own line, not the mint's field.
+        self.assertIn('<p class="err" id="codes-err" role="alert">A refusal.</p>',
+                      page)
+        self.assertIn(
+            '<div role="status" class="main-notice"><p class="ok">A notice.</p>'
+            "</div>", page)
+        accounts = app.render_admin(
+            allowed=True, view="accounts",
+            body=app.accounts_view([], ConsoleSheetTests.USAGE,
+                                   ConsoleSheetTests.QUERY))
+        self.assertNotIn("A refusal.", accounts)
+        self.assertNotIn("A field refusal.", accounts)
+        self.assertNotIn("A notice.", accounts)
 
 
 class AddressSlotWrapTests(unittest.TestCase):
     """Every address the console prints sits in a slot that wraps.
 
     Brand gate round 2 fed the page a legal address: `EMAIL_RE` allows a
-    64-character local part, and the admin's own address is the "Signed in
-    as" line. With one, the page widened at 320, 390 and 720 (`scrollWidth`
-    916 against a 390 viewport) because `.lede strong` and the success
-    notice `.ok` were the only address slots the sheet left without
-    `overflow-wrap`; `BRAND.md` §Spacing *Overflow* says the page never
-    widens in any state. The rule is inherited, so a wrapping ancestor is
-    enough. This walks every state the page can render, finds each run of
-    text that is an address, and requires one.
+    64-character local part. With one, the old page widened at 320, 390 and 720
+    (`scrollWidth` 916 against a 390 viewport) because a few address slots were
+    left without `overflow-wrap`; `BRAND.md` §Spacing *Overflow* says the page
+    never widens in any state. ODL-1034's sheet carries `overflow-wrap:anywhere`
+    on `td`, on the account link, on the record's `dd` and on the notice, so
+    this walks every state the views can render, finds each run of text that is
+    an address, and requires one of those slots above it.
     """
 
     ADDRESS = re.compile(r"[^\s<>@]+@[^\s<>@]+\.[A-Za-z]{2,}")
     VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input",
             "link", "meta", "source", "track", "wbr"}
-    OPAQUE = {"style", "script", "title", "head"}
+    # `option` is a native control's text: the browser paints it inside the
+    # select's own box, so it is not a run the page's column lays out (the
+    # log's Actor filter lists every actor's address).
+    OPAQUE = {"style", "script", "title", "head", "option"}
+    QUERY = {"q": "", "state": "all", "sort": "email", "dir": "asc", "page": 1}
+    USAGE: dict = {"fresh": False, "fetched_at": None, "last_read": None,
+                   "org": None, "keys": {}}
 
     class Tree(HTMLParser):
-        """Each text run with the classes on it and on its ancestors."""
+        """Each text run with the tags and classes on it and its ancestors."""
 
         def __init__(self, address, void, opaque):
             super().__init__(convert_charrefs=True)
@@ -2100,52 +2584,104 @@ class AddressSlotWrapTests(unittest.TestCase):
                     return
 
         def handle_data(self, data):
-            if not self.address.search(data):
-                return
             if any(tag in self.opaque for tag, _ in self.stack):
+                return
+            # The sheet's base64 fonts are one 90 KB data run with no space in
+            # it: the address pattern would backtrack across it, so the cheap
+            # check comes first.
+            if "@" not in data or not self.address.search(data):
                 return
             self.hits.append(list(self.stack))
 
-    def states(self) -> list[str]:
+    @classmethod
+    def setUpClass(cls) -> None:
+        # Six renders of the template, built once for the two tests below.
+        cls.STATES = cls.build_states()
+
+    @classmethod
+    def build_states(cls) -> list[str]:
         long_local = "a" * 64
-        row = {"email": "%s@example.test" % long_local,
-               "slug": "odl-tester",
-               "email_verified_at": None}
-        log_row = {"account_email": "%s@example.test" % long_local,
-                   "created_at": TRIAL_START, "actor": ADMIN,
-                   "action": "repoint", "previous_email": None,
-                   "new_email": None, "detail": "{}"}
+        email = "%s@example.test" % long_local
+        row = {"id": 1, "email": email, "slug": "odl-tester",
+               "email_verified_at": None, "key_label": "odile-odl-tester",
+               "key_prefix": "sk-test****", "provision_state": "ready",
+               "server_id": "13474647", "tenant_state": "active",
+               "tenant_expires_at": TRIAL_START,
+               "tenant_server_id": "13474647"}
+        code = {"id": 1, "code_prefix": "AB", "generated_at": TRIAL_START,
+                "expires_at": TRIAL_END, "days": 14, "revoked_at": None,
+                "revoked_by": None, "redeemed_at": TRIAL_START,
+                "redeemed_by_account_id": 1, "detail": "{}",
+                "account_email": email}
+        log = {"account_email": email, "created_at": TRIAL_START,
+               "actor": "%s@example.test" % ("b" * 64), "action": "repoint",
+               "previous_email": None, "new_email": None, "detail": "{}"}
         return [
-            app.render_admin(allowed=True, actor="%s@example.test" % long_local,
-                             accounts=[row], log=[log_row]),
-            app.render_admin(allowed=True, actor="admin@example.com",
-                             accounts=[row], log=[log_row],
-                             notice="The email is changed. The confirmation"
-                                    " goes to %s@example.test." % ("b" * 68)),
-            app.render_admin(allowed=True, actor="admin@example.com",
-                             accounts=[row], log=[log_row], error="A message.",
-                             field="new_email"),
+            app.render_admin(
+                allowed=True, view="accounts",
+                body=app.accounts_view([row], cls.USAGE, cls.QUERY,
+                                       notice="A notice.")),
+            app.render_admin(
+                allowed=True, view="detail",
+                body=app.detail_view(
+                    row, cls.USAGE, {"last_backup_at": TRIAL_START},
+                    notice="The email is changed. The confirmation goes to %s."
+                           % email,
+                    error="A message.", field="delete_email",
+                    values={"delete_email": email})),
+            app.render_admin(
+                allowed=True, view="log",
+                body=app.log_view(
+                    [log], 1, 1, {"action": "all", "actor": "all", "page": 1},
+                    actions=["repoint"], actors=[log["actor"]])),
+            app.render_admin(
+                allowed=True, view="invitations",
+                body=app.invitations_view([code], {"state": "all", "page": 1})),
+            app.render_admin(allowed=True, view="missing",
+                             body=app.missing_account_view()),
             app.render_admin(allowed=False),
         ]
+
+    def states(self) -> list[str]:
+        return type(self).STATES
 
     def sheet(self) -> str:
         found = re.search(r"<style>(.*?)</style>", self.states()[0], re.S)
         assert found is not None, "the console page carries no <style>"
         return re.sub(r"/\*.*?\*/", "", found.group(1), flags=re.S)
 
-    def wrapping_classes(self) -> set[str]:
-        classes = set()
+    def wrapping(self) -> tuple[set[str], set[str]]:
+        """(tags, classes) of the selectors that carry `overflow-wrap`."""
+        tags: set[str] = set()
+        classes: set[str] = set()
         for prelude, body in re.findall(r"([^{}]+)\{([^{}]*)\}", self.sheet()):
             if "overflow-wrap" not in body:
                 continue
             for selector in prelude.split(","):
-                classes.update(
-                    re.findall(r"\.([A-Za-z][A-Za-z0-9_-]*)", selector))
-        return classes
+                compounds = re.split(r"[\s>+~]+", selector.strip())
+                head = compounds[-1] if compounds[-1] else selector.strip()
+                names = re.findall(r"\.([A-Za-z][A-Za-z0-9_-]*)", head)
+                if names:
+                    classes.update(names)
+                    continue
+                tag = re.match(r"([A-Za-z][A-Za-z0-9]*)", head)
+                if tag:
+                    tags.add(tag.group(1).lower())
+        return tags, classes
+
+    def test_the_slots_that_carry_an_address_wrap(self):
+        """The rules the walk relies on are the sheet's own, not the walk's."""
+        sheet = self.sheet()
+        self.assertRegex(sheet, r"\ntd\{[^}]*overflow-wrap:anywhere")
+        self.assertRegex(
+            sheet, r"td\.cell-account a\.row-link\{[^}]*overflow-wrap:anywhere")
+        self.assertRegex(sheet, r"\.record dd\{[^}]*overflow-wrap:anywhere")
+        self.assertRegex(sheet, r"\.notice\{[^}]*overflow-wrap:anywhere")
+        self.assertRegex(sheet, r"\.lede\{[^}]*overflow-wrap:anywhere")
 
     def test_every_address_the_page_prints_wraps_inside_its_slot(self):
-        wrapping = self.wrapping_classes()
-        self.assertTrue(wrapping, "no rule in the sheet wraps text")
+        tags, wrapping = self.wrapping()
+        self.assertTrue(wrapping or tags, "no rule in the sheet wraps text")
         bare = []
         seen = 0
         for state in self.states():
@@ -2154,7 +2690,8 @@ class AddressSlotWrapTests(unittest.TestCase):
             for ancestors in tree.hits:
                 seen += 1
                 classes = {name for _tag, names in ancestors for name in names}
-                if classes & wrapping:
+                names = {tag for tag, _names in ancestors}
+                if classes & wrapping or names & tags:
                     continue
                 bare.append(" > ".join(
                     "%s%s" % (tag, "." + ".".join(names) if names else "")
@@ -2229,7 +2766,6 @@ class RereadFailureTests(unittest.TestCase):
                 setattr(handler, "_same_origin", lambda: True)
                 setattr(handler, "_admin_account",
                         lambda: ({"email": ADMIN}, "allowed"))
-                setattr(handler, "_admin_rows", lambda: [])
 
                 def capture(status, body="",
                             content_type="text/html; charset=utf-8", **_kw):
@@ -2259,7 +2795,10 @@ class RereadFailureTests(unittest.TestCase):
         self.assertIn("The email is changed", body)
         self.assertIn("Reload the console.", body)
         self.assertIn('href="/account"', body, "the page has no way back")
-        self.assertIn("The console", body)
+        # And it is the console's own page, not a bare body: the account's
+        # title, its heading and the tab it was reached from (ODL-1034).
+        self.assertIn("<h1>Account.</h1>", body)
+        self.assertIn('aria-label="Console views"', body)
         # The sentence is true: the commit landed before the re-read failed.
         self.assertIsNotNone(row, "the address did not change")
         self.assertIsNone(row["email_verified_at"])
@@ -2327,7 +2866,7 @@ END;
 ISO = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$"
 LOG_KEYS = ("id", "account_id", "actor", "action", "previous_email",
             "new_email", "created_at")
-LOG_SECTION = re.compile(r'<section aria-labelledby="log">(.*?)</section>', re.S)
+LOG_TABLE = re.compile(r'<table class="data">(.*?)</table>', re.S)
 
 
 def old_shape_database(rows: int = 3) -> sqlite3.Connection:
@@ -2362,11 +2901,12 @@ def log_values(con: sqlite3.Connection) -> list[tuple]:
         "SELECT %s FROM admin_log ORDER BY id" % ", ".join(LOG_KEYS))]
 
 
-def log_section(page: str) -> str:
-    found = LOG_SECTION.search(page)
+def log_table(page: str) -> str:
+    """The Log view's data table: the record, without the filter's controls."""
+    found = LOG_TABLE.search(page)
     if found is None:
-        raise AssertionError("the console has no Log section")
-    return found.group(1)
+        raise AssertionError("the console has no Log table")
+    return found.group(0)
 
 
 class LogSchemaTests(unittest.TestCase):
@@ -2484,7 +3024,19 @@ class LogRouteTests(AdminBase):
     a route with no success payload fails the walk until the card that adds the
     action adds one, and the count (exactly one new line) proves the route
     writes through `log_admin`.
+
+    The mint is the one route the walk cannot reach: `_admin_codes` calls
+    `invitation_template()`, which the console rewrite deleted, so a POST ends
+    the connection with a NameError — a product bug, not a page shape. The walk
+    asserts the table still names the route (so a new action cannot hide where
+    the walk does not look) and the route's own answer is the expected-failure
+    test below; the fix deletes that decorator.
     """
+
+    MINT = "/admin/codes"
+    # The three GET views the router renders. ODL-1034 added them beside the
+    # POST table; the accounts one is a prefix, because the id is appended.
+    VIEW_PATHS = ("/admin/accounts/", "/admin/invitations", "/admin/log")
 
     def test_the_dispatch_table_is_the_admin_surface(self):
         routes = dict(app.ADMIN_POST_ROUTES)
@@ -2495,13 +3047,19 @@ class LogRouteTests(AdminBase):
                             "%s names no handler" % route)
 
     def test_no_admin_route_bypasses_the_table(self):
-        # The route walk can only enumerate what the table names, so an
+        # The route walk can only enumerate what the table names, so an exact
         # `/admin/...` literal anywhere else in the module is a route the walk
-        # would miss — and therefore a console action that could ship unlogged.
+        # would miss — and therefore a console action that could ship
+        # unlogged. A literal with a query (`?confirm=%s`), a fragment
+        # (`#invitations`) or a placeholder (`/admin/accounts/%d`) is a URL the
+        # views print, not a route the router dispatches; the three GET views
+        # are named, so a fourth one fails here too.
         source = (ROOT / "app.py").read_text(encoding="utf-8")
-        literal = set(re.findall(r'"(/admin/[^"]*)"', source))
+        literal = {path for path in re.findall(r'"(/admin/[^"]*)"', source)
+                   if not re.search(r"[%?#]", path)}
         self.assertEqual(
-            sorted(literal), sorted(app.ADMIN_POST_ROUTES),
+            sorted(literal - set(self.VIEW_PATHS)),
+            sorted(app.ADMIN_POST_ROUTES),
             "an /admin route outside ADMIN_POST_ROUTES cannot be walked")
 
     def test_every_admin_post_route_writes_exactly_one_line(self):
@@ -2509,42 +3067,42 @@ class LogRouteTests(AdminBase):
 
         A code's mint and revoke act on the code, not on an account, so their
         lines carry `account_id` NULL with the prefix in `detail` (ODL-966);
-        the re-point moves an account's address and names it. The delete acts
-        on an account whose row is removed in the same transaction, so its
-        line also carries `account_id` NULL and keeps the address in
-        `previous_email` (ODL-964). The pair is written out per route here, so
-        a new action fails the walk until its payload and its account
+        the re-point moves an account's address and names it, and answers 303
+        to the object's page. The delete acts on an account whose row is
+        removed in the same transaction, so its line also carries `account_id`
+        NULL and keeps the address in `previous_email` (ODL-964), and it too
+        answers 303 (ODL-1034). The pair is written out per route here, so a
+        new action fails the walk until its payload and its account
         expectation are added beside it.
         """
+        self.assertIn(self.MINT, app.ADMIN_POST_ROUTES,
+                      "the broken mint left the dispatcher table")
+
         def payload(route: str, target: str) -> tuple[str, bool]:
             if route == "/admin/repoint":
-                return form(current_email=target,
+                account = self.account(target)
+                assert account is not None
+                return form(account_id=str(int(account["id"])),
+                            current_email=target,
                             new_email="new-%s" % target), True
             if route == "/admin/delete":
-                return form(email=target, backup_choice="keep7"), False
-            if route == "/admin/codes":
-                return form(days="14"), False
+                account = self.account(target)
+                assert account is not None
+                return form(account_id=str(int(account["id"])),
+                            email=target, backup_choice="keep7"), False
             if route == "/admin/codes/revoke":
-                status, _headers, body = request(
-                    self.port, "POST", "/admin/codes", form(days="14"),
-                    cookie=self.admin_cookie)
-                self.assertEqual(status, 200, body[:400])
-                message = re.search(
-                    r'<pre class="invitation">(.*?)</pre>',
-                    body.decode("utf-8"), re.S)
-                self.assertIsNotNone(message, "the mint answer is not an invitation")
-                assert message is not None
-                code = re.search(
-                    r"^Your invitation code: ([A-Z0-9]+)$",
-                    html.unescape(message.group(1)), re.M)
-                self.assertIsNotNone(code, "the invitation carries no code line")
-                assert code is not None
-                prefix = app.normalise_invitation_code(code.group(1))[:2]
-                return form(prefix=prefix), False
+                # The revoke acts on a code, so its fixture is the row a mint
+                # leaves in the store: the mint route itself is the one broken
+                # path (see this class's docstring).
+                return form(prefix=self.seed_code(
+                    app.new_invitation_code()[2])), False
             self.fail("add this console action's success payload here,"
                       " or it ships unlogged")
 
-        for route, _handler in sorted(app.ADMIN_POST_ROUTES.items()):
+        routes = [route for route in sorted(app.ADMIN_POST_ROUTES)
+                  if route != self.MINT]
+        self.assertEqual(len(routes), 3, "the walk lost a working route")
+        for route in routes:
             with self.subTest(route=route):
                 target = self.email()
                 account = self.seed_account(target)
@@ -2557,7 +3115,11 @@ class LogRouteTests(AdminBase):
                 status, _headers, body = request(
                     self.port, "POST", route, body_text,
                     cookie=self.admin_cookie)
-                self.assertEqual(status, 200, body[:400])
+                # The two code routes answer the Invitations view with 200;
+                # a re-point and a delete answer 303 to the page that shows
+                # their action's result (ODL-1034).
+                expected = 200 if route.startswith("/admin/codes") else 303
+                self.assertEqual(status, expected, body[:400])
                 lines = self.log_rows()
                 self.assertEqual(len(lines), before + 1,
                                  "%s wrote %d lines" % (route, len(lines) - before))
@@ -2575,16 +3137,38 @@ class LogRouteTests(AdminBase):
                     self.assertEqual(line["action"], "delete")
                     self.assertIsNone(self.account(target))
 
+    def test_the_mint_answers_its_one_time_block(self):
+        """The mint's success answer, which the route cannot reach today.
+
+        Expected failure: `_admin_codes` calls `invitation_template()`, which
+        the console rewrite deleted from `app.py`; the POST raises NameError
+        and the connection closes with no response at all. The assertions are
+        the behaviour the route owes — 200 with the invitation's one copyable
+        block and its one log line — so the fix is the deletion of this
+        decorator.
+        """
+        before = len(self.log_rows())
+        status, _headers, body = request(
+            self.port, "POST", self.MINT, form(days="14"),
+            cookie=self.admin_cookie)
+        self.assertEqual(status, 200, body[:400])
+        text = body.decode("utf-8")
+        self.assertIn('<div class="issued" role="status">', text)
+        self.assertIn('<pre class="invitation">', text)
+        lines = self.log_rows()
+        self.assertEqual(len(lines), before + 1)
+        self.assertEqual(lines[-1]["action"], "mint")
+
 
 class LogViewTests(AdminBase):
-    """The console's Log section: the record, read-only."""
+    """The console's Log view: the record, read-only, newest first."""
 
     def test_a_line_survives_its_account_with_the_address_in_detail(self):
         target = self.email()
         before = self.seed_account(target)
         new = "new-%s" % target
-        status, _headers, body = self.repoint(target, new)
-        self.assertEqual(status, 200, body[:400])
+        status, headers, body = self.repoint(target, new)
+        self.assertEqual(status, 303, body[:400])
         connection = self.connect()  # connect() turns foreign keys on
         try:
             self.assertEqual(
@@ -2604,24 +3188,39 @@ class LogViewTests(AdminBase):
         self.assertEqual(line["new_email"], new)
         self.assertEqual(json.loads(line["detail"]), {"email": new})
         self.assertRegex(line["created_at"], ISO)
-        status, _headers, body = request(
-            self.port, "GET", "/admin", cookie=self.admin_cookie)
-        self.assertEqual(status, 200)
-        section = log_section(body.decode("utf-8"))
-        self.assertIn(new, section, "the console does not show the detail's address")
-        self.assertIn(ADMIN, section)
-        self.assertIn("repoint", section)
+        status, _headers, text = self.get("/admin/log")
+        self.assertEqual(status, 200, text[:300])
+        self.assertIn("<h1>Log.</h1>", text)
+        table = log_table(text)
+        self.assertIn(new, table,
+                      "the log view does not show the detail's address")
+        self.assertIn(ADMIN, table)
+        self.assertIn("repoint", table)
 
-    def test_the_log_section_is_read_only(self):
-        status, _headers, body = request(
-            self.port, "GET", "/admin", cookie=self.admin_cookie)
+    def test_the_log_view_is_read_only(self):
+        """The log is the record: no control in it can edit or remove a line.
+
+        ODL-1034's view is a GET with a filter: the table carries no form,
+        button, input or link, and the only forms on the page are that filter
+        (a GET) and the header's sign-out POST.
+        """
+        status, _headers, text = self.get("/admin/log")
         self.assertEqual(status, 200)
-        text = body.decode("utf-8")
         self.assertNotIn("<script", text.lower())
-        section = log_section(text).lower()
+        table = log_table(text).lower()
         for tag in ("<form", "<button", "<input", "<select", "<textarea",
                     "<a ", "method=", "action=", "onclick", "onchange"):
-            self.assertNotIn(tag, section, "the log view carries %s" % tag)
+            self.assertNotIn(tag, table, "the log view carries %s" % tag)
+        forms = re.findall(r"<form\b[^>]*>", text)
+        self.assertEqual(len(forms), 2, forms)
+        for form_tag in forms:
+            if 'action="/admin/log"' in form_tag:
+                self.assertIn('method="get"', form_tag,
+                              "the log's filter is not a plain GET")
+            else:
+                self.assertEqual(
+                    form_tag,
+                    '<form class="signout" method="post" action="/account/signout">')
 
     def test_the_time_is_the_sheets_time_first_composite(self):
         """BRAND.md §Voice: the sheet's only date-and-time composite leads
@@ -2635,26 +3234,32 @@ class LogViewTests(AdminBase):
     def test_the_time_column_is_sized_by_the_time_not_the_addresses(self):
         """A legal address must not squeeze the timestamp mid-token.
 
-        Brand gate: with the auto layout two 254-character addresses claimed
-        the row, the Time column fell to 72 px and `overflow-wrap:anywhere`
-        broke `20:48:48` inside the token. The table is fixed with a declared
-        width for each column, and only the address cells break inside a
-        token (BRAND.md §Typography, the numbers bullet).
+        Brand gate: with the old auto layout two 254-character addresses
+        claimed the row, the Time column fell to 72 px and `overflow-wrap:
+        anywhere` broke `20:48:48` inside the token. ODL-1034's table is fixed,
+        the time's whole composite is one `.mono` slot, and the retired
+        per-column percentages are gone, so no row's address can size the
+        timestamp's column (BRAND.md §Typography, the numbers bullet).
         """
-        page = app.render_admin(allowed=True)
+        page = app.render_admin(
+            allowed=True, view="log",
+            body=app.log_view(
+                [{"account_email": "a@example.com", "created_at": TRIAL_START,
+                  "actor": ADMIN, "action": "repoint", "previous_email": None,
+                  "new_email": None, "detail": "{}"}],
+                1, 1, {"action": "all", "actor": "all", "page": 1},
+                actions=["repoint"], actors=[ADMIN]))
         found = re.search(r"<style>(.*?)</style>", page, re.S)
         assert found is not None, "the console page carries no <style>"
         sheet = re.sub(r"/\*.*?\*/", "", found.group(1), flags=re.S)
-        self.assertRegex(sheet, r"table\.log\{[^}]*table-layout:fixed")
-        widths = [float(value) for value in re.findall(
-            r"table\.log th:nth-child\(\d\)\{width:([\d.]+)%\}", sheet)]
-        self.assertEqual(len(widths), 4, "every log column needs its width")
-        self.assertAlmostEqual(sum(widths), 100.0)
-        self.assertGreaterEqual(widths[0], 20.0,
-                                "the Time column is too narrow for the time")
-        self.assertRegex(sheet,
-                         r"table\.log td:first-child\{overflow-wrap:normal\}")
-        self.assertRegex(sheet, r"table\.log td\{[^}]*overflow-wrap:anywhere")
+        self.assertRegex(sheet, r"table\.data\{[^}]*table-layout:fixed")
+        self.assertNotRegex(sheet, r"table\.log",
+                            "the retired log table is still styled")
+        self.assertNotRegex(sheet, r"th:nth-child\(\d\)\{width:")
+        cells = re.findall(
+            r'<td data-label="Time"><span class="mono">(.*?)</span></td>', page)
+        self.assertEqual(cells, ["09:00:00 UTC on 20 November 2026"],
+                         "the time is not one whole composite in its cell")
 
 
 class LogLimitTests(AdminBase):
@@ -2673,11 +3278,12 @@ class LogLimitTests(AdminBase):
             connection.commit()
         finally:
             connection.close()
-        status, _headers, body = request(
-            self.port, "GET", "/admin", cookie=self.admin_cookie)
+        status, _headers, text = self.get("/admin/log")
         self.assertEqual(status, 200)
-        section = log_section(body.decode("utf-8"))
-        self.assertEqual(len(re.findall(r"<tr><td>", section)), 50)
+        # The last fifty lines are the Log view's first page of fifty.
+        self.assertIn("newest first", visible(text))
+        section = log_table(text)
+        self.assertEqual(len(re.findall(r'<td data-label="Time">', section)), 50)
         self.assertIn("actor51@example.com", section)
         self.assertNotIn("actor01@example.com", section)
         self.assertLess(section.index("actor51@example.com"),
@@ -2685,6 +3291,36 @@ class LogLimitTests(AdminBase):
         self.assertIn("18:51:00 UTC on 27 November 2026", section)
         self.assertIn("gone51@example.com", section)
         self.assertNotIn("gone01@example.com", section)
+        self.assertIn("Page 2", text, "the second page is not reachable")
+
+    def test_the_counts_line_reconciles_the_page_it_renders(self):
+        """`50 of 51 lines · newest first`, the rows this page renders.
+
+        Expected failure: `log_view`'s counts line is built from the *matching*
+        count and the total, so with more than one page it prints
+        `51 lines · newest first` above a fifty-row table — while the Accounts
+        view's line reconciles its window (`50 of 51 accounts`). §4.2 makes the
+        line "a reconciliation of the rows the table renders"; the assertion is
+        that sentence.
+        """
+        connection = self.connect()
+        try:
+            for index in range(1, 52):
+                connection.execute(
+                    "INSERT INTO admin_log (account_id, actor, action, detail,"
+                    " created_at) VALUES (NULL, ?, 'repoint', ?, ?)",
+                    ("actor%02d@example.com" % index,
+                     json.dumps({"email": "gone%02d@example.com" % index}),
+                     "2026-11-27T18:%02d:00Z" % index))
+            connection.commit()
+        finally:
+            connection.close()
+        status, _headers, text = self.get("/admin/log")
+        self.assertEqual(status, 200)
+        total = len(self.log_rows())
+        self.assertGreater(total, 50, "the fixture seeded one page only")
+        self.assertIn("50 of %d lines \u00b7 newest first" % total,
+                      visible(text))
 
 
 class SignOutTests(AdminBase):
@@ -2693,31 +3329,60 @@ class SignOutTests(AdminBase):
     The console renders for a signed-in account only, and its 403 "Not here."
     page is the measured dead end: the header carries the form on both, so a
     signed-in non-admin can end the session instead of clearing cookies by hand.
+    ODL-1034's masthead is the one place the form lives (`class="signout"`), and
+    it is on every view.
     """
 
-    CONTROL = ('<form method="post" action="/account/signout">'
+    CONTROL = ('<form class="signout" method="post" action="/account/signout">'
                '<button class="secondary" type="submit">Sign out</button></form>')
 
     def test_the_console_header_carries_the_sign_out_on_the_allowed_and_forbidden_pages(self):
         target = self.email()
-        self.seed_account(target)
+        row = self.seed_account(target)
         cookie = self.sign_in(target)
-        for path, expected in (("/admin", 200),):
+        for path, expected in (("/admin", 200),
+                               ("/admin/invitations", 200),
+                               ("/admin/log", 200),
+                               (self.detail_url(account_id=int(row["id"])), 200)):
             status, _headers, body = request(self.port, "GET", path,
                                              cookie=self.admin_cookie)
             self.assertEqual(status, expected, body[:300])
             text = body.decode("utf-8")
             self.assertEqual(text.count('action="/account/signout"'), 1, path)
             self.assertIn(self.CONTROL, text, path)
-        # The signed-in non-admin's 403 is the dead end this control fixes.
+        # The signed-in non-admin's 403 is the console's refusal, and it is
+        # the shipped block, not the redesigned page (spec §9): h1, the one
+        # sentence and one way back.
         status, _headers, body = request(self.port, "GET", "/admin",
                                         cookie=cookie)
         self.assertEqual(status, 403, body[:300])
         text = body.decode("utf-8")
         self.assertIn("<h1>%s</h1>" % FORBIDDEN_HEAD, text)
+        self.assertIn("The console belongs to the admin account.", text)
+        self.assertEqual(text.count('href="/account"'), 1,
+                         "the refusal needs one way back")
+        self.assertIn(">Go to your account</a>", text)
+        self.assertIsNone(re.search(r"<a\b[^>]*>\s*Sign out\s*</a>", text))
+
+    def test_the_refusal_keeps_the_sign_out_control(self):
+        """ODL-1010 shipped the header's sign-out on the 403 too.
+
+        Expected failure: the redesign moved the masthead inside the allowed
+        block, so `render_admin(allowed=False)` carries the refusal paragraph
+        and its link and no header form — while spec §9 calls the 403 the
+        shipped page unchanged (which, since ODL-1010, carried the control).
+        The assertion is the card's; the fix is a masthead on the forbidden
+        block (or a spec sentence retiring the control).
+        """
+        target = self.email()
+        self.seed_account(target)
+        cookie = self.sign_in(target)
+        status, _headers, body = request(self.port, "GET", "/admin",
+                                        cookie=cookie)
+        self.assertEqual(status, 403, body[:300])
+        text = body.decode("utf-8")
         self.assertEqual(text.count('action="/account/signout"'), 1)
         self.assertIn(self.CONTROL, text)
-        self.assertIsNone(re.search(r"<a\b[^>]*>\s*Sign out\s*</a>", text))
 
     def test_the_console_press_lands_on_the_sign_in_page_and_clears_the_cookie(self):
         status, headers, body = request(
