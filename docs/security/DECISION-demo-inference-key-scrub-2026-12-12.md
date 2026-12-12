@@ -101,8 +101,8 @@ the second is the exec-time copy of it; the first is `shell.exec` handing that
 copy to every command.
 
 The control that proves the scrub runs — and that its rule is the name, not
-the value — is the profile `.env`'s dashboard allowlist, the only input on this
-machine that carries those names. Same shell, same transport, 2026-12-12
+the value — is the profile `.env`'s dashboard allowlist, the only file on this
+machine that assigns those names values. Same shell, same transport, 2026-12-12
 12:0xZ:
 
 ```sh
