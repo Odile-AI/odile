@@ -1,0 +1,795 @@
+#!/usr/bin/env bash
+# The one command for a Hermes upgrade on HQ (ODL-1044).
+#
+#   tools/hq_upgrade.sh --check                      # is the box healthy, is there a release?
+#   tools/hq_upgrade.sh --check --release v1.0.3     # dry run: is the branch ready to land it?
+#   tools/hq_upgrade.sh --release v1.0.3             # stage, land, restart, verify
+#
+# What it refuses, and why:
+#   * a live board (`tools/restart_window.py --for update` non-zero);
+#   * a live `hermes update` marker/lock/claim (a pid that `ps -p` proves alive);
+#   * `--force` — the wrapper never passes it anywhere, and never receives it;
+#   * a checkout that is not the newest `odile/v*` fork branch, a detached HEAD,
+#     or a dirty tree.
+#
+# What it never does: run `hermes update`, check out the release tag, detach
+# HEAD, or call a switch to an older branch an upgrade. If the fork branch does
+# not contain the release (`git merge-base --is-ancestor` false) it stages the
+# merge in a scratch clone under /var/tmp, leaves HQ where it is, and exits 3
+# with `staged, rebase needed` plus the name of the rebase card to file.
+#
+# The landing order is the postmortem's (docs/ops/POSTMORTEM-2026-12-10-hermes-v1.0.0.md
+# section 6), because a restart certifies whatever tree it finds:
+#   gate -> pm install + webapp build -> gateway restart (transient unit outside
+#   the gateway cgroup) -> 9120 health == HEAD -> serve restart last -> 9119
+#   health == HEAD -> resume the board -> `hermes -z` canary.
+# Exit 0 means both listeners report the branch HEAD and a fresh worker answered
+# `OK`; anything else is 2 (refused), 3 (staged, rebase needed) or 4 (landed or
+# checked and the proof failed).
+#
+# Every run writes /var/log/odile/hq-upgrade-<UTC>.log and the CoS gets one
+# Matrix line (success or failure). Nothing here reads a secret.
+#
+# The fixture knobs (HQ_UPGRADE_*) exist so tests/test_hq_upgrade.py can drive
+# every branch in a temporary git repo without touching the live install.
+
+set -uo pipefail
+
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+
+CHECKOUT=${HQ_UPGRADE_CHECKOUT:-/root/.hermes/hermes-agent}
+HERMES_HOME=${HQ_UPGRADE_HERMES_HOME:-/root/.hermes}
+HERMES_BIN=${HQ_UPGRADE_HERMES_BIN:-$CHECKOUT/.hermes/bin/hermes}
+GATEWAY_URL=${HQ_UPGRADE_GATEWAY_URL:-http://127.0.0.1:9120/api/health}
+SERVE_URL=${HQ_UPGRADE_SERVE_URL:-http://127.0.0.1:9119/api/health}
+LOG_DIR=${HQ_UPGRADE_LOG_DIR:-/var/log/odile}
+STAGE_ROOT=${HQ_UPGRADE_STAGE_ROOT:-/var/tmp}
+RUNNER=${HQ_UPGRADE_RUNNER:-systemd-run}
+PYTHON=${HQ_UPGRADE_PYTHON:-/usr/bin/python3}
+RESTART_WINDOW=${HQ_UPGRADE_RESTART_WINDOW:-$SCRIPT_DIR/restart_window.py}
+BOARD_SYNC=${HQ_UPGRADE_BOARD_SYNC:-$SCRIPT_DIR/board_sync.py}
+CHECKER=${HQ_UPGRADE_CHECKER:-$SCRIPT_DIR/../deploy/hermes-gateway/check-takeover.py}
+REMOTE=${HQ_UPGRADE_REMOTE:-origin}
+GATEWAY_UNIT=${HQ_UPGRADE_GATEWAY_UNIT:-hermes-gateway.service}
+SERVE_UNIT=${HQ_UPGRADE_SERVE_UNIT:-hermes-serve.service}
+MATRIX_TARGET=${HQ_UPGRADE_MATRIX_TARGET-}
+MATRIX_TARGET_GIVEN=${HQ_UPGRADE_MATRIX_TARGET+x}
+MATRIX_PROFILE=${HQ_UPGRADE_MATRIX_PROFILE:-chief-of-staff}
+GATEWAY_TIMEOUT=${HQ_UPGRADE_GATEWAY_TIMEOUT:-300}
+SERVE_TIMEOUT=${HQ_UPGRADE_SERVE_TIMEOUT:-120}
+CANARY_TIMEOUT=${HQ_UPGRADE_CANARY_TIMEOUT:-300}
+POLL=${HQ_UPGRADE_POLL_INTERVAL:-2}
+PM_TIMEOUT=${HQ_UPGRADE_PM_TIMEOUT:-1800}
+BUILD_TIMEOUT=${HQ_UPGRADE_BUILD_TIMEOUT:-1200}
+DISPATCHER_TIMEOUT=${HQ_UPGRADE_DISPATCHER_TIMEOUT:-90}
+REBASE_CARD=${HQ_UPGRADE_REBASE_CARD:-}
+GATEWAY_LOG=${HQ_UPGRADE_GATEWAY_LOG:-$HERMES_HOME/logs/gateway.log}
+CANARY_PROMPT='Reply with exactly: OK'
+
+STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+LOG=$LOG_DIR/hq-upgrade-$STAMP.log
+
+release=""
+check=0
+tail_present=0
+head=""
+branch=""
+
+# `hermes update` and a worker shell can export a git environment that points
+# somewhere else; the checkout is named explicitly, so drop it.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR 2>/dev/null || true
+export GIT_TERMINAL_PROMPT=0
+
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+say() { printf '%s\n' "$*"; }
+git_() { git -C "$CHECKOUT" "$@"; }
+
+usage() {
+    cat <<'EOF'
+usage: tools/hq_upgrade.sh --check [--release <tag>]
+       tools/hq_upgrade.sh --release <tag> [--check]
+
+  --release <tag>   the upstream release tag to land (e.g. v1.0.3)
+  --check           dry run: verify the live install, stage nothing, restart nothing
+  --force           refused; kept only so the refusal names itself
+EOF
+    exit "$1"
+}
+
+while [ $# -gt 0 ]; do
+    case $1 in
+        --release)
+            [ $# -ge 2 ] || { say "hq_upgrade: --release needs a tag"; usage 2; }
+            release=$2
+            shift 2
+            ;;
+        --release=*)
+            release=${1#*=}
+            shift
+            ;;
+        --check)
+            check=1
+            shift
+            ;;
+        --force)
+            say "REFUSE --force: the wrapper never forces an update, a lock or a checkout"
+            say "hq_upgrade: --force is refused (docs/runbooks/update.md)"
+            exit 2
+            ;;
+        -h|--help)
+            usage 0
+            ;;
+        *)
+            say "hq_upgrade: unknown argument: $1"
+            usage 2
+            ;;
+    esac
+done
+
+if [ "$check" -eq 0 ] && [ -z "$release" ]; then
+    say "hq_upgrade: --release <tag> is required unless --check is given"
+    usage 2
+fi
+
+# --------------------------------------------------------------------------- preflight
+
+git_head() { git_ rev-parse --verify --quiet HEAD 2>/dev/null; }
+
+preflight() {
+    [ -d "$CHECKOUT" ] || { say "REFUSE checkout: $CHECKOUT is not a directory"; return 2; }
+    git_ rev-parse --is-inside-work-tree >/dev/null 2>&1 ||
+        { say "REFUSE checkout: $CHECKOUT is not a git worktree"; return 2; }
+    head=$(git_head) && [ -n "$head" ] ||
+        { say "REFUSE checkout: $CHECKOUT has no HEAD"; return 2; }
+    branch=$(git_ symbolic-ref --quiet --short HEAD 2>/dev/null) && [ -n "$branch" ] ||
+        { say "REFUSE detached HEAD $head: HQ runs the fork branch, never a commit"; return 2; }
+    case $branch in
+        odile/*) ;;
+        *) say "REFUSE branch $branch: HQ runs an odile/v* fork branch"; return 2 ;;
+    esac
+    local newest
+    newest=$(git_ for-each-ref --sort=-v:refname --format='%(refname:short)' 'refs/heads/odile/v*' | head -n 1)
+    if [ -z "$newest" ]; then
+        say "REFUSE branch $branch: no odile/v* fork branch to compare it with"
+        return 2
+    fi
+    if [ "$branch" != "$newest" ]; then
+        say "REFUSE branch $branch: the newest fork branch is $newest — a switch to an older branch is a downgrade, not an upgrade"
+        return 2
+    fi
+    local dirty
+    dirty=$(git_ status --porcelain)
+    if [ -n "$dirty" ]; then
+        say "REFUSE dirty checkout: $CHECKOUT"
+        printf '%s\n' "$dirty"
+        return 2
+    fi
+    say "checkout: $branch $head clean"
+}
+
+# --------------------------------------------------------------------------- gates
+
+board_gate() {
+    local mode=$1
+    if [ ! -f "$RESTART_WINDOW" ]; then
+        say "REFUSE board: $RESTART_WINDOW is missing, so zero live runs cannot be proven"
+        return 2
+    fi
+    say "== board gate: restart_window.py --for update ($(now))"
+    local out rc
+    out=$("$PYTHON" "$RESTART_WINDOW" --for update 2>&1)
+    rc=$?
+    printf '%s\n' "$out"
+    if [ "$rc" -ne 0 ]; then
+        if [ "$mode" = check ]; then
+            # A dry run starts nothing, so a live board is a fact to report, not
+            # a refusal: the CoS checks during the day and lands in the window.
+            say "board: live (restart_window exited $rc) — a landing would refuse now; this is a dry run"
+            return 0
+        fi
+        say "REFUSE live board: restart_window.py --for update exited $rc (an update needs zero live runs)"
+        return 2
+    fi
+    say "board gate: zero live runs"
+}
+
+# Every `hermes update` artifact, by the names hermes_cli/update_lock.py and
+# hermes_cli/_early_recovery.py give them (the same set tools/hq_gate.py reads).
+update_artifacts() {
+    local common candidate
+    local -a paths=(
+        "$HERMES_HOME/.hermes-update-in-progress"
+        "$CHECKOUT/hermes-update.lock"
+        "$CHECKOUT/.hermes-update.lock"
+    )
+    common=$(git_ rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
+    if [ -n "$common" ]; then
+        paths+=(
+            "$common/hermes-update.lock"
+            "$common/.hermes-update.lock"
+            "$common/hermes-update-pull"
+            "$common/hermes-update-pull.claim"
+        )
+    fi
+    for candidate in "${paths[@]}"; do
+        [ -e "$candidate" ] && printf '%s\n' "$candidate"
+    done
+}
+
+pending_tails() {
+    local candidate
+    for candidate in "$HERMES_HOME"/installs/*/source-completion-pending; do
+        [ -e "$candidate" ] && printf '%s\n' "$candidate"
+    done
+}
+
+holder_pid() {
+    local file=$1 line
+    [ -r "$file" ] || return 1
+    while IFS= read -r line; do
+        line=${line%$'\r'}
+        case $line in
+            ''|'#'*) continue ;;
+        esac
+        if [[ $line =~ ^pid=([0-9]+)$ ]]; then
+            printf '%s\n' "${BASH_REMATCH[1]}"
+            return 0
+        fi
+        if [[ $line =~ ^([0-9]+)$ ]]; then
+            printf '%s\n' "${BASH_REMATCH[1]}"
+            return 0
+        fi
+    done <"$file"
+    return 1
+}
+
+hold_note() {
+    # The before/after record DoD bullet 3 requires: the bytes, then absence.
+    local file=$1
+    say "before: $file $(sha256sum "$file" 2>/dev/null | cut -d' ' -f1)"
+    sed -n '1,6p' "$file" 2>/dev/null | sed 's/^/  | /'
+}
+
+lock_gate() {
+    local path pid locked=1 stale=()
+    while IFS= read -r path; do
+        [ -n "$path" ] || continue
+        if pid=$(holder_pid "$path"); then
+            if ps -p "$pid" >/dev/null 2>&1; then
+                say "REFUSE live update artifact: $path holds pid $pid"
+                locked=0
+            else
+                say "stale update artifact: $path (ps -p $pid proves the pid dead)"
+                stale+=("$path")
+            fi
+        elif (exec 9<"$path"; flock -n 9) 2>/dev/null; then
+            say "stale update artifact: $path (no pid; the flock is free)"
+            stale+=("$path")
+        else
+            say "REFUSE live update artifact: $path is flock-held by a running updater"
+            locked=0
+        fi
+    done < <(update_artifacts)
+    [ "$locked" -eq 1 ] || return 2
+    if [ "${#stale[@]}" -eq 0 ]; then
+        say "update gate: no marker, lock or claim"
+        return 0
+    fi
+    if [ "$check" -eq 1 ]; then
+        for path in "${stale[@]}"; do
+            say "would clear: $path (stale; --release clears it)"
+        done
+        return 0
+    fi
+    for path in "${stale[@]}"; do
+        hold_note "$path"
+        rm -f -- "$path" || { say "REFUSE could not clear $path"; return 2; }
+        say "after: $path absent"
+    done
+    say "update gate: stale artifacts cleared"
+}
+
+pending_gate() {
+    local path
+    tail_present=0
+    while IFS= read -r path; do
+        [ -n "$path" ] || continue
+        tail_present=1
+        say "pending update tail: $path (owed; --release runs pm install and clears it)"
+    done < <(pending_tails)
+    return 0
+}
+
+# --------------------------------------------------------------------------- release
+
+resolve_release() {
+    tag_sha=$(git_ rev-parse --verify --quiet "refs/tags/$release^{commit}") || tag_sha=""
+    if [ -z "$tag_sha" ]; then
+        say "== fetch release $release from $REMOTE ($(now))"
+        if ! git_ fetch --quiet "$REMOTE" "refs/tags/$release:refs/tags/$release" 2>&1; then
+            say "REFUSE release: $release is not a tag on $REMOTE"
+            return 2
+        fi
+        tag_sha=$(git_ rev-parse --verify --quiet "refs/tags/$release^{commit}") || tag_sha=""
+        if [ -z "$tag_sha" ]; then
+            say "REFUSE release: $release did not resolve to a commit after fetch"
+            return 2
+        fi
+    fi
+    say "release: $release -> $tag_sha"
+}
+
+contained() {
+    git_ merge-base --is-ancestor "$tag_sha" "$branch" 2>/dev/null
+}
+
+rebase_card_title() {
+    if [ -n "$REBASE_CARD" ]; then
+        printf '%s\n' "$REBASE_CARD"
+    else
+        printf 'Merge upstream %s into %s\n' "$release" "$branch"
+    fi
+}
+
+staged_line() {
+    say "staged, rebase needed: $release ($tag_sha) is not contained in $branch ($head)"
+    say "HQ stays on $branch at $head; it was never checked out on the bare release"
+    say "rebase card: $(rebase_card_title)"
+    say "  the card merges the release into $branch, runs the tests and the image bench;"
+    say "  then rerun: tools/hq_upgrade.sh --release $release"
+}
+
+# A scratch clone, never the live checkout: the merge is attempted where a
+# conflict costs nothing, and the stage is left for the rebase card to resolve.
+stage_release() {
+    local dir=$1
+    local -a conflict_list=()
+    local rc=0 reused=0
+    if [ -d "$dir/.git" ] && [ "$(sed -n '1p' "$dir/.hq-upgrade-stage" 2>/dev/null)" = "tag=$release" ] \
+        && [ "$(sed -n '2p' "$dir/.hq-upgrade-stage" 2>/dev/null)" = "branch=$branch" ]; then
+        say "stage: reusing $dir"
+        reused=1
+    else
+        rm -rf -- "$dir"
+        say "== stage: cloning $CHECKOUT into $dir ($(now))"
+        if ! git clone --quiet --shared --no-checkout "$CHECKOUT" "$dir" 2>&1; then
+            say "stage: clone failed (shared objects), retrying a plain local clone"
+            rm -rf -- "$dir"
+            git clone --quiet --no-checkout "$CHECKOUT" "$dir" 2>&1 || {
+                say "FAIL stage: could not clone $CHECKOUT"
+                return 4
+            }
+        fi
+        printf 'tag=%s\nbranch=%s\nbase=%s\n' "$release" "$branch" "$head" >"$dir/.hq-upgrade-stage"
+        if ! git -C "$dir" checkout --quiet -B "stage/$release" "$branch" 2>&1; then
+            say "FAIL stage: could not check out $branch in $dir"
+            return 4
+        fi
+        say "== stage: merge $release into stage/$release ($(now))"
+        git -C "$dir" -c user.name='Odile HQ upgrade' -c user.email='hq-upgrade@odile.fyi' \
+            merge --no-ff --no-edit "$release" 2>&1
+        rc=$?
+    fi
+    if [ "$reused" -eq 1 ]; then
+        if git -C "$dir" merge-base --is-ancestor "$release" HEAD 2>/dev/null; then
+            rc=0
+            say "stage: the existing stage already contains $release"
+        elif git -C "$dir" rev-parse --verify --quiet MERGE_HEAD >/dev/null 2>&1; then
+            rc=1
+            say "stage: the existing merge is still in progress; left for the rebase card"
+        else
+            rc=1
+            say "stage: the existing stage is neither merged nor mid-merge; left as it is"
+        fi
+    fi
+    while IFS= read -r line; do
+        [ -n "$line" ] && conflict_list+=("$line")
+    done < <(git -C "$dir" diff --name-only --diff-filter=U 2>/dev/null)
+    {
+        printf 'release=%s\nbranch=%s\nbase=%s\nmerge_rc=%s\n' "$release" "$branch" "$head" "$rc"
+        printf 'conflicts=%s\n' "${#conflict_list[@]}"
+        printf '%s\n' "${conflict_list[@]}"
+    } >"$dir/STAGE-REPORT.txt"
+    if [ "$rc" -ne 0 ] && [ "${#conflict_list[@]}" -eq 0 ]; then
+        say "FAIL stage: merge exited $rc and named no conflict (see $dir)"
+        return 4
+    fi
+    if [ "${#conflict_list[@]}" -gt 0 ]; then
+        say "stage: ${#conflict_list[@]} conflict(s), left for the rebase card:"
+        printf '  %s\n' "${conflict_list[@]}"
+    else
+        say "stage: clean merge at $(git -C "$dir" rev-parse HEAD)"
+    fi
+    say "stage: report $dir/STAGE-REPORT.txt"
+}
+
+# --------------------------------------------------------------------------- live state
+
+health_commit() {
+    local body
+    body=$(curl -s --max-time 3 "$1" 2>/dev/null) || return 1
+    [ -n "$body" ] || return 1
+    printf '%s' "$body" | "$PYTHON" -c 'import json,sys
+try:
+    print(json.load(sys.stdin).get("commit") or "")
+except Exception:
+    raise SystemExit(1)' 2>/dev/null
+}
+
+wait_health() {
+    local label=$1 url=$2 timeout=$3 seen deadline
+    deadline=$(( $(date +%s) + timeout ))
+    seen=""
+    while :; do
+        seen=$(health_commit "$url") || seen=""
+        if [ "$seen" = "$head" ]; then
+            say "$label: /api/health reports $seen"
+            return 0
+        fi
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+            say "FAIL $label: /api/health reports '${seen:-unreadable}', the checkout is $head"
+            return 1
+        fi
+        sleep "$POLL"
+    done
+}
+
+canary_ok() {
+    local out last
+    out=$(timeout "$CANARY_TIMEOUT" "$HERMES_BIN" -z "$CANARY_PROMPT" 2>&1)
+    last=$(printf '%s\n' "$out" | sed '/^$/d' | tail -n 1)
+    if [ "$last" = "OK" ]; then
+        say "canary: OK"
+        return 0
+    fi
+    say "FAIL canary: hermes -z answered '${last:-nothing}'"
+    return 1
+}
+
+verify_live() {
+    local ok=1 gw sv
+    gw=$(health_commit "$GATEWAY_URL") || gw=""
+    if [ "$gw" = "$head" ]; then
+        say "gateway 9120: /api/health reports $gw"
+    else
+        say "FAIL gateway 9120: /api/health reports '${gw:-unreadable}', the checkout is $head"
+        ok=0
+    fi
+    sv=$(health_commit "$SERVE_URL") || sv=""
+    if [ "$sv" = "$head" ]; then
+        say "serve 9119: /api/health reports $sv"
+    else
+        say "FAIL serve 9119: /api/health reports '${sv:-unreadable}', the checkout is $head"
+        ok=0
+    fi
+    if [ "$ok" -eq 1 ]; then
+        canary_ok || ok=0
+    fi
+    [ "$ok" -eq 1 ]
+}
+
+release_query() {
+    local out rc tag
+    say "== release check: hermes update --check ($(now))"
+    out=$(timeout 180 "$HERMES_BIN" update --check 2>&1)
+    rc=$?
+    printf '%s\n' "$out"
+    if [ "$rc" -ne 0 ]; then
+        say "FAIL release: hermes update --check exited $rc"
+        return 4
+    fi
+    if printf '%s' "$out" | grep -q "No newer release"; then
+        say "No newer release"
+        return 0
+    fi
+    if printf '%s' "$out" | grep -q "Up to date with the latest release"; then
+        say "Up to date with the latest release"
+        return 0
+    fi
+    tag=$(printf '%s\n' "$out" | grep -oE 'v[0-9]+(\.[0-9]+)+' | head -n 1)
+    if [ -z "$tag" ]; then
+        say "FAIL release: the updater named no release tag"
+        return 4
+    fi
+    release=$tag
+    resolve_release || return 2
+    if contained; then
+        say "release $tag is contained in $branch: ready to land"
+        return 0
+    fi
+    staged_line
+    return 3
+}
+
+# --------------------------------------------------------------------------- landing
+
+# The CoS room is named by the host's own profile_routes (`- name: odile-room`),
+# not by a literal in this file: a room id is a high-entropy token to the
+# secret scanner, and the route is the one place the room is configured. An
+# explicit HQ_UPGRADE_MATRIX_TARGET wins (the tests use it); an explicitly empty
+# one disables the line.
+resolve_matrix_target() {
+    [ -n "$MATRIX_TARGET_GIVEN" ] && return 0
+    [ -f "$HERMES_HOME/config.yaml" ] || return 0
+    MATRIX_TARGET=$("$PYTHON" - "$HERMES_HOME/config.yaml" <<'PY'
+import re
+import sys
+
+try:
+    text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+except OSError:
+    raise SystemExit(0)
+route = re.search(r"- name:\s*odile-room\b((?:(?!- name:).)*)", text, re.S)
+if route:
+    chat = re.search(r"chat_id:\s*['\"]?([^'\"\s]+)", route.group(1))
+    if chat:
+        print("matrix:" + chat.group(1))
+PY
+)
+}
+
+matrix_line() {
+    local text=$1 rc
+    resolve_matrix_target
+    if [ -z "$MATRIX_TARGET" ]; then
+        say "matrix: (no target; set HQ_UPGRADE_MATRIX_TARGET or a profile_routes odile-room) $text"
+        return 0
+    fi
+    "$HERMES_BIN" -p "$MATRIX_PROFILE" send -t "$MATRIX_TARGET" "$text" >/dev/null 2>&1
+    rc=$?
+    if [ "$rc" -eq 0 ]; then
+        say "matrix: sent one line"
+    else
+        say "matrix: send exited $rc (the log is still on disk)"
+    fi
+    return 0
+}
+
+pause_board() {
+    say "== pause dispatch ($(now))"
+    local out rc
+    out=$("$HERMES_BIN" -p default pause 2>&1)
+    rc=$?
+    printf '%s\n' "$out"
+    [ "$rc" -eq 0 ] || say "warn: pause exited $rc; the board gate already proved zero live runs"
+    return 0
+}
+
+resume_board() {
+    say "== resume dispatch ($(now))"
+    local out rc
+    out=$("$HERMES_BIN" -p default resume 2>&1)
+    rc=$?
+    printf '%s\n' "$out"
+    [ "$rc" -eq 0 ] || say "warn: resume exited $rc"
+    if [ -f "$BOARD_SYNC" ]; then
+        out=$("$PYTHON" "$BOARD_SYNC" recover --apply 2>&1)
+        rc=$?
+        printf '%s\n' "$out"
+        [ "$rc" -eq 0 ] || say "warn: board_sync recover exited $rc"
+    else
+        say "board_sync recover: skipped (not at $BOARD_SYNC)"
+    fi
+    return 0
+}
+
+env_sync() {
+    local out rc
+    say "== hermes pm install ($(now))"
+    out=$(timeout "$PM_TIMEOUT" "$HERMES_BIN" pm install 2>&1)
+    rc=$?
+    printf '%s\n' "$out"
+    if [ "$rc" -ne 0 ]; then
+        say "FAIL env: hermes pm install exited $rc"
+        return 1
+    fi
+    say "== hermes webapp --build-only ($(now))"
+    out=$(timeout "$BUILD_TIMEOUT" "$HERMES_BIN" webapp --build-only 2>&1)
+    rc=$?
+    printf '%s\n' "$out"
+    if [ "$rc" -ne 0 ]; then
+        say "FAIL env: hermes webapp --build-only exited $rc"
+        return 1
+    fi
+    return 0
+}
+
+finish_tails() {
+    local path out rc
+    for path in "$HERMES_HOME"/installs/*/source-completion-pending; do
+        [ -e "$path" ] || continue
+        say "== owed update tail: $path"
+        hold_note "$path"
+        rm -f -- "$path" || { say "FAIL tail: could not clear $path"; return 1; }
+        say "after: $path absent"
+    done
+    say "== hermes --version"
+    out=$("$HERMES_BIN" --version 2>&1)
+    rc=$?
+    printf '%s\n' "$out"
+    if [ "$rc" -ne 0 ]; then
+        say "FAIL env: hermes --version exited $rc on the landed tree"
+        return 1
+    fi
+    say "== hermes pm status"
+    out=$("$HERMES_BIN" pm status 2>&1)
+    rc=$?
+    printf '%s\n' "$out"
+    if [ "$rc" -ne 0 ]; then
+        say "FAIL env: hermes pm status exited $rc on the landed tree"
+        return 1
+    fi
+    return 0
+}
+
+restart_unit() {
+    local scope=$1 unit=$2 command=$3
+    local -a args
+    if [ "$scope" = user ]; then
+        args=(--user)
+    else
+        args=()
+    fi
+    args+=(--unit="$unit" --collect --wait --pipe --description="Odile HQ upgrade: $unit")
+    say "== restart $unit from a transient unit outside its cgroup ($(now))"
+    XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} \
+    DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus} \
+        "$RUNNER" "${args[@]}" /bin/bash -c "$command"
+    return $?
+}
+
+dispatcher_tail() {
+    local started line deadline
+    [ -f "$GATEWAY_LOG" ] || { say "dispatcher: no gateway log at $GATEWAY_LOG"; return 0; }
+    started=$(date -u '+%Y-%m-%d %H:%M:%S')
+    deadline=$(( $(date +%s) + DISPATCHER_TIMEOUT ))
+    while :; do
+        line=$(awk -v since="$started" '$0 >= since' "$GATEWAY_LOG" 2>/dev/null |
+            grep 'kanban dispatcher' | tail -n 1)
+        if [ -n "$line" ]; then
+            say "dispatcher: $line"
+            return 0
+        fi
+        [ "$(date +%s)" -ge "$deadline" ] && break
+        sleep "$POLL"
+    done
+    say "dispatcher: no spawning pass yet (the lead pass after the restart is the canary)"
+    return 0
+}
+
+fail_land() {
+    local why=$1
+    say "FAILED: $why"
+    resume_board
+    matrix_line "HQ upgrade FAILED: $why. HQ is on $branch at $head. Log: $LOG"
+    return 4
+}
+
+# The checker runs on the tree before the restart: a restart certifies whatever
+# tree it finds (docs/ops/OPERATING.md, Hermes upgrades — forward only).
+tree_checker() {
+    [ -f "$CHECKER" ] || { say "checker: absent ($CHECKER); a checkout before the landing"; return 0; }
+    local out rc
+    say "== tree checker: $CHECKER ($(now))"
+    out=$(timeout 600 "$PYTHON" "$CHECKER" --checkout "$CHECKOUT" 2>&1)
+    rc=$?
+    printf '%s\n' "$out"
+    if [ "$rc" -ne 0 ]; then
+        say "FAIL checker: the landed tree does not carry ADR-008's single-owner start path"
+        return 1
+    fi
+    return 0
+}
+
+land() {
+    say "== land $release ($tag_sha) on $branch $head ($(now))"
+    pause_board
+    if ! tree_checker; then
+        fail_land "the tree checker refused the landed tree"
+        return 4
+    fi
+    if ! env_sync; then
+        fail_land "the environment did not sync (pm install / webapp build)"
+        return 4
+    fi
+    if ! finish_tails; then
+        fail_land "the update tail or the CLI is not clean on the landed tree"
+        return 4
+    fi
+
+    local gw sv
+    gw=$(health_commit "$GATEWAY_URL") || gw=""
+    if [ "$gw" != "$head" ]; then
+        if ! restart_unit user "odile-hq-upgrade-$STAMP-gw" "systemctl --user restart $GATEWAY_UNIT"; then
+            fail_land "the gateway restart unit failed"
+            return 4
+        fi
+        if ! wait_health "gateway 9120" "$GATEWAY_URL" "$GATEWAY_TIMEOUT"; then
+            fail_land "the gateway did not report $head after its restart"
+            return 4
+        fi
+    else
+        say "gateway 9120: already reports $head; no restart"
+    fi
+
+    sv=$(health_commit "$SERVE_URL") || sv=""
+    if [ "$sv" != "$head" ]; then
+        if ! restart_unit system "odile-hq-upgrade-$STAMP-serve" "systemctl restart $SERVE_UNIT"; then
+            fail_land "the serve restart unit failed"
+            return 4
+        fi
+        if ! wait_health "serve 9119" "$SERVE_URL" "$SERVE_TIMEOUT"; then
+            fail_land "serve did not report $head after its restart"
+            return 4
+        fi
+    else
+        say "serve 9119: already reports $head; no restart (it is restarted last, always)"
+    fi
+
+    resume_board
+    if ! verify_live; then
+        fail_land "the live verification did not hold after both restarts"
+        return 4
+    fi
+    dispatcher_tail
+    matrix_line "HQ upgrade landed: $release on $branch $head; gateway 9120 and serve 9119 report it; canary OK. Log: $LOG"
+    say "landed: $release on $branch $head; both listeners report it; canary OK"
+    return 0
+}
+
+# --------------------------------------------------------------------------- main
+
+main() {
+    say "start $(now) pid=$$ mode=$([ "$check" -eq 1 ] && printf 'check' || printf 'land') release=${release:-auto}"
+    preflight || return $?
+    if [ "$check" -eq 1 ]; then
+        board_gate check || return $?
+    else
+        board_gate land || return $?
+    fi
+    lock_gate || return $?
+    pending_gate
+
+    if [ -n "$release" ]; then
+        resolve_release || return $?
+        containment=0
+        contained || containment=$?
+    else
+        containment=1
+    fi
+
+    if [ "$check" -eq 1 ]; then
+        verify_live || { say "FAIL check: the live install does not name its checkout; run tools/hq_upgrade.sh --release <tag> once it is staged"; return 4; }
+        if [ "$tail_present" -eq 1 ]; then
+            say "FAIL check: an owed update tail is still present (--release finishes and clears it)"
+            return 4
+        fi
+        if [ -z "$release" ]; then
+            release_query
+            return $?
+        fi
+        if [ "$containment" -ne 0 ]; then
+            staged_line
+            say "(dry run: nothing was staged; run --release to stage the merge)"
+            return 3
+        fi
+        say "check: $release is contained in $branch; the live install is on $head; a fresh worker answers OK"
+        return 0
+    fi
+
+    if [ "$containment" -ne 0 ]; then
+        stage_dir=${HQ_UPGRADE_STAGE_DIR:-$STAGE_ROOT/odile-hq-$release}
+        stage_release "$stage_dir" || return $?
+        staged_line
+        say "stage: $stage_dir"
+        matrix_line "HQ upgrade STAGED, rebase needed: $release is not contained in $branch; stage $stage_dir. Log: $LOG"
+        return 3
+    fi
+    land || return $?
+}
+
+mkdir -p "$LOG_DIR" 2>/dev/null || { say "hq_upgrade: cannot create $LOG_DIR"; exit 4; }
+main "$@" 2>&1 | tee -a "$LOG"
+rc=${PIPESTATUS[0]}
+say "log: $LOG"
+exit "$rc"

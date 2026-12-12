@@ -1,0 +1,692 @@
+#!/usr/bin/python3
+"""The HQ upgrade wrapper, exercised against a temporary git repo (ODL-1044).
+
+Every case builds its own world under a temp directory:
+
+  * an `upstream` repository with commits `v1.0.0`, `v1.0.1`, and a newer
+    `v1.0.2` the fork does not contain;
+  * a `checkout` clone on the newest fork branch (`odile/v1.0.2`, built from
+    `odile/v1.0.1` at the `v1.0.1` tag) — the shape HQ runs;
+  * a fake `hermes` (update check, pm, webapp, pause/resume/send, `-z` canary),
+    a fake `systemctl` that moves each listener's reported commit, and a fake
+    `systemd-run` that runs its command — so the transient-unit path is
+    exercised without touching this host's units;
+  * two loopback `/api/health` servers whose `commit` is a file the fake
+    `systemctl` writes when it restarts a listener.
+
+The wrapper is a shell program, so these are subprocess cases: exit codes, git
+state, the log file, the order of the two restarts, and the one Matrix line.
+Nothing here reads `/root/.hermes` or restarts a real service, so the module
+passes on a public clone and never mutates the live install.
+
+    /usr/bin/python3 -m unittest tests.test_hq_upgrade -v
+"""
+
+from __future__ import annotations
+
+import http.server
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TOOL = ROOT / "tools" / "hq_upgrade.sh"
+
+# A worker shell can carry GIT_DIR/GIT_WORK_TREE from its own checkout.
+GIT_ENV = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+
+
+def git(*args: str, cwd: Path) -> str:
+    done = subprocess.run(("git", *args), cwd=str(cwd), env=GIT_ENV,
+                          capture_output=True, text=True, check=True)
+    return done.stdout.strip()
+
+
+def git_ok(*args: str, cwd: Path) -> bool:
+    done = subprocess.run(("git", *args), cwd=str(cwd), env=GIT_ENV,
+                          capture_output=True, text=True)
+    return done.returncode == 0
+
+
+def dead_pid() -> int:
+    """A pid that `ps -p` proves dead: a child that has exited and been reaped."""
+    for _ in range(5):
+        child = subprocess.Popen(["/bin/true"])
+        child.wait()
+        probe = subprocess.run(("ps", "-p", str(child.pid)), capture_output=True)
+        if probe.returncode != 0:
+            return child.pid
+    raise AssertionError("could not find a dead pid")
+
+
+class HealthServer:
+    """A loopback /api/health whose commit is whatever the state file says."""
+
+    def __init__(self, commit_file: Path) -> None:
+        self.commit_file = commit_file
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler's name
+                body = json.dumps({"ok": True, "commit": outer.commit()}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - the base name
+                return
+
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def commit(self) -> str:
+        try:
+            return self.commit_file.read_text(encoding="utf-8").strip()
+        except OSError:
+            return ""
+
+    @property
+    def url(self) -> str:
+        host, port = self.httpd.server_address[:2]
+        return f"http://{host}:{port}/api/health"
+
+    def close(self) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+FAKE_HERMES = r"""#!/usr/bin/env bash
+set -u
+STATE="${FAKE_STATE:?}"
+printf '%s\n' "$*" >>"$STATE/hermes.log"
+case ${1:-} in
+    update)
+        if [ -f "$STATE/update-check.txt" ]; then cat "$STATE/update-check.txt"; else
+            echo "✓ No newer release: stable v1.0.2; this checkout is newer and waits for the next release."
+        fi
+        exit 0
+        ;;
+    -z)
+        printf '%s\n' "${FAKE_CANARY:-OK}"
+        exit 0
+        ;;
+    --version)
+        echo "hermes ${FAKE_VERSION:-1.0.2}"
+        exit 0
+        ;;
+    pm)
+        case ${2:-} in
+            install)
+                for marker in "${HQ_UPGRADE_HERMES_HOME:-/nonexistent}"/installs/*/source-completion-pending; do
+                    [ -e "$marker" ] && rm -f -- "$marker"
+                done
+                exit 0
+                ;;
+            status)
+                echo "pm: environment matches the lockfile"
+                exit 0
+                ;;
+        esac
+        exit 0
+        ;;
+    webapp)
+        exit 0
+        ;;
+    -p)
+        shift 2
+        case ${1:-} in
+            pause|resume)
+                echo "▶️  Hermes ${1}d"
+                exit 0
+                ;;
+            send)
+                shift
+                target=""
+                if [ "${1:-}" = "-t" ]; then target=${2:-}; shift 2; fi
+                printf 'target=%s text=%s\n' "$target" "$*" >>"$STATE/matrix.out"
+                exit 0
+                ;;
+        esac
+        exit 0
+        ;;
+esac
+exit 0
+"""
+
+FAKE_SYSTEMCTL = r"""#!/usr/bin/env bash
+set -u
+STATE="${FAKE_STATE:?}"
+printf 'systemctl %s\n' "$*" >>"$STATE/order.log"
+case " $* " in
+    *" hermes-gateway.service "*)
+        [ -f "$STATE/gateway-fails" ] && exit 1
+        if [ ! -f "$STATE/gateway-stays-old" ]; then
+            cat "$STATE/head" >"$STATE/gateway.commit"
+        fi
+        ;;
+    *" hermes-serve.service "*)
+        [ -f "$STATE/serve-fails" ] && exit 1
+        if [ ! -f "$STATE/serve-stays-old" ]; then
+            cat "$STATE/head" >"$STATE/serve.commit"
+        fi
+        ;;
+esac
+exit 0
+"""
+
+FAKE_SYSTEMD_RUN = r"""#!/usr/bin/env bash
+set -u
+STATE="${FAKE_STATE:?}"
+printf 'systemd-run %s\n' "$*" >>"$STATE/order.log"
+exec /bin/bash "${@: -2}"
+"""
+
+RESTART_WINDOW = r"""#!/usr/bin/python3
+import os
+import sys
+
+state = os.environ["FAKE_STATE"]
+rc = int(open(os.path.join(state, "board.rc"), encoding="utf-8").read().strip() or "0")
+if rc == 0:
+    print("restart-window: 0 live runs; an update may proceed")
+else:
+    print("restart-window: 1 live run (t_abcdef); refused")
+sys.exit(rc)
+"""
+
+FAKE_CHECKER = r"""#!/usr/bin/python3
+import os
+import sys
+
+state = os.environ["FAKE_STATE"]
+with open(os.path.join(state, "checker.log"), "a", encoding="utf-8") as handle:
+    handle.write(" ".join(sys.argv[1:]) + "\n")
+path = os.path.join(state, "checker.rc")
+sys.exit(int(open(path, encoding="utf-8").read().strip()) if os.path.exists(path) else 0)
+"""
+
+
+class Fixture:
+    """One temporary HQ: upstream tags, a fork checkout, fakes and listeners."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.upstream = root / "upstream"
+        self.checkout = root / "checkout"
+        self.state = root / "state"
+        self.bin = root / "bin"
+        self.logs = root / "logs"
+        self.stage_root = root / "stage-root"
+        self.hermes_home = root / "home"
+        for directory in (self.state, self.bin, self.logs, self.stage_root,
+                          self.hermes_home / "installs" / "deadbeef"):
+            directory.mkdir(parents=True, exist_ok=True)
+        self._repos()
+        self._fakes()
+        self.gateway = HealthServer(self.state / "gateway.commit")
+        self.serve = HealthServer(self.state / "serve.commit")
+
+    # -- repositories ------------------------------------------------------
+
+    def _commit(self, repo: Path, message: str, files: dict[str, str]) -> str:
+        for name, text in files.items():
+            path = repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        git("add", "-A", cwd=repo)
+        git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "-q", "-m", message, cwd=repo)
+        return git("rev-parse", "HEAD", cwd=repo)
+
+    def _repos(self) -> None:
+        self.upstream.mkdir(parents=True, exist_ok=True)
+        git("init", "-q", "-b", "main", cwd=self.upstream)
+        base = self._commit(self.upstream, "upstream v1.0.0", {"base.txt": "one\n"})
+        git("tag", "v1.0.0", base, cwd=self.upstream)
+        second = self._commit(self.upstream, "upstream v1.0.1", {"base.txt": "two\n"})
+        git("tag", "v1.0.1", second, cwd=self.upstream)
+        newer = self._commit(self.upstream, "upstream v1.0.2", {
+            "base.txt": "three\n",
+            "tests/settle.txt": "upstream re-cut the boot sweep to settle before boot\n",
+        })
+        git("tag", "v1.0.2", newer, cwd=self.upstream)
+        self.tag_older = base          # v1.0.0, an ancestor of the fork
+        self.tag_contained = second    # v1.0.1, the fork's base
+        self.tag_newer = newer         # v1.0.2, not contained
+
+        subprocess.run(("git", "clone", "-q", str(self.upstream), str(self.checkout)),
+                       env=GIT_ENV, check=True)
+        git("checkout", "-q", "-b", "odile/v1.0.1", self.tag_contained, cwd=self.checkout)
+        fork_one = self._commit(self.checkout, "fork: keep the boot-settle test", {
+            "tests/settle.txt": "fork keeps its boot-settle test; the worker waits for the sweep\n",
+        })
+        git("checkout", "-q", "-b", "odile/v1.0.2", fork_one, cwd=self.checkout)
+        self.head = self._commit(self.checkout, "fork: second replay commit", {
+            "docs/fork.txt": "the fork's own tree\n",
+        })
+        # The branch the checkout runs is the newest odile/v* branch.
+        git("tag", "v2.0.0", self.head, cwd=self.checkout)  # the "equal" release
+        self.branch = "odile/v1.0.2"
+        (self.state / "head").write_text(self.head + "\n", encoding="utf-8")
+
+    def _fakes(self) -> None:
+        for name, body in (("hermes", FAKE_HERMES), ("systemctl", FAKE_SYSTEMCTL),
+                           ("systemd-run", FAKE_SYSTEMD_RUN)):
+            path = self.bin / name
+            path.write_text(body, encoding="utf-8")
+            path.chmod(0o755)
+        window = self.state / "restart_window.py"
+        window.write_text(RESTART_WINDOW, encoding="utf-8")
+        window.chmod(0o755)
+        checker = self.state / "check_takeover.py"
+        checker.write_text(FAKE_CHECKER, encoding="utf-8")
+        checker.chmod(0o755)
+        (self.state / "board.rc").write_text("0\n", encoding="utf-8")
+
+    # -- state -------------------------------------------------------------
+
+    def health_at(self, commit: str) -> None:
+        (self.state / "gateway.commit").write_text(commit + "\n", encoding="utf-8")
+        (self.state / "serve.commit").write_text(commit + "\n", encoding="utf-8")
+
+    def head_short(self) -> str:
+        return git("rev-parse", "--short=12", "HEAD", cwd=self.checkout)
+
+    def log_files(self) -> list[Path]:
+        return sorted(self.logs.glob("hq-upgrade-*.log"))
+
+    def log_text(self) -> str:
+        files = self.log_files()
+        return files[-1].read_text(encoding="utf-8") if files else ""
+
+    def order(self) -> list[str]:
+        try:
+            return (self.state / "order.log").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return []
+
+    def matrix(self) -> str:
+        try:
+            return (self.state / "matrix.out").read_text(encoding="utf-8")
+        except OSError:
+            return ""
+
+    def env(self, **extra: str) -> dict[str, str]:
+        env = {
+            "PATH": f"{self.bin}:/usr/local/bin:/usr/bin:/bin",
+            "HOME": str(self.root / "user-home"),
+            "LANG": "C.UTF-8",
+            "FAKE_STATE": str(self.state),
+            "HQ_UPGRADE_CHECKOUT": str(self.checkout),
+            "HQ_UPGRADE_HERMES_HOME": str(self.hermes_home),
+            "HQ_UPGRADE_HERMES_BIN": str(self.bin / "hermes"),
+            "HQ_UPGRADE_GATEWAY_URL": self.gateway.url,
+            "HQ_UPGRADE_SERVE_URL": self.serve.url,
+            "HQ_UPGRADE_LOG_DIR": str(self.logs),
+            "HQ_UPGRADE_STAGE_ROOT": str(self.stage_root),
+            "HQ_UPGRADE_RUNNER": str(self.bin / "systemd-run"),
+            "HQ_UPGRADE_RESTART_WINDOW": str(self.state / "restart_window.py"),
+            "HQ_UPGRADE_BOARD_SYNC": str(self.state / "no-board-sync.py"),
+            "HQ_UPGRADE_CHECKER": str(self.state / "check_takeover.py"),
+            "HQ_UPGRADE_MATRIX_TARGET": "matrix:!fixture-room",
+            "HQ_UPGRADE_POLL_INTERVAL": "0.05",
+            "HQ_UPGRADE_GATEWAY_TIMEOUT": "5",
+            "HQ_UPGRADE_SERVE_TIMEOUT": "5",
+            "HQ_UPGRADE_CANARY_TIMEOUT": "30",
+            "HQ_UPGRADE_DISPATCHER_TIMEOUT": "0",
+        }
+        env.update(extra)
+        return env
+
+    def run(self, *args: str, **extra: str) -> subprocess.CompletedProcess[str]:
+        return self.run_with(args, extra)
+
+    def run_with(self, args: tuple[str, ...], extra: dict[str, str],
+                 drop: tuple[str, ...] = ()) -> subprocess.CompletedProcess[str]:
+        env = self.env(**extra)
+        for key in drop:
+            env.pop(key, None)
+        return subprocess.run(
+            ("/bin/bash", str(TOOL), *args),
+            cwd=str(self.root), env=env, capture_output=True,
+            text=True, timeout=120,
+        )
+
+    def close(self) -> None:
+        self.gateway.close()
+        self.serve.close()
+
+
+class FixtureCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="odl-hq-upgrade-", dir="/var/tmp"))
+        self.fx = Fixture(self.tmp)
+
+    def tearDown(self) -> None:
+        self.fx.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    # -- shared assertions -------------------------------------------------
+
+    def assert_on_branch(self) -> None:
+        self.assertEqual(git("symbolic-ref", "--short", "HEAD", cwd=self.fx.checkout),
+                         self.fx.branch)
+        self.assertEqual(git("rev-parse", "HEAD", cwd=self.fx.checkout), self.fx.head)
+
+    def assert_refused(self, done: subprocess.CompletedProcess[str], needle: str) -> None:
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn("REFUSE", done.stdout)
+        self.assertIn(needle, done.stdout)
+
+
+# --------------------------------------------------------------------------- gates
+
+
+class RefusalTests(FixtureCase):
+    def test_force_is_refused_by_name(self) -> None:
+        done = self.fx.run("--release", "v1.0.1", "--force")
+        self.assert_refused(done, "--force")
+        self.assertEqual(self.fx.order(), [])
+        self.assertFalse((self.fx.state / "hermes.log").exists())
+
+    def test_a_live_board_is_refused_and_nothing_is_touched(self) -> None:
+        (self.fx.state / "board.rc").write_text("2\n", encoding="utf-8")
+        self.fx.health_at("0" * 40)
+        done = self.fx.run("--release", "v1.0.1")
+        self.assert_refused(done, "live board")
+        self.assertEqual(self.fx.order(), [])
+        self.assert_on_branch()
+
+    def test_a_live_update_lock_is_refused(self) -> None:
+        marker = self.fx.hermes_home / ".hermes-update-in-progress"
+        marker.write_text(f"{os.getpid()}\n2026-12-12T00:00:00Z\nct:0.000\n", encoding="utf-8")
+        done = self.fx.run("--release", "v1.0.1")
+        self.assert_refused(done, "live update artifact")
+        self.assertTrue(marker.exists(), "a live lock must not be cleared")
+        self.assertEqual(self.fx.order(), [])
+
+    def test_a_detached_head_is_refused(self) -> None:
+        git("checkout", "-q", "--detach", "HEAD", cwd=self.fx.checkout)
+        done = self.fx.run("--check")
+        self.assert_refused(done, "detached HEAD")
+
+    def test_a_dirty_checkout_is_refused(self) -> None:
+        (self.fx.checkout / "dirty.txt").write_text("x\n", encoding="utf-8")
+        done = self.fx.run("--release", "v1.0.1")
+        self.assert_refused(done, "dirty checkout")
+
+    def test_an_older_fork_branch_is_not_an_upgrade(self) -> None:
+        git("checkout", "-q", "odile/v1.0.1", cwd=self.fx.checkout)
+        done = self.fx.run("--release", "v1.0.1")
+        self.assert_refused(done, "newest fork branch")
+
+    def test_a_usage_error_without_a_release_or_check(self) -> None:
+        done = self.fx.run()
+        self.assertEqual(done.returncode, 2, done.stdout)
+        self.assertIn("--release", done.stdout)
+
+    def test_check_reports_a_live_board_without_refusing(self) -> None:
+        (self.fx.state / "board.rc").write_text("2\n", encoding="utf-8")
+        self.fx.health_at(self.fx.head)
+        done = self.fx.run("--check")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("board: live", done.stdout)
+
+    def test_a_stale_lock_is_cleared_and_the_before_after_is_logged(self) -> None:
+        pid = dead_pid()
+        marker = self.fx.hermes_home / ".hermes-update-in-progress"
+        marker.write_text(f"{pid}\n2026-12-12T00:00:00Z\nct:0.000\n", encoding="utf-8")
+        self.fx.health_at("0" * 40)
+        done = self.fx.run("--release", "v1.0.1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertFalse(marker.exists())
+        log = self.fx.log_text()
+        self.assertIn(f"stale update artifact: {marker}", log)
+        self.assertIn(f"before: {marker}", log)
+        self.assertIn(f"after: {marker} absent", log)
+
+    def test_check_reports_a_stale_lock_without_clearing_it(self) -> None:
+        pid = dead_pid()
+        marker = self.fx.hermes_home / ".hermes-update-in-progress"
+        marker.write_text(f"{pid}\n", encoding="utf-8")
+        self.fx.health_at(self.fx.head)
+        done = self.fx.run("--check")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("would clear", done.stdout)
+        self.assertTrue(marker.exists())
+
+
+# --------------------------------------------------------------------------- releases
+
+
+class ReleaseCheckTests(FixtureCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.fx.health_at(self.fx.head)
+
+    def test_the_clean_tree_answers_no_newer_release(self) -> None:
+        done = self.fx.run("--check")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("No newer release", done.stdout)
+        self.assertIn("canary: OK", done.stdout)
+        self.assert_on_branch()
+
+    def test_an_older_release_is_contained_and_the_check_passes(self) -> None:
+        done = self.fx.run("--check", "--release", "v1.0.0")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("the live install is on", done.stdout)
+        self.assert_on_branch()
+
+    def test_a_release_equal_to_the_branch_head_is_contained(self) -> None:
+        done = self.fx.run("--check", "--release", "v2.0.0")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assert_on_branch()
+
+    def test_a_newer_release_is_staged_and_rebase_needed(self) -> None:
+        done = self.fx.run("--check", "--release", "v1.0.2")
+        self.assertEqual(done.returncode, 3, done.stdout + done.stderr)
+        self.assertIn("staged, rebase needed", done.stdout)
+        self.assertIn("rebase card:", done.stdout)
+        self.assertIn("v1.0.2", done.stdout)
+        self.assert_on_branch()
+        self.assertEqual(git("rev-parse", "HEAD", cwd=self.fx.checkout), self.fx.head)
+
+    def test_check_fails_when_a_listener_is_split(self) -> None:
+        (self.fx.state / "serve.commit").write_text("f" * 40 + "\n", encoding="utf-8")
+        done = self.fx.run("--check")
+        self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+        self.assertIn("FAIL serve 9119", done.stdout)
+        self.assertIn("FAIL check", done.stdout)
+
+    def test_check_fails_when_the_canary_does_not_answer_ok(self) -> None:
+        done = self.fx.run("--check", FAKE_CANARY="Not OK")
+        self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+        self.assertIn("FAIL canary", done.stdout)
+        log = self.fx.log_text()
+        self.assertIn("-z Reply with exactly: OK", (self.fx.state / "hermes.log").read_text())
+
+    def test_check_fails_on_an_owed_update_tail(self) -> None:
+        tail = self.fx.hermes_home / "installs" / "deadbeef" / "source-completion-pending"
+        tail.write_text("pending\n", encoding="utf-8")
+        done = self.fx.run("--check")
+        self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+        self.assertIn("owed update tail", done.stdout)
+        self.assertTrue(tail.exists(), "a dry run must not clear the tail")
+
+    def test_a_release_absent_from_origin_is_refused(self) -> None:
+        done = self.fx.run("--check", "--release", "v9.9.9")
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn("not a tag", done.stdout)
+
+
+# --------------------------------------------------------------------------- staging
+
+
+class StagingTests(FixtureCase):
+    def test_a_newer_release_is_staged_in_a_clone_and_hq_stays_on_the_branch(self) -> None:
+        self.fx.health_at(self.fx.head)
+        done = self.fx.run("--release", "v1.0.2")
+        self.assertEqual(done.returncode, 3, done.stdout + done.stderr)
+        self.assertIn("staged, rebase needed", done.stdout)
+        self.assertIn("rebase card:", done.stdout)
+        self.assert_on_branch()
+
+        stage = self.fx.stage_root / "odile-hq-v1.0.2"
+        self.assertTrue((stage / ".git").exists(), "the stage is a scratch clone")
+        report = (stage / "STAGE-REPORT.txt").read_text(encoding="utf-8")
+        self.assertIn("release=v1.0.2", report)
+        self.assertIn("branch=odile/v1.0.2", report)
+        self.assertIn("conflicts=1", report)
+        self.assertIn("tests/settle.txt", report)
+        # The merge is left mid-flight for the rebase card, and the live checkout
+        # never moved onto the release commit.
+        self.assertTrue(git_ok("rev-parse", "--verify", "MERGE_HEAD", cwd=stage))
+        self.assertNotEqual(git("rev-parse", "HEAD", cwd=self.fx.checkout), self.fx.tag_newer)
+
+    def test_a_second_run_reuses_the_stage_instead_of_wiping_it(self) -> None:
+        self.fx.health_at(self.fx.head)
+        self.assertEqual(self.fx.run("--release", "v1.0.2").returncode, 3)
+        stage = self.fx.stage_root / "odile-hq-v1.0.2"
+        marker = stage / "RESOLVED-BY-HAND.txt"
+        marker.write_text("kept\n", encoding="utf-8")
+        done = self.fx.run("--release", "v1.0.2")
+        self.assertEqual(done.returncode, 3, done.stdout + done.stderr)
+        self.assertTrue(marker.exists(), "the rebase card's work must survive a rerun")
+
+
+# --------------------------------------------------------------------------- landing
+
+
+class LandingTests(FixtureCase):
+    def test_a_contained_release_lands_gateway_then_serve_and_verifies(self) -> None:
+        self.fx.health_at("a" * 40)  # both listeners on the old commit
+        done = self.fx.run("--release", "v1.0.1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("landed:", done.stdout)
+        self.assert_on_branch()
+
+        order = self.fx.order()
+        gateway = next(i for i, line in enumerate(order) if "systemctl --user restart hermes-gateway.service" in line)
+        serve = next(i for i, line in enumerate(order) if "systemctl restart hermes-serve.service" in line)
+        self.assertTrue(any(line.startswith("systemd-run") for line in order),
+                        "each restart runs from a transient unit")
+        self.assertLess(gateway, serve, "serve is restarted last")
+        self.assertEqual(self.fx.gateway.commit(), self.fx.head)
+        self.assertEqual(self.fx.serve.commit(), self.fx.head)
+
+        calls = (self.fx.state / "hermes.log").read_text(encoding="utf-8")
+        self.assertIn("pm install", calls)
+        self.assertIn("webapp --build-only", calls)
+        self.assertIn("pm status", calls)
+        self.assertIn("--version", calls)
+        self.assertIn("-z Reply with exactly: OK", calls)
+        self.assertIn("landed", self.fx.matrix())
+
+        log = self.fx.log_text()
+        self.assertIn(f"gateway 9120: /api/health reports {self.fx.head}", log)
+        self.assertIn(f"serve 9119: /api/health reports {self.fx.head}", log)
+        self.assertIn("canary: OK", log)
+
+    def test_the_checker_runs_on_the_tree_before_any_restart(self) -> None:
+        self.fx.health_at("a" * 40)
+        done = self.fx.run("--release", "v1.0.1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        checker = (self.fx.state / "checker.log").read_text(encoding="utf-8")
+        self.assertIn(f"--checkout {self.fx.checkout}", checker)
+
+    def test_a_checker_that_refuses_the_tree_stops_before_the_restart(self) -> None:
+        self.fx.health_at("a" * 40)
+        (self.fx.state / "checker.rc").write_text("1\n", encoding="utf-8")
+        done = self.fx.run("--release", "v1.0.1")
+        self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+        self.assertIn("FAIL checker", done.stdout)
+        self.assertEqual(self.fx.order(), [])
+        self.assertIn("checker", self.fx.matrix())
+
+    def test_the_matrix_room_comes_from_the_host_route_when_no_target_is_given(self) -> None:
+        self.fx.health_at("a" * 40)
+        (self.fx.hermes_home / "config.yaml").write_text(
+            "gateway:\n"
+            "  profile_routes:\n"
+            "    - name: personal-dm\n"
+            "      platform: matrix\n"
+            "      chat_id: '!personal:matrix.org'\n"
+            "    - name: odile-room\n"
+            "      platform: matrix\n"
+            "      chat_id: '!odile-room:matrix.org'\n",
+            encoding="utf-8",
+        )
+        done = self.fx.run_with(("--release", "v1.0.1"), {}, drop=("HQ_UPGRADE_MATRIX_TARGET",))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("target=matrix:!odile-room:matrix.org", self.fx.matrix())
+        self.assertNotIn("personal", self.fx.matrix())
+
+    def test_an_owed_tail_is_finished_and_cleared_before_the_restart(self) -> None:
+        self.fx.health_at(self.fx.head)
+        tail = self.fx.hermes_home / "installs" / "deadbeef" / "source-completion-pending"
+        tail.write_text("pending\n", encoding="utf-8")
+        done = self.fx.run("--release", "v2.0.0")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertFalse(tail.exists())
+        self.assertIn("source-completion-pending", self.fx.log_text())
+
+    def test_both_listeners_already_on_head_are_not_restarted(self) -> None:
+        self.fx.health_at(self.fx.head)
+        done = self.fx.run("--release", "v1.0.1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.fx.order(), [])
+        self.assertIn("no restart", done.stdout)
+
+    def test_serve_failing_to_report_head_is_exit_4_and_one_matrix_line(self) -> None:
+        self.fx.health_at("a" * 40)
+        (self.fx.state / "serve-stays-old").write_text("1\n", encoding="utf-8")
+        done = self.fx.run("--release", "v1.0.1")
+        self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+        self.assertIn("FAIL serve 9119", done.stdout)
+        self.assertIn("FAILED", self.fx.matrix())
+        self.assertIn("Log:", self.fx.matrix())
+        # The gateway was already restarted; serve is last, so it never came up.
+        order = self.fx.order()
+        self.assertTrue(any("hermes-gateway.service" in line for line in order))
+        self.assertTrue(any("hermes-serve.service" in line for line in order))
+        self.assert_on_branch()
+
+    def test_a_failed_canary_after_both_restarts_is_exit_4(self) -> None:
+        self.fx.health_at("a" * 40)
+        done = self.fx.run("--release", "v1.0.1", FAKE_CANARY="still booting")
+        self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+        self.assertIn("FAIL canary", done.stdout)
+        self.assertIn("FAILED", self.fx.matrix())
+
+    def test_a_gateway_restart_unit_that_fails_is_exit_4(self) -> None:
+        self.fx.health_at("a" * 40)
+        (self.fx.state / "gateway-fails").write_text("1\n", encoding="utf-8")
+        done = self.fx.run("--release", "v1.0.1")
+        self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+        self.assertIn("gateway restart unit failed", done.stdout)
+        self.assertNotIn("hermes-serve.service", "".join(self.fx.order()))
+
+    def test_the_log_is_named_after_the_run_and_the_release_is_never_checked_out(self) -> None:
+        self.fx.health_at(self.fx.head)
+        done = self.fx.run("--release", "v1.0.1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        logs = self.fx.log_files()
+        self.assertEqual(len(logs), 1)
+        self.assertRegex(logs[0].name, r"^hq-upgrade-\d{8}T\d{6}Z\.log$")
+        self.assertIn(f"checkout: {self.fx.branch} {self.fx.head} clean", logs[0].read_text())
+        self.assertEqual(git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.fx.checkout),
+                         self.fx.branch)
+        self.assertNotEqual(git("rev-parse", "HEAD", cwd=self.fx.checkout),
+                            self.fx.tag_contained)
+
+
+if __name__ == "__main__":
+    unittest.main()
