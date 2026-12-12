@@ -435,7 +435,7 @@ class InvitationBase(unittest.TestCase):
 
     def console(self) -> str:
         status, _headers, body = request(
-            self.port, "GET", "/admin", cookie=self.admin_cookie)
+            self.port, "GET", "/admin/invitations", cookie=self.admin_cookie)
         self.assertEqual(status, 200, body[:300])
         return body.decode("utf-8")
 
@@ -721,13 +721,15 @@ class RevokeTests(InvitationBase):
         assert row is not None
         self.assertIsNone(row["revoked_at"])
 
-    def section(self, page: str, name: str) -> str:
-        """One `<section aria-labelledby="…">` of the console page."""
-        found = re.search(
-            r'<section aria-labelledby="%s">(.*?)</section>' % name, page, re.S)
-        self.assertIsNotNone(found, "the console has no %s section" % name)
-        assert found is not None
-        return found.group(1)
+    def codes_section(self, page: str) -> str:
+        """The Invitations view's own part of the page: everything below the mint.
+
+        The redesign gave the codes their own URL (ODL-1034), so the section is
+        the whole `<h1>Invitations.</h1>` page — what the old `#invitations`
+        section proved is now that the answer is on this view and nowhere else.
+        """
+        self.assertIn("<h1>Invitations.</h1>", page)
+        return page
 
     def test_a_refused_revoke_answers_inside_the_codes_section(self):
         """The sentence sits beside the code it names, not in the re-point form.
@@ -745,11 +747,14 @@ class RevokeTests(InvitationBase):
         self.assertEqual(status, 422, body[:400])
         page = body.decode("utf-8")
         sentence = app.INVITATION_REDEEMED % code["prefix"]
-        self.assertIn(sentence, self.section(page, "invitations"))
-        self.assertNotIn(sentence, self.section(page, "repoint"))
+        self.assertIn(sentence, self.codes_section(page))
         self.assertIn('<p class="err" id="codes-err" role="alert">%s</p>'
                       % sentence, page)
+        # The mint's own field error slot stays empty: one press, one alert.
+        self.assertNotIn('id="days-err"', page)
         self.assertNotIn('id="admin-err"', page)
+        accounts = request(self.port, "GET", "/admin", cookie=self.admin_cookie)[2]
+        self.assertNotIn(sentence, accounts.decode("utf-8"))
 
     def test_a_revoke_notice_answers_inside_the_codes_section(self):
         code = self.outstanding()
@@ -757,15 +762,15 @@ class RevokeTests(InvitationBase):
         self.assertEqual(status, 200, body[:400])
         page = body.decode("utf-8")
         sentence = app.INVITATION_REVOKED % code["prefix"]
-        self.assertIn(sentence, self.section(page, "invitations"))
-        self.assertNotIn(sentence, self.section(page, "repoint"))
+        self.assertIn(sentence, self.codes_section(page))
+        self.assertNotIn('id="days-err"', page)
 
 
 class ConsoleListTests(InvitationBase):
     """The codes section: every row, its state, its redeemer, its control."""
 
     def rows(self, page: str) -> list[str]:
-        found = re.search(r'<table class="codes">.*?<tbody>(.*?)</tbody>',
+        found = re.search(r'<table class="data">.*?<tbody>(.*?)</tbody>',
                           page, re.S)
         self.assertIsNotNone(found, "the console has no codes table")
         assert found is not None
@@ -778,11 +783,13 @@ class ConsoleListTests(InvitationBase):
         prefix = app.normalise_invitation_code(shown)[:2]
         page = self.console()
         row = next(item for item in self.rows(page)
-                   if '<span class="code">%s</span>' % prefix in item)
+                   if '<span class="mono">%s</span>' % prefix in item)
         self.assertIn(prefix, row)
         self.assertIn("UTC on", row)
         self.assertIn("outstanding", row)
-        self.assertIn('action="/admin/codes/revoke"', row)
+        # The row's control is the quiet link to the confirm panel; the POST
+        # form itself lives in that panel, never in the row (spec §4.6).
+        self.assertIn('href="/admin/invitations?confirm=%s"' % prefix, row)
         self.assertIn("Revoke", row)
 
     def test_every_state_renders_and_only_an_outstanding_row_carries_revoke(self):
@@ -807,17 +814,17 @@ class ConsoleListTests(InvitationBase):
         for state, prefix in prefixes.items():
             with self.subTest(state=state):
                 row = next(item for item in rows
-                           if '<span class="code">%s</span>' % prefix in item)
+                           if '<span class="mono">%s</span>' % prefix in item)
                 self.assertIn(state, row)
-                has_control = 'action="/admin/codes/revoke"' in row
+                has_control = ('?confirm=%s' % prefix) in row
                 self.assertEqual(has_control, state == "outstanding",
                                  "%s row carries the wrong control" % state)
         redeemed_row = next(item for item in rows
-                            if '<span class="code">%s</span>'
+                            if '<span class="mono">%s</span>'
                             % prefixes["redeemed"] in item)
         self.assertIn("redeemer@example.com", redeemed_row)
         outstanding_row = next(item for item in rows
-                               if '<span class="code">%s</span>'
+                               if '<span class="mono">%s</span>'
                                % prefixes["outstanding"] in item)
         self.assertNotIn("@", outstanding_row)
 
@@ -826,11 +833,11 @@ class ConsoleListTests(InvitationBase):
         self.assertNotIn("<script", page.lower())
         self.assertIsNone(re.search(
             r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', page))
-        self.assertIn('action="/admin/codes#invitations"', page)
-        # The mint's answer is this section, so the POST lands back on it
-        # rather than at the top of the page (ODL-1013): a no-JS form's
-        # fragment is applied to the response, and the operator sees the
-        # message the mint just made.
+        # The form posts to the path, with no fragment: the one-time answer is
+        # on the first screen, and a fragment would scroll past the invalid
+        # field and beat its `autofocus` (Brand gate round 3, finding 6).
+        self.assertIn('action="/admin/codes"', page)
+        self.assertNotIn("#invitations", page)
 
 
 class RedemptionTests(InvitationBase):
