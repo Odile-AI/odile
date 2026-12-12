@@ -1299,6 +1299,22 @@ Reserved words, one meaning each:
 | recovery kit | the machine's own document attached to the ready email: its facts and the `Measurement:` line the reader keeps | the recovery file, a key |
 | brief | the job the agent delivers | a chat message |
 
+**Retired terms.** Four words leave the product's voice at this cut (ODL-1046,
+enforced by `tools/lexicon_lint.py`, ODL-1047). The retirement is of the label
+and of the product's own voice; the deck is untouched.
+
+| Retired | Use instead | Boundary |
+|---|---|---|
+| log in | sign in — the action and the control label (`Sign in`) | the deck's three sentences stay verbatim: `docs/CLAIMS.md` §1 *Access*'s two `can log in` rows and the FAQ heading `Can Odile log in to my machine?` |
+| instance | the machine | a column, field or file name is an identifier, not prose (`seed_tokens.instance_id` in `web/privacy.html`'s inventory) |
+| click | follow, open, choose, select — and *the link* for the thing itself | a code comment is not copy |
+| repeat the password, repeat it, repeat the new password | `Confirm password`, the confirmation field's label (§Brand review, row 6) | the field is the confirmation field in every state, registration, reset and new sign-in alike |
+
+The lint reads `web/`, `templates/` and the string constants of `app.py`,
+`installer/first_visit.py` and `verify/verify.py`; it strips `<style>`,
+`<script>` and comments first, and it allow-lists the three deck sentences by
+prefix. A hit prints the term, the file and the line.
+
 **Email:** the account's identifier is its *email*. *Address* is the machine's
 IP address or its URL; *email address* is the legal term. Never use a bare
 *address* for the account's email.
@@ -1942,6 +1958,57 @@ between brand and accessibility is resolved in favour of accessibility and
 recorded in the change log. `tools/brand_lint.py` also fails when one of the
 required sections disappears or an unfinished marker is left in the sheet.
 
+### The twelve convention rows
+
+The five tests in `docs/brand/REVIEW.md` certify the sheet: paper, art, type,
+product, voice. They did not certify the *convention* a surface ships, and the
+record says so — 677 `Brand: pass` against 112 `Brand: fail` at the 2026-12-11
+analysis, every fail a sheet rule or a false sentence, never a dated control.
+From this cut a `Brand: pass` records twelve convention rows besides the five
+tests: each row pass or fail, each with the value, box or screenshot it was
+decided on, and a row that was not measured is not a pass. The record is
+`docs/brand/REVIEW.md`'s `Conventions:` block; a pass without it is not a pass.
+
+| # | Row | The rule it tests | Where the rule lives |
+|---|---|---|---|
+| 1 | Field boundary visible | **A field's boundary is visible without focus and on all four sides.** The outline is drawn with `--edge` or stronger on the paper behind it and measures ≥3:1 against that paper (§Accessibility tokens, *Boundary, control*: 3.60 on paper); an underline alone is not a boundary, and a surface that carries only `border-bottom` fails the row at every width. The canonical field — the boundary, its fill (`--paper`), its 9/2/11 padding and its label above — is `docs/design/COMPONENTS-SPEC.md`'s (ODL-1048), and §Component states' *Text input* row carries the values once that card has measured them. The measured baseline at this cut: `/register` computes `border-top/right/left: 0px none` and `border-bottom: 1px solid rgba(28,24,19,.55)` on 354 × 44.5 px fields at 390 and 560 × 44.5 at 1440. | §Component states, *Text input*; §Accessibility tokens, *Boundary, control*; new rule in this section (ODL-1046) |
+| 2 | Password reveal, or a documented exception | **Every password field carries a reveal — one control that shows what was typed and hides it again — or the surface records a documented exception.** `web/` carries no JavaScript (§Interaction), so the reveal is CSS only: a checkbox and its label set ahead of the field and a sibling selector that unmasks it, with the exact markup and CSS pinned in `docs/design/COMPONENTS-SPEC.md`; a scripted reveal changes §Interaction and names Savio in its escalation. The exception is written in the verdict and in `docs/design/DESIGN-DEBT.md` as `row 2 — reason — owner — re-open trigger`; the reason is the no-JS rule, the owner is the Designer, and the trigger is a baseline cross-engine `text-security` property or a granted script on a password page. 0 of 16 `web/` pages and 0 of `templates/verify.html` carries a reveal at this cut, so every password surface ships the exception until ODL-1049 and ODL-1051 build the control. | §Interaction, *No JavaScript on a public page*; §Component states, *Text input*; new rule in this section (ODL-1046) |
+| 3 | Error in place, on the same field | The message is the field's own: `role="alert"` on the message, `aria-invalid="true"` and `aria-describedby` pointing at it on the same field, and the message 8 px **under** the field — never a summary at the top and never inside the field's own box. A form-level error (a rate limit, a refused write) is the page's `id=notice` slot and not a second alert on the field. | §Interaction, *The error is in place*; §Component states, *Text input Error*, *Error (global)* and *Form-level error*; §Accessibility tokens, *Semantics are part of the token set* |
+| 4 | One primary action per screen | Exactly one filled control in every state; everything else is secondary, quiet, outlined or absent. A second filled button is a decision the user did not ask to make. | §Interaction, *One primary action per screen*; §Component states, *Primary button* |
+| 5 | Every target ≥44 px | Every control's target is ≥44 × 44 px with ≥8 px between targets; the inline prose link is the one documented exception. A checkbox's 18 × 18 px visual sits inside a label of at least 44 px, so the row — not the 18 px box — carries the target. | §Accessibility tokens, *Target size*; §Component states, *Checkbox* and *Radio* |
+| 6 | The label names its action, and the confirmation field is `Confirm password` | **A control's label names the action it performs** — `Create account`, `Sign in`, `Send the code` — and `Submit`, `Go`, `Continue`, `OK` and `Send` are retired as a control's whole label, because they name the mechanism instead of the outcome. **The confirmation field is labelled `Confirm password`**, in its label and in every sentence that names it; `Repeat the password`, `Repeat it` and `Repeat the new password` are retired. The second password field is the confirmation field whether it confirms a registration, a reset or a new sign-in, and it keeps that label in every state. | §Lexicon, *Retired terms*; §Component states, *Primary button*; new rule in this section (ODL-1046) |
+| 7 | Every noun from §Lexicon | Every noun is the lexicon's — the machine, the agent, the account, the workspace, *email* for the mailbox — and none of the four retired terms appears in the product's voice: `log in`, `instance`, `click`, `repeat the password`. Two boundaries are the lexicon's own: the deck's three `can log in` sentences stay verbatim, and a column, file or field name is an identifier, not prose. | §Lexicon, *Use*, *Never* and *Retired terms*; `docs/CLAIMS.md` §2 |
+| 8 | Loading and disabled states designed, not implied | The busy state is declared: the control keeps its height and its label, sets `aria-busy="true"`, and the 2 px rule travels once (static at 50 % under reduced motion). A disabled control carries its reason within 8 px, never opacity alone. A form whose submit has neither state fails the row. | §Component states, *Primary button Busy*, *Primary button Disabled*, *Disabled (global)* and *Loading*; §Motion |
+| 9 | Destructive actions quiet | Revoke, delete and cancel are never the filled button: quiet, underlined or outlined, and they say what they destroy. | §Interaction, *Destructive actions are never the filled button* |
+| 10 | The empty state names the next action | One sentence naming what is missing, one action, nothing else — never a bare “No data”, never three competing actions. | §Interaction, *The empty state is an invitation*; §Component states, *Empty* |
+| 11 | Nothing hover-only | Every hover state has a `:focus-visible` equivalent, every drag has a keyboard path, and no action exists only under a pointer. The measured value is the ring on each keyboard stop, not the presence of a `:hover` rule. | §Interaction, *Nothing is hover-only*; §Accessibility tokens, *Keyboard*; §Component states, *Focus (global)* |
+| 12 | No “click” in copy | **Copy names the thing to do, not the pointing device:** *the link*, *follow*, *open*, *choose*, *select* — never *click*, *click here*, *tap*, *hit* or *press the button*, in a sentence or on a control. The shipped sentence this row retires is `Click the link within to confirm your email address.` (`web/register.html:179`); its replacement names the window from the constant (`Follow the link within 24 hours…`, ODL-1047) rather than typing a number. | §Voice, *Formats* (punctuation: a label is a name, not a sentence); §Lexicon, *Retired terms*; new rule in this section (ODL-1046) |
+
+Nine of the twelve were already rules here — one primary action (4), the target
+size (5), the error's place and its ARIA (3), the destructive rule (9), the
+empty state (10), the hover rule (11), the busy and disabled rows (8) and the
+lexicon (7). This cut writes the four the sheet did not carry — the field's
+visible boundary (1), the reveal and its exception (2), the confirmation label
+(6) and “click” (12) — and adds them to §Lexicon's retired terms. The rows cost
+nothing to read and nothing to add to a card: the baseline that proves the gate
+can fail is `docs/evidence/design-quality-conventions.md`, measured on
+`/register` at the head it names.
+
+One row lags §Component states by a card and says so: the *Text input
+default* row still carries the shipped underline (`transparent; bottom border
+1 px --edge`) because ODL-1048 measures the boundary's value and re-cuts that
+row; until it lands, row 1 is the rule and the underline is the recorded fail
+(`docs/design/DESIGN-DEBT.md`, row 1).
+
+**An exception does not turn a fail into a pass.** The verdict line reads
+`fail — exception` and carries four things: the row, the reason, the owner and
+the re-open trigger (a measurement, a browser capability or the card that closes
+it). A surface may take a `Brand: pass` with a failing row only when the
+exception is written in the verdict *and* in `docs/design/DESIGN-DEBT.md` with
+its closing card; a fail with no exception is not a pass, and an exception with
+no owner or no trigger is a fail. The exception is re-opened when its trigger
+fires, not when someone remembers it.
+
 ## Change log
 
 Every edit to this sheet adds a row here. `By` is the seat that made the call;
@@ -2046,6 +2113,7 @@ names the `docs/CLAIMS.md` row that moved with it.
 | 2026-12-07 | **Odile Mobile (the phone surface)** is recorded: `/m/` is a product surface in the Webapp's role — light only on `#EADFC4`, one painted head (the `web/` set plus a maskable 512 at 75 % on paper), a flat paper header with the agent's name as the `h1`, an ink user block and assistant prose on paper, a paper composer with one filled `→` send, a 320 px `--card` drawer with `Desktop version` and `Install Odile on your phone`, paper install/notification sheets, the re-cut `/login` (no Nous wordmark, no amber, no card), and the quiet `Odile on your phone` handoff on `/`. The viewport drops `maximum-scale` and `user-scalable=no` so 200 % text is reachable. "Hermes Mini" is named as never user-visible in the manifest, title, application name, drawer, notification, login and delivery target; the login, install, push and switch copy is the Designer's microcopy. The comps, the probe (390/320, 200 %, safe areas, coarse pointer, targets, contrast, focus) and the asset hashes are `docs/design/mobile/` and `docs/brand/MOBILE.md`. No palette value, typeface, artwork or public sentence changed. | Designer | verifier, ODL-1028 |
 | 2026-12-09 | **The console becomes the first operator-app surface.** Five roles are added and no palette value, face or artwork moves: the **app-shell container** (1180 px stage, 760 px page column, 24 px wordmark, the 390 wrap), the **tab-nav role** (three 44 px links, the current one 600 weight with a 2 px ink underline and `aria-current`, never colour alone), the **data-table row-action role** (a visible caption, `scope`d headers, the first cell as the row link, one quiet 44 px secondary action in the last cell, and the table's own 42 rem stack at 390 and at 1440/200 % text), the **filter-bar role** (a plain-GET `--card` band, labels above 44 px controls, a secondary Filter and a quiet Clear) and the **chip role** (12.5 px mono, the state word as the signal, `--error` / `--soft` tone supplementary). The values, the exact strings and the 390/1440 stacking rules are `docs/design/ADMIN-CONSOLE-SPEC.md`; the comp is `docs/design/admin-console/` (42 states, `probe.json`, `vision/raw.json`, `references.json`). Measured on the comp at 1440×900, 390×844 and 320×640, DSF 1: 0 px horizontal overflow in every state, every control at least 44×44 px at 390 and 320, 0 scripts, every table captioned with one `scope` per column, every state's two references named, and the lowest role contrast 7.55:1 (`--soft` on paper). No public sentence moved; `docs/CLAIMS.md` is untouched. | Designer | verifier, ODL-1033 |
 | 2026-12-10 | **Odile Mobile: the section gains its dated supersede, and no value moves.** §Odile Mobile recorded ODL-1028's cut with `/m/` as the pinned Hermes Mini plugin; ODL-1040 (`DECISION-odile-mobile` §12) retires that renderer — `/m` and every path under it answer `302 /` with `Cache-Control: no-store`, and the next layer is ODL-1041's installable + Web Push + branding layer with no vendor UI — so the section now opens with `> Superseded 2026-12-10 (t_eb52d186, DECISION-odile-mobile §12)` and the two named lists ADR-010's header carries: **still true, and the rule for ODL-1041's layer** (the manifest `theme_color`/`background_color` `--paper` `#EADFC4`; light only; the one painted head and the icon set; the install and notification sheets' copy and shape; "Hermes Mini" never user-visible) and **retired with the renderer** (the plugin's header, chat, composer, 320 px drawer with `Desktop version`, the handoff link's `/m/` target, the plugin's `/login` re-cut, the viewport meta it set — the 200 % floor stays §Accessibility tokens'). The old prose is kept as the record, the way ADR-010 is kept, and `docs/design/mobile/README.md`'s opening sentence gains the same dated qualifier so its "`BRAND.md` §Odile Mobile is the rule" points at the surviving layer rules, not the retired renderer. No palette value, typeface, artwork or public sentence changed — nothing in `docs/CLAIMS.md` moves, and `make check`'s claims and brand lints stay green. | Designer | verifier, t_63f33052 |
+| 2026-12-12 | **Brand review: the verdict gains twelve convention rows.** The five tests certified the sheet and not the convention a surface ships — 677 `Brand: pass` against 112 `Brand: fail` at the 2026-12-11 analysis, every fail a sheet rule or a false sentence, never a dated control — so §Brand review now carries the twelve rows the Designer records for every visual card, each naming the rule it tests and the sheet section it tests: the field boundary (1); the password reveal, or a documented exception (2); the error in place with its ARIA triad (3); one primary action (4); 44 px targets (5); the label naming its action and the confirmation field labelled `Confirm password` (6); every noun from §Lexicon (7); loading and disabled designed, not implied (8); destructive actions quiet (9); the empty state naming the next action (10); nothing hover-only (11); no “click” in copy (12). Rows 1, 2, 6 and 12 are new rules written in full, and §Lexicon gains *Retired terms* — `log in`, `instance`, `click`, `repeat the password` — with the deck's three `can log in` sentences and machine identifiers named as boundaries, for `tools/lexicon_lint.py` (ODL-1047) to enforce. An exception reads `fail — exception` and carries the row, the reason, the owner and the re-open trigger; a fail with no exception is not a pass. The measured baseline — `/register` at commit `25259b89`, rows 1, 2, 3, 5, 6, 7, 8 and 12 failing, 4, 9, 10 and 11 passing — is `docs/evidence/design-quality-conventions.md`; the register of the surfaces that fail today is `docs/design/DESIGN-DEBT.md`. No palette, typeface, artwork or public sentence changed. | Designer | verifier, ODL-1046 |
 | 2026-12-12 | **Contents indexes §Odile Mobile.** The table listed every section but the phone surface's, which ODL-1028 added at `## Odile Mobile (the phone surface)` while the sheet's own rule says every section is indexed; the row now names that heading and the question it answers — the cut, what ODL-1041's layer keeps after ODL-1040 and what retired with the renderer. No palette value, typeface, artwork or public sentence changed; nothing in `docs/CLAIMS.md` moves. | Designer | verifier, t_c67bc832 |
 
 ## Do / Don't
