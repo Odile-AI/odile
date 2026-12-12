@@ -250,8 +250,14 @@ palette row.
   the landing; B sets 46 / 11. Two declarations close it, and it is the cheapest
   visible repair on the surface Savio would call dated.
 - **Nothing is built.** No byte under `web/`, `templates/` or `installer/`
-  changes in this card; `git diff --name-only main` names only
-  `docs/design/DIRECTION-SPEC.md` and `docs/design/direction/`.
+  changes in this card, and `BRAND.md` is untouched; the direction's supersede
+  table is §9, not the sheet. `git diff --name-only main` names
+  `docs/design/DIRECTION-SPEC.md`, `docs/design/direction/`, and **one row
+  appended to `leak-allow.tsv`** — the gate's register of pinned exceptions,
+  added because six printable bytes inside `b/register-focus-1440.png`'s
+  compressed data match the IPv6 shape and the scanner cannot tell a PNG's
+  deflate stream from text. The row pins that one value's digest, so a
+  different value at the same path is still a finding.
 - **Re-run:** `/usr/bin/python3 docs/design/direction/build.py && /usr/bin/python3
   docs/design/direction/probe.py && /usr/bin/python3 docs/design/direction/vision.py &&
   /usr/bin/python3 docs/design/direction/report.py > docs/design/direction/REPORT.md`.
