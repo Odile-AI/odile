@@ -898,6 +898,13 @@ def fork_branches(checkout: Path) -> list[tuple[str, str]]:
     detached commit is compared with has to be the newest `odile/v*` branch, not
     the fork's `main`. Sorting is by the version in the name (`odile/v1.0.10` is
     newer than `odile/v1.0.9`; a string sort says the opposite), then by name.
+
+    Local branches only, deliberately: a release being staged pushes its branch
+    to the fork before HQ switches to it (the v1.0.1 stage pushed
+    `odile/v1.0.1` from `/var/tmp/odile-hq-v101-stage` on 2026-12-11), so a
+    remote-tracking ref would make the gate red for a branch HQ is right not to
+    be on yet. The question here is which branch the checkout *can* be switched
+    to, and that is the local set.
     """
     result = git("for-each-ref", "--format=%(refname:short) %(objectname)",
                  "refs/heads/", cwd=checkout)
