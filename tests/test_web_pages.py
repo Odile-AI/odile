@@ -157,7 +157,13 @@ class KeyboardContractTests(unittest.TestCase):
         # ODL-964 adds the delete action between the re-point and the codes;
         # ODL-966 adds the invitation codes as a region of its own, between
         # the delete and the accounts table.
-        "admin.html": (2, ["repoint", "delete", "invitations", "accounts", "log"], 1),
+        # ODL-1034: the console is a shell with two blocks. The allowed block
+        # is `<header>` + two slots — its `<h1>` and its named regions come
+        # from the view functions (`accounts_view`, `invitations_view`,
+        # `log_view`, `detail_view`), which `tests/test_admin*` renders and
+        # reads; the file itself keeps the refusal's one `<h1>` and the
+        # masthead of each block, so 1 heading, no named region, 2 headers.
+        "admin.html": (1, [], 2),
         "ceremony.html": (1, ["visit", "machine", "support"], 1),
         "claim.html": (3, ["who", "next", "next"], 1),
         # ODL-578: the reset page is register.html's multi-state shape — the
@@ -223,8 +229,13 @@ class KeyboardContractTests(unittest.TestCase):
             if not (first["tag"] == "a" and first["attributes"].get("href") == "#" + target):
                 continue
             with self.subTest(page=page.name):
-                self.assertIn(".skip{position:absolute;left:-9999px;top:0}", document,
-                              "the skip link is not the sheet's off-screen element")
+                # The console's sheet carries the target floor in the same
+                # rule (the comp's `.skip{…;top:0;min-height:44px}`), so the
+                # assertion is the declaration, not the closing brace.
+                self.assertRegex(
+                    document, r"\.skip\{[^}]*position:absolute[^}]*"
+                              r"left:-9999px[^}]*top:0[^}]*\}",
+                    "the skip link is not the sheet's off-screen element")
                 rule = re.search(r"\.skip:focus-visible\{([^}]*)\}", document)
                 self.assertIsNotNone(rule, "no :focus-visible rule reveals the skip link")
                 assert rule is not None  # the assertion above names the failure
@@ -241,8 +252,18 @@ class KeyboardContractTests(unittest.TestCase):
                 self.assertNotIn(".skip:focus{", document,
                                  "the link shows on a mouse focus too; the sheet says "
                                  ":focus-visible")
-                self.assertIn(".skip:focus-visible{left:18px}",
-                              css_block(document, "@media (max-width:560px)"),
+                # The inset lives in the narrow block that carries the skip
+                # link: the console has two narrow at-rules now (the page
+                # title's hold at 560, the shell's own stack at 700), and the
+                # shell's block is the one that moves the link.
+                narrow = ""
+                for opener in ("@media (max-width:560px)",
+                               "@media (max-width:700px)"):
+                    if opener in document:
+                        block = css_block(document, opener)
+                        if ".skip:focus-visible" in block:
+                            narrow = block
+                self.assertIn(".skip:focus-visible{left:18px}", narrow,
                               "the link does not follow main's 18 px inset at 390")
 
     def test_each_page_keeps_its_one_heading_and_its_landmarks(self):

@@ -40,7 +40,7 @@ from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 from odilectl import claim
 from odilectl.dns import new_slug
@@ -2094,8 +2094,13 @@ ADMIN_BLOCK_RE = re.compile(r"<!--(allowed|forbidden)-->(.*?)<!--/\1-->", re.S)
 ADMIN_TITLES = {
     "allowed": "The console \u2014 Odile",
     "forbidden": "Not here \u2014 Odile",
+    # ODL-1034: one title per view, so a bookmark names the view it holds.
+    "accounts": "Accounts \u2014 The console",
+    "invitations": "Invitations \u2014 The console",
+    "log": "Log \u2014 The console",
+    "detail": "Account \u2014 The console",
+    "missing": "No account \u2014 The console",
 }
-ADMIN_FIELDS = ("current_email", "new_email", "days")
 ADMIN_ERRORS = {
     "no-account": "No account has that email.",
     "same": "That is already the account's email.",
@@ -2112,7 +2117,6 @@ ADMIN_ERRORS = {
 # recycle pool, never terminated. The page's own slot names are here so the
 # render and the handler cannot drift from the template.
 DELETE_ACTION = "delete"
-DELETE_FIELDS = ("delete_email",)
 DELETE_CHOICES = ("keep30",)
 DELETE_NOTICES = {
     "keep30": ("Deleted. The machine is back in the recycle pool, its DNS name and "
@@ -2157,10 +2161,6 @@ ADMIN_POST_ROUTES = {
     "/admin/codes": "_admin_codes",
     "/admin/codes/revoke": "_admin_codes_revoke",
 }
-
-# The console's log view: the newest lines, no pagination (ODL-965).
-ADMIN_LOG_LIMIT = 50
-
 
 def destroy_command() -> list[str]:
     """The argv the console runs for a delete: `odilectl destroy`, as root.
@@ -2522,42 +2522,6 @@ def machine_state(row) -> tuple[str, bool]:
         "\u2014 \u00b7 not bound", False)
 
 
-def _machine_cell(first: str) -> str:
-    """The Machine cell's first line as markup, its tokens unbreakable.
-
-    `machine_state()` returns the plain sentence the tests assert; this is
-    presentation only. The provider id and the tenant's expiry date are short
-    machine values (BRAND.md §Typography, the numbers bullet), so each gets a
-    nowrap span and the line wraps between them, never through one — a hyphen
-    is a break opportunity even under `overflow-wrap:normal`, so the date
-    needs its own span. The em dash that stands in for a missing id is one
-    character and needs nothing.
-    """
-    lead, separator, rest = first.partition(" \u00b7 ")
-    if not separator:
-        return html.escape(first)
-    shown = ("\u2014" if lead == "\u2014"
-             else '<span class="machine-id">%s</span>' % html.escape(lead))
-    state, separator, date = rest.rpartition(" to ")
-    if separator and len(date) == 10:
-        tail = '%s to <span class="machine-when">%s</span>' % (
-            html.escape(state), html.escape(date))
-    else:
-        tail = html.escape(rest)
-    return "%s \u00b7 %s" % (shown, tail)
-
-
-def _key_cell(row) -> str:
-    """The key's label and first six characters, or an em dash when none yet."""
-    label = _row_field(row, "key_label")
-    prefix = _row_field(row, "key_prefix")
-    shown = str(prefix).split("*", 1)[0][:6] if prefix else ""
-    parts = [html.escape(str(label))] if label else []
-    if shown:
-        parts.append('<span style="white-space:nowrap">%s</span>' % html.escape(shown))
-    return " \u00b7 ".join(parts) if parts else "\u2014"
-
-
 def _credit_cell(prefix, usage: dict) -> str:
     """`spent $X of $10 at HH:MMZ`, or unknown with what is known.
 
@@ -2611,38 +2575,6 @@ def _credit_note(usage: dict) -> str:
     return KEYS_USAGE_SOURCE + " " + held
 
 
-def _code_rows_html(codes) -> list[str]:
-    """One row per invitation code, with its Revoke control where it applies.
-
-    The prefix is the whole of what the console prints of a code (the
-    plaintext was shown once, at the mint); the two times are the sheet's
-    operator time, because expiry is an instant and a bare date would say
-    "expires today" while the clock has already passed it.
-    """
-    rows = []
-    for code in codes:
-        prefix = str(_row_field(code, "code_prefix") or "")
-        shown = html.escape(prefix)
-        state = code_state(code)
-        control = ""
-        if state == "outstanding":
-            control = (
-                '<form method="post" action="/admin/codes/revoke">'
-                '<input type="hidden" name="prefix" value="%s">'
-                '<button type="submit" aria-label="Revoke the code %s">'
-                'Revoke</button></form>' % (shown, shown))
-        rows.append(
-            "<tr><td><span class=\"code\">%s</span></td>"
-            "<td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
-            % (shown,
-               html.escape(admin_log_time(str(_row_field(code, "generated_at") or ""))),
-               html.escape(admin_log_time(str(_row_field(code, "expires_at") or ""))),
-               state, html.escape(_code_redeemer(code)), control))
-    if not rows:
-        rows.append('<tr><td colspan="6">No code has been minted yet.</td></tr>')
-    return rows
-
-
 def invitation_template() -> str:
     """`templates/emails/invite.txt`, with its one `{{CODE}}` slot.
 
@@ -2665,187 +2597,797 @@ def invitation_message(code: str) -> str:
     return invitation_template().replace("{{CODE}}", code)
 
 
-def _issued_html(body: str, expires_at: str) -> str:
-    """The mint's one-time answer: the invitation itself, its code filled.
+# --------------------------------------------------------------------------
+# ODL-1034: the console's views. The comp is `docs/design/admin-console/`
+# (`build.py` generates every state) and the spec is
+# `docs/design/ADMIN-CONSOLE-SPEC.md` §2-§8; every visible string below is
+# that spec's §15 inventory, so the built page and the certified comp cannot
+# drift. Three GET views and one detail, zero JavaScript, plain forms: the URL
+# is the view, so a filtered list is bookmarkable and Back returns to it.
+# --------------------------------------------------------------------------
+CONSOLE_TABS = (("Accounts", "/admin", "accounts"),
+                ("Invitations", "/admin/invitations", "invitations"),
+                ("Log", "/admin/log", "log"))
+# Fifty rows to a page on every list (spec §4.3/§4.7): the one page size.
+CONSOLE_PAGE_SIZE = 50
+ACCOUNT_FILTERS = (("all", "All states"), ("unconfirmed", "Unconfirmed"),
+                   ("queued", "Queued"), ("building", "Building"),
+                   ("failed", "Failed"), ("live", "Live"), ("bound", "Bound"),
+                   ("not-bound", "Not bound"))
+CODE_FILTERS = (("all", "All codes"), ("outstanding", "Outstanding"),
+                ("redeemed", "Redeemed"), ("revoked", "Revoked"),
+                ("expired", "Expired"))
+ACCOUNT_SORTS = ("email", "credit")
+CONSOLE_DIRECTIONS = ("asc", "desc")
 
-    This block exists only in the POST that minted the code; no later page
-    carries it, and nothing writes the plaintext to the store or the log. The
-    body is the email a person receives, so what the operator copies and what
-    the reader gets are one message; the `pre` is the copy — a click selects
-    the whole body (`user-select:all`, the recovery code's own rule), and
-    `pre-wrap` keeps the template's lines.
+EMPTY_ACCOUNTS = "No account has registered yet."
+# A bucket's empty sentence is written, not assembled from its control label:
+# "No account is failed." / "No account is not bound." read wrong (Brand gate
+# round 3, finding 5). The remaining buckets keep the generated sentence.
+ACCOUNT_EMPTY_STATES = {
+    "failed": "No account has a failed order.",
+    "not-bound": "No account is waiting for its machine.",
+}
+EMPTY_CODES = "No code has been minted yet."
+EMPTY_LOG = "No admin action has been logged yet."
+NO_SUCH_ID = "No account has that id."
+NO_SUCH_ID_BODY = "It may have been deleted, or the id was never an account."
+BACKUP_NONE = "No backup recorded"
+ALREADY_DELETED = "Already deleted."
+REVOKE_CONFIRM = "Revoke the code %s? The code stops working now."
+REVOKE_KEEP = "Keep it"
+NOTE_ACCOUNTS = (
+    "Machine state is the HQ record, not a live read from Servury. Active "
+    "means the machine's first visit was recorded and the tenant record names "
+    "it; not bound means the account says ready but the tenant record does not "
+    "name its machine.")
+NOTE_DELETE = (
+    "The delete releases the machine to the recycle pool \u2014 it is not "
+    "terminated \u2014 and removes its DNS name and its NEAR AI key, then the "
+    "account row, and one line is written to the log. The machine's record "
+    "stays.")
+NOTE_REPOINT = (
+    "After the hand identity check: the tester names a line from a file they "
+    "asked their agent for. The machine, its sign-in and its recovery code are "
+    "not touched.")
+NOTE_REPOINT_AFTER = (
+    "The confirmation goes to the new email and a notice to the old one. The "
+    "old email still works as the account's name until the new one is "
+    "confirmed.")
+NOTE_CODES = ("One code per person, handed over by hand. A code works until "
+              "its expiry, unless it is redeemed or revoked first.")
+
+# The chip's tone is supplementary; the word is the signal (spec §4.5). The
+# closed sets below are the comp's, so a state never paints a tone it was not
+# measured with, and `Unconfirmed` never matches on a suffix. A mint, a re-point
+# and a revoke are completed actions, so the Log paints them `ok` and only a
+# delete `bad` (comp `states/log-22.html`; Brand gate round 3, finding 3).
+CHIP_OK = ("confirmed", "active", "outstanding", "redeemed",
+           "mint", "repoint", "revoke")
+CHIP_BAD = ("order failed", "build failed", "expired", "revoked", "delete")
+
+
+def chip_tone(word) -> str:
+    """The tone for one state's word: the whole word, never a suffix."""
+    head = str(word).strip().split(" to ", 1)[0].strip().lower()
+    if head in CHIP_OK:
+        return "ok"
+    if head in CHIP_BAD:
+        return "bad"
+    return "pending"
+
+
+def _chip(word, tone: str | None = None) -> str:
+    kind = tone or chip_tone(word)
+    return '<span class="chip %s">%s</span>' % (kind, html.escape(str(word)))
+
+
+def account_bucket(row) -> str:
+    """The Status filter's bucket, read off the line `machine_state` paints.
+
+    One source for the word and the bucket: the filter is applied to the same
+    line the row prints, so the counts line and the rows cannot disagree.
     """
+    line, live = machine_state(row)
+    word = line.split(" \u00b7 ", 1)[1] if " \u00b7 " in line else line
+    head = word.split(" to ", 1)[0]
+    if head == "waiting for confirmation":
+        return "unconfirmed"
+    if head in ("queued", "building"):
+        return head
+    if head in ("order failed", "build failed"):
+        return "failed"
+    if head == "not bound":
+        return "not-bound"
+    return "live" if live else "bound"
+
+
+def _status_cell(row) -> str:
+    """The Status cell: the machine id (mono) and the state word as a chip."""
+    line, _live = machine_state(row)
+    lead, separator, rest = line.partition(" \u00b7 ")
+    if not separator:
+        return '<span class="mono">%s</span>' % html.escape(line)
+    return '<span class="mono">%s</span> <span class="sep">\u00b7</span> %s' % (
+        html.escape(lead), _chip(rest))
+
+
+def _key_mono(row) -> str:
+    """The key's label and first six characters, or an em dash when none."""
+    label = _row_field(row, "key_label")
+    prefix = _row_field(row, "key_prefix")
+    shown = str(prefix).split("*", 1)[0][:6] if prefix else ""
+    parts = [html.escape(str(label))] if label else []
+    if shown:
+        parts.append(html.escape(shown))
+    if not parts:
+        return '<span class="mono">\u2014</span>'
+    return '<span class="mono">%s</span>' % " \u00b7 ".join(parts)
+
+
+def credit_nano(prefix, usage: dict):
+    """The key's used credit in nano-USD, or None when the read cannot name it."""
+    if not prefix or not usage.get("fresh"):
+        return None
+    entry = usage.get("keys", {}).get(str(prefix))
+    if entry is None:
+        return None
+    spent = entry.get("spent_nano")
+    if not isinstance(spent, int) or isinstance(spent, bool):
+        return None
+    return spent
+
+
+def _credit_mono(prefix, usage: dict) -> str:
+    spent = credit_nano(prefix, usage)
+    if spent is None:
+        return '<span class="mono">%s</span>' % _credit_cell(prefix, usage)
+    limit = nano_usd((usage.get("keys", {}).get(str(prefix)) or {}).get(
+        "spend_limit_nano"))
+    figure = nano_usd(spent)
+    pair = ("spent %s of %s" % (figure, limit)) if limit is not None else (
+        "spent %s" % figure)
+    return '<span class="mono">%s</span> <span class="mono">at %s</span>' % (
+        html.escape(pair), html.escape(str(usage.get("last_read"))))
+
+
+def console_query(qs) -> dict:
+    """The Accounts view's query contract (spec §4.3), every value validated.
+
+    An unknown filter, sort or direction is the default rather than an error:
+    the URL is the view, and a stale bookmark answers the unfiltered list
+    instead of a 400. `page` past the last answers the last page.
+    """
+    def one(name: str) -> str:
+        return (qs.get(name) or [""])[0]
+
+    state = one("state").strip() or "all"
+    if state not in [value for value, _label in ACCOUNT_FILTERS]:
+        state = "all"
+    sort = one("sort").strip() or "email"
+    if sort not in ACCOUNT_SORTS:
+        sort = "email"
+    direction = one("dir").strip() or "asc"
+    if direction not in CONSOLE_DIRECTIONS:
+        direction = "asc"
+    return {"q": one("q").strip()[:254], "state": state, "sort": sort,
+            "dir": direction, "page": console_page(one("page"))}
+
+
+def console_page(raw) -> int:
+    """`page`, an integer at least 1; anything else is the first page."""
+    try:
+        value = int(str(raw or "").strip(), 10)
+    except ValueError:
+        return 1
+    return value if value >= 1 else 1
+
+
+def console_url(path: str, params: dict) -> str:
+    """One view's URL: only the parameters that are set, in a stable order."""
+    kept = [(name, str(value)) for name, value in params.items()
+            if value not in ("", None)]
+    return path + ("?" + urlencode(kept) if kept else "")
+
+
+def console_nav(view: str) -> str:
+    """The three tabs, the current one underlined and marked `aria-current`."""
+    links = []
+    for label, href, key in CONSOLE_TABS:
+        mark = ' aria-current="page"' if key == view else ""
+        links.append('<a href="%s"%s>%s</a>' % (href, mark, label))
+    return '<nav class="tabs" aria-label="Console views">%s</nav>' % "\n    ".join(links)
+
+
+def _page_window(page: int, pages: int) -> list[int | None]:
+    """At most nine page links; `None` is the ellipsis between runs."""
+    if pages <= 9:
+        return list(range(1, pages + 1))
+    wanted = sorted({1, pages, page - 1, page, page + 1})
+    wanted = [number for number in wanted if 1 <= number <= pages]
+    window: list[int | None] = []
+    for number in wanted:
+        if window and isinstance(window[-1], int) and number - window[-1] > 1:
+            window.append(None)
+        window.append(number)
+    return window
+
+
+def _pager(path: str, params: dict, page: int, pages: int, label: str) -> str:
+    """`Previous · 1 2 3 · Next`; the current page is text and ink, not colour."""
+    if pages <= 1:
+        return ""
+
+    def href(number: int) -> str:
+        changed = dict(params)
+        changed["page"] = number
+        return html.escape(console_url(path, changed), quote=True)
+
+    bits = [('<a href="%s">Previous</a>' % href(page - 1)) if page > 1
+            else '<span class="off">Previous</span>']
+    for number in _page_window(page, pages):
+        if number is None:
+            bits.append('<span class="off">\u2026</span>')
+        elif number == page:
+            bits.append('<span class="current" aria-current="page">%d</span>' % number)
+        else:
+            bits.append('<a href="%s" aria-label="Page %d">%d</a>'
+                        % (href(number), number, number))
+    bits.append(('<a href="%s">Next</a>' % href(page + 1)) if page < pages
+                else '<span class="off">Next</span>')
+    return '<nav class="pager" aria-label="%s">%s</nav>' % (
+        html.escape(label), " ".join(bits))
+
+
+def _table(caption: str, headers: str, rows: list[str], empty: str) -> str:
+    """One data table: a visible caption, scoped headers, one full-width empty row."""
+    body = "\n".join(rows) if rows else empty
+    return ('<div class="tablewrap"><table class="data">\n<caption>%s</caption>\n'
+            '<thead><tr>%s</tr></thead>\n<tbody>%s</tbody></table></div>'
+            % (html.escape(caption), headers, body))
+
+
+def _empty_row(sentence: str, action: tuple[str, str] | None, columns: int) -> str:
+    link = ('<p><a href="%s">%s</a></p>' % (html.escape(action[1]), html.escape(action[0]))
+            if action else "")
+    return ('<tr class="empty"><td class="cell-empty" colspan="%d" data-label="">'
+            '<div class="empty"><p>%s</p>%s</div></td></tr>'
+            % (columns, html.escape(sentence), link))
+
+
+def _notice_block(notice: str) -> str:
+    return ('<div role="status" class="main-notice"><p class="ok">%s</p></div>'
+            % html.escape(notice)) if notice else ""
+
+
+def _sort_header(field: str, label: str, query: dict) -> str:
+    """One sortable header: a 44 px link, `aria-sort`, and the arrow as text."""
+    current = query["sort"] == field
+    mark = ""
+    aria = ""
+    if current:
+        mark = ' <span aria-hidden="true">%s</span>' % (
+            "\u2191" if query["dir"] == "asc" else "\u2193")
+        aria = ' aria-sort="%s"' % ("ascending" if query["dir"] == "asc" else "descending")
+    changed = dict(query)
+    changed["sort"] = field
+    changed["dir"] = "desc" if current and query["dir"] == "asc" else "asc"
+    changed["page"] = 1
+    return '<th scope="col"%s><a href="%s">%s%s</a></th>' % (
+        aria, html.escape(console_url("/admin", changed), quote=True), label, mark)
+
+
+def accounts_caption(query: dict, pages: int) -> str:
+    """The table's caption: what is sorted, or what the filter kept (spec §4.4)."""
+    base = {"email": ("Sorted by account, A to Z.", "Sorted by account, Z to A."),
+            "credit": ("Sorted by credit used, low to high.",
+                       "Sorted by credit used, high to low.")}[query["sort"]][
+                           0 if query["dir"] == "asc" else 1]
+    if query["q"]:
+        return "Accounts, by email."
+    if query["state"] != "all":
+        return {
+            "live": "Filtered to live machines.",
+            "bound": "Filtered to bound machines.",
+            "failed": "Filtered to failed accounts.",
+            "not-bound": "Filtered to not-bound accounts.",
+        }.get(query["state"], "Filtered to %s accounts." % query["state"])
+    if pages > 1:
+        return base + " 50 accounts on each page."
+    return base
+
+
+def _matches_query(row, q: str) -> bool:
+    """Search is a trimmed, case-insensitive substring of email or slug."""
+    if not q:
+        return True
+    needle = q.lower()
+    return any(needle in str(_row_field(row, name) or "").lower()
+               for name in ("email", "slug"))
+
+
+def _sort_accounts(rows, query: dict, usage: dict):
+    """Email (case-insensitive) or used credit; an unknown credit sorts last."""
+    reverse = query["dir"] == "desc"
+    if query["sort"] == "email":
+        return sorted(rows, key=lambda row: str(_row_field(row, "email") or "").lower(),
+                      reverse=reverse)
+    known = [row for row in rows
+             if credit_nano(_row_field(row, "key_prefix"), usage) is not None]
+    unknown = [row for row in rows
+               if credit_nano(_row_field(row, "key_prefix"), usage) is None]
+    known.sort(key=lambda row: credit_nano(_row_field(row, "key_prefix"), usage),
+               reverse=reverse)
+    return known + unknown
+
+
+def accounts_counts(window, shown: int, total: int, pages: int) -> str:
+    """The counts line reconciles the rows the table renders, never a second query."""
+    confirmed = sum(1 for row in window if _row_field(row, "email_verified_at"))
+    live = sum(1 for row in window if machine_state(row)[1])
+    machines = "machine" if live == 1 else "machines"
+    if len(window) != total:
+        noun = "account" if total == 1 else "accounts"
+        return "%d of %d %s \u00b7 %d confirmed \u00b7 %d live %s" % (
+            len(window), total, noun, confirmed, live, machines)
+    noun = "account" if len(window) == 1 else "accounts"
+    return "%d %s \u00b7 %d confirmed \u00b7 %d live %s" % (
+        len(window), noun, confirmed, live, machines)
+
+
+def accounts_view(rows, usage: dict, query: dict, *, notice: str = "") -> str:
+    """The Accounts view (`/admin`): find an account, then open it."""
+    every = list(rows)
+    kept = [row for row in every if _matches_query(row, query["q"])]
+    if query["state"] != "all":
+        kept = [row for row in kept if account_bucket(row) == query["state"]]
+    kept = _sort_accounts(kept, query, usage)
+    pages = max(1, (len(kept) + CONSOLE_PAGE_SIZE - 1) // CONSOLE_PAGE_SIZE)
+    page = min(query["page"], pages)
+    window = kept[(page - 1) * CONSOLE_PAGE_SIZE:page * CONSOLE_PAGE_SIZE]
+
+    body_rows = []
+    for row in window:
+        email = html.escape(str(_row_field(row, "email") or ""))
+        body_rows.append(
+            '<tr>\n<td class="cell-account" data-label="Account">'
+            '<a class="row-link" href="/admin/accounts/%d">%s</a></td>\n'
+            '<td data-label="Status">%s</td>\n'
+            '<td data-label="Email">%s</td>\n'
+            '<td data-label="NEAR AI API Key">%s</td>\n'
+            '<td data-label="Credit">%s</td>\n'
+            '<td data-label=""><a class="rowaction" href="%s" target="_blank"'
+            ' rel="noopener" aria-label="Open the NEAR AI console for %s">Open</a></td>\n'
+            '</tr>' % (int(_row_field(row, "id") or 0), email, _status_cell(row),
+                       _chip("Confirmed" if _row_field(row, "email_verified_at")
+                             else "Unconfirmed"),
+                       _key_mono(row),
+                       _credit_mono(_row_field(row, "key_prefix"), usage),
+                       NEAR_CONSOLE_URL, email))
+
+    if not window:
+        if not every:
+            empty = (EMPTY_ACCOUNTS, ("Invitations", "/admin/invitations"))
+        elif query["q"]:
+            empty = ("No account matches \u201c%s\u201d." % query["q"],
+                     ("Clear", "/admin"))
+        else:
+            label = dict(ACCOUNT_FILTERS).get(query["state"], query["state"])
+            empty = (ACCOUNT_EMPTY_STATES.get(
+                query["state"], "No account is %s." % label.lower()),
+                     ("Show all", "/admin"))
+        body_rows = [_empty_row(empty[0], empty[1], 6)]
+
+    headers = "".join([
+        _sort_header("email", "Account", query),
+        '<th scope="col">Status</th>',
+        '<th scope="col">Email</th>',
+        '<th scope="col">NEAR AI API Key</th>',
+        _sort_header("credit", "Credit", query),
+        '<th scope="col">Console</th>',
+    ])
+    table = _table(accounts_caption(query, pages), headers, body_rows,
+                   _empty_row(EMPTY_ACCOUNTS, None, 6))
+
+    params = {"q": query["q"], "state": query["state"], "sort": query["sort"],
+              "dir": query["dir"]}
+    options = "\n".join('<option value="%s"%s>%s</option>' % (
+        value, " selected" if value == query["state"] else "", html.escape(label))
+        for value, label in ACCOUNT_FILTERS)
+    clear = ('<a class="quiet" href="/admin">Clear</a>'
+             if query["q"] or query["state"] != "all" else "")
+    filters = (
+        '<form class="filters" method="get" action="/admin" aria-label="Filter accounts">\n'
+        '<div class="field"><label for="q">Search</label>'
+        '<input id="q" name="q" type="search" value="%s" maxlength="254"'
+        ' autocomplete="off" placeholder="Email or slug"></div>\n'
+        '<div class="field state"><label for="state">Status</label>'
+        '<select id="state" name="state">%s</select></div>\n'
+        '<div class="acts"><button class="secondary" type="submit">Filter</button>%s</div>\n'
+        '</form>' % (html.escape(query["q"], quote=True), options, clear))
+    pager = _pager("/admin", params, page, pages, "Account pages")
+    note = '<p class="note">%s</p>' % html.escape(NOTE_ACCOUNTS)
+    credit_note = '<p class="note">%s</p>' % _credit_note(usage)
+    return ("<h1>Accounts.</h1>\n%s\n<p class=\"counts\">%s</p>\n%s\n%s\n%s\n%s\n%s"
+            % (_notice_block(notice),
+               html.escape(accounts_counts(window, len(kept), len(every), pages)),
+               filters, table, note, pager, credit_note))
+
+
+def invitations_view(codes, query: dict, *, confirm: str = "", notice: str = "",
+                     error: str = "", days_error: str = "",
+                     days_value: str = "", issued: dict | None = None) -> str:
+    """The Invitations view (`/admin/invitations`): mint, read, revoke."""
+    every = list(codes)
+    kept = [code for code in every
+            if query["state"] == "all" or code_state(code) == query["state"]]
+    pages = max(1, (len(kept) + CONSOLE_PAGE_SIZE - 1) // CONSOLE_PAGE_SIZE)
+    page = min(query["page"], pages)
+    window = kept[(page - 1) * CONSOLE_PAGE_SIZE:page * CONSOLE_PAGE_SIZE]
+
+    rows = []
+    for code in window:
+        prefix = str(_row_field(code, "code_prefix") or "")
+        state = code_state(code)
+        action = ""
+        if state == "outstanding" and prefix != confirm:
+            action = ('<a class="rowaction" href="/admin/invitations?confirm=%s">Revoke</a>'
+                      % html.escape(prefix, quote=True))
+        rows.append(
+            '<tr>\n<td data-label="Code"><span class="mono">%s</span></td>\n'
+            '<td data-label="Minted"><span class="mono">%s</span></td>\n'
+            '<td data-label="Expires"><span class="mono">%s</span></td>\n'
+            '<td data-label="State">%s</td>\n'
+            '<td data-label="Redeemed by">%s</td>\n'
+            '<td data-label="">%s</td>\n</tr>'
+            % (html.escape(prefix),
+               html.escape(admin_log_time(str(_row_field(code, "generated_at") or ""))),
+               html.escape(admin_log_time(str(_row_field(code, "expires_at") or ""))),
+               _chip(state), html.escape(_code_redeemer(code)), action))
+
+    if not window:
+        if not every:
+            empty = (EMPTY_CODES, None)
+        else:
+            label = dict(CODE_FILTERS).get(query["state"], query["state"])
+            empty = ("No code is %s." % label.lower(),
+                     ("Show all", "/admin/invitations"))
+        rows = [_empty_row(empty[0], empty[1], 6)]
+
+    tally = {state: 0 for state in ("outstanding", "redeemed", "revoked", "expired")}
+    for code in window:
+        tally[code_state(code)] += 1
+    if len(window) != len(every):
+        base = "%d of %d codes" % (len(window), len(every))
+    else:
+        base = "%d %s" % (len(window), "code" if len(window) == 1 else "codes")
+    counts = " \u00b7 ".join([base] + ["%d %s" % (tally[state], state)
+                                       for state in ("outstanding", "redeemed",
+                                                     "revoked", "expired")])
+    headers = "".join('<th scope="col">%s</th>' % label for label in (
+        "Code", "Minted", "Expires", "State", "Redeemed by", "Action"))
+    table = _table(
+        "Newest minted first. The prefix names a code; the plaintext is shown "
+        "once, at the mint.", headers, rows,
+        _empty_row(EMPTY_CODES, None, 6))
+
+    err = ('<p class="err" id="days-err" role="alert">%s</p>'
+           % html.escape(days_error) if days_error else "")
+    invalid = ' aria-invalid="true" aria-describedby="days-err"' if days_error else ""
+    autofocus = ' autofocus' if days_error else ""
+    mint = (
+        '<form id="invitations" class="filters mint" method="post"'
+        ' action="/admin/codes" aria-label="Mint an invitation code"'
+        ' novalidate>\n'
+        '<div class="field days"><label for="days">Days until the code expires</label>'
+        '<input id="days" name="days" type="number" inputmode="numeric" min="1"'
+        ' max="30" step="1" placeholder="14" value="%s" autocomplete="off"%s%s>%s</div>\n'
+        '<div class="acts"><button type="submit">Mint a code</button></div>\n'
+        '</form>' % (html.escape(days_value, quote=True), invalid, autofocus, err))
+
+    confirm_panel = ""
+    if confirm:
+        confirm_panel = (
+            '<div class="notice" role="group" aria-label="Revoke confirmation">'
+            '<p><strong>%s</strong></p>'
+            '<form class="inline" method="post" action="/admin/codes/revoke">'
+            '<input type="hidden" name="prefix" value="%s">'
+            '<button class="secondary" type="submit">Revoke the code</button> '
+            '<a class="quiet" href="/admin/invitations">%s</a></form></div>'
+            % (html.escape(REVOKE_CONFIRM % confirm),
+               html.escape(confirm, quote=True), html.escape(REVOKE_KEEP)))
+    issued_html = ""
+    if issued:
+        issued_html = (
+            '<div class="issued" role="status"><p class="ok">The invitation, '
+            'ready to send.</p><pre class="invitation">%s</pre>'
+            '<p class="note">%s It expires at %s.</p></div>'
+            % (html.escape(issued["body"]), html.escape(INVITATION_SHOWN_ONCE),
+               html.escape(admin_log_time(issued["expires"]))))
+
+    options = "\n".join('<option value="%s"%s>%s</option>' % (
+        value, " selected" if value == query["state"] else "", html.escape(label))
+        for value, label in CODE_FILTERS)
+    clear = ('<a class="quiet" href="/admin/invitations">Clear</a>'
+             if query["state"] != "all" else "")
+    filters = (
+        '<form class="filters" method="get" action="/admin/invitations"'
+        ' aria-label="Filter invitation codes">\n'
+        '<div class="field state"><label for="state">State</label>'
+        '<select id="state" name="state">%s</select></div>\n'
+        '<div class="acts"><button class="secondary" type="submit">Filter</button>%s</div>\n'
+        '</form>' % (options, clear))
+    pager = _pager("/admin/invitations", {"state": query["state"]}, page, pages,
+                   "Invitation pages")
+    # The codes section owns its own answer slots (Brand gate round 2, must 3):
+    # a refused or accepted revoke is this section's news, and it must not
+    # render inside the mint's field 400 px above the code it names.
+    codes_err = ('<p class="err" id="codes-err" role="alert">%s</p>'
+                 % html.escape(error)) if error else ""
+    return ("<h1>Invitations.</h1>\n<p class=\"counts\">%s</p>\n%s\n"
+            '<p class="note">%s</p>\n%s\n%s\n%s\n%s\n%s' %
+            # The notice sits directly above the control it is about (spec
+            # §4.9), which on this view is the code list, not the mint.
+            (html.escape(counts), mint, html.escape(NOTE_CODES), issued_html,
+             confirm_panel, _notice_block(notice),
+             filters + "\n" + codes_err + "\n" + table, pager))
+
+
+def log_caption(query: dict) -> str:
+    """The Log's caption names the filter it kept (spec §4.4, §7).
+
+    The comp's filtered state says `Filtered to deletes.`; an unfiltered log
+    keeps the view's own sentence. A stored action is pluralised with one `s`
+    because the closed set is delete/repoint/mint/revoke (Brand gate round 3,
+    finding 4).
+    """
+    action = query["action"]
+    actor = query["actor"]
+    if action == "all" and actor == "all":
+        return "Every console action, newest first."
+    if action != "all" and actor != "all":
+        return "Filtered to %ss by %s." % (action, actor)
+    if action != "all":
+        return "Filtered to %ss." % action
+    return "Filtered to lines by %s." % actor
+
+
+def log_view(entries, shown: int, total: int, query: dict, *, actions, actors) -> str:
+    """The Log view (`/admin/log`): what was done, by whom, when."""
+    rows = []
+    for entry in entries:
+        action = str(_row_field(entry, "action") or "")
+        rows.append(
+            '<tr>\n<td data-label="Time"><span class="mono">%s</span></td>\n'
+            '<td data-label="Actor"><span class="mono">%s</span></td>\n'
+            '<td data-label="Action">%s</td>\n'
+            '<td data-label="Account">%s</td>\n</tr>'
+            % (html.escape(admin_log_time(str(_row_field(entry, "created_at") or ""))),
+               html.escape(str(_row_field(entry, "actor") or "")),
+               _chip(action),
+               # A code action names no account; the cell says so with the
+               # sheet's em dash rather than painting an empty box (spec §4.5).
+               html.escape(_admin_log_account(entry)) or "\u2014"))
+    if not rows:
+        if total == 0:
+            empty = (EMPTY_LOG, ("Mint an invitation", "/admin/invitations"))
+        elif query["action"] != "all":
+            empty = ("No line is a %s." % query["action"], ("Show all", "/admin/log"))
+        else:
+            empty = ("No line is by %s." % query["actor"], ("Show all", "/admin/log"))
+        rows = [_empty_row(empty[0], empty[1], 4)]
+    headers = "".join('<th scope="col">%s</th>' % label for label in (
+        "Time (UTC)", "Actor", "Action", "Account"))
+    table = _table(log_caption(query), headers, rows,
+                   _empty_row(EMPTY_LOG, None, 4))
+    # The reconciles-the-rows rule (spec §4.2): the first number is the lines
+    # this page paints, the second every line, so page 2 of 51 reads
+    # `50 of 51 lines` and a filtered page reads `6 of 22 lines`.
+    if len(entries) != total:
+        counts = "%d of %d lines \u00b7 newest first" % (len(entries), total)
+    else:
+        counts = "%d %s \u00b7 newest first" % (
+            total, "line" if total == 1 else "lines")
+
+    def options(pairs, current):
+        return "\n".join('<option value="%s"%s>%s</option>' % (
+            value, " selected" if value == current else "", html.escape(label))
+            for value, label in pairs)
+
+    clear = ('<a class="quiet" href="/admin/log">Clear</a>'
+             if query["action"] != "all" or query["actor"] != "all" else "")
+    filters = (
+        '<form class="filters" method="get" action="/admin/log"'
+        ' aria-label="Filter the log">\n'
+        '<div class="field state"><label for="action">Action</label>'
+        '<select id="action" name="action">%s</select></div>\n'
+        '<div class="field state"><label for="actor">Actor</label>'
+        '<select id="actor" name="actor">%s</select></div>\n'
+        '<div class="acts"><button class="secondary" type="submit">Filter</button>%s</div>\n'
+        '</form>' % (options([("all", "All actions")] + [
+            # The value is the store's string; the label is the comp's
+            # capitalised control ("All actions", "Delete", …).
+            (action, action.capitalize()) for action in actions], query["action"]),
+            options([("all", "All actors")] + [
+                (actor, actor) for actor in actors], query["actor"]), clear))
+    pages = max(1, (shown + CONSOLE_PAGE_SIZE - 1) // CONSOLE_PAGE_SIZE)
+    page = min(query["page"], pages)
+    pager = _pager("/admin/log", {"action": query["action"],
+                                 "actor": query["actor"]}, page, pages,
+                   "Log pages")
+    return ("<h1>Log.</h1>\n<p class=\"counts\">%s</p>\n%s\n%s\n%s"
+            % (html.escape(counts), filters, table, pager))
+
+
+def _backup_line(backup: dict) -> str:
+    """The machine's own backup, as the delete panel states it before the button."""
+    stamp = backup.get("last_backup_at") if isinstance(backup, dict) else None
+    if isinstance(stamp, bool):
+        stamp = None
+    if isinstance(stamp, (int, float)):
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(stamp))
+    if isinstance(stamp, str) and re.fullmatch(
+            r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", stamp):
+        return "Last backup %s" % admin_log_time(stamp)
+    return BACKUP_NONE
+
+
+def detail_record(row, usage: dict, backup: dict) -> str:
+    """The one record panel: identity, machine, key, credit, slug, backup."""
+    email = html.escape(str(_row_field(row, "email") or ""))
+    confirmed = _chip("Confirmed" if _row_field(row, "email_verified_at")
+                      else "Unconfirmed")
+    key = _key_mono(row)
+    if _row_field(row, "key_label"):
+        key += (' <a class="quiet" href="%s" target="_blank" rel="noopener"'
+                ' aria-label="Open the NEAR AI console for %s">Open</a>'
+                % (NEAR_CONSOLE_URL, email))
     return (
-        '<div role="status" class="issued">'
-        '<p class="ok">The invitation, ready to send.</p>'
-        '<pre class="invitation">%s</pre>'
-        '<p class="note">%s It expires at %s.</p></div>'
-        % (html.escape(body), INVITATION_SHOWN_ONCE,
-           html.escape(admin_log_time(expires_at))))
+        '<section class="record" aria-label="The account\'s record">\n<dl>\n'
+        '<dt>Account</dt><dd class="identity">%s %s</dd>\n'
+        '<dt>Status</dt><dd>%s</dd>\n'
+        '<dt>Email</dt><dd>%s</dd>\n'
+        '<dt>NEAR AI API Key</dt><dd>%s</dd>\n'
+        '<dt>Credit</dt><dd>%s</dd>\n'
+        '<dt>Slug</dt><dd><span class="mono">%s</span></dd>\n'
+        '<dt>Backup</dt><dd class="backup">%s</dd>\n'
+        '</dl></section>' % (
+            email, confirmed, _status_cell(row), confirmed, key,
+            _credit_mono(_row_field(row, "key_prefix"), usage),
+            html.escape(str(_row_field(row, "slug") or "")),
+            html.escape(_backup_line(backup))))
 
 
-def render_admin(*, allowed: bool, actor: str = "", accounts=(), codes=(), log=(),
-                 error: str = "", field: str = "", notice: str = "",
-                 codes_error: str = "", codes_notice: str = "",
-                 issued_body: str = "", issued_expires: str = "",
-                 values: dict | None = None, usage: dict | None = None) -> str:
-    """The console in its two states: the admin's page, or the refusal.
-
-    The accounts table is the console's list: the address, the machine, the
-    confirmation state, the key's label and first characters (ODL-963), the
-    credit that key has used from the provider's snapshot, and the console that
-    holds it. `usage` is `read_keys_usage()`'s shape; the default is the
-    missing-file state, so a render without the file says `unknown`, never 0.
-    A page-level error sits in its own slot; a field error keeps the ARIA pair
-    on its input. No JavaScript and no third-party request, like every other
-    surface here.
-    """
+def detail_view(row, usage: dict, backup: dict, *, notice: str = "",
+                error: str = "", field: str = "", values: dict | None = None) -> str:
+    """The account detail (`/admin/accounts/<id>`): the record and its two actions."""
     values = values or {}
-    usage = usage or {"fresh": False, "fetched_at": None, "last_read": None,
-                      "org": None, "keys": {}}
-    body = page("admin.html", TITLE=html.escape(
-        ADMIN_TITLES["allowed" if allowed else "forbidden"]), ROBOTS="noindex")
-    body = ADMIN_BLOCK_RE.sub(
+    account_id = int(_row_field(row, "id") or 0)
+    email = html.escape(str(_row_field(row, "email") or ""))
+    repoint_values = {
+        "current_email": values.get("current_email", str(_row_field(row, "email") or "")),
+        "new_email": values.get("new_email", ""),
+    }
+    delete_email = str(values.get("delete_email", "") or "")
+
+    new_err = ('<p class="err" id="new_email-err" role="alert">%s</p>'
+               % html.escape(error) if error and field == "new_email" else "")
+    new_invalid = (' aria-invalid="true" aria-describedby="new_email-err"'
+                   if error and field == "new_email" else "")
+    # An error state puts focus back on the invalid field (spec §4.9), the way
+    # the delete field already does below (Brand gate round 3, finding 6).
+    new_focus = ' autofocus' if error and field == "new_email" else ""
+    # The shipped console had a slot under the current-email field too
+    # (`{{CURRENT_EMAIL_ERROR}}`); the redesign dropped it, so a 404 or 422 for
+    # a mistyped *current* address answered with no sentence at all.
+    current_err = ('<p class="err" id="current_email-err" role="alert">%s</p>'
+                   % html.escape(error) if error and field == "current_email" else "")
+    current_invalid = (' aria-invalid="true" aria-describedby="current_email-err"'
+                       if error and field == "current_email" else "")
+    current_focus = ' autofocus' if error and field == "current_email" else ""
+    page_err = ('<p class="err" role="alert">%s</p>' % html.escape(error)
+                if error and field == "" else "")
+    repoint = (
+        '<section class="job" aria-labelledby="repoint">\n'
+        '<h2 id="repoint">Re-point the email</h2>\n'
+        '<p class="note">%s</p>\n%s\n'
+        '<form class="job" method="post" action="/admin/repoint" novalidate>\n'
+        '<input type="hidden" name="account_id" value="%d">\n%s\n'
+        '<label for="current_email">The account\'s current email</label>\n'
+        '<input id="current_email" name="current_email" type="email" value="%s"'
+        ' maxlength="254" autocomplete="off" spellcheck="false"%s%s>\n%s\n'
+        '<label for="new_email">The new email</label>\n'
+        '<input id="new_email" name="new_email" type="email" value="%s"'
+        ' maxlength="254" autocomplete="off" spellcheck="false"%s%s>%s\n'
+        '<button type="submit">Re-point the email</button>\n</form>\n'
+        '<p class="note">%s</p>\n</section>' % (
+            html.escape(NOTE_REPOINT), _notice_block(notice), account_id,
+            page_err, html.escape(str(repoint_values["current_email"]), quote=True),
+            current_invalid, current_focus, current_err,
+            html.escape(str(repoint_values["new_email"]), quote=True), new_invalid,
+            new_focus, new_err, html.escape(NOTE_REPOINT_AFTER)))
+
+    del_err = ('<p class="err" id="delete_email-err" role="alert">%s</p>'
+               % html.escape(error) if error and field == "delete_email" else "")
+    del_invalid = (' aria-invalid="true" aria-describedby="delete_email-err"'
+                   if error and field == "delete_email" else "")
+    del_focus = ' autofocus' if error and field in (DELETE_ACTION, "delete_email") else ""
+    del_page_err = ('<p class="err" id="delete-err" role="alert">%s</p>'
+                    % html.escape(error) if error and field == DELETE_ACTION else "")
+    delete = (
+        '<section class="job" aria-labelledby="delete">\n'
+        '<h2 id="delete">Delete the account</h2>\n'
+        '<p class="note">%s</p>\n'
+        '<p class="note">%s</p>\n'
+        '<p class="backup"><span class="mono">%s</span></p>\n'
+        '<form class="job" method="post" action="/admin/delete" novalidate>\n'
+        '<input type="hidden" name="account_id" value="%d">\n'
+        '<label for="delete_email">The account\'s email, typed exactly</label>\n'
+        '<input id="delete_email" name="email" type="email" value="%s"'
+        ' maxlength="254" autocomplete="off" spellcheck="false"%s%s>\n%s\n%s\n'
+        '<button class="secondary" type="submit">Delete the account</button>\n'
+        '</form>\n</section>' % (
+            html.escape(NOTE_DELETE), html.escape(BACKUP_RETENTION_SENTENCE),
+            html.escape(_backup_line(backup)), account_id,
+            html.escape(delete_email, quote=True), del_invalid, del_focus,
+            del_err, del_page_err))
+    return "<h1>Account.</h1>\n%s\n%s\n%s" % (
+        detail_record(row, usage, backup), repoint, delete)
+
+
+def _deleted_notice(qs) -> str:
+    """The Accounts view's post-delete notice, from a closed set of query values.
+
+    `POST /admin/delete` answers 303 here, so a reload does not repeat the
+    action and Back shows the list the operator came from. `purge` is the
+    destroy's own instant, validated before it is printed; `already` is the
+    second delete's one sentence (no second log line).
+    """
+    which = (qs.get("deleted") or [""])[0].strip()
+    if which == "keep30":
+        purge = (qs.get("purge") or [""])[0].strip()
+        stamp = admin_log_time(purge) if re.fullmatch(
+            r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", purge) else "30 days"
+        return DELETE_NOTICES["keep30"].format(purge_after=stamp)
+    if which == "none":
+        return DELETE_NO_BACKUP_NOTICE
+    if which == "already":
+        return ALREADY_DELETED
+    return ""
+
+
+def missing_account_view() -> str:
+    """The detail's 404: one sentence, one way back (`detail-deleted`)."""
+    return ('<h1>%s</h1>\n<p class="lede">%s</p>\n'
+            '<p class="note"><a href="/admin">Back to Accounts</a></p>'
+            % (html.escape(NO_SUCH_ID), html.escape(NO_SUCH_ID_BODY)))
+
+
+def render_admin(*, allowed: bool, body: str = "", view: str = "accounts",
+                 title: str | None = None) -> str:
+    """One template, two blocks: the console the admin sees, or the refusal.
+
+    The shell, the sheet and the nav are the comp's (`web/admin.html` is
+    generated from `docs/design/admin-console/build.py`); each view contributes
+    its own `<h1>` and body. The refusal is the shipped page unchanged. No
+    JavaScript and no third-party request, like every other surface here.
+    """
+    title = title or ADMIN_TITLES["allowed" if allowed else "forbidden"]
+    document = page("admin.html", TITLE=html.escape(title), ROBOTS="noindex")
+    document = ADMIN_BLOCK_RE.sub(
         lambda match: match.group(2)
         if match.group(1) == ("allowed" if allowed else "forbidden") else "",
-        body,
-    )
+        document)
     if not allowed:
-        return body.replace("{{ACTOR}}", "")
-
-    accounts = list(accounts)
-    rows = []
-    live = 0
-    for row in accounts:
-        machine, is_live = machine_state(row)
-        live += 1 if is_live else 0
-        state = "confirmed" if row["email_verified_at"] else "waiting to confirm"
-        prefix = _row_field(row, "key_prefix")
-        rows.append(
-            "<tr><td>%s</td><td><span class=\"machine-line\">%s</span>"
-            "<span class=\"machine-slug\">%s</span></td><td>%s</td>"
-            "<td>%s</td><td>%s</td>"
-            "<td><a href=\"%s\" target=\"_blank\" rel=\"noopener\""
-            " aria-label=\"Open the console for %s\">Open</a></td></tr>"
-            % (html.escape(row["email"]), _machine_cell(machine),
-               html.escape(row["slug"]), html.escape(state), _key_cell(row),
-               _credit_cell(prefix, usage), NEAR_CONSOLE_URL,
-               html.escape(row["email"])))
-    # The paragraph above the table: the counts first, so "confirmed" cannot
-    # read as a machine count, then the one sentence that says whose word the
-    # Machine cell carries and what "active" and "not bound" mean (ODL-1005).
-    # `confirmed` counts the address, `live` counts the machine — the same
-    # `machine_state` call that built the rows above, so the numbers and the
-    # lines cannot disagree.
-    total = len(accounts)
-    confirmed = sum(
-        1 for row in accounts if _row_field(row, "email_verified_at"))
-    summary = "%d %s \u00b7 %d confirmed \u00b7 %d live %s." % (
-        total, "account" if total == 1 else "accounts", confirmed, live,
-        "machine" if live == 1 else "machines")
-    logged = []
-    for entry in log:
-        logged.append(
-            "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
-            % (html.escape(admin_log_time(entry["created_at"])),
-               html.escape(entry["actor"]), html.escape(entry["action"]),
-               html.escape(_admin_log_account(entry))))
-    if not logged:
-        logged.append(
-            '<tr><td colspan="4">No action has been logged yet.</td></tr>')
-    # The actor and the two typed values are template slots but their values
-    # are addresses; sentinels keep the unfilled-slot check about the
-    # template only (the ODL-457 rule — a typed `{{...}}` is data).
-    actor_slot = "\x00odile-actor\x00"
-    body = body.replace("{{ACTOR}}", actor_slot)
-    value_slots = {}
-    for name in ADMIN_FIELDS:
-        slot = "\x00odile-%s\x00" % name
-        value_slots[name] = slot
-        body = body.replace("{{%s}}" % name.upper(), slot)
-    rows_slot = "\x00odile-accounts\x00"
-    accounts_slot = "\x00odile-accounts-state\x00"
-    notice_slot = "\x00odile-notice\x00"
-    log_slot = "\x00odile-log\x00"
-    credit_slot = "\x00odile-credit\x00"
-    codes_slot = "\x00odile-codes\x00"
-    issued_slot = "\x00odile-issued\x00"
-    body = body.replace("{{ACCOUNTS}}", rows_slot)
-    body = body.replace("{{ACCOUNTS_STATE}}", accounts_slot)
-    body = body.replace("{{ADMIN_NOTICE}}", notice_slot)
-    body = body.replace("{{ADMIN_LOG}}", log_slot)
-    body = body.replace("{{CREDIT_NOTE}}", credit_slot)
-    body = body.replace("{{CODES}}", codes_slot)
-    body = body.replace("{{ISSUED_CODE}}", issued_slot)
-    # The Invitation codes section owns its own answer slot beside the mint's
-    # field error: a refused or accepted revoke is that section's news, and it
-    # must not render inside the re-point form 383 px above the code it names
-    # (Brand gate round 2, must 3). `#admin-err` stays the re-point form's.
-    body = body.replace(
-        "{{CODES_NOTICE}}",
-        '<div role="status"><p class="ok">%s</p></div>'
-        % html.escape(codes_notice) if codes_notice else "")
-    body = body.replace(
-        "{{CODES_ERROR}}",
-        err_slot(codes_error, "codes-err") if codes_error else "")
-    # Each page-level slot belongs to its own form: a delete error must never
-    # paint the line above the *re-point* form (Brand gate round 3, must 2).
-    # `field=""` is a re-point page-level error (the sign-in or write failure);
-    # `field="delete"` is the delete's own page-level line, the failed destroy.
-    owner = field if field in ADMIN_FIELDS else ""
-    is_delete = field in DELETE_FIELDS or field == DELETE_ACTION
-    body = body.replace(
-        "{{ADMIN_ERROR}}",
-        err_slot(error, "admin-err") if error and not owner and not is_delete else "")
-    for name in ADMIN_FIELDS:
-        hit = bool(error) and owner == name
-        slot_id = "%s-err" % name
-        body = body.replace(
-            "{{%s_INVALID}}" % name.upper(),
-            ' aria-invalid="true" aria-describedby="%s"' % slot_id if hit else "")
-        body = body.replace(
-            "{{%s_ERROR}}" % name.upper(),
-            err_slot(error, slot_id) if hit else "")
-    # The delete form's own slots (ODL-964; ODL-982 removed the two radios):
-    # the address field owns one slot, and a destroy that did not complete is
-    # the form's page-level line — `field="delete"` — directly above its action.
-    delete_owner = field if field in DELETE_FIELDS else ""
-    body = body.replace(
-        "{{DELETE_ERROR}}",
-        err_slot(error, "delete-err") if error and field == DELETE_ACTION else "")
-    email_hit = bool(error) and delete_owner == "delete_email"
-    body = body.replace(
-        "{{DELETE_EMAIL_INVALID}}",
-        ' aria-invalid="true" aria-describedby="delete_email-err"' if email_hit else "")
-    body = body.replace(
-        "{{DELETE_EMAIL_ERROR}}",
-        err_slot(error, "delete_email-err") if email_hit else "")
-    body = body.replace("{{BACKUP_RETENTION}}", html.escape(BACKUP_RETENTION_SENTENCE))
-    delete_email_slot = "\x00odile-delete-email\x00"
-    body = body.replace("{{DELETE_EMAIL}}", delete_email_slot)
-    if "{{" in body:
+        return document
+    nav_slot = "\x00odile-nav\x00"
+    view_slot = "\x00odile-view\x00"
+    document = document.replace("{{NAV}}", nav_slot).replace("{{VIEW}}", view_slot)
+    if "{{" in document:
         raise RuntimeError("the console page has an unfilled slot")
-    # The data goes in last, so a literal `{{...}}` in an address is never
-    # read back as a slot of ours (the ODL-457 rule). The check above ran on
-    # the template only, before any address or account row was inserted.
-    body = body.replace(rows_slot, "".join(rows))
-    body = body.replace(accounts_slot, summary)
-    body = body.replace(log_slot, "".join(logged))
-    body = body.replace(credit_slot, _credit_note(usage))
-    body = body.replace(codes_slot, "".join(_code_rows_html(codes)))
-    body = body.replace(
-        issued_slot,
-        _issued_html(issued_body, issued_expires) if issued_body else "")
-    body = body.replace(
-        notice_slot,
-        '<div role="status"><p class="ok">%s</p></div>' % notice if notice else "")
-    for name in ADMIN_FIELDS:
-        body = body.replace(
-            value_slots[name], html.escape(values.get(name, ""), quote=True))
-    body = body.replace(
-        delete_email_slot,
-        html.escape(str(values.get("delete_email", "") or ""), quote=True))
-    return body.replace(actor_slot, html.escape(actor))
+    # The view goes in last, so a literal `{{...}}` in an address is never
+    # read back as a slot of ours (the ODL-457 rule).
+    return document.replace(nav_slot, console_nav(view)).replace(view_slot, body)
 
 
 # The claim form has two fields, and each owns one error slot: the message
@@ -3287,7 +3829,15 @@ class Handler(BaseHTTPRequestHandler):
             # path as a machine name.
             return self._account_email_confirm(head, qs)
         if path == "/admin":
-            return self._admin_page(head)
+            return self._admin_page(head, qs)
+        if path == "/admin/invitations":
+            return self._admin_invitations(head, qs)
+        if path == "/admin/log":
+            return self._admin_log_view(head, qs)
+        if path.startswith("/admin/accounts/"):
+            # The object's own URL. The gate inside runs before the id is
+            # parsed, so a non-admin cannot probe which ids exist.
+            return self._admin_detail(head, path[len("/admin/accounts/"):], qs)
         if path == "/account/signout":
             # POST only (ODL-1010, memo §4.3). Answered before the
             # `/account/<slug>` branch below, which would read "signout" as a
@@ -4004,15 +4554,43 @@ class Handler(BaseHTTPRequestHandler):
             return row, "forbidden"
         return row, None
 
+    def _admin_gate(self, head: bool = False):
+        """The one gate: (the admin's row, None) or (None, the answer to send).
+
+        It runs before any id or query is parsed on every `/admin*` path, so a
+        non-admin's `/admin/accounts/<id>` is 403 before the row is looked up
+        and the detail path is not an id oracle.
+        """
+        row, verdict = self._admin_account()
+        if verdict == "login":
+            return None, self._send(303, "", head=head, location="/login",
+                                    headers={"Set-Cookie": _clear_cookie()})
+        if verdict == "forbidden":
+            return None, self._send(403, render_admin(allowed=False), head=head)
+        return row, None
+
+    def _admin_console(self, status: int, view: str, body: str, head: bool = False,
+                       title: str | None = None):
+        """One console answer: the shell, one view's body, this request's status.
+
+        `view` is the tab that is current (the detail marks Accounts, since it
+        is a row's destination and never a tab) and `title` is the document's
+        own name, which the detail sets apart from its tab.
+        """
+        return self._send(status, render_admin(allowed=True, view=view, body=body,
+                                               title=title or ADMIN_TITLES[view]),
+                          head=head)
+
     def _admin_rows(self):
         """Every account with the tenant record its slug joins to (ODL-1005).
 
-        One LEFT JOIN, one cell: the account row is the person and the order
-        queue, the tenant row is the machine (`state` is the boot record's
-        word, `server_id` the machine the record holds). LEFT, so an account
-        whose tenant row is absent — or whose tenant row names no machine —
-        still has a row on the page; `tenants.slug` is UNIQUE, so the join
-        cannot duplicate an account.
+        One LEFT JOIN, one Status cell: the account row is the person and the
+        order queue, the tenant row is the machine (`state` is the boot
+        record's word, `server_id` the machine the record holds). LEFT, so an
+        account whose tenant row is absent — or whose tenant row names no
+        machine — still has a row on the page; `tenants.slug` is UNIQUE, so the
+        join cannot duplicate an account. Ordering, filtering and paging are the
+        view's job (`accounts_view`), because the Status word is computed.
         """
         con = db()
         try:
@@ -4029,8 +4607,25 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             con.close()
 
+    def _admin_row(self, account_id: int):
+        """One account with the tenant join the detail's Status cell reads."""
+        con = db()
+        try:
+            return con.execute(
+                "SELECT a.id AS id, a.email AS email, a.slug AS slug,"
+                " a.email_verified_at AS email_verified_at,"
+                " a.provision_state AS provision_state,"
+                " a.key_label AS key_label, a.key_prefix AS key_prefix,"
+                " a.server_id AS server_id,"
+                " t.state AS tenant_state, t.expires_at AS tenant_expires_at,"
+                " t.server_id AS tenant_server_id"
+                " FROM accounts AS a LEFT JOIN tenants AS t ON t.slug = a.slug"
+                " WHERE a.id = ?", (int(account_id),)).fetchone()
+        finally:
+            con.close()
+
     def _admin_code_rows(self):
-        """Every invitation code, newest first, with the account it created.
+        """Every invitation code, newest minted first, with its account.
 
         The join is what puts a redeemer's address beside a redeemed code; a
         code whose account has been deleted keeps its row with `account_id`
@@ -4047,88 +4642,258 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             con.close()
 
-    def _console(self, row, status: int, **fields):
-        """One console answer: the page, its three lists, the credit read.
+    def _admin_log_page(self, action: str, actor: str, page: int):
+        """(the page's lines, the matching line count, every line's count, page).
 
-        Every `/admin` action that succeeds or refuses on the page goes
-        through here, so the codes table and the accounts table are rendered
-        from the same read whatever the action was — a refused revoke cannot
-        show a stale list, and a mint's one-time block is the only thing a
-        route adds.
+        The filter is the store's own `admin_log.action`/`actor` column, exact
+        match, and the order is `id DESC` — the newest first, so a line's place
+        is its insert order and never a clock the host can step back.
         """
-        return self._send(status, render_admin(
-            allowed=True, actor=row["email"], accounts=self._admin_rows(),
-            codes=self._admin_code_rows(), log=self._admin_log_rows(),
-            usage=read_keys_usage(), **fields))
-
-    def _admin_log_rows(self, limit: int = ADMIN_LOG_LIMIT):
-        """The console's log view: the newest lines, live account or detail."""
+        where = []
+        params: list = []
+        if action != "all":
+            where.append("l.action = ?")
+            params.append(action)
+        if actor != "all":
+            where.append("l.actor = ?")
+            params.append(actor)
+        clause = (" WHERE " + " AND ".join(where)) if where else ""
         con = db()
         try:
-            return con.execute(
+            total = con.execute("SELECT count(*) FROM admin_log").fetchone()[0]
+            shown = con.execute(
+                "SELECT count(*) FROM admin_log AS l" + clause, params).fetchone()[0]
+            pages = max(1, (shown + CONSOLE_PAGE_SIZE - 1) // CONSOLE_PAGE_SIZE)
+            page = min(max(1, page), pages)
+            rows = con.execute(
                 "SELECT l.id, l.created_at, l.actor, l.action,"
                 " l.previous_email, l.new_email, l.detail,"
                 " a.email AS account_email"
                 " FROM admin_log AS l"
                 " LEFT JOIN accounts AS a ON a.id = l.account_id"
-                " ORDER BY l.id DESC LIMIT ?", (limit,)).fetchall()
+                + clause + " ORDER BY l.id DESC LIMIT ? OFFSET ?",
+                params + [CONSOLE_PAGE_SIZE,
+                          (page - 1) * CONSOLE_PAGE_SIZE]).fetchall()
+            return rows, shown, total, page
         finally:
             con.close()
 
-    def _admin_page(self, head):
-        """GET /admin: the console, or the same paper's refusal."""
-        row, verdict = self._admin_account()
-        if verdict == "login":
-            return self._send(303, "", head=head, location="/login",
-                              headers={"Set-Cookie": _clear_cookie()})
-        if verdict == "forbidden":
-            return self._send(403, render_admin(allowed=False), head=head)
-        return self._send(200, render_admin(
-            allowed=True, actor=row["email"], accounts=self._admin_rows(),
-            codes=self._admin_code_rows(), log=self._admin_log_rows(),
-            usage=read_keys_usage()), head=head)
+    def _admin_log_facets(self) -> tuple[list[str], list[str]]:
+        """The distinct actions and actors the log's two filters offer."""
+        con = db()
+        try:
+            actions = [row[0] for row in con.execute(
+                "SELECT DISTINCT action FROM admin_log ORDER BY action")]
+            actors = [row[0] for row in con.execute(
+                "SELECT DISTINCT actor FROM admin_log ORDER BY actor")]
+            return actions, actors
+        finally:
+            con.close()
+
+    def _machine_backup(self, slug: str) -> dict:
+        """The machine's own backup facts, from the record the timer keeps.
+
+        `odilectl health` writes `last_backup_at` into `tenant_state.detail`;
+        `odilectl destroy` writes the survey's `backup` object there. Either is
+        the machine's backup; absent both, no backup was recorded. Nothing here
+        reads the provider.
+        """
+        con = db()
+        try:
+            row = con.execute("SELECT detail FROM tenant_state WHERE slug = ?",
+                              (slug,)).fetchone()
+        finally:
+            con.close()
+        detail: dict = {}
+        if row is not None:
+            try:
+                parsed = json.loads(row["detail"] or "{}")
+            except (TypeError, ValueError):
+                parsed = {}
+            if isinstance(parsed, dict):
+                detail = parsed
+        facts = dict(detail.get("backup")) if isinstance(
+            detail.get("backup"), dict) else {}
+        if detail.get("last_backup_at") is not None:
+            facts.setdefault("last_backup_at", detail["last_backup_at"])
+        return facts
+
+    def _detail_row(self, fields):
+        """The account a form was posted from: its hidden id, else the email typed.
+
+        The detail page carries the account's id in a hidden field, so an
+        action always answers on the object's own page even when the operator
+        types a different address. A hand-made post with no id falls back to
+        the exact address, and one that names no account answers None.
+        """
+        raw = (fields.get("account_id") or [""])[0].strip()
+        try:
+            account_id = int(raw, 10)
+        except ValueError:
+            account_id = 0
+        if account_id > 0:
+            row = self._admin_row(account_id)
+            if row is not None:
+                return row
+        typed = (fields.get("email") or fields.get("current_email") or [""])[0].strip()
+        if typed:
+            exact = self._account_exactly(typed)
+            if exact is not None:
+                return self._admin_row(int(exact["id"]))
+        return None
+
+    def _repoint_notice(self, account_id: int) -> str:
+        """The success sentence for `?repointed=1`, from the line the action wrote."""
+        con = db()
+        try:
+            line = con.execute(
+                "SELECT previous_email, new_email FROM admin_log"
+                " WHERE account_id = ? AND action = ? ORDER BY id DESC LIMIT 1",
+                (int(account_id), REPOINT_ACTION)).fetchone()
+        finally:
+            con.close()
+        if line is None or not line["new_email"]:
+            return "The email is changed."
+        return ("The email is changed. The confirmation goes to %s; the notice"
+                " to %s. The machine is untouched."
+                % (line["new_email"], line["previous_email"] or ""))
+
+    def _accounts_answer(self, status: int, *, notice: str = "", head: bool = False):
+        """The Accounts view as one action's answer, for a post with no object."""
+        body = accounts_view(self._admin_rows(), read_keys_usage(),
+                             {"q": "", "state": "all", "sort": "email",
+                              "dir": "asc", "page": 1}, notice=notice)
+        return self._admin_console(status, "accounts", body, head=head)
+
+    def _detail_answer(self, account, status: int, *, error: str = "",
+                       field: str = "", values: dict | None = None,
+                       notice: str = "", head: bool = False):
+        """The object's own page as one action's answer."""
+        body = detail_view(account, read_keys_usage(),
+                           self._machine_backup(str(account["slug"])),
+                           notice=notice, error=error, field=field, values=values)
+        return self._admin_console(status, "accounts", body, head=head,
+                                   title=ADMIN_TITLES["detail"])
+
+    def _invitations_answer(self, status: int, *, head: bool = False, **fields):
+        """The Invitations view as one action's answer (a mint, a revoke)."""
+        body = invitations_view(self._admin_code_rows(),
+                               {"state": "all", "page": 1}, **fields)
+        return self._admin_console(status, "invitations", body, head=head)
+
+    def _admin_page(self, head, qs):
+        """GET /admin: the Accounts view — find an account, then open it."""
+        _row, denied = self._admin_gate(head)
+        if denied:
+            return denied
+        body = accounts_view(self._admin_rows(), read_keys_usage(),
+                             console_query(qs), notice=_deleted_notice(qs))
+        return self._admin_console(200, "accounts", body, head=head)
+
+    def _admin_invitations(self, head, qs):
+        """GET /admin/invitations: mint a code, read the list, revoke one."""
+        _row, denied = self._admin_gate(head)
+        if denied:
+            return denied
+        state = (qs.get("state") or [""])[0].strip() or "all"
+        if state not in [value for value, _label in CODE_FILTERS]:
+            state = "all"
+        confirm = normalise_invitation_code((qs.get("confirm") or [""])[0])[
+            :INVITATION_PREFIX]
+        body = invitations_view(
+            self._admin_code_rows(), {"state": state, "page": console_page(
+                (qs.get("page") or [""])[0])},
+            confirm=confirm if re.fullmatch(r"[%s]{%d}" % (
+                INVITATION_ALPHABET, INVITATION_PREFIX), confirm) else "")
+        return self._admin_console(200, "invitations", body, head=head)
+
+    def _admin_log_view(self, head, qs):
+        """GET /admin/log: read what was done, by whom, when — newest first."""
+        _row, denied = self._admin_gate(head)
+        if denied:
+            return denied
+        actions, actors = self._admin_log_facets()
+        action = (qs.get("action") or [""])[0].strip()[:64] or "all"
+        actor = (qs.get("actor") or [""])[0].strip()[:254] or "all"
+        # The filter is the store's exact value, so a URL naming an action the
+        # store has never logged is the empty state the spec names
+        # (`No line is a delete.`), not a silent reset to the unfiltered log.
+        if action != "all" and action not in actions:
+            actions = sorted(set(actions) | {action})
+        if actor != "all" and actor not in actors:
+            actors = sorted(set(actors) | {actor})
+        page = console_page((qs.get("page") or [""])[0])
+        rows, shown, total, page = self._admin_log_page(action, actor, page)
+        body = log_view(rows, shown, total,
+                        {"action": action, "actor": actor, "page": page},
+                        actions=actions, actors=actors)
+        return self._admin_console(200, "log", body, head=head)
+
+    def _admin_detail(self, head, raw_id, qs):
+        """GET /admin/accounts/<id>: act on one account, or say it is not here."""
+        _row, denied = self._admin_gate(head)
+        if denied:
+            return denied
+        try:
+            account_id = int(str(raw_id).strip("/"), 10)
+        except (TypeError, ValueError):
+            account_id = 0
+        account = self._admin_row(account_id) if account_id > 0 else None
+        if account is None:
+            return self._admin_console(404, "accounts", missing_account_view(),
+                                       head=head,
+                                       title=ADMIN_TITLES["missing"])
+        notice = ""
+        if (qs.get("repointed") or [""])[0] == "1":
+            notice = self._repoint_notice(account_id)
+        body = detail_view(account, read_keys_usage(),
+                           self._machine_backup(str(account["slug"])),
+                           notice=notice)
+        return self._admin_console(200, "accounts", body, head=head,
+                                   title=ADMIN_TITLES["detail"])
 
     def _admin_delete(self, fields):
         """POST /admin/delete: run the offboard, then remove the row and log it.
 
-        ODL-964, A6's exit criteria 3 and 4; ODL-982 re-cut it. The order is the
-        card's: the account's address typed exactly is required first (nothing
-        is written for a bad field), then the same `odilectl destroy` a human
-        runs — as root, through the one sudoers verb — with the account's slug,
+        ODL-964, A6's exit criteria 3 and 4; ODL-982 re-cut it and ODL-1034
+        moved the form onto the account's own page. The order is the card's:
+        the account's address typed exactly is required first (nothing is
+        written for a bad field), then the same `odilectl destroy` a human runs
+        — as root, through the one sudoers verb — with the account's slug,
         `--skip-export` (the recorded backup is the copy when one exists) and
-        the one backup choice,
-        `keep30`. Only a destroy that completed reaches the write: the
-        `accounts` row's deletion and the append-only admin log line, one
-        transaction. The `tenants` record stays `destroyed` — the privacy
-        page's own sentence — and a second POST for the same address answers
-        `Already deleted.` with 200 and no second line.
+        the one backup choice, `keep30`. Only a destroy that completed reaches
+        the write: the `accounts` row's deletion and the append-only admin log
+        line, one transaction. The `tenants` record stays `destroyed` — the
+        privacy page's own sentence — and a second POST for the same address
+        answers `Already deleted.` with no second line.
 
         ODL-1035: the confirmation names the state the destroy measured. The
         destroyed row's `detail.backup.status` is `reported` when a backup
         exists (today's date sentence); `no_backup`/`no_heartbeat` says no
         backup was recorded, so nothing is kept and nothing is restorable.
-
-        A failed destroy is a page-level line above the form, naming the step
-        that failed and the provider's reason; the account row is untouched.
         """
         if not self._same_origin():
             return self._cross_site_refused("admin")
-        row, verdict = self._admin_account()
-        if verdict == "login":
-            return self._send(303, "", location="/login",
-                              headers={"Set-Cookie": _clear_cookie()})
-        if verdict == "forbidden":
-            return self._send(403, render_admin(allowed=False))
+        actor, denied = self._admin_gate()
+        if denied:
+            return denied
         typed = (fields.get("email") or [""])[0].strip()
+        # The second delete: the account row is gone, so the object page cannot
+        # answer, and the machine record is the proof. Checked before the row
+        # lookup, or the one harmless press answers `No account has that email.`
+        if typed and valid_email(typed) and self._account_exactly(typed) is None \
+                and self._destroyed_named(typed):
+            return self._send(303, "", location="/admin?deleted=already")
+        target = self._detail_row(fields)
+        if target is None:
+            return self._accounts_answer(404, notice=ADMIN_ERRORS["no-account"])
+
+        def answer(status, *, error="", field="", values=None):
+            return self._detail_answer(
+                target, status, error=error, field=field,
+                values=values or {"delete_email": typed})
+
         choice = DELETE_CHOICES[0]
-        values = {"delete_email": typed}
-
-        def answer(status, *, error="", field="", notice="", values=values):
-            return self._send(status, render_admin(
-                allowed=True, actor=row["email"], accounts=self._admin_rows(),
-                log=self._admin_log_rows(), error=error, field=field,
-                notice=notice, values=values, usage=read_keys_usage()))
-
         if not typed or not valid_email(typed):
             return answer(422, error=ADMIN_ERRORS["shape"], field="delete_email")
         account = self._account_exactly(typed)
@@ -4136,8 +4901,7 @@ class Handler(BaseHTTPRequestHandler):
             if self._destroyed_named(typed):
                 # The second attempt: the machine record is the proof, and
                 # nothing is called, written or timed.
-                return answer(200, notice="Already deleted.",
-                              values={"delete_email": ""})
+                return self._send(303, "", location="/admin?deleted=already")
             return answer(404, error=ADMIN_ERRORS["no-account"], field="delete_email")
 
         outcome = run_destroy(account["slug"], choice)
@@ -4154,7 +4918,7 @@ class Handler(BaseHTTPRequestHandler):
             # ON DELETE SET NULL, so the delete that follows in the same
             # transaction leaves the line's `account_id` NULL and the address
             # in `previous_email`/`detail` for the console to show.
-            log_admin(con, row["email"], DELETE_ACTION,
+            log_admin(con, actor["email"], DELETE_ACTION,
                       account_id=int(account["id"]), previous_email=address,
                       detail={"email": address, "backup_choice": choice,
                               "slug": slug})
@@ -4171,13 +4935,14 @@ class Handler(BaseHTTPRequestHandler):
 
         purge_at = backup.get("purge_after")
         if backup.get("status") == "reported":
-            notice = DELETE_NOTICES[choice].format(
-                purge_after=admin_log_time(purge_at) if purge_at else "30 days")
-        else:
-            # ODL-1035: the row was destroyed with no recorded backup
-            # (`no_backup` or `no_heartbeat`), so there is no copy and no date.
-            notice = DELETE_NO_BACKUP_NOTICE
-        return answer(200, notice=notice, values={"delete_email": ""})
+            if isinstance(purge_at, str) and re.fullmatch(
+                    r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", purge_at):
+                return self._send(303, "", location="/admin?deleted=keep30&purge=%s"
+                                  % quote(purge_at))
+            return self._send(303, "", location="/admin?deleted=keep30")
+        # ODL-1035: the row was destroyed with no recorded backup
+        # (`no_backup` or `no_heartbeat`), so there is no copy and no date.
+        return self._send(303, "", location="/admin?deleted=none")
 
     def _account_exactly(self, address: str):
         """The account whose stored address is exactly what was typed."""
@@ -4236,19 +5001,19 @@ class Handler(BaseHTTPRequestHandler):
         """
         if not self._same_origin():
             return self._cross_site_refused("admin")
-        row, verdict = self._admin_account()
-        if verdict == "login":
-            return self._send(303, "", location="/login",
-                              headers={"Set-Cookie": _clear_cookie()})
-        if verdict == "forbidden":
-            return self._send(403, render_admin(allowed=False))
+        actor, denied = self._admin_gate()
+        if denied:
+            return denied
         current_raw = (fields.get("current_email") or [""])[0]
         new_raw = (fields.get("new_email") or [""])[0]
         values = {"current_email": current_raw.strip(), "new_email": new_raw.strip()}
+        target = self._detail_row(fields)
+        if target is None:
+            return self._accounts_answer(404, notice=ADMIN_ERRORS["no-account"])
 
-        def refused(status, message, field="", values=values):
-            return self._console(row, status, error=message, field=field,
-                                 values=values)
+        def refused(status, message, field=""):
+            return self._detail_answer(target, status, error=message, field=field,
+                                       values=values)
 
         current = valid_email(current_raw)
         if not current:
@@ -4262,30 +5027,30 @@ class Handler(BaseHTTPRequestHandler):
         token = secrets.token_hex(32)
         con = db()
         try:
-            target = con.execute(
+            row = con.execute(
                 "SELECT * FROM accounts WHERE email = ?", (current,)).fetchone()
-            if target is None:
+            if row is None:
                 return refused(404, ADMIN_ERRORS["no-account"], "current_email")
             # An address belongs to one account and one machine record; the
             # new one may be neither this account's nor another's.
             taken = con.execute(
                 "SELECT 1 FROM accounts WHERE email = ? AND id != ?"
                 " UNION ALL SELECT 1 FROM tenants WHERE email = ? AND slug != ?",
-                (new, int(target["id"]), new, target["slug"])).fetchone()
+                (new, int(row["id"]), new, row["slug"])).fetchone()
             if taken is not None:
                 return refused(422, ADMIN_ERRORS["taken"], "new_email")
             try:
                 con.execute(
                     "UPDATE accounts SET email = ?, email_verified_at = NULL,"
                     " confirm_token_hash = ?, confirm_expires_at = ? WHERE id = ?",
-                    (new, hash_token(token), confirm_expiry(), int(target["id"])),
+                    (new, hash_token(token), confirm_expiry(), int(row["id"])),
                 )
                 con.execute(
                     "UPDATE tenants SET email = ? WHERE slug = ? AND email = ?",
-                    (new, target["slug"], current),
+                    (new, row["slug"], current),
                 )
-                log_admin(con, row["email"], REPOINT_ACTION,
-                          account_id=int(target["id"]),
+                log_admin(con, actor["email"], REPOINT_ACTION,
+                          account_id=int(row["id"]),
                           previous_email=current, new_email=new,
                           detail={"email": new})
                 con.commit()
@@ -4293,7 +5058,7 @@ class Handler(BaseHTTPRequestHandler):
                 con.rollback()
                 return refused(422, ADMIN_ERRORS["taken"], "new_email")
             fresh = con.execute("SELECT * FROM accounts WHERE id = ?",
-                                (int(target["id"]),)).fetchone()
+                                (int(row["id"]),)).fetchone()
         finally:
             con.close()
         if fresh is None:
@@ -4316,15 +5081,14 @@ class Handler(BaseHTTPRequestHandler):
             traceback.print_exc(file=sys.stderr)
             problems.append("the notice")
         if problems:
-            return self._console(
-                row, 500, notice="The email is changed.",
+            moved = self._admin_row(int(fresh["id"]))
+            return self._detail_answer(
+                moved, 500, notice="The email is changed.",
                 error="%s could not be queued. The account page can send the"
-                      " confirmation again." % " and ".join(problems).capitalize())
-        return self._console(
-            row, 200,
-            notice="The email is changed. The confirmation goes to %s;"
-                   " the notice to %s. The machine is untouched."
-                   % (html.escape(new), html.escape(current)))
+                      " confirmation again." % " and ".join(problems).capitalize(),
+                field="")
+        return self._send(303, "", location="/admin/accounts/%d?repointed=1"
+                          % int(fresh["id"]))
 
     def _admin_codes(self, fields):
         """POST /admin/codes: mint one invitation code, shown once.
@@ -4340,27 +5104,23 @@ class Handler(BaseHTTPRequestHandler):
         """
         if not self._same_origin():
             return self._cross_site_refused("admin")
-        row, verdict = self._admin_account()
-        if verdict == "login":
-            return self._send(303, "", location="/login",
-                              headers={"Set-Cookie": _clear_cookie()})
-        if verdict == "forbidden":
-            return self._send(403, render_admin(allowed=False))
+        row, denied = self._admin_gate()
+        if denied:
+            return denied
         raw = (fields.get("days") or [""])[0]
         days = invitation_days(raw)
         if days is None:
-            return self._console(row, 422, error=INVITATION_DAYS_ERROR,
-                                 field="days", values={"days": raw.strip()})
+            return self._invitations_answer(422, days_error=INVITATION_DAYS_ERROR,
+                                            days_value=raw.strip())
         # Read the template before the mint writes its row: a missing file or
         # a lost slot refuses the mint, rather than a 500 after the one
         # response that ever carries the plaintext.
         try:
             template = invitation_template()
         except (OSError, RuntimeError):
-            return self._console(
-                row, 500,
-                codes_error="The invitation could not be prepared."
-                            " Nothing was minted.")
+            return self._invitations_answer(
+                500, days_error="The invitation could not be prepared."
+                                " Nothing was minted.")
         created = datetime.now(timezone.utc)
         generated_at = iso_stamp(created)
         expires_at = iso_stamp(created + timedelta(days=days))
@@ -4384,19 +5144,18 @@ class Handler(BaseHTTPRequestHandler):
                     # leaves the transaction usable.
                     continue
             else:
-                return self._console(
-                    row, 500,
-                    codes_error="The code could not be minted. Try again?")
+                return self._invitations_answer(
+                    500, days_error="The code could not be minted. Try again?")
             log_admin(con, row["email"], MINT_ACTION,
                       detail={"prefix": prefix, "days": days,
                               "expires_at": expires_at})
             con.commit()
         finally:
             con.close()
-        return self._console(row, 200,
-                             issued_body=template.replace("{{CODE}}", plain),
-                             issued_expires=expires_at,
-                             values={"days": str(days)})
+        return self._invitations_answer(
+            200, issued={"body": template.replace("{{CODE}}", plain),
+                         "expires": expires_at},
+            days_value=str(days))
 
     def _admin_codes_revoke(self, fields):
         """POST /admin/codes/revoke: revoke one outstanding invitation code.
@@ -4411,23 +5170,20 @@ class Handler(BaseHTTPRequestHandler):
         """
         if not self._same_origin():
             return self._cross_site_refused("admin")
-        row, verdict = self._admin_account()
-        if verdict == "login":
-            return self._send(303, "", location="/login",
-                              headers={"Set-Cookie": _clear_cookie()})
-        if verdict == "forbidden":
-            return self._send(403, render_admin(allowed=False))
+        row, denied = self._admin_gate()
+        if denied:
+            return denied
         prefix = normalise_invitation_code((fields.get("prefix") or [""])[0])
         if len(prefix) != INVITATION_PREFIX or any(
                 character not in INVITATION_ALPHABET for character in prefix):
-            return self._console(row, 422, error=INVITATION_UNKNOWN)
+            return self._invitations_answer(422, error=INVITATION_UNKNOWN)
         con = db()
         try:
             code = con.execute(
                 "SELECT * FROM invitation_codes WHERE code_prefix = ?",
                 (prefix,)).fetchone()
             if code is None:
-                return self._console(row, 422, error=INVITATION_UNKNOWN)
+                return self._invitations_answer(422, error=INVITATION_UNKNOWN)
             state = code_state(code)
             if state == "outstanding":
                 now = datetime.now(timezone.utc)
@@ -4441,8 +5197,8 @@ class Handler(BaseHTTPRequestHandler):
                     log_admin(con, row["email"], REVOKE_ACTION,
                               detail={"prefix": prefix})
                     con.commit()
-                    return self._console(row, 200,
-                                         codes_notice=INVITATION_REVOKED % prefix)
+                    return self._invitations_answer(
+                        200, notice=INVITATION_REVOKED % prefix)
                 # The row moved between the read and the write — a concurrent
                 # redeem, a concurrent revoke, or the expiry instant itself —
                 # so the write's own guards decide, and the answer comes from
@@ -4452,27 +5208,25 @@ class Handler(BaseHTTPRequestHandler):
                     "SELECT * FROM invitation_codes WHERE code_prefix = ?",
                     (prefix,)).fetchone()
                 if code is None:
-                    return self._console(row, 422, error=INVITATION_UNKNOWN)
+                    return self._invitations_answer(422, error=INVITATION_UNKNOWN)
                 state = code_state(code)
                 if state == "revoked":
-                    return self._console(row, 200,
-                                         codes_notice=INVITATION_REVOKED % prefix)
+                    return self._invitations_answer(
+                        200, notice=INVITATION_REVOKED % prefix)
                 if state == "redeemed":
-                    return self._console(row, 422,
-                                         codes_error=INVITATION_REDEEMED % prefix)
-                return self._console(
-                    row, 422,
-                    codes_error=INVITATION_EXPIRED % (
+                    return self._invitations_answer(
+                        422, error=INVITATION_REDEEMED % prefix)
+                return self._invitations_answer(
+                    422, error=INVITATION_EXPIRED % (
                         prefix, admin_log_time(str(code["expires_at"] or ""))))
             if state == "revoked":
-                return self._console(row, 200,
-                                     codes_notice=INVITATION_REVOKED % prefix)
+                return self._invitations_answer(
+                    200, notice=INVITATION_REVOKED % prefix)
             if state == "redeemed":
-                return self._console(row, 422,
-                                     codes_error=INVITATION_REDEEMED % prefix)
-            return self._console(
-                row, 422,
-                codes_error=INVITATION_EXPIRED % (
+                return self._invitations_answer(
+                    422, error=INVITATION_REDEEMED % prefix)
+            return self._invitations_answer(
+                422, error=INVITATION_EXPIRED % (
                     prefix, admin_log_time(str(code["expires_at"] or ""))))
         finally:
             con.close()
