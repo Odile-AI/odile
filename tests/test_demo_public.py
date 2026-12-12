@@ -426,6 +426,12 @@ class DryRunCleanupTests(unittest.TestCase):
     them later — is covered by construction; deriving both sides from
     `UPLOADS`/`ICONS` stays green while a bare `console.put` leaves the
     directory behind.
+
+    The *order* is a second property (t_996c13d9): the union over every
+    recorded `rm -f` is satisfied by the opening sweep that clears the
+    previous run's leftovers, so deleting the trailing `cleanup_dry_run` left
+    the suite green while the dry run uploaded and deleted nothing. A `rm -f`
+    after the last `put`, naming every destination, is asserted on its own.
     """
 
     class _Console:
@@ -434,12 +440,15 @@ class DryRunCleanupTests(unittest.TestCase):
         `put` is the write: its second positional argument is the destination
         on the tenant, which is what must be deleted. The `install` line a
         real `put` ends with is recorded as a command too, so the stub's
-        command list stays the shape the deploy expects.
+        command list stays the shape the deploy expects — and
+        `upload_commands` keeps the index that line landed at, which is what
+        tells a cleanup *after* the writes apart from one before them.
         """
 
         def __init__(self) -> None:
             self.commands: list[str] = []
             self.uploads: list[tuple[str, str]] = []
+            self.upload_commands: list[tuple[int, str]] = []
             self.ready: dict = {}
             self.base = "https://demo.odile.fyi"
             self.on_session = None
@@ -453,6 +462,7 @@ class DryRunCleanupTests(unittest.TestCase):
 
         def put(self, local: str, remote: str, *, mode: str = "0644") -> None:
             self.uploads.append((local, remote))
+            self.upload_commands.append((len(self.commands), remote))
             self.commands.append(
                 f"sudo install -m {mode} -o root -g root {local} {remote}")
 
@@ -474,34 +484,86 @@ class DryRunCleanupTests(unittest.TestCase):
         self.assertTrue(console.commands, "the stub recorded no command at all")
         return console
 
-    def test_the_cleanup_removes_every_file_the_dry_run_uploads(self):
-        deploy = load(DEMO / "deploy_demo_public.py", "demo_deploy_cleanup_test")
+    def dry_run_with_judge_password(self, deploy):
+        """`dry_run` with a judge password on disk.
+
+        A file, not the sign-in page's password: the password then reaches the
+        tenant through `put`, so it is one of the destinations the stub
+        recorded and the test can hold the cleanup to it.
+        """
         with tempfile.NamedTemporaryFile("w", prefix="odile-judge-", suffix=".txt",
                                          delete=False) as handle:
             handle.write("the-published-judge-password\n")
             password_file = Path(handle.name)
         self.addCleanup(password_file.unlink)
-        console = self.dry_run(deploy, "--judge-password-file", str(password_file))
+        return self.dry_run(deploy, "--judge-password-file", str(password_file))
 
-        self.assertTrue(console.uploads, console.commands)
-        # What root was told to delete, as whole path tokens: a name is either
-        # in the command or it is not, so a shared prefix cannot pass for it.
+    @staticmethod
+    def names_root_removed(commands) -> set[str]:
+        """The whole path tokens root was told to delete, from `commands` only.
+
+        A name is either a token or it is not, so a shared prefix cannot pass
+        for it.
+        """
         removed: set[str] = set()
-        for command in console.commands:
+        for command in commands:
             if " sudo rm -f " in command:
                 removed.update(command.split(" sudo rm -f ", 1)[1].split())
+        return removed
+
+    @staticmethod
+    def tenant_name(deploy, remote: str) -> str:
+        """An upload's destination as the `rm -f` argument that deletes it.
+
+        A `rm -f` argument is relative to the tenant's home (the Webapp's
+        command guard refuses the absolute form); an upload is absolute.
+        """
+        return (remote[len(deploy.HOME_DIR) + 1:]
+                if remote.startswith(deploy.HOME_DIR + "/") else remote)
+
+    def test_the_cleanup_removes_every_file_the_dry_run_uploads(self):
+        deploy = load(DEMO / "deploy_demo_public.py", "demo_deploy_cleanup_test")
+        console = self.dry_run_with_judge_password(deploy)
+
+        self.assertTrue(console.uploads, console.commands)
+        removed = self.names_root_removed(console.commands)
         self.assertTrue(removed, console.commands)
 
         self.assertTrue(any(remote.startswith(deploy.DRY_RUN_DIR + "/")
                             for _local, remote in console.uploads),
                         console.uploads)
         for _local, remote in console.uploads:
-            # A `rm -f` argument is relative to the tenant's home (the Webapp's
-            # command guard refuses the absolute form); an upload is absolute.
-            name = (remote[len(deploy.HOME_DIR) + 1:]
-                    if remote.startswith(deploy.HOME_DIR + "/") else remote)
-            self.assertIn(name, removed,
+            self.assertIn(self.tenant_name(deploy, remote), removed,
                           f"the dry run uploaded {remote} and nothing deletes it")
+
+    def test_a_cleanup_runs_after_the_last_upload(self):
+        """The dry run's last act on its scratch tree is to delete what it wrote.
+
+        Only the order tells a cleanup from the opening sweep: the dry-run
+        branch removes the previous run's leftovers *before* `mkdir -p` and the
+        uploads, so a union of every `rm -f` argument is satisfied by that
+        sweep alone. Measured on t_75a77472's mutant — delete only the trailing
+        `cleanup_dry_run` and the dry run uploads every file and deletes none,
+        while the union still names every token. A `sudo rm -f` after the last
+        recorded `put`, naming every destination, is the property the tenant
+        actually needs.
+        """
+        deploy = load(DEMO / "deploy_demo_public.py", "demo_deploy_order_test")
+        console = self.dry_run_with_judge_password(deploy)
+        self.assertTrue(console.upload_commands, console.commands)
+
+        last = max(index for index, _remote in console.upload_commands)
+        after = self.names_root_removed(console.commands[last + 1:])
+        self.assertTrue(
+            after,
+            f"no `sudo rm -f` runs after the last upload (command {last}): "
+            f"the dry run leaves what it wrote — {console.commands[last:]!r}")
+        for index, remote in console.upload_commands:
+            self.assertIn(
+                self.tenant_name(deploy, remote), after,
+                f"the dry run uploaded {remote} at command {index} and no "
+                f"`sudo rm -f` after it names that file — "
+                f"{console.commands[index:]!r}")
 
 
 MATCH = "9f" * 48
