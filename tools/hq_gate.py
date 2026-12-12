@@ -84,11 +84,14 @@ card left a dead `hermes update` lock that made every new worker die with
 `Kanban execution unknown`. So the gate fails, printing the service and the two
 commits, when:
 
-  * `/root/.hermes/hermes-agent` is not on a fork branch (`odile/*`). A
-    detached HEAD is a finding whichever commit it names: an ancestor of the
-    fork tip is a pin or a revert, a commit the branch does not contain is a
-    bare release ("staged, not landed"), and the tip itself is one update away
-    from either;
+  * `/root/.hermes/hermes-agent` is not on the **newest** fork branch
+    (`odile/v*`). An older fork branch whose commit the newest tip contains is
+    a branch-level revert — `git switch odile/v1.0.0` plus a restart is green
+    everywhere else, and is the pin restored. A fork branch the newest tip does
+    not contain is a split (`odile/main`'s replay shape). A detached HEAD is a
+    finding whichever commit it names: an ancestor of the fork tip is a pin or a
+    revert, a commit the branch does not contain is a bare release ("staged,
+    not landed"), and the tip itself is one update away from either;
   * the working tree is dirty — the interim pin shape was a patched tree, and a
     patch does not survive the updater;
   * an update marker, checkout lock, pull marker or owed
@@ -104,8 +107,11 @@ commits, when:
 
 Every failure line ends with `docs/ops/OPERATING.md#hermes-upgrades--forward-only`,
 the section that states the order (update → branch → check-takeover → restart),
-the rule (HQ runs the fork branch; nothing is pinned or restored) and the canary.
-Nothing here writes to the checkout or to `HERMES_HOME`: the gate reads.
+the rule (HQ runs the newest fork branch; nothing is pinned or restored) and
+the canary. Nothing here writes to the checkout: the gate reads. The one write
+is the canary, which runs `hermes -z` against the live `HERMES_HOME` and so
+leaves a session and a spend row there — the same question the runbook's
+operator asks after a restart.
 
 Usage:  ./tools/hq_gate.py [--hq DIR] [--tree DIR] [--list] [--keep]
         ./tools/hq_gate.py [--runtime | --no-runtime] [--runtime-only]
@@ -1065,7 +1071,10 @@ def update_artifacts(checkout: Path, hermes_home: Path) -> list[tuple[Path, str]
     or to clear it after `ps` proves the pid dead.
     """
     candidates = [hermes_home / UPDATE_MARKER, *(checkout / name for name in CHECKOUT_LOCKS)]
-    git_dir = git("rev-parse", "--absolute-git-dir", cwd=checkout)
+    # The common dir, not the worktree's own `.git`: in a linked worktree the
+    # update lock and pull markers live in the shared directory, and this is the
+    # same resolution `main_checkout` uses for HQ itself.
+    git_dir = git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=checkout)
     if git_dir.returncode == 0 and git_dir.stdout.strip():
         directory = Path(git_dir.stdout.strip())
         candidates.extend(directory / name for name in (*CHECKOUT_LOCKS, *PULL_MARKERS))
@@ -1091,12 +1100,14 @@ def runtime_checks(checkout: Path, *, branch: str | None = None,
                    canary: list[str] | None = None) -> RuntimeReport:
     """Every live-install check the card names, against `checkout`.
 
-    Six questions, in the order a worker would ask them: which commit and
-    branch the tree is; whether the tree is dirty; whether an update left a
-    marker, lock or owed tail; whether the gateway and serve run that commit;
-    whether the CLI still answers; and whether the last spawning dispatcher pass
-    crashed anything. A missing checkout is a skip (a public clone has no live
-    install), and nothing here writes to the checkout or the home.
+    Six questions, in the order a worker would ask them: whether the tree is on
+    the newest fork branch at its tip; whether the tree is dirty; whether an
+    update left a marker, lock or owed tail; whether the gateway and serve run
+    that commit; whether the CLI still answers; and whether the first spawning
+    dispatcher pass after a restart crashed anything. A missing checkout is a
+    skip (a public clone has no live install). Nothing here writes to the
+    checkout; the canary is the one write, a session and a spend row under
+    `HERMES_HOME`.
     """
     report = RuntimeReport()
     if not checkout.is_dir():
@@ -1129,7 +1140,24 @@ def runtime_checks(checkout: Path, *, branch: str | None = None,
                                         f"landed — rebase the release into the branch, then "
                                         f"switch and restart")
     elif name.startswith(FORK_PREFIX) or (branch is not None and name == branch):
-        report.ok("checkout", f"branch {name} at {head}")
+        # A fork branch is not enough: the checkout must be the *newest* fork
+        # branch. `git switch odile/v1.0.0` and a restart is a fully green run
+        # that silently restored the pin — the branch name starts with
+        # `odile/`, and the older commit is an ancestor of the branch HQ is
+        # supposed to run. `--branch` names the deliberate-rollback case.
+        if tip is None or tip[0] == name:
+            report.ok("checkout", f"branch {name} at {head}")
+        elif head == tip[1]:
+            report.ok("checkout", f"branch {name} at {head}, the same commit as the newest "
+                                  f"fork branch {tip[0]}")
+        elif is_ancestor(checkout, head, tip[1]):
+            report.fail("checkout", f"the checkout is on {name} at {head}, contained in the "
+                                    f"newer fork branch {tip[0]} {tip[1]}: a branch-level "
+                                    f"revert (restoring the pin is not a repair)")
+        else:
+            report.fail("checkout", f"the checkout is on {name} at {head}, beside the newest "
+                                    f"fork branch {tip[0]} {tip[1]}: a fork branch the newest "
+                                    f"tip does not contain is a split, not the branch HQ runs")
     else:
         expected = f"{tip[0]} {tip[1]}" if tip else "a fork branch"
         report.fail("checkout", f"the checkout is on {name} at {head}, not the fork branch "

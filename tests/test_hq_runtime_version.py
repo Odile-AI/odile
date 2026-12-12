@@ -324,6 +324,65 @@ class TreeBehindTest(Fixture):
         self.assertIn("release-1.0.2", output)
         self.assertIn("not the fork branch", output)
 
+    def test_a_checkout_on_an_older_fork_branch_fails_as_a_revert(self):
+        # The named failure this card exists for: `git switch odile/v1.0.0` then
+        # a restart is a green run that silently restored the pin. The branch
+        # name starts with `odile/`, but it is not the newest fork branch, and
+        # its commit is contained in that branch's tip.
+        git("branch", "odile/v1.0.1", self.tip, cwd=self.checkout)
+        git("reset", "-q", "--hard", self.old, cwd=self.checkout)
+        self.assertEqual(git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.checkout),
+                         "odile/v1.0.0")
+        code, output = self.run_gate("--gateway-url", self.health(self.old),
+                                     "--serve-url", self.health(self.old), "--no-canary")
+        self.assertEqual(code, 1, output)
+        self.assertIn(self.old, output)      # the reverted commit
+        self.assertIn(self.tip, output)      # the fork tip it is contained in
+        self.assertIn("odile/v1.0.0", output)
+        self.assertIn("odile/v1.0.1", output)
+        self.assertIn("branch-level revert", output)
+        self.assertIn(ANCHOR, output)
+
+    def test_a_checkout_beside_the_newest_fork_branch_fails(self):
+        # A fork branch that the newest tip does not contain (the fork's
+        # `odile/main` shape: a replay branch diverges at the upstream base) is
+        # a split, not a rollback — a different diagnosis, a different fix.
+        git("checkout", "-q", "--orphan", "odile/v0.23.3", cwd=self.checkout)
+        (self.checkout / "hermes_cli" / "main.py").write_text("side = 1\n", encoding="utf-8")
+        git("add", "-A", cwd=self.checkout)
+        git("commit", "-q", "-m", "a fork branch beside the head", cwd=self.checkout)
+        side = git("rev-parse", "HEAD", cwd=self.checkout)
+        code, output = self.run_gate("--gateway-url", self.health(side),
+                                     "--serve-url", self.health(side), "--no-canary")
+        self.assertEqual(code, 1, output)
+        self.assertIn("odile/v0.23.3", output)
+        self.assertIn("odile/v1.0.0", output)
+        self.assertIn("beside the newest fork branch", output)
+        self.assertNotIn("branch-level revert", output)
+        self.assertIn(ANCHOR, output)
+
+    def test_the_newest_fork_branch_passes_among_older_ones(self):
+        # Older fork branches stay in the repository; the checkout's branch is
+        # the newest one, so the run is green.
+        git("branch", "odile/v1.0.1", self.tip, cwd=self.checkout)
+        git("branch", "-f", "odile/v0.23.3", self.old, cwd=self.checkout)
+        code, output = self.run_gate("--gateway-url", self.health(self.tip),
+                                     "--serve-url", self.health(self.tip), "--no-canary")
+        self.assertEqual(code, 0, output)
+        self.assertIn("PASS  checkout", output)
+        self.assertIn(self.tip, output)
+
+    def test_an_explicit_branch_keeps_the_deliberate_rollback_case(self):
+        # `--branch` is how a Savio-approved rollback card names the branch it
+        # deliberately switched to; the containment check is against that name.
+        git("branch", "odile/v1.0.1", self.tip, cwd=self.checkout)
+        git("reset", "-q", "--hard", self.old, cwd=self.checkout)
+        code, output = self.run_gate("--gateway-url", self.health(self.old),
+                                     "--serve-url", self.health(self.old), "--no-canary",
+                                     "--branch", "odile/v1.0.0")
+        self.assertEqual(code, 0, output)
+        self.assertIn("PASS  checkout", output)
+
 
 class CanaryTest(Fixture):
     def test_a_canary_that_answers_ok_passes(self):
