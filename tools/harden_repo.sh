@@ -344,16 +344,15 @@ else
     check "required_pull_request_reviews.count" "0" \
         "$(tryget "repos/$REPO/branches/main/protection" --jq '.required_pull_request_reviews.required_approving_review_count')"
 fi
-# Signed commits on main are a deliberate deferral, not a silent hole: the rule
-# checks every commit a push introduces, and today's branches still carry
-# commits made before signing was configured. The signing path itself is proven
-# (an SSH signing key plus commit.gpgsign); the requirement moves on once those
-# branches have drained.
+# Signed commits on main are on since 2026-12-10, not deferred: the rule checks
+# every commit a push introduces. It is the last of the repository controls that
+# used to be a named gap, and it is why an unsigned push to main now answers
+# GH013.
 SIGNED=$(tryget "repos/$REPO/branches/main/protection" --jq '.required_signatures.enabled' || true)
 if [ "$SIGNED" = "true" ]; then
     check "required_signatures.main" "true" "$SIGNED"
 else
-    gap "required_signatures.main" "${SIGNED:-unknown}" "deferred: unsigned commits in open branches would be rejected; signing path proven"
+    gap "required_signatures.main" "${SIGNED:-unknown}" "off (enabled 2026-12-10) — re-enable it; an unsigned push to main would be accepted"
 fi
 fi
 
