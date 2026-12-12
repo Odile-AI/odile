@@ -16,7 +16,7 @@ confirmed on `t_77d10dfd`); no sentence on the page is outside its §4.
 | `waitlist.html` | the closed door's band, injected as `__WAITLIST__` |
 | `build.py` | renders `home-open.html` / `home-closed.html`; copies the Cormorant subset out of `web/index.html` and inlines `web/bg-ruysch.webp` as a data URI |
 | `home-open.html`, `home-closed.html` | the two comps, self-contained: they open from disk with no request |
-| `probe.py` → `probe.json` | the measurement record: geometry, wrap, targets, contrast sampled off the render, keyboard walk, resources — and copy provenance: every prose string against `docs/product/HOMEPAGE.md`, every label against its §5 furniture row (`prose_not_in_deck: []` in both states) |
+| `probe.py` → `probe.json` | the measurement record: geometry, wrap, targets, contrast sampled off the render, keyboard walk, resources, each state's named reference pair (`references`, `checks.reference_missing`) — and copy provenance: every prose string against `docs/product/HOMEPAGE.md`, every label against its §5 furniture row (`prose_not_in_deck: []` in both states) |
 | `shoot.py` → `shots/` | the 1440/390/320 frames, viewport and full page, both states |
 | `vision/raw.json` | the public-page model pass on **this comp** (Sonnet 5.5 pairwise, both orders; one Opus 5.5 defect list) |
 | `vision/raw-round1.json` … `-round3.json` | the same pass on each earlier cut, kept so every fix can be traced to the defect it answers |

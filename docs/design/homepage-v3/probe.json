@@ -163,10 +163,10 @@
       "y": 64
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 147,
+      "x": 139,
       "y": 8
      },
      {
@@ -420,10 +420,10 @@
       "y": 64
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 187,
+      "x": 179,
       "y": 8
      },
      {
@@ -677,10 +677,10 @@
       "y": 64
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 217,
+      "x": 209,
       "y": 8
      },
      {
@@ -934,10 +934,10 @@
       "y": 64
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 384,
+      "x": 377,
       "y": 8
      },
      {
@@ -1191,10 +1191,10 @@
       "y": 64
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 634,
+      "x": 627,
       "y": 8
      },
      {
@@ -1448,10 +1448,10 @@
       "y": 64
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 787,
+      "x": 780,
       "y": 8
      },
      {
@@ -1687,28 +1687,28 @@
       "name": "How it works",
       "w": 120,
       "h": 44,
-      "x": 500,
+      "x": 493,
       "y": 10
      },
      {
       "name": "Privacy",
       "w": 72,
       "h": 44,
-      "x": 632,
+      "x": 625,
       "y": 10
      },
      {
       "name": "FAQ",
       "w": 46,
       "h": 44,
-      "x": 716,
+      "x": 709,
       "y": 10
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 788,
+      "x": 781,
       "y": 10
      },
      {
@@ -1944,28 +1944,28 @@
       "name": "How it works",
       "w": 120,
       "h": 44,
-      "x": 541,
+      "x": 534,
       "y": 10
      },
      {
       "name": "Privacy",
       "w": 72,
       "h": 44,
-      "x": 673,
+      "x": 666,
       "y": 10
      },
      {
       "name": "FAQ",
       "w": 46,
       "h": 44,
-      "x": 757,
+      "x": 750,
       "y": 10
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 830,
+      "x": 822,
       "y": 10
      },
      {
@@ -2201,28 +2201,28 @@
       "name": "How it works",
       "w": 120,
       "h": 44,
-      "x": 787,
+      "x": 780,
       "y": 10
      },
      {
       "name": "Privacy",
       "w": 72,
       "h": 44,
-      "x": 919,
+      "x": 912,
       "y": 10
      },
      {
       "name": "FAQ",
       "w": 46,
       "h": 44,
-      "x": 1003,
+      "x": 996,
       "y": 10
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 1075,
+      "x": 1068,
       "y": 10
      },
      {
@@ -2458,28 +2458,28 @@
       "name": "How it works",
       "w": 120,
       "h": 44,
-      "x": 942,
+      "x": 935,
       "y": 10
      },
      {
       "name": "Privacy",
       "w": 72,
       "h": 44,
-      "x": 1074,
+      "x": 1067,
       "y": 10
      },
      {
       "name": "FAQ",
       "w": 46,
       "h": 44,
-      "x": 1158,
+      "x": 1151,
       "y": 10
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 1231,
+      "x": 1223,
       "y": 10
      },
      {
@@ -2744,10 +2744,10 @@
       "y": 64
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 109,
+      "x": 102,
       "y": 8
      },
      {
@@ -3038,10 +3038,10 @@
       "y": 64
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 149,
+      "x": 142,
       "y": 8
      },
      {
@@ -3332,10 +3332,10 @@
       "y": 64
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 179,
+      "x": 172,
       "y": 8
      },
      {
@@ -3626,10 +3626,10 @@
       "y": 64
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 346,
+      "x": 339,
       "y": 8
      },
      {
@@ -3920,10 +3920,10 @@
       "y": 64
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 596,
+      "x": 589,
       "y": 8
      },
      {
@@ -4214,10 +4214,10 @@
       "y": 64
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 750,
+      "x": 742,
       "y": 8
      },
      {
@@ -4490,28 +4490,28 @@
       "name": "How it works",
       "w": 120,
       "h": 44,
-      "x": 462,
+      "x": 455,
       "y": 10
      },
      {
       "name": "Privacy",
       "w": 72,
       "h": 44,
-      "x": 594,
+      "x": 587,
       "y": 10
      },
      {
       "name": "FAQ",
       "w": 46,
       "h": 44,
-      "x": 678,
+      "x": 671,
       "y": 10
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 751,
+      "x": 743,
       "y": 10
      },
      {
@@ -4784,28 +4784,28 @@
       "name": "How it works",
       "w": 120,
       "h": 44,
-      "x": 503,
+      "x": 496,
       "y": 10
      },
      {
       "name": "Privacy",
       "w": 72,
       "h": 44,
-      "x": 635,
+      "x": 628,
       "y": 10
      },
      {
       "name": "FAQ",
       "w": 46,
       "h": 44,
-      "x": 719,
+      "x": 712,
       "y": 10
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 792,
+      "x": 785,
       "y": 10
      },
      {
@@ -5078,28 +5078,28 @@
       "name": "How it works",
       "w": 120,
       "h": 44,
-      "x": 749,
+      "x": 742,
       "y": 10
      },
      {
       "name": "Privacy",
       "w": 72,
       "h": 44,
-      "x": 881,
+      "x": 874,
       "y": 10
      },
      {
       "name": "FAQ",
       "w": 46,
       "h": 44,
-      "x": 965,
+      "x": 958,
       "y": 10
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 1038,
+      "x": 1030,
       "y": 10
      },
      {
@@ -5372,28 +5372,28 @@
       "name": "How it works",
       "w": 120,
       "h": 44,
-      "x": 904,
+      "x": 897,
       "y": 10
      },
      {
       "name": "Privacy",
       "w": 72,
       "h": 44,
-      "x": 1036,
+      "x": 1029,
       "y": 10
      },
      {
       "name": "FAQ",
       "w": 46,
       "h": 44,
-      "x": 1120,
+      "x": 1113,
       "y": 10
      },
      {
-      "name": "LOG IN",
-      "w": 54,
+      "name": "SIGN IN",
+      "w": 61,
       "h": 44,
-      "x": 1193,
+      "x": 1186,
       "y": 10
      },
      {
@@ -5559,7 +5559,7 @@
    ],
    [
     "A",
-    "LOG IN",
+    "SIGN IN",
     "2px"
    ],
    [
@@ -5644,7 +5644,7 @@
    ],
    [
     "A",
-    "LOG IN",
+    "SIGN IN",
     "2px"
    ],
    [
@@ -5671,7 +5671,8 @@
    "deck": "docs/product/HOMEPAGE.md",
    "prose_not_in_deck": [],
    "labels_not_in_deck": []
-  }
+  },
+  "reference_missing": []
  },
  "contrast": {
   "h1": {
@@ -5774,5 +5775,15 @@
    "bg": null,
    "ratio": null
   }
+ },
+ "references": {
+  "open": [
+   "Vercel / (12 Dec 2026) \u2014 one claim at 64 px/1.0, 48 px at 390, with the door pair beside it: a quiet account link and one filled action",
+   "Linear / (12 Dec 2026) \u2014 the claim as one sentence at 44 px, 24 px at 390, and one filled action in the fold at both widths, 0 px overflow"
+  ],
+  "closed": [
+   "Vercel / (12 Dec 2026) \u2014 one claim at 64 px/1.0, 48 px at 390, with the door pair beside it: a quiet account link and one filled action",
+   "Linear / (12 Dec 2026) \u2014 the claim as one sentence at 44 px, 24 px at 390, and one filled action in the fold at both widths, 0 px overflow"
+  ]
  }
 }

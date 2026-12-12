@@ -12,8 +12,11 @@ measurement probe is `homepage-v3/probe.json`, the pair/defect passes are
 `homepage-v3/vision/raw.json` (+ `raw-round1.json`), and the rendered
 screenshots are untracked at `homepage-v3/shots/` — the HQ record for this card
 is `docs/brand/shots/homepage-v3/`. The sheet is `BRAND.md` §The landing page.
-The Builder copies the markup and inlines the CSS exactly as the comp does; the
-words do not move.
+The comp is canonical for the markup and the words; the styles come from the
+component source `web/odile.css` (ODL-1049), and the comp's own CSS is a
+standalone snapshot — it opens from disk with no request, so it cannot link
+`/odile.css`. A change to the words goes to the comp first and then to the page;
+a change to a component rule goes to `web/odile.css` and reaches the page.
 
 ```sh
 /usr/bin/python3 docs/design/homepage-v3/build.py    # emits the two comps
@@ -93,7 +96,7 @@ frame and mat are the two numbers a builder must not improvise (§4).
   <div class="mast-in">
     <a class="brand" href="/">Odile</a>
     <nav class="nav" aria-label="Sections">How it works · Privacy · FAQ</nav>
-    <p class="door"><a class="login" href="/login">Log in</a>
+    <p class="door"><a class="login" href="/signin">Sign in</a>
        <a class="enter" href="{{DOOR_HREF}}">{{DOOR_LABEL}}</a></p>
   </div>
 </header>
@@ -119,9 +122,9 @@ frame and mat are the two numbers a builder must not improvise (§4).
 - Nav links: 16 px/1.6, `--soft`, underline 1 px `--edge` at 3 px offset,
   44 px box, 24 px gap. Hover: `--ink` text, underline `--ink`.
 - Door pair: 10 px caps / 600 / `.20em`, 44 px box. The door action is
-  `--ink` with a 1 px `--ink` underline; `Log in` is `--soft` with a 1 px
+  `--ink` with a 1 px `--ink` underline; `Sign in` is `--soft` with a 1 px
   `--edge` underline. Neither is filled — the hero holds the page's only fill.
-  Hover: `Log in` goes `--ink`; the door action's underline goes `--ink-hover`.
+  Hover: `Sign in` goes `--ink`; the door action's underline goes `--ink-hover`.
 - The header scrolls away; it is not sticky.
 
 ## 4. Hero — the split
@@ -341,7 +344,7 @@ band starts at 3284): no 844 px screen shows two filled controls.
   link, field and button (13.33:1 on paper). The field also turns its underline
   `--ink` on `:focus`.
 - **Hover:** the filled button and the ghost swap fill (`--ink` ↔
-  `--ink-hover`, `.18s`); `Log in` and the nav links darken to `--ink` and
+  `--ink-hover`, `.18s`); `Sign in` and the nav links darken to `--ink` and
   paint their underline; `Check the machine`'s underline goes `--ink`. Nothing
   moves, nothing lifts, nothing changes size.
 - **Reduced motion:** `prefers-reduced-motion: reduce` sets every transition to

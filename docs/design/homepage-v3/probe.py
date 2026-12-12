@@ -5,11 +5,15 @@
 
 Contrast is measured on the rendered page, not read off the token table: the
 text is made transparent, the pixel behind each role's own box is sampled, and
-the ratio is computed against that pixel with the role's computed colour.
+the ratio is computed against that pixel with the role's computed colour. Each
+state's two named references (ODL-1022) are read out of its own
+`<meta name="reference">` head into `references`, and a state without a pair
+appears in `checks.reference_missing`.
 """
 import asyncio
 import json
 import pathlib
+import re
 from collections import Counter
 
 from playwright.async_api import async_playwright
@@ -87,7 +91,7 @@ CONTRAST = """() => {
 # words, so a paraphrase fails here instead of at the claims review.
 FURNITURE = {
     "odile", "how it works", "privacy", "faq", "register", "join waitlist",
-    "log in", "live demo", "your own computer", "how it works",
+    "sign in", "live demo", "your own computer", "how it works",
     "confidential computing", "open the demo", "email address", "terms",
     "status", "verify", "join the waitlist", "skip to content",
 }
@@ -109,6 +113,10 @@ def find_deck() -> pathlib.Path | None:
 
 
 DECK = find_deck()
+
+# Each state's two named references, read from its own head (ODL-1022), so a
+# comp carrying no pair is visible in the measurement rather than in prose.
+REF_META = re.compile(r'<meta name="reference" content="([^"]+)">')
 
 COPY_JS = """() => {
   const norm = (t) => t.replace(/\s+/g, ' ').replace(/\u2192/g, '').trim();
@@ -192,7 +200,10 @@ async def sample_backgrounds(page, roles):
 
 
 async def main() -> None:
-    out = {"widths": {}, "checks": {}, "contrast": {}}
+    out = {"widths": {}, "checks": {}, "contrast": {}, "references": {}}
+    for state in ("open", "closed"):
+        out["references"][state] = REF_META.findall(
+            (HERE / f"home-{state}.html").read_text())
     async with async_playwright() as p:
         browser = await p.chromium.launch(
             executable_path=CHROME,
@@ -277,6 +288,8 @@ async def main() -> None:
             out["checks"][f"copy_{state}"] = copy_provenance(
                 copy["prose"], copy["labels"])
             await page.close()
+        out["checks"]["reference_missing"] = [
+            state for state, refs in out["references"].items() if len(refs) != 2]
         await browser.close()
     print(json.dumps(out, indent=1))
 

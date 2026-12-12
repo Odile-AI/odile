@@ -309,11 +309,22 @@ def form_err(msg: str) -> str:
 TRIAL = "4 December 2026"
 MACHINE = "ottilia.test.odile.fyi"
 EMAIL = "you@example.com"
+# The confirmation window the success state prints, in hours. The shipped page
+# derives the same number from `app.CONFIRM_TTL_HOURS` (`app.py:123`, 24) and
+# prints `Follow the link within {n} hours…`; the comp is a static file, so it
+# carries the rendered value and this constant is the one place to change it
+# (spec §9). A change to either re-renders `register-done`.
+CONFIRM_TTL_HOURS = 24
 
 
 def register(state: str = "empty") -> str:
     code_err = email_err = pw_err = pw2_err = consent_err = ""
     code_attr = email_attr = pw_attr = pw2_attr = consent_attr = ""
+    # One `aria-describedby` per field: the template owns the attribute and the
+    # error state extends it. Emitting a second attribute from `pw_attr` parsed
+    # as a duplicate and was dropped, so the reader heard the hint and never the
+    # error (row 3 of the convention block; measured 2026-12-12).
+    pw_desc = "password-hint"
     hint = '<p class="hint" id="password-hint">At least 16 characters.</p>'
     code_val = "ABCD-EF" if state not in ("empty", "focus", "invalid", "valid") else ""
     email_val = EMAIL if state not in ("empty", "focus") else ""
@@ -338,7 +349,8 @@ def register(state: str = "empty") -> str:
         email_attr = ' aria-invalid="true" aria-describedby="email-err"'
     elif state == "error-password":
         pw_err = err("Use at least 16 characters.", "password")
-        pw_attr = ' aria-invalid="true" aria-describedby="password-hint password-err"'
+        pw_attr = ' aria-invalid="true"'
+        pw_desc = "password-hint password-err"
     elif state == "error-password2":
         pw2_err = err("The two passwords do not match.", "password2")
         pw2_attr = ' aria-invalid="true" aria-describedby="password2-err"'
@@ -365,9 +377,9 @@ def register(state: str = "empty") -> str:
 <label for="password">Password</label>
 {hint}
 <input id="password" name="password" type="password" minlength="16" maxlength="1024"
- autocomplete="new-password" aria-describedby="password-hint" required{pw_attr}>
+ autocomplete="new-password" aria-describedby="{pw_desc}" required{pw_attr}>
 {pw_err}
-<label for="password2">Repeat the password</label>
+<label for="password2">Confirm password</label>
 <input id="password2" name="password2" type="password" minlength="16" maxlength="1024"
  autocomplete="new-password" required{pw2_attr}>
 {pw2_err}
@@ -392,7 +404,7 @@ def register_done() -> str:
     body = f"""<div class="stack">
 <h1>Check your email.</h1>
 <p class="lede">Confirmation email sent to <strong>{EMAIL}</strong>.</p>
-<p>Click the link within to confirm your email address.</p>
+<p>Follow the link within {CONFIRM_TTL_HOURS} hours to confirm your email address.</p>
 <p>After confirming, <a href="/signin">sign in here</a>.</p>
 </div>
 {foot(("/", "odile.fyi"), ("/faq", "Questions"), ("/privacy", "Privacy"))}"""
