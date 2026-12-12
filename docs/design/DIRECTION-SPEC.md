@@ -46,14 +46,23 @@ rows.** The measured reasons, in the order they decided it:
    `screenshots/a/register-empty-390.png`), and it is the defect an eye reads as
    dated: four rules that stop half-way.
 3. **B's language gain on the phone is small; its cost is not.** At 390 the h1
-   is 40 px in A and 32.8 px in B (7.2 px), the action's top sits at 685 px in A
-   and 659 px in B (26 px), and both are inside the 844 px fold in every state. B
-   does cut the page by 64,078 B — 9,514 B against A's 73,592 B at
+   is 40 px in A and 32.8 px in B (7.2 px), the action's top sits at 673 px in A
+   and 659 px in B (14 px), and both are inside the 844 px fold in every state. B
+   does cut the page by 64,050 B — 9,514 B against A's 73,564 B at
    `register-empty`, because B ships no embedded face — and that is the one
    measured number that favours B. Everything else B changes is a re-open:
    27 public surfaces (`tools/brand_lint.py`), two pages embedded byte for byte
    in the signed installer (`VERIFY_PAGE_SHA256`, `FIRST_VISIT_PAGE_SHA256`), and
    a `BRAND.md` re-cut of six sections (§9).
+
+**Why A is also the cheap answer, in the same measure:** its components are no
+longer a design decision. `docs/design/COMPONENTS-SPEC.md` (ODL-1048, merged on
+`main` at `1b44429f` while this comp was being drawn) declares the field, the
+button, the checkbox and the error in the values a builder copies; A draws those
+values — `build.py` was re-cut to them when `main` was merged here at
+`eb53576f` — so choosing A is choosing the rulebook that is already on `main`,
+and choosing B is re-cutting it. The field's padding and the button's are the
+rulebook's, not this card's invention; §3 row 1 names the section.
 
 **What would flip the answer.** If "dated" means the landing rather than the
 form, A's landing is the weak surface: measured on the render, its worst glyph
@@ -84,7 +93,7 @@ report shell's 32 px wordmark.
 
 | Convention row | Before (shipped `web/register.html`) | A |
 |---|---|---|
-| 1 Field boundary | `border-top/right/left: 0px none`, `border-bottom: 1px solid rgba(28,24,19,.55)`; padding `9px 2px 11px` | `border: 1px solid var(--edge)` on four sides, `background: var(--paper)`, padding `11px 12px 12px`, min-height 44 px — boundary **3.60:1** against the paper |
+| 1 Field boundary | `border-top/right/left: 0px none`, `border-bottom: 1px solid rgba(28,24,19,.55)`; padding `9px 2px 11px` | `border: 1px solid var(--edge)` on four sides, `background: var(--paper)`, padding `9px 2px 11px`, min-height 44 px — boundary **3.60:1** against the paper. These are `docs/design/COMPONENTS-SPEC.md` §2's canonical values, not new ones: ODL-1048 merged the field while this comp was being drawn, so A draws the rulebook's field rather than the shipped underline |
 | 3 Error in place | `.err` inside `#<field>-err`, `role="alert"`, `aria-invalid`, `aria-describedby` | unchanged; measured 7–8 px under the field's box on every refusal (one subpixel rounds at 1440: `conventions.*.3.error_offset_px`) |
 | 6 Label names its action | `Confirm password`, `Create account` | unchanged; the confirmation field is `Confirm password` in every state |
 | 12 No "click" | `Follow the link within 24 hours…` | unchanged; `click` = 0 in every state's text |
@@ -111,7 +120,7 @@ a fill and never a state.
 Georgia / DejaVu Serif) at 600 — h1 **46.4 px** at 1440 and **32.8 px** at 390,
 `-.015em`; interface = the platform sans at 17 px/1.55 for sentences, 15 px/600
 for labels, 11 px/600 `.14em` for caps. Cormorant leaves; the embedded face
-leaves with it, which is the 64,078 B the page drops.
+leaves with it, which is the 64,050 B the page drops.
 
 **The cost inside that pair, measured:** the interface face is whatever the
 platform answers. On the measurement box it resolves to DejaVu Sans
@@ -120,7 +129,7 @@ rendered), and Opus named it on B in one line — "the serif wordmark and
 headline are paired with a generic fallback-looking sans … it feels unstyled
 rather than classical." That is the honest weak point of B: a pair that is only
 a pair on macOS. Fixing it means embedding an interface face, and the embedded
-face is exactly what the 64,078 B advantage is made of.
+face is exactly what the 64,050 B advantage is made of.
 
 **Art:** the Ruysch stays — one painting, public domain — but as one engraved
 band, 220 px at 1440 and 150 px at 390, hairline rules above and below, no mat,
@@ -138,22 +147,22 @@ art.
 |---|---|---|---|
 | `/register` empty, field boundary | 0 px / 0 px / 0 px / 1 px | 1 px × 4, 3.60:1 | 1 px × 4, 4.35:1 |
 | `/register` empty, h1 | 40.0 / 65.6 px | 40.0 / 65.6 px | 32.8 / 46.4 px |
-| `/register` empty, action top (390) | 591 px | 685 px | 659 px |
-| `/register` error, action top (390) | 605 px | 716 px | 687 px |
-| `/first-visit` sign-in, action top (390) | 302 px | 310 px | 273 px |
+| `/register` empty, action top (390) | 591 px | 673 px | 659 px |
+| `/register` error, action top (390) | 605 px | 704 px | 687 px |
+| `/first-visit` sign-in, action top (390) | 302 px | 307 px | 273 px |
 | `/first-visit` recovery, one fill | download | download | download |
 | landing, h1 | 80 / 102.24 px | 80 / 102.24 px | 32.8 / 46.4 px |
-| landing page bytes | 199,702 B | 199,799 B | 138,774 B |
-| register page bytes | 73,747 B | 73,592 B | 9,514 B |
+| landing page bytes | 199,702 B | 199,797 B | 138,774 B |
+| register page bytes | 73,747 B | 73,564 B | 9,514 B |
 
-A's register action sits **94 px lower** than today's (591 → 685 px) because the
-boxed field is 49 px tall against today's 45 px underline box and each label now
-carries its own 8 px; its top is still 159 px above the 844 px fold (115 px at
-its bottom), and in the refusal states its top sits at 716–752 px — bottom
-760–796 px, still inside the fold. B wins that geometry back (659 px) by
-setting the h1 at 32.8 px instead of 40 px. The first-visit sign-in is the one
-state where today is higher (302 px) than A (310 px): today's page carries no
-hint under the label and no boxed field. No
+A's register action sits **82 px lower** than today's (591 → 673 px) because the
+boxed field is 46 px tall against today's 45 px underline box and each label now
+carries its own 8 px; its top is still 171 px above the 844 px fold (127 px at
+its bottom), and in the refusal states its top sits at 704–740 px — bottom
+748–784 px, still inside the fold. B wins 14 px of that geometry back (659 px)
+by setting the h1 at 32.8 px instead of 40 px. The first-visit sign-in is the
+one state where today is higher (302 px) than A (307 px): today's page carries
+no hint under the label and no boxed field. No
 state overflows at 320, 390 or 1440 in either direction (`summary.overflow: []`).
 
 ## 6. The twelve rows, per state
@@ -214,7 +223,7 @@ re-cut; the claims-adjacent copy re-set in a new face (the words do not move, so
 `docs/CLAIMS.md` does not); the four account emails re-set; the demo host's
 sign-in page and the Webapp skin re-cut to keep one language; and — the cost
 inside B's own type pair — an embedded interface face, because until one exists
-the sans is DejaVu on Linux (§4) and that spends the 64,078 B B saves.
+the sans is DejaVu on Linux (§4) and that spends the 64,050 B B saves.
 Estimate: the `VISUAL-WAVE` landing wave's shape (sheet + every surface +
 release), i.e. one L design card, one L build card per shell, one release card,
 one verify card — plus Track 1's conventions inherited, not replaced.
@@ -262,7 +271,7 @@ palette row.
   docs/design/direction/probe.py && /usr/bin/python3 docs/design/direction/vision.py &&
   /usr/bin/python3 docs/design/direction/report.py > docs/design/direction/REPORT.md`.
 - **It reproduces on this tree.** Re-run at the reviewed head: `build.py`
-  rewrites `states/a/register-empty.html` byte-identically (sha256 `b3e7f144…`),
+  rewrites `states/a/register-empty.html` byte-identically (sha256 `5bc345c4…`),
   `probe.py` rewrites `probe.json` identical in every key but `measured_at`, and
   `report.py` regenerates `REPORT.md` identical but for its measured-at line.
   `docs/evidence/design-quality-direction.md` §4 is the transcript.

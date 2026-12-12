@@ -82,7 +82,7 @@ form{margin:24px 0 0}
 label{display:block;margin:0 0 8px;font-weight:600;line-height:1.3}
 /* Convention row 1: the boundary is drawn on all four sides, --edge on --paper. */
 input[type=email],input[type=password],input[type=text]{display:block;width:100%;min-width:0;
-  min-height:44px;padding:11px 12px 12px;border:1px solid var(--edge);border-radius:0;
+  min-height:44px;padding:9px 2px 11px;border:1px solid var(--edge);border-radius:0;
   background:var(--paper);color:var(--ink);font:400 16.8px/1.4 var(--text)}
 input::placeholder{color:var(--placeholder);font-style:italic;opacity:1}
 input:focus{outline:2px solid var(--ink);outline-offset:3px;border-color:var(--ink)}
@@ -107,7 +107,7 @@ input:user-valid,input[data-valid]{border-color:var(--ink)}
   line-height:1.6;color:var(--soft);max-width:60ch}
 /* Convention row 4: one fill per screen. Row 8: the busy rule travels once. */
 button{position:relative;display:inline-flex;align-items:center;justify-content:center;overflow:hidden;
-  min-height:44px;padding:15px 24px 14px 26px;background:var(--ink);color:var(--paper);
+  min-height:44px;padding:0 24px;background:var(--ink);color:var(--paper);
   border:1px solid var(--ink);border-radius:0;font:600 10px/1 var(--text);text-transform:uppercase;
   letter-spacing:.28em;text-decoration:none;cursor:pointer;width:340px}
 button:hover{background:var(--ink-hover);border-color:var(--ink-hover)}
@@ -121,7 +121,7 @@ button[disabled]{opacity:.38;cursor:not-allowed}
 /* The recovery download is the filled control on that state (BRAND.md
    §Account and machine pages); the exit is drawn and disabled until the tick. */
 a.download{display:inline-flex;align-items:center;justify-content:center;min-height:44px;
-  padding:15px 24px 14px 26px;background:var(--ink);border:1px solid var(--ink);color:var(--paper);
+  padding:0 24px;background:var(--ink);border:1px solid var(--ink);color:var(--paper);
   text-decoration:none;font:600 10px/1 var(--text);text-transform:uppercase;letter-spacing:.28em}
 a.download:hover{background:var(--ink-hover);border-color:var(--ink-hover)}
 a.download:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
@@ -540,7 +540,7 @@ def landing_a():
     swaps = [
         ('url("/bg-ruysch.webp")', 'url("%s")' % PLATE),
         ("border:0;border-bottom:1px solid var(--edge);", "border:1px solid var(--edge);"),
-        ("padding:8px 2px 11px", "padding:11px 12px 12px"),
+        ("padding:8px 2px 11px", "padding:9px 2px 11px"),
         ("input[type=email]:focus{outline:0;border-bottom-color:var(--ink)}",
          "input[type=email]:focus{border-color:var(--ink)}"),
         ("input[type=email][aria-invalid=true]{border-bottom-color:#6e2a2a}",

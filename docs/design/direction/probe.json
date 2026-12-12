@@ -1,5 +1,5 @@
 {
- "measured_at": "2026-12-12T18:21:22Z",
+ "measured_at": "2026-12-12T20:49:02Z",
  "chrome": "Chromium 1208 (chrome-linux64/chrome)",
  "device_scale_factor": 1,
  "mobile": false,
@@ -56,7 +56,7 @@
       "box": [
        384,
        306,
-       330,
+       328,
        44
       ],
       "y": 306,
@@ -108,7 +108,7 @@
       "parent": "section",
       "whole": false,
       "name": "DOWNLOAD YOUR RECOVERY FILE",
-      "w": 330,
+      "w": 328,
       "h": 44
      },
      {
@@ -169,7 +169,7 @@
      "download-label": [
       384,
       306,
-      330,
+      328,
       44
      ],
      "wordmark": [
@@ -418,7 +418,7 @@
       "box": [
        18,
        265,
-       330,
+       328,
        44
       ],
       "y": 265,
@@ -470,7 +470,7 @@
       "parent": "section",
       "whole": false,
       "name": "DOWNLOAD YOUR RECOVERY FILE",
-      "w": 330,
+      "w": 328,
       "h": 44
      },
      {
@@ -531,7 +531,7 @@
      "download-label": [
       18,
       265,
-      330,
+      328,
       44
      ],
      "wordmark": [
@@ -766,7 +766,7 @@
       "name": "DOWNLOAD YOUR RECOVERY FILE",
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
-      "w": 330,
+      "w": 328,
       "h": 44
      },
      {
@@ -792,7 +792,7 @@
     "scrollW": 320,
     "clientW": 320,
     "overflow": 0,
-    "scrollH": 825,
+    "scrollH": 818,
     "h1": {
      "text": "Save these two things",
      "size": "40px",
@@ -815,7 +815,7 @@
        18,
        306,
        284,
-       51
+       44
       ],
       "y": 306,
       "bg": "rgb(28, 24, 19)",
@@ -828,11 +828,11 @@
       "name": "OPEN YOUR WORKSPACE",
       "box": [
        18,
-       733,
+       726,
        284,
        44
       ],
-      "y": 733,
+      "y": 726,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -867,7 +867,7 @@
       "whole": false,
       "name": "DOWNLOAD YOUR RECOVERY FILE",
       "w": 284,
-      "h": 51
+      "h": 44
      },
      {
       "tag": "label",
@@ -920,7 +920,7 @@
      ],
      "primary-label": [
       18,
-      733,
+      726,
       284,
       44
      ],
@@ -928,7 +928,7 @@
       18,
       306,
       284,
-      51
+      44
      ],
      "wordmark": [
       18,
@@ -950,13 +950,13 @@
      ],
      "consent-text": [
       48,
-      669,
+      662,
       254,
       48
      ],
      "note": [
       18,
-      357,
+      350,
       284,
       288
      ]
@@ -1025,7 +1025,7 @@
        384,
        247,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -1049,7 +1049,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -1066,11 +1066,11 @@
       "name": "SIGN IN",
       "box": [
        384,
-       320,
+       317,
        340,
        44
       ],
-      "y": 320,
+      "y": 317,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -1161,7 +1161,7 @@
      ],
      "primary-label": [
       384,
-      320,
+      317,
       340,
       44
      ],
@@ -1169,7 +1169,7 @@
       384,
       247,
       560,
-      49
+      46
      ],
      "wordmark": [
       384,
@@ -1179,7 +1179,7 @@
      ],
      "note": [
       384,
-      364,
+      361,
       560,
       44
      ]
@@ -1394,7 +1394,7 @@
        18,
        237,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -1418,7 +1418,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -1435,11 +1435,11 @@
       "name": "SIGN IN",
       "box": [
        18,
-       310,
+       307,
        354,
        44
       ],
-      "y": 310,
+      "y": 307,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -1530,7 +1530,7 @@
      ],
      "primary-label": [
       18,
-      310,
+      307,
       354,
       44
      ],
@@ -1538,7 +1538,7 @@
       18,
       237,
       354,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -1548,7 +1548,7 @@
      ],
      "note": [
       18,
-      354,
+      351,
       354,
       44
      ]
@@ -1748,7 +1748,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "button",
@@ -1805,7 +1805,7 @@
        18,
        237,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -1829,7 +1829,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -1846,11 +1846,11 @@
       "name": "SIGN IN",
       "box": [
        18,
-       310,
+       307,
        284,
        44
       ],
-      "y": 310,
+      "y": 307,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -1941,7 +1941,7 @@
      ],
      "primary-label": [
       18,
-      310,
+      307,
       284,
       44
      ],
@@ -1949,7 +1949,7 @@
       18,
       237,
       284,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -1959,7 +1959,7 @@
      ],
      "note": [
       18,
-      354,
+      351,
       284,
       58
      ]
@@ -2028,7 +2028,7 @@
        384,
        247,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -2052,7 +2052,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -2069,11 +2069,11 @@
       "name": "SIGN IN",
       "box": [
        384,
-       361,
+       358,
        340,
        44
       ],
-      "y": 361,
+      "y": 358,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -2158,7 +2158,7 @@
      ],
      "form-error": [
       384,
-      312,
+      309,
       560,
       26
      ],
@@ -2170,7 +2170,7 @@
      ],
      "primary-label": [
       384,
-      361,
+      358,
       340,
       44
      ],
@@ -2178,7 +2178,7 @@
       384,
       247,
       560,
-      49
+      46
      ],
      "wordmark": [
       384,
@@ -2188,7 +2188,7 @@
      ],
      "note": [
       384,
-      405,
+      402,
       560,
       44
      ]
@@ -2425,7 +2425,7 @@
        18,
        237,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -2449,7 +2449,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -2466,11 +2466,11 @@
       "name": "SIGN IN",
       "box": [
        18,
-       377,
+       374,
        354,
        44
       ],
-      "y": 377,
+      "y": 374,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -2555,7 +2555,7 @@
      ],
      "form-error": [
       18,
-      302,
+      299,
       354,
       51
      ],
@@ -2567,7 +2567,7 @@
      ],
      "primary-label": [
       18,
-      377,
+      374,
       354,
       44
      ],
@@ -2575,7 +2575,7 @@
       18,
       237,
       354,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -2585,7 +2585,7 @@
      ],
      "note": [
       18,
-      421,
+      418,
       354,
       44
      ]
@@ -2807,7 +2807,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "button",
@@ -2864,7 +2864,7 @@
        18,
        237,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -2888,7 +2888,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -2905,11 +2905,11 @@
       "name": "SIGN IN",
       "box": [
        18,
-       377,
+       374,
        284,
        44
       ],
-      "y": 377,
+      "y": 374,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -2994,7 +2994,7 @@
      ],
      "form-error": [
       18,
-      302,
+      299,
       284,
       51
      ],
@@ -3006,7 +3006,7 @@
      ],
      "primary-label": [
       18,
-      377,
+      374,
       284,
       44
      ],
@@ -3014,7 +3014,7 @@
       18,
       237,
       284,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -3024,7 +3024,7 @@
      ],
      "note": [
       18,
-      421,
+      418,
       284,
       58
      ]
@@ -3078,7 +3078,7 @@
      "family": "\"Cormorant Garamond\"",
      "box": [
       76,
-      209,
+      210,
       520,
       90
      ]
@@ -3091,9 +3091,9 @@
       "type": "email",
       "box": [
        76,
-       441,
+       443,
        340,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -3117,7 +3117,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email address",
       "ariaInvalid": null,
       "describedBy": null,
@@ -3129,7 +3129,7 @@
       "type": "text",
       "box": [
        -9999,
-       446,
+       448,
        179,
        21
       ],
@@ -3167,11 +3167,11 @@
       "name": "JOIN WAITLIST",
       "box": [
        76,
-       506,
+       504,
        340,
        44
       ],
-      "y": 506,
+      "y": 504,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -3282,49 +3282,49 @@
     "roleBoxes": {
      "h1": [
       76,
-      209,
+      210,
       520,
       90
      ],
      "lede": [
       76,
-      321,
+      322,
       412,
       86
      ],
      "field-label": [
       76,
-      441,
+      443,
       1,
       1
      ],
      "primary-label": [
       76,
-      506,
+      504,
       340,
       44
      ],
      "field-fill": [
       76,
-      441,
+      443,
       340,
-      49
+      46
      ],
      "foot-link": [
       76,
-      668,
+      667,
       81,
       19
      ],
      "foot-text": [
       76,
-      640,
+      638,
       387,
       51
      ],
      "quiet-label": [
       76,
-      570,
+      568,
       100,
       44
      ]
@@ -3348,10 +3348,10 @@
       "ratio": 12.9517,
       "worst_pixel": [
        226,
-       213,
-       187
+       214,
+       186
       ],
-      "worst_ratio": 12.1646
+      "worst_ratio": 12.2423
      },
      {
       "role": "lede",
@@ -3535,7 +3535,7 @@
        22,
        296,
        346,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -3559,7 +3559,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email address",
       "ariaInvalid": null,
       "describedBy": null,
@@ -3609,11 +3609,11 @@
       "name": "JOIN WAITLIST",
       "box": [
        22,
-       360,
+       357,
        346,
        44
       ],
-      "y": 360,
+      "y": 357,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -3742,7 +3742,7 @@
      ],
      "primary-label": [
       22,
-      360,
+      357,
       346,
       44
      ],
@@ -3750,23 +3750,23 @@
       22,
       296,
       346,
-      49
+      46
      ],
      "foot-link": [
       22,
-      523,
+      520,
       81,
       19
      ],
      "foot-text": [
       22,
-      494,
+      491,
       346,
       51
      ],
      "quiet-label": [
       22,
-      424,
+      421,
       100,
       44
      ]
@@ -3877,11 +3877,11 @@
       ],
       "ratio": 13.5588,
       "worst_pixel": [
-       216,
+       217,
        206,
-       179
+       180
       ],
-      "worst_ratio": 11.2652
+      "worst_ratio": 11.2978
      },
      {
       "role": "foot-text",
@@ -3923,9 +3923,9 @@
       "worst_pixel": [
        220,
        210,
-       184
+       183
       ],
-      "worst_ratio": 11.7316
+      "worst_ratio": 11.7245
      },
      {
       "role": "placeholder",
@@ -3950,7 +3950,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 346,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "button",
@@ -4011,7 +4011,7 @@
     "scrollW": 320,
     "clientW": 320,
     "overflow": 0,
-    "scrollH": 654,
+    "scrollH": 651,
     "h1": {
      "text": "Odile",
      "size": "80px",
@@ -4035,7 +4035,7 @@
        22,
        315,
        276,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -4059,7 +4059,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email address",
       "ariaInvalid": null,
       "describedBy": null,
@@ -4109,11 +4109,11 @@
       "name": "JOIN WAITLIST",
       "box": [
        22,
-       380,
+       377,
        276,
        44
       ],
-      "y": 380,
+      "y": 377,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -4242,7 +4242,7 @@
      ],
      "primary-label": [
       22,
-      380,
+      377,
       276,
       44
      ],
@@ -4250,23 +4250,23 @@
       22,
       315,
       276,
-      49
+      46
      ],
      "foot-link": [
       22,
-      586,
+      583,
       81,
       19
      ],
      "foot-text": [
       22,
-      558,
+      555,
       276,
       51
      ],
      "quiet-label": [
       22,
-      444,
+      441,
       100,
       44
      ]
@@ -5059,7 +5059,7 @@
     "scrollW": 1440,
     "clientW": 1440,
     "overflow": 0,
-    "scrollH": 916,
+    "scrollH": 904,
     "h1": {
      "text": "Register an account",
      "size": "65.6px",
@@ -5083,7 +5083,7 @@
        384,
        247,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -5107,7 +5107,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -5124,9 +5124,9 @@
       "type": "email",
       "box": [
        384,
-       343,
+       340,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -5150,7 +5150,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -5162,9 +5162,9 @@
       "type": "password",
       "box": [
        384,
-       471,
+       465,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -5188,7 +5188,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -5205,9 +5205,9 @@
       "type": "password",
       "box": [
        384,
-       567,
+       558,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -5231,7 +5231,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -5243,11 +5243,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        384,
-       699,
+       687,
        340,
        44
       ],
-      "y": 699,
+      "y": 687,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -5404,21 +5404,21 @@
      ],
      "field-label": [
       384,
-      408,
+      402,
       560,
       23
      ],
      "primary-label": [
       384,
-      699,
+      687,
       340,
       44
      ],
      "field-fill": [
       384,
-      343,
+      340,
       560,
-      49
+      46
      ],
      "wordmark": [
       384,
@@ -5428,25 +5428,25 @@
      ],
      "foot-link": [
       384,
-      808,
+      796,
       65,
       44
      ],
      "foot-text": [
       384,
-      791,
+      779,
       672,
       61
      ],
      "consent-label": [
       414,
-      639,
+      627,
       350,
       24
      ],
      "consent-text": [
       414,
-      639,
+      627,
       350,
       24
      ]
@@ -5747,7 +5747,7 @@
     "scrollW": 390,
     "clientW": 390,
     "overflow": 0,
-    "scrollH": 886,
+    "scrollH": 874,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -5771,7 +5771,7 @@
        18,
        213,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -5795,7 +5795,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -5812,9 +5812,9 @@
       "type": "email",
       "box": [
        18,
-       309,
+       306,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -5838,7 +5838,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -5850,9 +5850,9 @@
       "type": "password",
       "box": [
        18,
-       437,
+       431,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -5876,7 +5876,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -5893,9 +5893,9 @@
       "type": "password",
       "box": [
        18,
-       533,
+       524,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -5919,7 +5919,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -5931,11 +5931,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       685,
+       673,
        354,
        44
       ],
-      "y": 685,
+      "y": 673,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -6092,21 +6092,21 @@
      ],
      "field-label": [
       18,
-      373,
+      367,
       354,
       23
      ],
      "primary-label": [
       18,
-      685,
+      673,
       354,
       44
      ],
      "field-fill": [
       18,
-      309,
+      306,
       354,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -6116,25 +6116,25 @@
      ],
      "foot-link": [
       18,
-      794,
+      782,
       65,
       44
      ],
      "foot-text": [
       18,
-      777,
+      765,
       354,
       61
      ],
      "consent-label": [
       48,
-      605,
+      593,
       324,
       48
      ],
      "consent-text": [
       48,
-      605,
+      593,
       324,
       48
      ]
@@ -6444,7 +6444,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -6452,7 +6452,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -6460,7 +6460,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -6468,7 +6468,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -6549,7 +6549,7 @@
     "scrollW": 320,
     "clientW": 320,
     "overflow": 0,
-    "scrollH": 971,
+    "scrollH": 959,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -6573,7 +6573,7 @@
        18,
        254,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -6597,7 +6597,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -6614,9 +6614,9 @@
       "type": "email",
       "box": [
        18,
-       350,
+       347,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -6640,7 +6640,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -6652,9 +6652,9 @@
       "type": "password",
       "box": [
        18,
-       478,
+       472,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -6678,7 +6678,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -6695,9 +6695,9 @@
       "type": "password",
       "box": [
        18,
-       574,
+       565,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -6721,7 +6721,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -6733,11 +6733,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       726,
+       714,
        284,
        44
       ],
-      "y": 726,
+      "y": 714,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -6894,21 +6894,21 @@
      ],
      "field-label": [
       18,
-      414,
+      408,
       284,
       23
      ],
      "primary-label": [
       18,
-      726,
+      714,
       284,
       44
      ],
      "field-fill": [
       18,
-      350,
+      347,
       284,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -6918,25 +6918,25 @@
      ],
      "foot-link": [
       18,
-      835,
+      823,
       65,
       44
      ],
      "foot-text": [
       18,
-      818,
+      806,
       284,
       105
      ],
      "consent-label": [
       48,
-      646,
+      634,
       254,
       48
      ],
      "consent-text": [
       48,
-      646,
+      634,
       254,
       48
      ]
@@ -6981,7 +6981,7 @@
     "scrollW": 1440,
     "clientW": 1440,
     "overflow": 0,
-    "scrollH": 947,
+    "scrollH": 935,
     "h1": {
      "text": "Register an account",
      "size": "65.6px",
@@ -7005,7 +7005,7 @@
        384,
        247,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -7029,7 +7029,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": "true",
       "describedBy": "code-help code-err",
@@ -7050,9 +7050,9 @@
       "type": "email",
       "box": [
        384,
-       374,
+       371,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -7076,7 +7076,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -7088,9 +7088,9 @@
       "type": "password",
       "box": [
        384,
-       501,
+       495,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -7114,7 +7114,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -7131,9 +7131,9 @@
       "type": "password",
       "box": [
        384,
-       597,
+       588,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -7157,7 +7157,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -7169,11 +7169,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        384,
-       730,
+       718,
        340,
        44
       ],
-      "y": 730,
+      "y": 718,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -7330,27 +7330,27 @@
      ],
      "field-error": [
       384,
-      304,
+      301,
       536,
       23
      ],
      "field-label": [
       384,
-      438,
+      432,
       560,
       23
      ],
      "primary-label": [
       384,
-      730,
+      718,
       340,
       44
      ],
      "field-fill": [
       384,
-      374,
+      371,
       560,
-      49
+      46
      ],
      "wordmark": [
       384,
@@ -7360,25 +7360,25 @@
      ],
      "foot-link": [
       384,
-      839,
+      827,
       65,
       44
      ],
      "foot-text": [
       384,
-      822,
+      810,
       672,
       61
      ],
      "consent-label": [
       414,
-      670,
+      658,
       350,
       24
      ],
      "consent-text": [
       414,
-      670,
+      658,
       350,
       24
      ]
@@ -7701,7 +7701,7 @@
     "scrollW": 390,
     "clientW": 390,
     "overflow": 0,
-    "scrollH": 939,
+    "scrollH": 927,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -7725,7 +7725,7 @@
        18,
        213,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -7749,7 +7749,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": "true",
       "describedBy": "code-help code-err",
@@ -7770,9 +7770,9 @@
       "type": "email",
       "box": [
        18,
-       362,
+       359,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -7796,7 +7796,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -7808,9 +7808,9 @@
       "type": "password",
       "box": [
        18,
-       490,
+       484,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -7834,7 +7834,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -7851,9 +7851,9 @@
       "type": "password",
       "box": [
        18,
-       586,
+       577,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -7877,7 +7877,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -7889,11 +7889,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       738,
+       726,
        354,
        44
       ],
-      "y": 738,
+      "y": 726,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -8050,27 +8050,27 @@
      ],
      "field-error": [
       18,
-      270,
+      267,
       354,
       45
      ],
      "field-label": [
       18,
-      427,
+      421,
       354,
       23
      ],
      "primary-label": [
       18,
-      738,
+      726,
       354,
       44
      ],
      "field-fill": [
       18,
-      362,
+      359,
       354,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -8080,25 +8080,25 @@
      ],
      "foot-link": [
       18,
-      847,
+      835,
       65,
       44
      ],
      "foot-text": [
       18,
-      830,
+      818,
       354,
       61
      ],
      "consent-label": [
       48,
-      658,
+      646,
       324,
       48
      ],
      "consent-text": [
       48,
-      658,
+      646,
       324,
       48
      ]
@@ -8430,7 +8430,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -8438,7 +8438,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -8446,7 +8446,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -8454,7 +8454,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -8535,7 +8535,7 @@
     "scrollW": 320,
     "clientW": 320,
     "overflow": 0,
-    "scrollH": 1024,
+    "scrollH": 1012,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -8559,7 +8559,7 @@
        18,
        254,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -8583,7 +8583,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": "true",
       "describedBy": "code-help code-err",
@@ -8604,9 +8604,9 @@
       "type": "email",
       "box": [
        18,
-       403,
+       400,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -8630,7 +8630,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -8642,9 +8642,9 @@
       "type": "password",
       "box": [
        18,
-       531,
+       525,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -8668,7 +8668,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -8685,9 +8685,9 @@
       "type": "password",
       "box": [
        18,
-       627,
+       618,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -8711,7 +8711,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -8723,11 +8723,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       779,
+       767,
        284,
        44
       ],
-      "y": 779,
+      "y": 767,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -8884,27 +8884,27 @@
      ],
      "field-error": [
       18,
-      310,
+      307,
       284,
       45
      ],
      "field-label": [
       18,
-      467,
+      461,
       284,
       23
      ],
      "primary-label": [
       18,
-      779,
+      767,
       284,
       44
      ],
      "field-fill": [
       18,
-      403,
+      400,
       284,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -8914,25 +8914,25 @@
      ],
      "foot-link": [
       18,
-      888,
+      876,
       65,
       44
      ],
      "foot-text": [
       18,
-      871,
+      859,
       284,
       105
      ],
      "consent-label": [
       48,
-      699,
+      687,
       254,
       48
      ],
      "consent-text": [
       48,
-      699,
+      687,
       254,
       48
      ]
@@ -8977,7 +8977,7 @@
     "scrollW": 1440,
     "clientW": 1440,
     "overflow": 0,
-    "scrollH": 965,
+    "scrollH": 953,
     "h1": {
      "text": "Register an account",
      "size": "65.6px",
@@ -9001,7 +9001,7 @@
        384,
        247,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -9025,7 +9025,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -9042,9 +9042,9 @@
       "type": "email",
       "box": [
        384,
-       343,
+       340,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -9068,7 +9068,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -9080,9 +9080,9 @@
       "type": "password",
       "box": [
        384,
-       471,
+       465,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -9106,7 +9106,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -9123,9 +9123,9 @@
       "type": "password",
       "box": [
        384,
-       567,
+       558,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -9149,7 +9149,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -9161,11 +9161,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        384,
-       748,
+       736,
        340,
        44
       ],
-      "y": 748,
+      "y": 736,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -9322,27 +9322,27 @@
      ],
      "field-error": [
       414,
-      671,
+      659,
       520,
       45
      ],
      "field-label": [
       384,
-      408,
+      402,
       560,
       23
      ],
      "primary-label": [
       384,
-      748,
+      736,
       340,
       44
      ],
      "field-fill": [
       384,
-      343,
+      340,
       560,
-      49
+      46
      ],
      "wordmark": [
       384,
@@ -9352,25 +9352,25 @@
      ],
      "foot-link": [
       384,
-      857,
+      845,
       65,
       44
      ],
      "foot-text": [
       384,
-      840,
+      828,
       672,
       61
      ],
      "consent-label": [
       414,
-      639,
+      627,
       520,
       24
      ],
      "consent-text": [
       414,
-      639,
+      627,
       520,
       77
      ]
@@ -9693,7 +9693,7 @@
     "scrollW": 390,
     "clientW": 390,
     "overflow": 0,
-    "scrollH": 939,
+    "scrollH": 927,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -9717,7 +9717,7 @@
        18,
        213,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -9741,7 +9741,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -9758,9 +9758,9 @@
       "type": "email",
       "box": [
        18,
-       309,
+       306,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -9784,7 +9784,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -9796,9 +9796,9 @@
       "type": "password",
       "box": [
        18,
-       437,
+       431,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -9822,7 +9822,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -9839,9 +9839,9 @@
       "type": "password",
       "box": [
        18,
-       533,
+       524,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -9865,7 +9865,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -9877,11 +9877,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       738,
+       726,
        354,
        44
       ],
-      "y": 738,
+      "y": 726,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -10038,27 +10038,27 @@
      ],
      "field-error": [
       48,
-      661,
+      649,
       324,
       45
      ],
      "field-label": [
       18,
-      373,
+      367,
       354,
       23
      ],
      "primary-label": [
       18,
-      738,
+      726,
       354,
       44
      ],
      "field-fill": [
       18,
-      309,
+      306,
       354,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -10068,25 +10068,25 @@
      ],
      "foot-link": [
       18,
-      847,
+      835,
       65,
       44
      ],
      "foot-text": [
       18,
-      830,
+      818,
       354,
       61
      ],
      "consent-label": [
       48,
-      605,
+      593,
       324,
       48
      ],
      "consent-text": [
       48,
-      605,
+      593,
       324,
       101
      ]
@@ -10418,7 +10418,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -10426,7 +10426,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -10434,7 +10434,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -10442,7 +10442,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -10523,7 +10523,7 @@
     "scrollW": 320,
     "clientW": 320,
     "overflow": 0,
-    "scrollH": 1047,
+    "scrollH": 1035,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -10547,7 +10547,7 @@
        18,
        254,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -10571,7 +10571,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -10588,9 +10588,9 @@
       "type": "email",
       "box": [
        18,
-       350,
+       347,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -10614,7 +10614,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -10626,9 +10626,9 @@
       "type": "password",
       "box": [
        18,
-       478,
+       472,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -10652,7 +10652,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -10669,9 +10669,9 @@
       "type": "password",
       "box": [
        18,
-       574,
+       565,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -10695,7 +10695,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -10707,11 +10707,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       802,
+       790,
        284,
        44
       ],
-      "y": 802,
+      "y": 790,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -10868,27 +10868,27 @@
      ],
      "field-error": [
       48,
-      702,
+      690,
       254,
       68
      ],
      "field-label": [
       18,
-      414,
+      408,
       284,
       23
      ],
      "primary-label": [
       18,
-      802,
+      790,
       284,
       44
      ],
      "field-fill": [
       18,
-      350,
+      347,
       284,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -10898,25 +10898,25 @@
      ],
      "foot-link": [
       18,
-      911,
+      899,
       65,
       44
      ],
      "foot-text": [
       18,
-      894,
+      882,
       284,
       105
      ],
      "consent-label": [
       48,
-      646,
+      634,
       254,
       48
      ],
      "consent-text": [
       48,
-      646,
+      634,
       254,
       124
      ]
@@ -10961,7 +10961,7 @@
     "scrollW": 1440,
     "clientW": 1440,
     "overflow": 0,
-    "scrollH": 947,
+    "scrollH": 935,
     "h1": {
      "text": "Register an account",
      "size": "65.6px",
@@ -10985,7 +10985,7 @@
        384,
        247,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -11009,7 +11009,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -11026,9 +11026,9 @@
       "type": "email",
       "box": [
        384,
-       343,
+       340,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -11052,7 +11052,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": "true",
       "describedBy": "email-err",
@@ -11069,9 +11069,9 @@
       "type": "password",
       "box": [
        384,
-       501,
+       495,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -11095,7 +11095,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -11112,9 +11112,9 @@
       "type": "password",
       "box": [
        384,
-       597,
+       588,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -11138,7 +11138,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -11150,11 +11150,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        384,
-       730,
+       718,
        340,
        44
       ],
-      "y": 730,
+      "y": 718,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -11311,27 +11311,27 @@
      ],
      "field-error": [
       384,
-      400,
+      394,
       536,
       23
      ],
      "field-label": [
       384,
-      438,
+      432,
       560,
       23
      ],
      "primary-label": [
       384,
-      730,
+      718,
       340,
       44
      ],
      "field-fill": [
       384,
-      343,
+      340,
       560,
-      49
+      46
      ],
      "wordmark": [
       384,
@@ -11341,25 +11341,25 @@
      ],
      "foot-link": [
       384,
-      839,
+      827,
       65,
       44
      ],
      "foot-text": [
       384,
-      822,
+      810,
       672,
       61
      ],
      "consent-label": [
       414,
-      670,
+      658,
       350,
       24
      ],
      "consent-text": [
       414,
-      670,
+      658,
       350,
       24
      ]
@@ -11682,7 +11682,7 @@
     "scrollW": 390,
     "clientW": 390,
     "overflow": 0,
-    "scrollH": 917,
+    "scrollH": 905,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -11706,7 +11706,7 @@
        18,
        213,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -11730,7 +11730,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -11747,9 +11747,9 @@
       "type": "email",
       "box": [
        18,
-       309,
+       306,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -11773,7 +11773,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": "true",
       "describedBy": "email-err",
@@ -11790,9 +11790,9 @@
       "type": "password",
       "box": [
        18,
-       467,
+       461,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -11816,7 +11816,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -11833,9 +11833,9 @@
       "type": "password",
       "box": [
        18,
-       563,
+       554,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -11859,7 +11859,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -11871,11 +11871,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       716,
+       704,
        354,
        44
       ],
-      "y": 716,
+      "y": 704,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -12032,27 +12032,27 @@
      ],
      "field-error": [
       18,
-      365,
+      359,
       354,
       23
      ],
      "field-label": [
       18,
-      404,
+      398,
       354,
       23
      ],
      "primary-label": [
       18,
-      716,
+      704,
       354,
       44
      ],
      "field-fill": [
       18,
-      309,
+      306,
       354,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -12062,25 +12062,25 @@
      ],
      "foot-link": [
       18,
-      825,
+      813,
       65,
       44
      ],
      "foot-text": [
       18,
-      808,
+      796,
       354,
       61
      ],
      "consent-label": [
       48,
-      636,
+      624,
       324,
       48
      ],
      "consent-text": [
       48,
-      636,
+      624,
       324,
       48
      ]
@@ -12412,7 +12412,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -12420,7 +12420,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -12428,7 +12428,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -12436,7 +12436,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -12517,7 +12517,7 @@
     "scrollW": 320,
     "clientW": 320,
     "overflow": 0,
-    "scrollH": 1024,
+    "scrollH": 1012,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -12541,7 +12541,7 @@
        18,
        254,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -12565,7 +12565,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -12582,9 +12582,9 @@
       "type": "email",
       "box": [
        18,
-       350,
+       347,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -12608,7 +12608,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": "true",
       "describedBy": "email-err",
@@ -12625,9 +12625,9 @@
       "type": "password",
       "box": [
        18,
-       531,
+       525,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -12651,7 +12651,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -12668,9 +12668,9 @@
       "type": "password",
       "box": [
        18,
-       627,
+       618,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -12694,7 +12694,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -12706,11 +12706,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       779,
+       767,
        284,
        44
       ],
-      "y": 779,
+      "y": 767,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -12867,27 +12867,27 @@
      ],
      "field-error": [
       18,
-      406,
+      400,
       284,
       45
      ],
      "field-label": [
       18,
-      467,
+      461,
       284,
       23
      ],
      "primary-label": [
       18,
-      779,
+      767,
       284,
       44
      ],
      "field-fill": [
       18,
-      350,
+      347,
       284,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -12897,25 +12897,25 @@
      ],
      "foot-link": [
       18,
-      888,
+      876,
       65,
       44
      ],
      "foot-text": [
       18,
-      871,
+      859,
       284,
       105
      ],
      "consent-label": [
       48,
-      699,
+      687,
       254,
       48
      ],
      "consent-text": [
       48,
-      699,
+      687,
       254,
       48
      ]
@@ -12960,7 +12960,7 @@
     "scrollW": 1440,
     "clientW": 1440,
     "overflow": 0,
-    "scrollH": 947,
+    "scrollH": 935,
     "h1": {
      "text": "Register an account",
      "size": "65.6px",
@@ -12984,7 +12984,7 @@
        384,
        247,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -13008,7 +13008,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -13025,9 +13025,9 @@
       "type": "email",
       "box": [
        384,
-       343,
+       340,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -13051,7 +13051,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -13063,9 +13063,9 @@
       "type": "password",
       "box": [
        384,
-       471,
+       465,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -13089,7 +13089,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": "true",
       "describedBy": "password-help password-err",
@@ -13110,9 +13110,9 @@
       "type": "password",
       "box": [
        384,
-       597,
+       588,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -13136,7 +13136,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -13148,11 +13148,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        384,
-       730,
+       718,
        340,
        44
       ],
-      "y": 730,
+      "y": 718,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -13309,27 +13309,27 @@
      ],
      "field-error": [
       384,
-      527,
+      518,
       536,
       23
      ],
      "field-label": [
       384,
-      408,
+      402,
       560,
       23
      ],
      "primary-label": [
       384,
-      730,
+      718,
       340,
       44
      ],
      "field-fill": [
       384,
-      343,
+      340,
       560,
-      49
+      46
      ],
      "wordmark": [
       384,
@@ -13339,25 +13339,25 @@
      ],
      "foot-link": [
       384,
-      839,
+      827,
       65,
       44
      ],
      "foot-text": [
       384,
-      822,
+      810,
       672,
       61
      ],
      "consent-label": [
       414,
-      670,
+      658,
       350,
       24
      ],
      "consent-text": [
       414,
-      670,
+      658,
       350,
       24
      ]
@@ -13680,7 +13680,7 @@
     "scrollW": 390,
     "clientW": 390,
     "overflow": 0,
-    "scrollH": 917,
+    "scrollH": 905,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -13704,7 +13704,7 @@
        18,
        213,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -13728,7 +13728,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -13745,9 +13745,9 @@
       "type": "email",
       "box": [
        18,
-       309,
+       306,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -13771,7 +13771,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -13783,9 +13783,9 @@
       "type": "password",
       "box": [
        18,
-       437,
+       431,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -13809,7 +13809,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": "true",
       "describedBy": "password-help password-err",
@@ -13830,9 +13830,9 @@
       "type": "password",
       "box": [
        18,
-       563,
+       554,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -13856,7 +13856,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -13868,11 +13868,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       716,
+       704,
        354,
        44
       ],
-      "y": 716,
+      "y": 704,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -14029,27 +14029,27 @@
      ],
      "field-error": [
       18,
-      493,
+      484,
       354,
       23
      ],
      "field-label": [
       18,
-      373,
+      367,
       354,
       23
      ],
      "primary-label": [
       18,
-      716,
+      704,
       354,
       44
      ],
      "field-fill": [
       18,
-      309,
+      306,
       354,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -14059,25 +14059,25 @@
      ],
      "foot-link": [
       18,
-      825,
+      813,
       65,
       44
      ],
      "foot-text": [
       18,
-      808,
+      796,
       354,
       61
      ],
      "consent-label": [
       48,
-      636,
+      624,
       324,
       48
      ],
      "consent-text": [
       48,
-      636,
+      624,
       324,
       48
      ]
@@ -14409,7 +14409,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -14417,7 +14417,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -14425,7 +14425,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -14433,7 +14433,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -14514,7 +14514,7 @@
     "scrollW": 320,
     "clientW": 320,
     "overflow": 0,
-    "scrollH": 1002,
+    "scrollH": 990,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -14538,7 +14538,7 @@
        18,
        254,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -14562,7 +14562,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -14579,9 +14579,9 @@
       "type": "email",
       "box": [
        18,
-       350,
+       347,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -14605,7 +14605,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -14617,9 +14617,9 @@
       "type": "password",
       "box": [
        18,
-       478,
+       472,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -14643,7 +14643,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": "true",
       "describedBy": "password-help password-err",
@@ -14664,9 +14664,9 @@
       "type": "password",
       "box": [
        18,
-       604,
+       595,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -14690,7 +14690,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -14702,11 +14702,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       757,
+       745,
        284,
        44
       ],
-      "y": 757,
+      "y": 745,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -14863,27 +14863,27 @@
      ],
      "field-error": [
       18,
-      534,
+      525,
       284,
       23
      ],
      "field-label": [
       18,
-      414,
+      408,
       284,
       23
      ],
      "primary-label": [
       18,
-      757,
+      745,
       284,
       44
      ],
      "field-fill": [
       18,
-      350,
+      347,
       284,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -14893,25 +14893,25 @@
      ],
      "foot-link": [
       18,
-      866,
+      854,
       65,
       44
      ],
      "foot-text": [
       18,
-      849,
+      837,
       284,
       105
      ],
      "consent-label": [
       48,
-      677,
+      665,
       254,
       48
      ],
      "consent-text": [
       48,
-      677,
+      665,
       254,
       48
      ]
@@ -14956,7 +14956,7 @@
     "scrollW": 1440,
     "clientW": 1440,
     "overflow": 0,
-    "scrollH": 947,
+    "scrollH": 935,
     "h1": {
      "text": "Register an account",
      "size": "65.6px",
@@ -14980,7 +14980,7 @@
        384,
        247,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -15004,7 +15004,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -15021,9 +15021,9 @@
       "type": "email",
       "box": [
        384,
-       343,
+       340,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -15047,7 +15047,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -15059,9 +15059,9 @@
       "type": "password",
       "box": [
        384,
-       471,
+       465,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -15085,7 +15085,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -15102,9 +15102,9 @@
       "type": "password",
       "box": [
        384,
-       567,
+       558,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -15128,7 +15128,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": "true",
       "describedBy": "password2-err",
@@ -15145,11 +15145,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        384,
-       730,
+       718,
        340,
        44
       ],
-      "y": 730,
+      "y": 718,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -15306,27 +15306,27 @@
      ],
      "field-error": [
       384,
-      623,
+      611,
       536,
       23
      ],
      "field-label": [
       384,
-      408,
+      402,
       560,
       23
      ],
      "primary-label": [
       384,
-      730,
+      718,
       340,
       44
      ],
      "field-fill": [
       384,
-      343,
+      340,
       560,
-      49
+      46
      ],
      "wordmark": [
       384,
@@ -15336,25 +15336,25 @@
      ],
      "foot-link": [
       384,
-      839,
+      827,
       65,
       44
      ],
      "foot-text": [
       384,
-      822,
+      810,
       672,
       61
      ],
      "consent-label": [
       414,
-      670,
+      658,
       350,
       24
      ],
      "consent-text": [
       414,
-      670,
+      658,
       350,
       24
      ]
@@ -15677,7 +15677,7 @@
     "scrollW": 390,
     "clientW": 390,
     "overflow": 0,
-    "scrollH": 917,
+    "scrollH": 905,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -15701,7 +15701,7 @@
        18,
        213,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -15725,7 +15725,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -15742,9 +15742,9 @@
       "type": "email",
       "box": [
        18,
-       309,
+       306,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -15768,7 +15768,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -15780,9 +15780,9 @@
       "type": "password",
       "box": [
        18,
-       437,
+       431,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -15806,7 +15806,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -15823,9 +15823,9 @@
       "type": "password",
       "box": [
        18,
-       533,
+       524,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -15849,7 +15849,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": "true",
       "describedBy": "password2-err",
@@ -15866,11 +15866,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       716,
+       704,
        354,
        44
       ],
-      "y": 716,
+      "y": 704,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -16027,27 +16027,27 @@
      ],
      "field-error": [
       18,
-      589,
+      577,
       354,
       23
      ],
      "field-label": [
       18,
-      373,
+      367,
       354,
       23
      ],
      "primary-label": [
       18,
-      716,
+      704,
       354,
       44
      ],
      "field-fill": [
       18,
-      309,
+      306,
       354,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -16057,25 +16057,25 @@
      ],
      "foot-link": [
       18,
-      825,
+      813,
       65,
       44
      ],
      "foot-text": [
       18,
-      808,
+      796,
       354,
       61
      ],
      "consent-label": [
       48,
-      636,
+      624,
       324,
       48
      ],
      "consent-text": [
       48,
-      636,
+      624,
       324,
       48
      ]
@@ -16407,7 +16407,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -16415,7 +16415,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -16423,7 +16423,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -16431,7 +16431,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -16512,7 +16512,7 @@
     "scrollW": 320,
     "clientW": 320,
     "overflow": 0,
-    "scrollH": 1002,
+    "scrollH": 990,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -16536,7 +16536,7 @@
        18,
        254,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -16560,7 +16560,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -16577,9 +16577,9 @@
       "type": "email",
       "box": [
        18,
-       350,
+       347,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -16603,7 +16603,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -16615,9 +16615,9 @@
       "type": "password",
       "box": [
        18,
-       478,
+       472,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -16641,7 +16641,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -16658,9 +16658,9 @@
       "type": "password",
       "box": [
        18,
-       574,
+       565,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -16684,7 +16684,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": "true",
       "describedBy": "password2-err",
@@ -16701,11 +16701,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       757,
+       745,
        284,
        44
       ],
-      "y": 757,
+      "y": 745,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -16862,27 +16862,27 @@
      ],
      "field-error": [
       18,
-      630,
+      618,
       284,
       23
      ],
      "field-label": [
       18,
-      414,
+      408,
       284,
       23
      ],
      "primary-label": [
       18,
-      757,
+      745,
       284,
       44
      ],
      "field-fill": [
       18,
-      350,
+      347,
       284,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -16892,25 +16892,25 @@
      ],
      "foot-link": [
       18,
-      866,
+      854,
       65,
       44
      ],
      "foot-text": [
       18,
-      849,
+      837,
       284,
       105
      ],
      "consent-label": [
       48,
-      677,
+      665,
       254,
       48
      ],
      "consent-text": [
       48,
-      677,
+      665,
       254,
       48
      ]
@@ -16955,7 +16955,7 @@
     "scrollW": 1440,
     "clientW": 1440,
     "overflow": 0,
-    "scrollH": 916,
+    "scrollH": 904,
     "h1": {
      "text": "Register an account",
      "size": "65.6px",
@@ -16979,7 +16979,7 @@
        384,
        247,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -17003,7 +17003,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -17020,9 +17020,9 @@
       "type": "email",
       "box": [
        384,
-       343,
+       340,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -17046,7 +17046,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -17058,9 +17058,9 @@
       "type": "password",
       "box": [
        384,
-       471,
+       465,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -17084,7 +17084,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -17101,9 +17101,9 @@
       "type": "password",
       "box": [
        384,
-       567,
+       558,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -17127,7 +17127,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -17139,11 +17139,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        384,
-       699,
+       687,
        340,
        44
       ],
-      "y": 699,
+      "y": 687,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -17300,21 +17300,21 @@
      ],
      "field-label": [
       384,
-      408,
+      402,
       560,
       23
      ],
      "primary-label": [
       384,
-      699,
+      687,
       340,
       44
      ],
      "field-fill": [
       384,
-      343,
+      340,
       560,
-      49
+      46
      ],
      "wordmark": [
       384,
@@ -17324,25 +17324,25 @@
      ],
      "foot-link": [
       384,
-      808,
+      796,
       65,
       44
      ],
      "foot-text": [
       384,
-      791,
+      779,
       672,
       61
      ],
      "consent-label": [
       414,
-      639,
+      627,
       350,
       24
      ],
      "consent-text": [
       414,
-      639,
+      627,
       350,
       24
      ]
@@ -17643,7 +17643,7 @@
     "scrollW": 390,
     "clientW": 390,
     "overflow": 0,
-    "scrollH": 886,
+    "scrollH": 874,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -17667,7 +17667,7 @@
        18,
        213,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -17691,7 +17691,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -17708,9 +17708,9 @@
       "type": "email",
       "box": [
        18,
-       309,
+       306,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -17734,7 +17734,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -17746,9 +17746,9 @@
       "type": "password",
       "box": [
        18,
-       437,
+       431,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -17772,7 +17772,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -17789,9 +17789,9 @@
       "type": "password",
       "box": [
        18,
-       533,
+       524,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -17815,7 +17815,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -17827,11 +17827,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       685,
+       673,
        354,
        44
       ],
-      "y": 685,
+      "y": 673,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -17988,21 +17988,21 @@
      ],
      "field-label": [
       18,
-      373,
+      367,
       354,
       23
      ],
      "primary-label": [
       18,
-      685,
+      673,
       354,
       44
      ],
      "field-fill": [
       18,
-      309,
+      306,
       354,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -18012,25 +18012,25 @@
      ],
      "foot-link": [
       18,
-      794,
+      782,
       65,
       44
      ],
      "foot-text": [
       18,
-      777,
+      765,
       354,
       61
      ],
      "consent-label": [
       48,
-      605,
+      593,
       324,
       48
      ],
      "consent-text": [
       48,
-      605,
+      593,
       324,
       48
      ]
@@ -18324,7 +18324,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -18332,7 +18332,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -18340,7 +18340,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -18428,7 +18428,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      }
     ],
     "skip_focused": {
@@ -18445,7 +18445,7 @@
     "scrollW": 320,
     "clientW": 320,
     "overflow": 0,
-    "scrollH": 971,
+    "scrollH": 959,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -18469,7 +18469,7 @@
        18,
        254,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -18493,7 +18493,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -18510,9 +18510,9 @@
       "type": "email",
       "box": [
        18,
-       350,
+       347,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -18536,7 +18536,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -18548,9 +18548,9 @@
       "type": "password",
       "box": [
        18,
-       478,
+       472,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -18574,7 +18574,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -18591,9 +18591,9 @@
       "type": "password",
       "box": [
        18,
-       574,
+       565,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -18617,7 +18617,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -18629,11 +18629,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       726,
+       714,
        284,
        44
       ],
-      "y": 726,
+      "y": 714,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -18790,21 +18790,21 @@
      ],
      "field-label": [
       18,
-      414,
+      408,
       284,
       23
      ],
      "primary-label": [
       18,
-      726,
+      714,
       284,
       44
      ],
      "field-fill": [
       18,
-      350,
+      347,
       284,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -18814,25 +18814,25 @@
      ],
      "foot-link": [
       18,
-      835,
+      823,
       65,
       44
      ],
      "foot-text": [
       18,
-      818,
+      806,
       284,
       105
      ],
      "consent-label": [
       48,
-      646,
+      634,
       254,
       48
      ],
      "consent-text": [
       48,
-      646,
+      634,
       254,
       48
      ]
@@ -18877,7 +18877,7 @@
     "scrollW": 1440,
     "clientW": 1440,
     "overflow": 0,
-    "scrollH": 916,
+    "scrollH": 904,
     "h1": {
      "text": "Register an account",
      "size": "65.6px",
@@ -18901,7 +18901,7 @@
        384,
        247,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -18925,7 +18925,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -18942,9 +18942,9 @@
       "type": "email",
       "box": [
        384,
-       343,
+       340,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -18968,7 +18968,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -18980,9 +18980,9 @@
       "type": "password",
       "box": [
        384,
-       471,
+       465,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -19006,7 +19006,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -19023,9 +19023,9 @@
       "type": "password",
       "box": [
        384,
-       567,
+       558,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -19049,7 +19049,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -19061,11 +19061,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        384,
-       699,
+       687,
        340,
        44
       ],
-      "y": 699,
+      "y": 687,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -19222,21 +19222,21 @@
      ],
      "field-label": [
       384,
-      408,
+      402,
       560,
       23
      ],
      "primary-label": [
       384,
-      699,
+      687,
       340,
       44
      ],
      "field-fill": [
       384,
-      343,
+      340,
       560,
-      49
+      46
      ],
      "wordmark": [
       384,
@@ -19246,25 +19246,25 @@
      ],
      "foot-link": [
       384,
-      808,
+      796,
       65,
       44
      ],
      "foot-text": [
       384,
-      791,
+      779,
       672,
       61
      ],
      "consent-label": [
       414,
-      639,
+      627,
       350,
       24
      ],
      "consent-text": [
       414,
-      639,
+      627,
       350,
       24
      ]
@@ -19565,7 +19565,7 @@
     "scrollW": 390,
     "clientW": 390,
     "overflow": 0,
-    "scrollH": 886,
+    "scrollH": 874,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -19589,7 +19589,7 @@
        18,
        213,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -19613,7 +19613,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -19630,9 +19630,9 @@
       "type": "email",
       "box": [
        18,
-       309,
+       306,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -19656,7 +19656,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -19668,9 +19668,9 @@
       "type": "password",
       "box": [
        18,
-       437,
+       431,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -19694,7 +19694,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -19711,9 +19711,9 @@
       "type": "password",
       "box": [
        18,
-       533,
+       524,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -19737,7 +19737,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -19749,11 +19749,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       685,
+       673,
        354,
        44
       ],
-      "y": 685,
+      "y": 673,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -19910,21 +19910,21 @@
      ],
      "field-label": [
       18,
-      373,
+      367,
       354,
       23
      ],
      "primary-label": [
       18,
-      685,
+      673,
       354,
       44
      ],
      "field-fill": [
       18,
-      309,
+      306,
       354,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -19934,25 +19934,25 @@
      ],
      "foot-link": [
       18,
-      794,
+      782,
       65,
       44
      ],
      "foot-text": [
       18,
-      777,
+      765,
       354,
       61
      ],
      "consent-label": [
       48,
-      605,
+      593,
       324,
       48
      ],
      "consent-text": [
       48,
-      605,
+      593,
       324,
       48
      ]
@@ -20262,7 +20262,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -20270,7 +20270,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -20278,7 +20278,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -20286,7 +20286,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -20367,7 +20367,7 @@
     "scrollW": 320,
     "clientW": 320,
     "overflow": 0,
-    "scrollH": 971,
+    "scrollH": 959,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -20391,7 +20391,7 @@
        18,
        254,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -20415,7 +20415,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -20432,9 +20432,9 @@
       "type": "email",
       "box": [
        18,
-       350,
+       347,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -20458,7 +20458,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -20470,9 +20470,9 @@
       "type": "password",
       "box": [
        18,
-       478,
+       472,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -20496,7 +20496,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -20513,9 +20513,9 @@
       "type": "password",
       "box": [
        18,
-       574,
+       565,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -20539,7 +20539,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -20551,11 +20551,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       726,
+       714,
        284,
        44
       ],
-      "y": 726,
+      "y": 714,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -20712,21 +20712,21 @@
      ],
      "field-label": [
       18,
-      414,
+      408,
       284,
       23
      ],
      "primary-label": [
       18,
-      726,
+      714,
       284,
       44
      ],
      "field-fill": [
       18,
-      350,
+      347,
       284,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -20736,25 +20736,25 @@
      ],
      "foot-link": [
       18,
-      835,
+      823,
       65,
       44
      ],
      "foot-text": [
       18,
-      818,
+      806,
       284,
       105
      ],
      "consent-label": [
       48,
-      646,
+      634,
       254,
       48
      ],
      "consent-text": [
       48,
-      646,
+      634,
       254,
       48
      ]
@@ -20799,7 +20799,7 @@
     "scrollW": 1440,
     "clientW": 1440,
     "overflow": 0,
-    "scrollH": 958,
+    "scrollH": 946,
     "h1": {
      "text": "Register an account",
      "size": "65.6px",
@@ -20823,7 +20823,7 @@
        384,
        289,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -20847,7 +20847,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -20864,9 +20864,9 @@
       "type": "email",
       "box": [
        384,
-       385,
+       382,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -20890,7 +20890,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -20902,9 +20902,9 @@
       "type": "password",
       "box": [
        384,
-       512,
+       506,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -20928,7 +20928,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -20945,9 +20945,9 @@
       "type": "password",
       "box": [
        384,
-       608,
+       599,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -20971,7 +20971,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -20983,11 +20983,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        384,
-       741,
+       729,
        340,
        44
       ],
-      "y": 741,
+      "y": 729,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -21150,21 +21150,21 @@
      ],
      "field-label": [
       384,
-      449,
+      443,
       560,
       23
      ],
      "primary-label": [
       384,
-      741,
+      729,
       340,
       44
      ],
      "field-fill": [
       384,
-      385,
+      382,
       560,
-      49
+      46
      ],
      "wordmark": [
       384,
@@ -21174,25 +21174,25 @@
      ],
      "foot-link": [
       384,
-      850,
+      838,
       65,
       44
      ],
      "foot-text": [
       384,
-      833,
+      821,
       672,
       61
      ],
      "consent-label": [
       414,
-      681,
+      669,
       350,
       24
      ],
      "consent-text": [
       414,
-      681,
+      669,
       350,
       24
      ]
@@ -21515,7 +21515,7 @@
     "scrollW": 390,
     "clientW": 390,
     "overflow": 0,
-    "scrollH": 953,
+    "scrollH": 941,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -21539,7 +21539,7 @@
        18,
        280,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -21563,7 +21563,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -21580,9 +21580,9 @@
       "type": "email",
       "box": [
        18,
-       376,
+       373,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -21606,7 +21606,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -21618,9 +21618,9 @@
       "type": "password",
       "box": [
        18,
-       504,
+       498,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -21644,7 +21644,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -21661,9 +21661,9 @@
       "type": "password",
       "box": [
        18,
-       600,
+       591,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -21687,7 +21687,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -21699,11 +21699,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       752,
+       740,
        354,
        44
       ],
-      "y": 752,
+      "y": 740,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -21866,21 +21866,21 @@
      ],
      "field-label": [
       18,
-      441,
+      435,
       354,
       23
      ],
      "primary-label": [
       18,
-      752,
+      740,
       354,
       44
      ],
      "field-fill": [
       18,
-      376,
+      373,
       354,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -21890,25 +21890,25 @@
      ],
      "foot-link": [
       18,
-      861,
+      849,
       65,
       44
      ],
      "foot-text": [
       18,
-      844,
+      832,
       354,
       61
      ],
      "consent-label": [
       48,
-      672,
+      660,
       324,
       48
      ],
      "consent-text": [
       48,
-      672,
+      660,
       324,
       48
      ]
@@ -22240,7 +22240,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -22248,7 +22248,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -22256,7 +22256,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -22264,7 +22264,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -22345,7 +22345,7 @@
     "scrollW": 320,
     "clientW": 320,
     "overflow": 0,
-    "scrollH": 1038,
+    "scrollH": 1026,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -22369,7 +22369,7 @@
        18,
        321,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -22393,7 +22393,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -22410,9 +22410,9 @@
       "type": "email",
       "box": [
        18,
-       417,
+       414,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -22436,7 +22436,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -22448,9 +22448,9 @@
       "type": "password",
       "box": [
        18,
-       545,
+       539,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -22474,7 +22474,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -22491,9 +22491,9 @@
       "type": "password",
       "box": [
        18,
-       641,
+       632,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -22517,7 +22517,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -22529,11 +22529,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       793,
+       781,
        284,
        44
       ],
-      "y": 793,
+      "y": 781,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -22696,21 +22696,21 @@
      ],
      "field-label": [
       18,
-      481,
+      475,
       284,
       23
      ],
      "primary-label": [
       18,
-      793,
+      781,
       284,
       44
      ],
      "field-fill": [
       18,
-      417,
+      414,
       284,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -22720,25 +22720,25 @@
      ],
      "foot-link": [
       18,
-      902,
+      890,
       65,
       44
      ],
      "foot-text": [
       18,
-      885,
+      873,
       284,
       105
      ],
      "consent-label": [
       48,
-      713,
+      701,
       254,
       48
      ],
      "consent-text": [
       48,
-      713,
+      701,
       254,
       48
      ]
@@ -22783,7 +22783,7 @@
     "scrollW": 1440,
     "clientW": 1440,
     "overflow": 0,
-    "scrollH": 916,
+    "scrollH": 904,
     "h1": {
      "text": "Register an account",
      "size": "65.6px",
@@ -22807,7 +22807,7 @@
        384,
        247,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -22831,7 +22831,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -22848,9 +22848,9 @@
       "type": "email",
       "box": [
        384,
-       343,
+       340,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -22874,7 +22874,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -22886,9 +22886,9 @@
       "type": "password",
       "box": [
        384,
-       471,
+       465,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -22912,7 +22912,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -22929,9 +22929,9 @@
       "type": "password",
       "box": [
        384,
-       567,
+       558,
        560,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -22955,7 +22955,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -22967,11 +22967,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        384,
-       699,
+       687,
        340,
        44
       ],
-      "y": 699,
+      "y": 687,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -23128,21 +23128,21 @@
      ],
      "field-label": [
       384,
-      408,
+      402,
       560,
       23
      ],
      "primary-label": [
       384,
-      699,
+      687,
       340,
       44
      ],
      "field-fill": [
       384,
-      343,
+      340,
       560,
-      49
+      46
      ],
      "wordmark": [
       384,
@@ -23152,25 +23152,25 @@
      ],
      "foot-link": [
       384,
-      808,
+      796,
       65,
       44
      ],
      "foot-text": [
       384,
-      791,
+      779,
       672,
       61
      ],
      "consent-label": [
       414,
-      639,
+      627,
       350,
       24
      ],
      "consent-text": [
       414,
-      639,
+      627,
       350,
       24
      ]
@@ -23471,7 +23471,7 @@
     "scrollW": 390,
     "clientW": 390,
     "overflow": 0,
-    "scrollH": 886,
+    "scrollH": 874,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -23495,7 +23495,7 @@
        18,
        213,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -23519,7 +23519,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -23536,9 +23536,9 @@
       "type": "email",
       "box": [
        18,
-       309,
+       306,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -23562,7 +23562,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -23574,9 +23574,9 @@
       "type": "password",
       "box": [
        18,
-       437,
+       431,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -23600,7 +23600,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -23617,9 +23617,9 @@
       "type": "password",
       "box": [
        18,
-       533,
+       524,
        354,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -23643,7 +23643,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -23655,11 +23655,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       685,
+       673,
        354,
        44
       ],
-      "y": 685,
+      "y": 673,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -23816,21 +23816,21 @@
      ],
      "field-label": [
       18,
-      373,
+      367,
       354,
       23
      ],
      "primary-label": [
       18,
-      685,
+      673,
       354,
       44
      ],
      "field-fill": [
       18,
-      309,
+      306,
       354,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -23840,25 +23840,25 @@
      ],
      "foot-link": [
       18,
-      794,
+      782,
       65,
       44
      ],
      "foot-text": [
       18,
-      777,
+      765,
       354,
       61
      ],
      "consent-label": [
       48,
-      605,
+      593,
       324,
       48
      ],
      "consent-text": [
       48,
-      605,
+      593,
       324,
       48
      ]
@@ -24168,7 +24168,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -24176,7 +24176,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -24184,7 +24184,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -24192,7 +24192,7 @@
       "outline": "solid 2px rgb(28, 24, 19)",
       "offset": "3px",
       "w": 354,
-      "h": 49
+      "h": 46
      },
      {
       "tag": "input",
@@ -24273,7 +24273,7 @@
     "scrollW": 320,
     "clientW": 320,
     "overflow": 0,
-    "scrollH": 971,
+    "scrollH": 959,
     "h1": {
      "text": "Register an account",
      "size": "40px",
@@ -24297,7 +24297,7 @@
        18,
        254,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -24321,7 +24321,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Invitation code",
       "ariaInvalid": null,
       "describedBy": "code-help",
@@ -24338,9 +24338,9 @@
       "type": "email",
       "box": [
        18,
-       350,
+       347,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -24364,7 +24364,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Email",
       "ariaInvalid": null,
       "describedBy": null,
@@ -24376,9 +24376,9 @@
       "type": "password",
       "box": [
        18,
-       478,
+       472,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -24402,7 +24402,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Password",
       "ariaInvalid": null,
       "describedBy": "password-help",
@@ -24419,9 +24419,9 @@
       "type": "password",
       "box": [
        18,
-       574,
+       565,
        284,
-       49
+       46
       ],
       "borders": [
        "1px",
@@ -24445,7 +24445,7 @@
       "color": "rgb(28, 24, 19)",
       "fontSize": "16.8px",
       "minHeight": "44px",
-      "padding": "11px 12px 12px",
+      "padding": "9px 2px 11px",
       "label": "Confirm password",
       "ariaInvalid": null,
       "describedBy": null,
@@ -24457,11 +24457,11 @@
       "name": "CREATE ACCOUNT",
       "box": [
        18,
-       726,
+       714,
        284,
        44
       ],
-      "y": 726,
+      "y": 714,
       "bg": "rgb(28, 24, 19)",
       "color": "rgb(234, 223, 196)",
       "border": "1px solid rgb(28, 24, 19)",
@@ -24618,21 +24618,21 @@
      ],
      "field-label": [
       18,
-      414,
+      408,
       284,
       23
      ],
      "primary-label": [
       18,
-      726,
+      714,
       284,
       44
      ],
      "field-fill": [
       18,
-      350,
+      347,
       284,
-      49
+      46
      ],
      "wordmark": [
       18,
@@ -24642,25 +24642,25 @@
      ],
      "foot-link": [
       18,
-      835,
+      823,
       65,
       44
      ],
      "foot-text": [
       18,
-      818,
+      806,
       284,
       105
      ],
      "consent-label": [
       48,
-      646,
+      634,
       254,
       48
      ],
      "consent-text": [
       48,
-      646,
+      634,
       254,
       48
      ]
