@@ -413,6 +413,15 @@ class RefusalTests(FixtureCase):
         self.assertTrue(marker.exists(), "a live lock must not be cleared")
         self.assertEqual(self.fx.order(), [])
 
+    def test_a_live_pull_claim_is_refused(self) -> None:
+        common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir",
+                          cwd=self.fx.checkout))
+        claim = common / "hermes-update-pull.claim"
+        claim.write_text(f"pid={os.getpid()}\n", encoding="utf-8")
+        done = self.fx.run("--release", "v1.0.1")
+        self.assert_refused(done, "live update artifact")
+        self.assertTrue(claim.exists(), "a live claim must not be cleared")
+
     def test_a_missing_hermes_binary_is_refused(self) -> None:
         done = self.fx.run("--check", HQ_UPGRADE_HERMES_BIN=str(self.fx.root / "no-hermes"))
         self.assert_refused(done, "REFUSE hermes")
