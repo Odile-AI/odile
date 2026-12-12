@@ -3,9 +3,10 @@
 # `make check` is the full gate; `.githooks/pre-commit` runs the fast half
 # (`make check-fast`) on every commit, and `.github/workflows/check.yml` runs
 # the full one on every push and on every pull request to `main`. The full gate
-# also runs in `card_acceptance.py --full` — on the merge tree, inside
-# `make acceptance`, so the stamp names the tree that lands — and at the merge
-# gate. It needs /usr/bin/python3, shellcheck and openssl; see CONTRIBUTING.md.
+# also runs in `card_acceptance.py --full` (via `FULL=1 make acceptance`) — on
+# the merge tree, inside `make acceptance`, so the stamp names the tree that
+# lands — and at the merge gate. It needs /usr/bin/python3, shellcheck and
+# openssl; see CONTRIBUTING.md.
 
 PYTHON ?= /usr/bin/python3
 SHELLCHECK ?= shellcheck
@@ -93,8 +94,9 @@ check:
 # host lock: the one heavy module (`tests/test_sealed_image.py`, cryptsetup
 # re-encrypt at about four cores) is excluded, so a commit can neither queue
 # behind a full suite nor hold the lock for 11 minutes. The full suite still
-# runs at `make acceptance` and at the merge gate — the two points where a tree
-# lands on `main` — and the trade is recorded in docs/ops/WORKFLOW-CHANGES.md.
+# runs at `make acceptance FULL=1` and at the merge gate — the two points where
+# a tree lands on `main` — and the trade is recorded in
+# docs/ops/WORKFLOW-CHANGES.md.
 # The test set is the modules the index touches (by basename), plus a smoke set
 # that covers the app, the claims/brand linters and the lock/machinery code.
 FAST_SMOKE ?= tests/test_flow.py tests/test_claims.py tests/test_brand.py \
