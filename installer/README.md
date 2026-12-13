@@ -6,7 +6,7 @@
 | [`odile_install.py.sig`](odile_install.py.sig) | the detached signature over the exact bytes of that file |
 | [`odile-signing-key.pub`](odile-signing-key.pub) | the published Ed25519 public key; the recovery kit carries the same bytes |
 | [`odile-signing-key.prev.pub`](odile-signing-key.prev.pub) | the previous key, kept so an old kit still explains itself |
-| [`first_visit.py`](first_visit.py) | the first-visit service: sets the Odile sign-in on the machine, shows the recovery code once, serves the recovery file behind it, and resets the sign-in with the code |
+| [`first_visit.py`](first_visit.py) | the first-visit service: sets the Odile sign-in on the machine, shows the recovery code once, derives and stores the repository key from it, and resets the sign-in with the code |
 | [`access_report.sh`](access_report.sh) | the boot wrapper that resolves the pin and writes `/var/lib/odile/access-report.txt` — the file `/verify` renders |
 | `embed_*.py` | the only supported way to refresh the copies the installer carries; each one rewrites its block and its SHA-256 pin in `odile_install.py` |
 | [`sim_tenant.py`](sim_tenant.py) | a simulated tenant for the installer's self-test |
@@ -40,8 +40,8 @@ release with `--release`.
 - `/usr/local/bin/odile-install.sh` — the copy that ran;
 - `/usr/local/lib/odile/backup.py`;
 - `/etc/odile/`: `key.env` (the only inference credential, 0600 root),
-  `support-key.pub`, `backup-repo.txt`, `recovery.txt`, and `boot-record.json`
-  when it was given `--expect`;
+  `support-key.pub`, `backup-repo.txt`, `repo-key` (the machine's key file),
+  and `boot-record.json` when it was given `--expect`;
 - the units `odile-agent.service`, `odile-attest-boot.service`,
   `odile-backup-tenant.service` and its timer.
 
@@ -115,25 +115,31 @@ The `seal` line of the access report checks the policy (`0x30000`), the
 pin. Change the image and the disk stays locked; that is the sentence, and these
 four commands are how a sceptic checks it.
 
-## The first visit and the recovery file
+## The first visit and the recovery code
 
 `first_visit.py` is the only page that sets the sign-in. The installer writes a
 single-use token's SHA-256 and the unit; the user opens
 `https://<slug>.odile.fyi/first-visit?t=<token>`, chooses the password that opens
-the Webapp, and is shown a recovery code once. Routes: `GET/POST /first-visit`,
-`GET /first-visit/recovery?c=<code>`, `GET/POST /first-visit/reset`,
-`GET /health`.
+the Webapp, and is shown a recovery code once. The machine derives the
+repository key from that code, proves it with `restic snapshots` and keeps it in
+`/etc/odile/repo-key` (0600) — no file is downloaded, and the certificate
+fingerprint reaches the account page over the signed heartbeat, never a file.
+Routes: `GET/POST /first-visit`, `GET/POST /first-visit/restore` and
+`GET /first-visit/restoring` (a rebuilt machine: the code only, before the
+sign-in), `GET/POST /first-visit/reset`, `GET/POST /first-visit/replace`,
+`GET /first-visit/recovery` (**410**: `The recovery file is retired; use your
+recovery code.`), `GET /health`.
 
 ```sh
-sudo cat /etc/odile/recovery.txt    # 0600 root — the agent holds sudo, the tenant user does not
+sudo cat /etc/odile/repo-key    # 0600 root — the agent holds sudo, the tenant user does not
 ```
 
-The file holds the backup password and the certificate SHA-256, and it is the
-only copy: the page serves the same bytes for download, behind the recovery
-code. While the machine is running the agent can show you the file again, and it
-can replace the recovery code and show you the new one; if the machine is gone,
-the copy the user kept is the one that opens the backup. `backup.py verify`
-proves that password opens the repository (see [`scripts/README.md`](../scripts/README.md)).
+The key file holds the repository key and nothing else: no tenant, no repository
+URL, no certificate, no instructions — and no page serves it. While the machine
+is running the agent can replace the recovery code and show you the new one; if
+the machine is gone, a rebuild asks for the code and derives the same key on the
+new machine. `backup.py verify`
+proves that key opens the repository (see [`scripts/README.md`](../scripts/README.md)).
 
 ## Embedded copies, and the signature
 
