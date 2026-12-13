@@ -526,7 +526,7 @@ does not open the repository is exit 4 and nothing is deleted.
   over: up to about ten days. The 30-day promise is about the repository, and
   it is unchanged.
 
-**A `repo-<4 hex>` directory** is a lost-recovery-file start-fresh (ADR-004
+**A `repo-<4 hex>` directory** is a start-fresh after a lost code (ADR-004
 §7.4): the old repository is pruned inside the same sub-account and the pair
 **stays**, because the tenant still writes to it — so that branch makes **no
 API call** and records `detail.backup.prunes` (one entry per pruned old
