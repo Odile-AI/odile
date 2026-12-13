@@ -5699,6 +5699,11 @@ class LoopClaimTests(unittest.TestCase):
                 # from the builder was still reachable from the test's own
                 # cleanup.
                 child.send_signal(signal.SIGTERM)
+                # A stopped builder does not act on SIGTERM until it runs
+                # again: `test_a_sigterm_while_luks_open_holds_its_mapping…`
+                # freezes its build on purpose, and a SIGCONT here is a no-op
+                # for every other call.
+                child.send_signal(signal.SIGCONT)
                 try:
                     child.wait(timeout=300)
                 except subprocess.TimeoutExpired:
@@ -5751,14 +5756,14 @@ class LoopClaimTests(unittest.TestCase):
         snp.chmod(0o755)
         return out
 
-    def _spawn(self, name: str,
-               env_extra: dict | None = None) -> tuple[subprocess.Popen, pathlib.Path]:
+    def _spawn(self, name: str, env_extra: dict | None = None,
+               args: tuple = ()) -> tuple[subprocess.Popen, pathlib.Path]:
         out = self._out(name)
         env = dict(os.environ, ODILE_LOOP_LOCK_DIR=str(self.locks),
                    **(env_extra or {}))
         child = subprocess.Popen(
             ["bash", str(IMAGE / "sealed-image.sh"), "--out", str(out),
-             "--rootfs", str(self.base / f"rootfs-{name}")],
+             "--rootfs", str(self.base / f"rootfs-{name}"), *args],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
         self.children.append(child)
         return child, out / "odile-tenant-sealed.raw"
@@ -5792,8 +5797,9 @@ class LoopClaimTests(unittest.TestCase):
         self.fail("the builder never printed %r:\n%s\n%s"
                   % (pattern, "".join(printed), out_err))
 
-    def _start(self, name: str) -> tuple[subprocess.Popen, str, pathlib.Path]:
-        child, raw = self._spawn(name)
+    def _start(self, name: str,
+               args: tuple = ()) -> tuple[subprocess.Popen, str, pathlib.Path]:
+        child, raw = self._spawn(name, args=args)
         line, _printed = self._read_until(
             child, r"^(?:loop\s+/dev/loop\d+|wait\s+no free loop device)")
         if line.startswith("wait"):
@@ -5806,7 +5812,7 @@ class LoopClaimTests(unittest.TestCase):
             self.skipTest("every loop device is bound or held: " + line.strip())
         return child, re.match(r"^loop\s+(/dev/loop\d+)", line).group(1), raw
 
-    def _stop(self, child: subprocess.Popen) -> None:
+    def _stop(self, child: subprocess.Popen, signal_first: bool = True) -> None:
         """SIGTERM the build and require it to release its own mapping.
 
         Measured 2026-12-10 (t_a7a1bac5): the build assigned `MAPPER` only
@@ -5817,8 +5823,19 @@ class LoopClaimTests(unittest.TestCase):
         (LO_FLAGS_AUTOCLEAR) and leaves the loop bound. The mapping is named
         after the build's own pid, so a survivor is a leak this test can name
         without knowing which device the build had.
+
+        The assertion below is only a pin when the signal lands *inside* the
+        `luksOpen` window: a `_stop` called at the build's `loop` line (the
+        other three tests) signals before `luksOpen` has ever run, so there is
+        no mapping to survive and the assertion passes whatever the assignment
+        order is. Measured 2026-12-12 (t_c34241cb): with `MAPPER=…` moved back
+        below the `luksOpen` line, this class was 3/3 OK against the reverted
+        script. `test_a_sigterm_while_luks_open_holds_its_mapping_closes_it`
+        is the caller that puts the signal in that window; it passes
+        `signal_first=False` because it has already sent its own.
         """
-        child.send_signal(signal.SIGTERM)
+        if signal_first:
+            child.send_signal(signal.SIGTERM)
         try:
             _out, err = child.communicate(timeout=300)
         except subprocess.TimeoutExpired:
@@ -5830,6 +5847,77 @@ class LoopClaimTests(unittest.TestCase):
             time.sleep(0.1)
         self.assertFalse(os.path.lexists(mapper),
                          f"{mapper} survived the build's exit:\n{err}")
+
+    @staticmethod
+    def _unmap(mapper: str) -> None:
+        """Close a mapping a red run left behind, so the host stays clean."""
+        subprocess.run(["cryptsetup", "close", pathlib.Path(mapper).name],
+                       capture_output=True, text=True)
+
+    @staticmethod
+    def _luks_open_children(child: subprocess.Popen) -> list[str]:
+        """Pids of the build's own `cryptsetup … luksOpen` children.
+
+        The build sets `PATH=/usr/sbin:/usr/bin:/sbin:/bin` before it runs, so
+        a wrapper script on `PATH` cannot intercept the call, and a marker line
+        would mean running a copy of the script instead of the shipped bytes.
+        The kernel's process table is enough: the build shell forks
+        `cryptsetup` directly, and `luksOpen` is one of its argv words.
+        """
+        found: list[str] = []
+        for entry in pathlib.Path("/proc").iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                stat = (entry / "stat").read_text()
+                ppid = int(stat.rsplit(")", 1)[1].split()[1])
+            except (OSError, IndexError, ValueError):
+                continue
+            if ppid != child.pid:
+                continue
+            try:
+                argv = (entry / "cmdline").read_bytes().split(b"\0")
+            except OSError:
+                continue
+            if b"luksOpen" in argv and any(
+                    word == b"cryptsetup" or word.endswith(b"/cryptsetup")
+                    for word in argv):
+                found.append(entry.name)
+        return found
+
+    def _wait_for_luks_open(self, child: subprocess.Popen,
+                            seconds: float = 300) -> None:
+        """Return once the build's `cryptsetup luksOpen` child is running."""
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if self._luks_open_children(child):
+                return
+            if child.poll() is not None:
+                _out, err = child.communicate()
+                self.fail(f"the builder exited (rc={child.returncode}) before "
+                          f"`luksOpen` ran:\n{err}")
+            time.sleep(0.002)
+        self.fail(f"the builder never ran `cryptsetup luksOpen` in {seconds}s")
+
+    def _wait_for_mapper(self, child: subprocess.Popen, mapper: str,
+                         seconds: float = 300) -> None:
+        """Return once the build's own mapping exists, i.e. inside `luksOpen`.
+
+        `luksOpen` creates the dm device and only then returns, so the moment
+        the mapping exists is the last instant before the call ends: the
+        mapping is there to be closed, and the `MAPPER=` assignment that a
+        reverted script puts after the call has not run yet.
+        """
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if os.path.lexists(mapper):
+                return
+            if child.poll() is not None:
+                _out, err = child.communicate()
+                self.fail(f"the builder exited (rc={child.returncode}) without "
+                          f"mapping {mapper}:\n{err}")
+            time.sleep(0.001)
+        self.fail(f"{mapper} never appeared in {seconds}s")
 
     def _detached(self, device: str, raw: pathlib.Path, seconds: float = 60.0) -> bool:
         """True when `device` no longer carries this build's raw file.
@@ -5935,6 +6023,60 @@ class LoopClaimTests(unittest.TestCase):
             descriptor = self._lock(device)
             self.assertIsNotNone(descriptor)
             self._drop(descriptor)
+
+    def test_a_sigterm_while_luks_open_holds_its_mapping_closes_it(self) -> None:
+        """The ordering pin: a SIGTERM in the `luksOpen` window leaves no mapping.
+
+        The script names `MAPPER` *before* `cryptsetup luksOpen` (t_a7a1bac5)
+        because a SIGTERM is handled where it arrives, not after the call
+        returns: bash runs the EXIT trap at once and leaves the foreground
+        `cryptsetup` to finish on its own (measured 2026-12-12, t_c34241cb: the
+        trap's first line ran ~15 ms after the signal while `luksOpen` still
+        had ~2 s to go). A script that assigned `MAPPER` after the call
+        therefore never reaches the assignment: cleanup finds it empty, the
+        mapping the orphaned `luksOpen` makes survives, and the dm device holds
+        `${LOOP}p3` open for good — the loop cannot be detached and says
+        "it releases with this process", which is false.
+
+        The other three tests stop the build at its `loop` line, before
+        `luksOpen` has run, so they pass on a reverted script: there is no
+        mapping to survive. This test lands the signal inside the call, and it
+        does so without racing the call: it SIGSTOPs the build as soon as the
+        kernel shows its own `cryptsetup … luksOpen` child, waits for the
+        mapping that child makes (`/dev/mapper/odile-sealed-<pid>`, named after
+        the build's pid), and only then sends SIGTERM. Freezing the shell is
+        what makes it deterministic — bash cannot reach the next command while
+        it is stopped, so a reverted script's `MAPPER=` assignment is still
+        ahead of it when the signal arrives, whether `luksOpen` has 2.4 s or
+        7 ms left. (Chasing the mapping with a bare SIGTERM is not enough:
+        measured, the mapping appears only ~7 ms before the call returns, and a
+        loaded host schedules the test's poll past it.)
+
+        Signalling *before* the mapping exists is not a pin either: cleanup's
+        one-shot `cryptsetup status` then misses the mapping the still-running
+        `luksOpen` creates afterwards, so the shipped script leaks in that
+        window too.
+        """
+        # 1G keeps `luksFormat` at seconds and still carries the three
+        # partitions; nothing here reads the root filesystem.
+        child, device, raw = self._start("mapped", args=("--size", "1G"))
+        self.addCleanup(self._leak, device)
+        mapper = f"/dev/mapper/odile-sealed-{child.pid}"
+        self.addCleanup(self._unmap, mapper)
+        self._wait_for_luks_open(child)
+        child.send_signal(signal.SIGSTOP)
+        # If the freeze landed after the mapping appeared, the poll missed the
+        # call and the signal below would prove nothing; say that instead of
+        # passing quietly.
+        self.assertFalse(os.path.lexists(mapper),
+                         "the freeze landed after `luksOpen` made the mapping; "
+                         "the poll missed the window")
+        self._wait_for_mapper(child, mapper)
+        child.send_signal(signal.SIGTERM)
+        child.send_signal(signal.SIGCONT)
+        self._stop(child, signal_first=False)
+        self.assertTrue(self._detached(device, raw),
+                        f"{device} survived the builder's exit")
 
 
 if __name__ == "__main__":
