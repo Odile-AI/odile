@@ -97,9 +97,11 @@ pair and restic drill are in place, and the box's `stats` reads 1,048,576 bytes
 | Last status, size, snapshot id | `/var/lib/odile/backup.json` on the guest; the signed heartbeat carries the same fields to HQ | the user, HQ (the fields only) |
 | File names, file contents | inside the encrypted repository | nobody without the password |
 
-`scripts/backup.py` reads the `Backup password:` line, writes it to a 0600
-file for exactly one restic invocation, and never prints it. `ps` shows no
-secret: the password is not on argv.
+`scripts/backup.py` gets the password through `repo_key.choose`: the key file
+`/etc/odile/repo-key` first, the legacy `Backup password:` line only on a
+machine that has not migrated. It writes the password to a 0600 file for
+exactly one restic invocation, and never prints it. `ps` shows no secret: the
+password is not on argv.
 
 The 30-day purge (`docs/runbooks/offboard.md` §4, **t_9d6fb595**) is the one
 command that touches a destroyed tenant's repository: `odilectl purge <slug>`
