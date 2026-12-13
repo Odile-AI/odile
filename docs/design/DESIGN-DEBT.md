@@ -159,7 +159,7 @@ or a count read from that record at `device_scale_factor` 1.
 
 | Row | Verdict | Measured at commit `a5e69a30` |
 |---|---|---|
-| 1 field boundary visible | pass | the field's four borders are `1px solid rgba(28,24,19,.55)`, composited on `--paper` to rgb(121,114,99) = **3.62:1**; box 354 × 45.5 at 390 and 560 × 45.5 at 1440 |
+| 1 field boundary visible | pass | the field's four borders are `1px solid rgba(28,24,19,.55)`, composited on `--paper` to rgb(121,114,99) = **3.60:1** (3.602 unrounded; the probe's `contrast.field-boundary-bottom.ratio` reads 3.6); box 354 × 45.5 at 390 and 560 × 45.5 at 1440 |
 | 2 password reveal | fail — exception §5 | 0 controls match the reveal selector and 2 fields are `type=password`; the reason (no-JS, Chromium's mask), owner (Designer) and re-open trigger are §5's row 2 |
 | 3 error in place | pass | `role="alert"` on `#code-err`, `aria-invalid="true"` and `aria-describedby="code-help code-err"` on `#code`; the message's box top is **+8.0 px** under the field's bottom border at both widths. `#email-err`, `#password-err` and `#password2-err` measure the same +8.0; the 429 is the page's one `#notice` alert and leaves the form and its action whole |
 | 4 one primary action | pass | 1 filled control (`Create account`, fill rgb(28,24,19), 354 × 44 at 390, 340 × 44 at 1440) in all seven form states; the success state carries 0 and names one action (`sign in here`, 108.4 × 21) |
