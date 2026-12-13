@@ -271,9 +271,9 @@ except ValueError:
 #: The wrong-password remedy the runbook (§6) describes; printed beside the
 #: failure so the operator does not have to read the journal to learn it.
 REMEDY = (
-    "the repository was initialised with another password (a rebuild without"
-    " the old recovery file): move the old repository aside and run backup.py"
-    " init with /etc/odile/recovery.txt before starting the service"
+    "the repository was initialised with another key (a rebuild without the"
+    " old /etc/odile/repo-key): move the old repository aside and run backup.py"
+    " init --key-file /etc/odile/repo-key before starting the service"
 )
 
 
@@ -941,8 +941,40 @@ if sudo -u "$DEMO_USER" test -r /root/.hermes/.env; then
 else
     ok "$DEMO_USER cannot read /root/.hermes/.env"
 fi
-# The recovery code is the one secret the machine writes for its owner.
-expect "/etc/odile/recovery.txt mode and owner" "600 root:root" "$(stat -c '%a %U:%G' /etc/odile/recovery.txt 2>&1)"
+# The repository key is the one secret the machine keeps for itself: one
+# root-only file, no grammar, written by the code-bearing moments (first visit,
+# replace, reset, rebuild). v3.13 retires /etc/odile/recovery.txt — the legacy
+# file is a migration-only reader's input, and a converged machine does not have
+# it (ADR-backup §5, §8.1). Assert the pair, never `stat` the retired path.
+echo "== repository key"
+expect "$ODILE_ETC/repo-key mode and owner" "600 root:root" \
+    "$(stat -c '%a %U:%G' "$ODILE_ETC/repo-key" 2>&1)"
+KEY_STATE=$(/usr/bin/python3 -c '
+import json, sys
+try:
+    document = json.load(open(sys.argv[1], encoding="utf-8"))
+except (OSError, ValueError) as error:
+    print("unreadable (%s)" % error)
+else:
+    current = document.get("current")
+    pending = document.get("pending")
+    if document.get("version") != 1:
+        print("schema %r" % (document.get("version"),))
+    elif not isinstance(current, str) or len(current) < 16:
+        print("current missing")
+    elif pending is not None:
+        print("pending set")
+    else:
+        print("current set, pending none")
+' "$ODILE_ETC/repo-key" 2>&1)
+# The value printed is never the key: `repo_key.py`'s JSON is a schema, and a
+# check transcript is not a place a secret may sit.
+expect "$ODILE_ETC/repo-key state" "current set, pending none" "$KEY_STATE"
+if [ -e "$ODILE_ETC/recovery.txt" ]; then
+    bad "the retired $ODILE_ETC/recovery.txt is still present (v3.13 deletes it at the first reset/replace/rebuild)"
+else
+    ok "no $ODILE_ETC/recovery.txt (the key file is the only store)"
+fi
 
 # 2. The .env is the installer's allowlist — three dashboard keys, no inference
 # key — and the gateway's own environment carries the root-only key.
@@ -1276,7 +1308,7 @@ fi
 TIMER_START=
 if [ -x "$BACKUP" ]; then
     if "$BACKUP" install --repo "$REPO_URL" --slug "$SLUG" --home "$DEMO_HOME" \
-        --recovery /etc/odile/recovery.txt --status /var/lib/odile/backup.json \
+        --key-file "$ODILE_ETC/repo-key" --status /var/lib/odile/backup.json \
         --key "$KEY_DIR/id_ed25519" --known-hosts "$KEY_DIR/known_hosts" \
         --heartbeat-url https://odile.fyi/heartbeat \
         --heartbeat-key-dir "$HEARTBEAT_DIR" \
