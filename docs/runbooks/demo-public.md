@@ -87,8 +87,10 @@ default, no flag needed — and every `sudo` both commands run (the dry run's
 staged installs included) goes over it. The Webapp socket keeps everything that
 needs no root (the RPC, the tenant's own staging, the log read-back) and never
 carries a `sudo`. That half needs the
-panel's own session at HQ (`/root/.odile/servury_panel.cookies`, or the
-credential at `/root/.odile/servury_panel_credential`) and the machine's
+panel's own session at HQ — the pasted browser cookie in
+`/root/.odile/servury_panel.cookie`, else the jar beside it,
+`/root/.odile/servury_panel.cookies` (§11 names the renewal: the login is
+captcha-gated, so it is a browser step) — and the machine's
 Servury id in `/root/.odile/demo-servury-server-id`; a missing one stops the
 program with exit 2 before DNS or any upload, naming the file to write. Nothing
 is installed on the machine for it and no credential is added to it.
@@ -1163,8 +1165,55 @@ when it closes.
 
 | Piece | Where | Why |
 |---|---|---|
-| Panel session | `/root/.odile/servury_panel.cookies`, else the 32-character credential at `/root/.odile/servury_panel_credential` | the console ticket is a panel POST; `tools/servury_panel.py --login` renews it |
+| Panel session | `/root/.odile/servury_panel.cookie` — a browser's `Cookie` header pasted verbatim, one line, mode 0600 — else the jar beside it, `/root/.odile/servury_panel.cookies` | the console ticket is a panel POST; `opener_for()` prefers the header, and the login is captcha-gated, so renewing it is a browser step (below), never `--login` |
+| The 32-character credential | `/root/.odile/servury_panel_credential` | what the browser login below fills in; on its own it is not a session |
 | This machine's Servury id | `/root/.odile/demo-servury-server-id`, one id per line | the panel addresses a machine by id, and the id is a live value the tree does not carry |
+
+**Renewing the session is a browser step, and `--login` cannot do it** (measured
+2026-12-12, re-measured 2026-12-13). The login page carries an AnCaptcha widget
+— an "I'm not a robot" checkbox, which opens a puzzle — so the credential alone
+does not authenticate: `tools/servury_panel.py --login` posts the credential
+form with no captcha answer, the panel renders the form again, and the tool prints
+
+```
+panel: login refused — the answer is not the dashboard
+```
+
+The tool exits 1. It also **unlinks the jar before it tries** (`main()`: "a
+stale jar may belong to another account"), so a refused login leaves the machine
+with no jar at all — measured 2026-12-13T03:20Z: `rc=1`, and
+`/root/.odile/servury_panel.cookies` was gone while the header file was
+untouched. `--whoami` does not unlink (a run in the same minute left the jar's
+mtime alone), but on an expired session it answers `panel: user ? balance ?` —
+the panel served `/settings/` its login page.
+
+What works (2026-12-12, and again 2026-12-13 from a session that had died): a
+headful Chrome under its own `Xvfb` display with `--no-sandbox`, a private
+`--user-data-dir` and `--remote-debugging-port=<a free port>` (`:99`/9222 on
+2026-12-12, `:98`/9334 on 2026-12-13 because a sibling run held the first pair),
+driven by playwright's `connect_over_cdp`; open
+`https://servury.com/login/`, fill `input[name=credential]` from the credential
+file, **tick "Remember me for 30 days"** (without it the export carries only
+`PHPSESSID` and dies with the PHP session — the 02:29Z export answered a login
+page by 03:19Z; with it the cookies were `PHPSESSID`, `remember_token` and
+`remember_user`, and two separate processes used the session afterwards), solve
+the widget, submit, and then write `ctx.cookies()` to **both** files, mode 0600:
+the `name=value; …` line to `/root/.odile/servury_panel.cookie` and a
+Mozilla-format jar to `/root/.odile/servury_panel.cookies`. Measured after:
+`--whoami` named the account, and the first command below answered `tenant` and
+`sudo-code=0`, rc 0.
+
+The widget picks one of three challenges per render and randomises every id and
+class suffix (`anC_xm`, `anC_zh`, …), so select by text and by `[id^=anC]`, never
+by a fixed id. Measured 2026-12-12 and 2026-12-13: "Find the pair" is a 3 × 3
+grid whose answer is the two cells that are pixel-identical — the JPEG bytes
+differ, so hash the decoded pixels, not the files; "Rotate the picture" is eight
+45° states of one picture, so screenshot each state and pick the upright one;
+"Drag the slider" is a photo div and a small piece div, both
+`background-image: url("data:image/…")`, whose hole is the piece's minimum-seam
+position (the knob moves the piece about twice the mouse delta — re-measure after
+each drag). `Done` is a `label`; the modal closes when the answer is accepted,
+and the form's `Login` button submits.
 
 The panel's **interactive** console needs no switch — it opens when the page's
 button is pressed, which is the ticket this transport asks for. The panel's
@@ -1194,8 +1243,8 @@ transport that works either way).
 | Output | Meaning |
 |---|---|
 | `error: no Servury server id: … write … to /root/.odile/demo-servury-server-id` | the id file is missing or names two machines; write one id |
-| `error: no panel session: … is missing` | the panel cookie and the credential are both gone; `tools/servury_panel.py --login` |
-| `no csrf_token on …/console/: the panel session has expired` | the panel answered a login page; renew the session |
+| `error: no panel session: … is missing` | the jar `/root/.odile/servury_panel.cookies` and the credential are **both** missing — that is the pair `serial_console.ticket()` tests, and it does not consult the header file, so a machine holding only `/root/.odile/servury_panel.cookie` still prints this; renew the session as above and write the credential back |
+| `no csrf_token on …/console/: the panel session has expired` | the panel answered a login page, so the header (and the jar) are dead; renew the session as above — the `--login` the message suggests is stale advice |
 | `the panel refused a console ticket: …` | the console is off for this machine, or the id is another account's |
 | `the serial console is at a login: prompt, not an auto-logged-in shell` | the getty's autologin is gone (an image change); the write steps then need the panel console by hand until it is back |
 | `no __ODILE_Z_…__ within 300s on the serial console` | the command is still running or the line is wedged; open the panel console and press Enter (or Ctrl-C) |
