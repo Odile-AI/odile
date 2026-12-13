@@ -368,7 +368,7 @@ class GrantTests(SupportTestCase):
             "mounted disk",
             "agent's memory and past prompts",
             "sign-in hash",
-            "backup password if the recovery file is still on the machine",
+            "backup key the machine holds, derived from your recovery code",
             "add a LUKS keyslot",
             "copy the volume key",
             "Expiry and revoke block new logins",
@@ -383,6 +383,8 @@ class GrantTests(SupportTestCase):
             "root shell can edit it",
         ):
             self.assertIn(sentence, folded, f"the grant card is missing: {sentence}")
+        # v3.13 retired the file: the handover names the machine's key alone.
+        self.assertNotIn("recovery file", folded)
         self.assertIn("w", text)
         self.assertIn("pkill -t pts/N", text)
 
