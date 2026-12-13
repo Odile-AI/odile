@@ -1,0 +1,217 @@
+{
+ "measured_at": "2026-12-12T16:03:08Z",
+ "method": "Playwright 1.x + Chromium 1208 (/root/.hermes/tools/chromium-1208/chrome-linux64/chrome, headless, --no-sandbox, sRGB, no LCD text, no font hinting) driven from /usr/bin/python3. Each URL loaded once per viewport (1440x900 and 390x844, device_scale_factor=1) with wait_until='domcontentloaded', 2500 ms settle, then await document.fonts.ready. Font sizes are getComputedStyle(...).fontSize on the largest rendered heading, the largest visible paragraph, and the smallest visible <label> (null where the screen has no labelled field). Field counts are rendered input/select/textarea excluding hidden/checkbox/radio; basecamp counts 0 because its only inputs sit 4.3k px down the page. Validation: typed 'not-an-email' (or 'not an email!!' where no email field existed) into the first email-ish input, blurred it, then scanned for error-role/aria-invalid elements and red-ish border colors. Nothing was submitted; no account, plan or trial was created. Mobile shots reused a 390 px viewport with a mobile Safari UA. No account was created and no form was submitted; 'validation' therefore means what painted after typing an invalid value and leaving the field, not a server answer.",
+ "chrome": "Chromium 1208 (chrome-linux64/chrome)",
+ "viewports": [
+  [
+   1440,
+   900
+  ],
+  [
+   390,
+   844
+  ]
+ ],
+ "device_scale_factor": 1,
+ "model": "no vision model saw these pages; every number is a rendered computed style",
+ "sources": [
+  {
+   "name": "Linear",
+   "url": "https://linear.app/signup",
+   "seen": "https://linear.app/signup — real sign-up chooser on load: centered 343px card, Linear mark, 'Create your workspace', three provider buttons (Google / email / SAML SSO), legal line, 'Already have an account? Log in'.",
+   "gated": false,
+   "documented_only": false,
+   "limitation": "no submit was made, so 'validation' is the pre-submit render only",
+   "widths": {
+    "1440": {
+     "h1_px": 18,
+     "h1_role": "the card's title, 18 px — the same size at 1440 and 390",
+     "body_px": 13,
+     "label_px": null,
+     "fields_visible": 0,
+     "fields_reached_after_step": 1,
+     "validation": "none observed",
+     "artifact": "single centered auth card, no imagery",
+     "proof": "nothing (only Google/SAML button labels)",
+     "shot": "references/linear-1440.png",
+     "source": "rendered"
+    },
+    "390": {
+     "h1_px": 18,
+     "h1_role": "the card's title, 18 px — the same size at 1440 and 390",
+     "body_px": 13,
+     "label_px": null,
+     "fields_visible": 0,
+     "fields_reached_after_step": 1,
+     "validation": "none observed",
+     "artifact": "single centered auth card, no imagery",
+     "proof": "nothing (only Google/SAML button labels)",
+     "shot": "references/linear-390.png",
+     "source": "rendered"
+    }
+   },
+   "borrow": "one decision per screen — the whole sign-up is three controls and 18 px type, and nothing competes with the choice",
+   "reject": "no artifact and no proof on the first screen; the page could be any SaaS, and 13 px legal is its only secondary type"
+  },
+  {
+   "name": "Vercel",
+   "url": "https://vercel.com/signup",
+   "seen": "https://vercel.com/signup — real sign-up chooser: centered card, h1 'Your first deploy is just a sign-up away.', four provider buttons (Google/GitHub/ChatGPT/Apple), 'Show other options', 'Continue with Email →', customer strip pinned under the card.",
+   "gated": false,
+   "documented_only": false,
+   "limitation": "no submit was made, so 'validation' is the pre-submit render only",
+   "widths": {
+    "1440": {
+     "h1_px": 32,
+     "h1_role": "the card's title, 32 px at 1440 and 24 px at 390 — the only display-scale type",
+     "body_px": 14,
+     "label_px": null,
+     "fields_visible": 0,
+     "fields_reached_after_step": 1,
+     "validation": "none observed",
+     "artifact": "centered auth card over a customer strip",
+     "proof": "logo + measured outcome ('The Weather Company — 80% faster from design to live', '~60 days to two patent-pending products')",
+     "shot": "references/vercel-1440.png",
+     "source": "rendered"
+    },
+    "390": {
+     "h1_px": 24,
+     "h1_role": "the card's title, 32 px at 1440 and 24 px at 390 — the only display-scale type",
+     "body_px": 14,
+     "label_px": null,
+     "fields_visible": 0,
+     "fields_reached_after_step": 1,
+     "validation": "none observed",
+     "artifact": "centered auth card over a customer strip",
+     "proof": "logo + measured outcome ('The Weather Company — 80% faster from design to live', '~60 days to two patent-pending products')",
+     "shot": "references/vercel-390.png",
+     "source": "rendered"
+    }
+   },
+   "borrow": "proof as one measured customer line under the card ('80% faster from design to live'), not a testimonial wall",
+   "reject": "four competing provider buttons plus a 'show other options' disclosure — the primary path is ambiguous at 14 px body"
+  },
+  {
+   "name": "Resend",
+   "url": "https://resend.com/signup",
+   "seen": "https://resend.com/signup — real sign-up form on load: dark full-bleed page, centered card with email + password labels, Google/GitHub buttons, live password rules, 'Create account'.",
+   "gated": false,
+   "documented_only": false,
+   "limitation": "no submit was made, so 'validation' is the pre-submit render only",
+   "widths": {
+    "1440": {
+     "h1_px": 28,
+     "h1_role": "the card's title, 28 px at both widths",
+     "body_px": 12,
+     "label_px": 14,
+     "fields_visible": 2,
+     "fields_reached_after_step": 2,
+     "validation": "none observed",
+     "artifact": "dark full-bleed gradient field, centered form card, no product imagery",
+     "proof": "nothing",
+     "shot": "references/resend-1440.png",
+     "source": "rendered"
+    },
+    "390": {
+     "h1_px": 28,
+     "h1_role": "the card's title, 28 px at both widths",
+     "body_px": 12,
+     "label_px": 14,
+     "fields_visible": 2,
+     "fields_reached_after_step": 2,
+     "validation": "none observed",
+     "artifact": "dark full-bleed gradient field, centered form card, no product imagery",
+     "proof": "nothing",
+     "shot": "references/resend-390.png",
+     "source": "rendered"
+    }
+   },
+   "borrow": "expectations set inline — labels above fields at 14 px and the password rule visible before the first keystroke",
+   "reject": "no proof and no artifact: the dark full-bleed field carries the whole brand, and 'Log in with Google' mislabels a signup"
+  },
+  {
+   "name": "Fastmail",
+   "url": "https://www.fastmail.com/signup/",
+   "seen": "https://app.fastmail.com/signup/ (redirected from www.fastmail.com/signup/) — real sign-up form: white card on blue gradient, name / username+domain / password, data-residency radios, 'Start your free trial'.",
+   "gated": false,
+   "documented_only": false,
+   "limitation": "no submit was made, so 'validation' is the pre-submit render only",
+   "widths": {
+    "1440": {
+     "h1_px": 35.9,
+     "h1_role": "the card's title, 35.9 px at 1440 and 32.4 px at 390",
+     "body_px": 19.9,
+     "label_px": 14,
+     "fields_visible": 3,
+     "fields_reached_after_step": 3,
+     "validation": "live",
+     "artifact": "white form card on a saturated blue gradient; two flags as the only imagery",
+     "proof": "'free for up to 30 days. No obligation, no credit card required.'",
+     "shot": "references/fastmail-1440.png",
+     "source": "rendered"
+    },
+    "390": {
+     "h1_px": 32.4,
+     "h1_role": "the card's title, 35.9 px at 1440 and 32.4 px at 390",
+     "body_px": 18,
+     "label_px": 16,
+     "fields_visible": 3,
+     "fields_reached_after_step": 3,
+     "validation": "live",
+     "artifact": "white form card on a saturated blue gradient; two flags as the only imagery",
+     "proof": "'free for up to 30 days. No obligation, no credit card required.'",
+     "shot": "references/fastmail-390.png",
+     "source": "rendered"
+    }
+   },
+   "borrow": "the reassurance is the second-largest type on the page ('free for up to 30 days, no credit card'), never fine print",
+   "reject": "the form is the entire page — seven labels, helper text per field, a domain select and residency radios before any product"
+  },
+  {
+   "name": "Basecamp",
+   "url": "https://basecamp.com/signup",
+   "seen": "https://basecamp.com/pricing (302 from basecamp.com/signup) — pricing page, not a sign-up form: plan-tier chooser (Free/Freelancer/Pro/Pro Plus/Pro Unlimited), selected-plan feature card, 'Start a 30-day free trial' CTA. The only inputs are a text+email pair in the footer at y≈4341, far below the fold.",
+   "gated": true,
+   "documented_only": true,
+   "limitation": "measured page is the pricing page the sign-up redirects to; no sign-up form is on the first screen, so fields and validation are null and the numbers are that page's own render",
+   "widths": {
+    "1440": {
+     "h1_px": 49.8,
+     "h1_role": "the pricing page's page title, 49.8 px at 1440 and 27.5 px at 390",
+     "body_px": 23.0,
+     "label_px": 13.4,
+     "fields_visible": 0,
+     "fields_reached_after_step": null,
+     "validation": "none observed",
+     "artifact": "plan-tier chooser + selected-plan feature card list",
+     "proof": "live counter: '97,223 people are working in Basecamp right now'",
+     "shot": "references/basecamp-1440.png",
+     "source": "rendered"
+    },
+    "390": {
+     "h1_px": 27.5,
+     "h1_role": "the pricing page's page title, 49.8 px at 1440 and 27.5 px at 390",
+     "body_px": 15,
+     "label_px": 8.8,
+     "fields_visible": 0,
+     "fields_reached_after_step": null,
+     "validation": "none observed",
+     "artifact": "plan-tier chooser + selected-plan feature card list",
+     "proof": "live counter: '97,223 people are working in Basecamp right now'",
+     "shot": "references/basecamp-390.png",
+     "source": "rendered"
+    }
+   },
+   "borrow": "a live number in place of a logo wall, and prices in plain words rather than a feature matrix",
+   "reject": "/signup 302s to /pricing: five plan tiers and a feature matrix stand between the stranger and an email field"
+  }
+ ],
+ "what_it_says": "Every one of the five is smaller than Odile's register page: h1 18–49.8 px against Odile's 40 px at 390 and 65.6 px at 1440, body 12–23 px against 18 px, and none of the five shows the product on the first screen. Two of five paint a validation state before submit (Fastmail live, in a 14 px line under the field); three paint nothing. The calm is carried by what is absent — no plan grid, no logo wall, no region picker — not by a small type scale. Odile's own answer is the one thing these five do share: one decision per screen, with the next step named on the control.",
+ "pairs": {
+  "register-empty": "Vercel · Resend",
+  "register-done": "Vercel · Linear",
+  "first-visit-signin": "Vercel · Linear",
+  "first-visit-recovery": "Resend · Vercel",
+  "landing-open": "Fastmail · Linear"
+ }
+}
