@@ -44,7 +44,7 @@ console — and they carry **11 / 12 / 10**, the figures
 `docs/ops/DESIGN-QUALITY-ANALYSIS.md` and the card body quote. The seventeenth
 row is `web/admin.html`, the console: at the seed head it carried all three
 component blocks, so the seventeen rows read **12 / 13 / 11**. ODL-1056 joined
-the console to the sheet (§2.2), so on the tree that card leaves the seventeen
+the console to the sheet (§2.3), so on the tree that card leaves the seventeen
 rows are one surface class and read **11 / 12 / 10**. A
 `templates/status.html` row is carried as an eighteenth surface for
 completeness; it carries none of the three, so it moves no count. The signature
@@ -64,7 +64,7 @@ its values are in §4.
 | `web/forgot.html` | `/forgot` | no | no | no | yes | no | no | 2 (exception §5); 1, 3, 6, 8 closed by ODL-1049 (§2.1) | ODL-1049 landed |
 | `web/account.html` | `/account` | no | no | no | yes | no | no | 2 (exception §5); 1, 3, 5, 6, 8 closed by ODL-1049 (§2.1) | ODL-1049 landed |
 | `web/claim.html` | `/claim` | no | no | no | no | — | no | none rendered; 1, 5, 8 closed by ODL-1049 (§2.1), because the row and the field are the sheet's | ODL-1049 landed |
-| `web/admin.html` | `/admin` | no | no | no | no | — | no | none: rows 1, 3 and 8 closed by ODL-1056 (§2.2, measured at 390 and 1440); 9 passes (delete is a secondary) | ODL-1056 (§2.2) |
+| `web/admin.html` | `/admin` | no | no | no | no | — | no | none: rows 1, 3 and 8 closed by ODL-1056 (§2.3, measured at 390 and 1440); 9 passes (delete is a secondary) | ODL-1056 (§2.3) |
 | `web/home.html` | `/` (bench, `ODILE_HOME=home`) | no | no | no | no | — | no | 1, 8 closed by ODL-1049 (§2.1); 7 closed at the landing tree (ODL-1047, commit `dc09cef6`) | ODL-1049 landed; row 7: ODL-1047, commit `dc09cef6` |
 | `web/index.html` | `/` (waitlist) | no | no | no | no | — | no | 1, 3, 8 closed by ODL-1049 (§2.1); the 422's message measured **8.00 px** under the field at 320/390/1440 in round 2 (it was 24.00 at the reviewed head: the page's 16 px flex gap added to the sheet's 8 px error margin; the page now sets gap 8 px and zeroes the sheet's margins on its own children) | ODL-1049 landed |
 | `web/first-visit-preview.html` | `/first-visit-preview` | no | no | no | no | — | — | 1 closed by ODL-1049 (§2.1); 8 passes: one disabled control with its reason | ODL-1049 landed |
@@ -121,7 +121,7 @@ Row 7 closes with them: the four `Repeat` strings the seed census named are
 tree. Row 2 keeps the documented exception (§5), narrowed by
 `docs/design/COMPONENTS-SPEC.md` §3 to a measured engine limit.
 
-### 2.2 Closure on the console — 2026-12-13 (ODL-1056)
+### 2.3 Closure on the console — 2026-12-13 (ODL-1056)
 
 `web/admin.html` now links `web/odile.css` before its own `<style>` and keeps
 only its layout: the `:root` token block and the private button, field, label
