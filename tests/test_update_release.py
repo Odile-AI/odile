@@ -37,6 +37,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "update" / "odile_update.py"
@@ -214,16 +215,91 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-@unittest.skipUnless(os.geteuid() == 0, "the guest commands write outside a temp dir only as root")
-class GuestCheckTests(unittest.TestCase):
-    """The guest's `check` names the backup program, or says the release does not.
+class Ordering(unittest.TestCase):
+    """The updater's order rule, pinned to the pair measured on 2026-12-13.
 
-    The manifest is the carrier: `release.json` names the manifest by sha256 and
-    the guest verifies that signature, so the new row travels inside the signed
-    manifest. A manifest built before the row existed still verifies — the field
-    is optional — and `check` prints a warning instead of refusing, so the
-    published release keeps working until the next cut carries the row.
+    `main`'s signed record went backwards in time at the v3.13 merge. The
+    release the demo tenant had installed — `2026.12.07-2`, generated
+    `2026-12-11T03:00:00Z` — is *by id* older than the v3.13 release,
+    `2026.12.09-1`, generated `2026-12-09T03:07:00Z`, whose signed notes say it
+    supersedes it. A stamp-only comparison refuses the later release as a
+    downgrade (`exit 5`) and any tenant on `2026.12.07-2` hit that refusal.
+
+    The rule the updater applies now: **a release id orders releases; the
+    order's day and series are numbers, not text.** A stamp orders cuts of one
+    id, because a re-cut keeps the id (`2026.12.07-2` was cut three times on
+    7-9 December with different bytes). A record whose id does not parse falls
+    back to the stamp alone, which is the rule a machine installed before the
+    id grammar existed needs.
     """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.update = load_update()
+        self.etc = Path(self.tmp.name) / "etc"
+        self.etc.mkdir()
+        self.layout = SimpleNamespace(etc=self.etc)
+
+    def installed(self, release: str, generated_at: str) -> None:
+        (self.etc / "release.json").write_text(
+            json.dumps({"release": release, "generated_at": generated_at}),
+            encoding="utf-8")
+
+    def refusal(self, release: str, generated_at: str, allow: bool = False) -> str | None:
+        try:
+            self.update.check_ordering(release, generated_at, self.layout, allow)
+        except self.update.UpdateError as exc:
+            self.assertEqual(exc.code, self.update.EXIT_REFUSED, str(exc))
+            return str(exc)
+        return None
+
+    def test_the_measured_pair_is_not_a_downgrade(self):
+        """2026.12.09-1 at 03:07Z over an installed 2026.12.07-2 at 03:00Z (later)."""
+        self.installed("2026.12.07-2", "2026-12-11T03:00:00Z")
+        self.assertIsNone(self.refusal("2026.12.09-1", "2026-12-09T03:07:00Z"))
+
+    def test_a_genuinely_older_release_is_still_refused(self):
+        self.installed("2026.12.09-1", "2026-12-13T12:00:00Z")
+        sentence = self.refusal("2026.11.28-3", "2026-11-28T16:05:00Z")
+        self.assertTrue(sentence, "a genuinely older release was accepted")
+        assert sentence is not None  # narrowed for the assertions below
+        for fragment in ("2026.11.28-3", "2026.12.09-1", "--allow-downgrade"):
+            self.assertIn(fragment, sentence)
+
+    def test_an_older_id_is_a_downgrade_even_with_a_newer_stamp(self):
+        """The id is the release's name: the stamp cannot buy it a later place."""
+        self.installed("2026.12.09-1", "2026-12-09T03:07:00Z")
+        self.assertIsNotNone(self.refusal("2026.12.07-2", "2026-12-11T03:00:00Z"))
+
+    def test_an_earlier_cut_of_the_same_id_needs_the_flag(self):
+        """A re-cut keeps the id, so the stamp orders the two cuts of it."""
+        self.installed("2026.12.09-1", "2026-12-13T12:00:00Z")
+        self.assertIsNotNone(self.refusal("2026.12.09-1", "2026-12-09T03:07:00Z"))
+        self.assertIsNone(self.refusal("2026.12.09-1", "2026-12-09T03:07:00Z", allow=True))
+
+    def test_the_same_id_and_stamp_is_current(self):
+        self.installed("2026.12.09-1", "2026-12-09T03:07:00Z")
+        self.assertIsNone(self.refusal("2026.12.09-1", "2026-12-09T03:07:00Z"))
+
+    def test_the_day_and_series_compare_as_numbers(self):
+        """Text order says '2026.12.10-1' < '2026.12.9-1' and '…-10' < '…-2'."""
+        self.installed("2026.12.9-1", "2026-12-12T12:00:00Z")
+        self.assertIsNone(self.refusal("2026.12.10-1", "2026-12-09T03:07:00Z"))
+        self.installed("2026.12.07-2", "2026-12-12T12:00:00Z")
+        self.assertIsNone(self.refusal("2026.12.07-10", "2026-12-09T03:07:00Z"))
+
+    def test_a_record_without_a_parseable_id_falls_back_to_the_stamp(self):
+        self.installed("prototype-1", "2026-12-11T03:00:00Z")
+        self.assertIsNotNone(self.refusal("2026.12.09-1", "2026-12-09T03:07:00Z"))
+
+    def test_a_machine_with_no_record_is_not_refused(self):
+        self.assertIsNone(self.refusal("2026.11.28-3", "2026-11-28T16:05:00Z"))
+
+
+@unittest.skipUnless(os.geteuid() == 0, "the guest commands write outside a temp dir only as root")
+class GuestFixture(unittest.TestCase):
+    """A scratch root, a fixture release server and the guest's own CLI."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -253,14 +329,15 @@ class GuestCheckTests(unittest.TestCase):
             server.server_close()
         self.tmp.cleanup()
 
-    def publish(self, manifest: dict, name: str) -> str:
+    def publish(self, manifest: dict, name: str, *, release_id: str = "2026.11.10-1",
+                generated_at: str = "2026-11-10T00:10:00Z") -> str:
         out = self.base / name
         path = self.base / f"{name}.json"
         path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         with contextlib.redirect_stdout(io.StringIO()):
-            self.update.build_release(self.layout, path, release_id="2026.11.10-1",
+            self.update.build_release(self.layout, path, release_id=release_id,
                                       boot_kernel=os.uname().release, out_dir=out,
-                                      generated_at="2026-11-10T00:10:00Z", key=self.key)
+                                      generated_at=generated_at, key=self.key)
         handler = functools.partial(QuietHandler, directory=str(out))
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -272,6 +349,25 @@ class GuestCheckTests(unittest.TestCase):
             [sys.executable, str(SCRIPT), "check", "--root", str(self.root),
              "--user", "tester", "--release-url", url, "--pubkey", str(self.pub)],
             capture_output=True, text=True)
+
+    def installed(self, release: str, generated_at: str) -> None:
+        """What the machine's `/etc/odile/release.json` records: the last applied cut."""
+        (self.root / "etc/odile/release.json").write_text(
+            json.dumps({"schema": 1, "product": "odile", "release": release,
+                        "generated_at": generated_at, "boot": {"kernel": os.uname().release},
+                        "manifest": {"url": "manifest.json", "sha256": "0" * 64}}),
+            encoding="utf-8")
+
+
+class GuestCheckTests(GuestFixture):
+    """The guest's `check` names the backup program, or says the release does not.
+
+    The manifest is the carrier: `release.json` names the manifest by sha256 and
+    the guest verifies that signature, so the new row travels inside the signed
+    manifest. A manifest built before the row existed still verifies — the field
+    is optional — and `check` prints a warning instead of refusing, so the
+    published release keeps working until the next cut carries the row.
+    """
 
     def test_check_names_the_backup_program(self):
         result = self.check(self.publish(self.manifest, "with-backup"))
@@ -341,6 +437,40 @@ class GuestCheckTests(unittest.TestCase):
         self.assertEqual(dry.returncode, 0, dry.stderr)
         self.assertIn("drifted", dry.stderr)
         self.assertIn("dry run      nothing written", dry.stdout)
+
+
+@unittest.skipUnless(os.geteuid() == 0, "the guest commands write outside a temp dir only as root")
+class OrderingCheckTests(GuestFixture):
+    """The card's acceptance through the guest's own CLI, on a fixture root.
+
+    The machine records the release the demo tenant had (`2026.12.07-2`,
+    generated `2026-12-11T03:00:00Z`). The release that carries v3.13 is
+    `2026.12.09-1`, generated two days earlier. `check` must print the plan and
+    exit 0 without `--allow-downgrade`; a genuinely older release must still be
+    refused with exit 5. `check` takes no downgrade flag at all, so the
+    acceptance sentence is exactly this test.
+    """
+
+    def test_the_v313_release_plans_over_an_installed_2026_12_07_2(self):
+        self.installed("2026.12.07-2", "2026-12-11T03:00:00Z")
+        url = self.publish(self.manifest, "v313", release_id="2026.12.09-1",
+                           generated_at="2026-12-09T03:07:00Z")
+        result = self.check(url)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("release      2026.12.09-1 (generated 2026-12-09T03:07:00Z)",
+                      result.stdout)
+        self.assertIn("available    2026.12.07-2 → 2026.12.09-1", result.stdout)
+
+    def test_a_genuinely_older_release_is_refused_with_exit_5(self):
+        self.installed("2026.12.09-1", "2026-12-13T12:00:00Z")
+        url = self.publish(self.manifest, "older", release_id="2026.11.28-3",
+                           generated_at="2026-11-28T16:05:00Z")
+        result = self.check(url)
+        self.assertEqual(result.returncode, self.update.EXIT_REFUSED,
+                         result.stdout + result.stderr)
+        self.assertIn("error: release 2026.11.28-3", result.stderr)
+        self.assertIn("--allow-downgrade", result.stderr)
+        self.assertEqual(result.stdout, "", "a refused check printed a plan")
 
 
 if __name__ == "__main__":

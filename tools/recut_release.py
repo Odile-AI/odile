@@ -29,6 +29,19 @@ It writes four files, four signatures, and one field:
                                         document's SHA-256; every other byte
                                         untouched
 
+Two fields of the document are written by a person and not derived from the
+tree: `generated_at` and `notes`. A cut that has to move one of them takes it
+as an argument, so no signed byte is ever edited by hand:
+
+    /usr/bin/python3 tools/recut_release.py --generated-at 2026-12-13T15:10:11Z
+    /usr/bin/python3 tools/recut_release.py --notes-file /var/tmp/notes.txt
+
+Both are guarded before the first write (`--generated-at` must round-trip the
+one ISO-8601 UTC shape and `--notes-file` must be one non-empty line), and a
+cut that passes neither leaves the document's own values alone. The twelfth cut
+of `2026.12.09-1` (t_5e28a4a5) moved both: the stamp past the release it
+supersedes and the notes that state the updater's ordering rule.
+
 The last line is the reason a cut exists as one command. `release/release.json`
 is the one source of truth for the release a build bakes: the sealed image
 derives its measured line's `bb.release=` from it, and the pool's recycle
@@ -64,6 +77,7 @@ import json
 import pathlib
 import subprocess
 import sys
+from datetime import datetime
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 KEY = pathlib.Path("/root/.odile/installer-signing.pem")
@@ -209,6 +223,45 @@ def sign(path: pathlib.Path, key: pathlib.Path) -> None:
                    stdout=subprocess.DEVNULL)
 
 
+# The document's two authored fields — the stamp and the notes — are the only
+# bytes the tree cannot derive. A cut that has to move one of them (t_5e28a4a5
+# moved both) passes them here rather than editing a signed file, so the chain is
+# re-derived and re-signed around them by the same code that cuts every other
+# field. Their guards run before the first write.
+ISO_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def iso_stamp(value: str) -> str:
+    """`value` as the document stores it, or `ValueError`.
+
+    One shape, the one `odile_update.py release --generated-at` accepts: an
+    exact round trip, so `2026-12-13 15:30`, a fractional second or another
+    zone is refused instead of silently coerced into a different instant.
+    """
+    try:
+        stamp = datetime.strptime(value, ISO_FORMAT)
+    except (TypeError, ValueError):
+        stamp = None
+    if stamp is None or stamp.strftime(ISO_FORMAT) != value:
+        raise ValueError(
+            f"generated_at {value!r} is not an ISO-8601 UTC stamp (YYYY-MM-DDTHH:MM:SSZ)")
+    return value
+
+
+def one_line_notes(value: str) -> str:
+    """The notes as the document carries them: one non-empty line."""
+    if not isinstance(value, str):
+        raise ValueError("the notes must be text")
+    line = value.strip()
+    if not line:
+        raise ValueError("the notes are empty; the document would carry none")
+    if "\n" in line or "\r" in line:
+        raise ValueError(
+            "the notes are more than one line; the document carries one line "
+            "(odile_update.py release --notes)")
+    return line
+
+
 def verify(path: pathlib.Path) -> str:
     result = subprocess.run([sys.executable, str(ROOT / "scripts" / "manifest.py"),
                              "verify", "--manifest", str(path)],
@@ -294,7 +347,13 @@ def check() -> int:
     return 0 if ok else 1
 
 
-def cut(key: pathlib.Path) -> int:
+def cut(key: pathlib.Path, *, generated_at: str | None = None,
+        notes: str | None = None) -> int:
+    # The authored fields, guarded before the first write: a document whose
+    # stamp is not a real instant, or whose notes are several lines, is refused
+    # while the tree is still untouched.
+    stamp = iso_stamp(generated_at) if generated_at is not None else None
+    note = one_line_notes(notes) if notes is not None else None
     installer = ROOT / "installer" / "odile_install.py"
     release_installer = ROOT / "release" / "odile_install.py"
     release_installer.write_bytes(installer.read_bytes())
@@ -321,6 +380,10 @@ def cut(key: pathlib.Path) -> int:
 
     release_path = ROOT / "release" / "release.json"
     release = json.loads(release_path.read_text())
+    if stamp is not None:
+        release["generated_at"] = stamp
+    if note is not None:
+        release["notes"] = note
     release["manifest"]["sha256"] = manifest_hash
     release["artifacts"]["installer"]["sha256"] = installer_hash
     release["artifacts"]["installer"]["size"] = release_installer.stat().st_size
@@ -344,13 +407,30 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Re-cut and re-sign the release pair.")
     parser.add_argument("--check", action="store_true", help="verify only, change nothing")
     parser.add_argument("--key", default=str(KEY))
+    parser.add_argument("--generated-at",
+                        help="write this ISO-8601 UTC stamp into the document "
+                             "(default: the document's own)")
+    parser.add_argument("--notes-file",
+                        help="replace the document's notes with this file's one line "
+                             "(default: the document's own)")
     args = parser.parse_args(argv)
     if args.check:
         return check()
     if not pathlib.Path(args.key).exists():
         print(f"recut: no key at {args.key}", file=sys.stderr)
         return 2
-    code = cut(pathlib.Path(args.key))
+    notes = None
+    if args.notes_file:
+        try:
+            notes = pathlib.Path(args.notes_file).read_text(encoding="utf-8")
+        except OSError as error:
+            print(f"recut: no notes file at {args.notes_file}: {error.strerror}", file=sys.stderr)
+            return 2
+    try:
+        code = cut(pathlib.Path(args.key), generated_at=args.generated_at, notes=notes)
+    except ValueError as error:
+        print(f"recut: {error}", file=sys.stderr)
+        return 2
     print("--- verify ---")
     return code or check()
 

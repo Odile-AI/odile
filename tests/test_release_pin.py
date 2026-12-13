@@ -33,6 +33,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -225,6 +226,126 @@ class TheReleaseCut(TempTreeMixin):
         self.assertEqual((tree / "odile-verify.pin").read_bytes(), first)
 
 
+class TheCutOwnsTheDocumentsAuthoredFields(unittest.TestCase):
+    """The cut writes the document's two authored fields, never a hand edit.
+
+    Every other field is derived from the tree; `generated_at` and `notes` are
+    written by a person and signed. The twelfth cut of `2026.12.09-1`
+    (t_5e28a4a5) had to move both — the stamp past the release it supersedes so
+    a machine still running the pre-fix updater accepts it, and the notes that
+    state the ordering rule — and "no release byte may be edited by hand" means
+    the tool takes them as arguments and re-derives the chain around them.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.tree = Path(self.tmp.name) / "tree"
+        for directory in ("installer", "scripts", "release"):
+            (self.tree / directory).mkdir(parents=True)
+        shutil.copyfile(ROOT / "scripts" / "manifest.py", self.tree / "scripts" / "manifest.py")
+        installer = self.tree / "installer" / "odile_install.py"
+        installer.write_text(
+            "#!/usr/bin/python3\n"
+            "import json\n"
+            "print(json.dumps({'audit_sha256': '6d' * 32, 'backup_sha256': '4a' * 32}))\n",
+            encoding="utf-8")
+        (self.tree / "release" / "manifest.json").write_text(
+            json.dumps({"schema": 1, "installer_sha256": "0" * 64}, indent=2) + "\n",
+            encoding="utf-8")
+        self.document = {
+            "schema": 1, "product": "odile", "release": "2026.12.09-1",
+            "generated_at": "2026-12-09T03:07:00Z",
+            "boot": {"kernel": "6.12.115+deb13.1-amd64"},
+            "manifest": {"url": "manifest.json", "sha256": "0" * 64,
+                         "signature_url": "manifest.json.sig"},
+            "artifacts": {"installer": {"url": "odile_install.py", "sha256": "0" * 64,
+                                        "size": 0}},
+            "notes": "the eleventh cut",
+        }
+        (self.tree / "release" / "release.json").write_text(
+            json.dumps(self.document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        (self.tree / "odile-verify.pin").write_text(
+            json.dumps({"schema": 2, "provision_release": "2026.12.09-1",
+                        "provision_release_sha256": "0" * 64, "measurement": "m"},
+                       indent=2) + "\n", encoding="utf-8")
+        self.key = Path(self.tmp.name) / "release-key.pem"
+        subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(self.key)],
+                       check=True, capture_output=True)
+        os.chmod(self.key, 0o600)
+        subprocess.run(["openssl", "pkey", "-in", str(self.key), "-pubout", "-out",
+                        str(self.tree / "installer" / "odile-signing-key.pub")],
+                       check=True, capture_output=True)
+
+    def cut(self, **options) -> int:
+        with mock.patch.object(recut_release, "ROOT", self.tree), \
+                contextlib.redirect_stdout(io.StringIO()):
+            return recut_release.cut(self.key, **options)
+
+    def document_now(self) -> dict:
+        return json.loads((self.tree / "release" / "release.json").read_text(encoding="utf-8"))
+
+    def test_the_cut_writes_the_stamp_and_the_notes_it_is_given(self) -> None:
+        code = self.cut(generated_at="2026-12-13T15:30:00Z", notes="a release id orders releases")
+
+        self.assertEqual(code, 0)
+        document = self.document_now()
+        self.assertEqual(document["generated_at"], "2026-12-13T15:30:00Z")
+        self.assertEqual(document["notes"], "a release id orders releases")
+        # Every other field is the document's own: the cut derives hashes, it
+        # does not re-author the document.
+        for field in ("schema", "product", "release", "boot"):
+            self.assertEqual(document[field], self.document[field], field)
+        self.assertEqual(document["artifacts"]["installer"]["sha256"],
+                         hashlib.sha256((self.tree / "release" / "odile_install.py")
+                                        .read_bytes()).hexdigest())
+        self.assertEqual(document["artifacts"]["installer"]["size"],
+                         (self.tree / "release" / "odile_install.py").stat().st_size)
+        self.assertEqual(document["manifest"]["sha256"],
+                         hashlib.sha256((self.tree / "release" / "manifest.json")
+                                        .read_bytes()).hexdigest())
+
+    def test_the_chain_is_one_chain_after_the_cut(self) -> None:
+        self.cut(generated_at="2026-12-13T15:30:00Z", notes="the rule")
+
+        document = self.document_now()
+        pin = json.loads((self.tree / "odile-verify.pin").read_text(encoding="utf-8"))
+        self.assertEqual(pin["provision_release"], document["release"])
+        self.assertEqual(pin["provision_release_sha256"],
+                         hashlib.sha256((self.tree / "release" / "release.json")
+                                        .read_bytes()).hexdigest())
+        self.assertIsNone(recut_release.pin_drift(self.tree))
+        # Four signed files, four signatures that verify against the tree's key:
+        # a cut that moved a byte and not its signature is the failure the tool
+        # exists to prevent.
+        with mock.patch.object(recut_release, "ROOT", self.tree):
+            for name in ("installer/odile_install.py", "release/odile_install.py",
+                         "release/manifest.json", "release/release.json"):
+                self.assertTrue(
+                    recut_release.verify(self.tree / name).startswith("signature: OK"),
+                    f"{name} carries no signature over its own bytes")
+
+    def test_without_the_arguments_the_documents_own_fields_stay(self) -> None:
+        self.cut()
+
+        document = self.document_now()
+        self.assertEqual(document["generated_at"], "2026-12-09T03:07:00Z")
+        self.assertEqual(document["notes"], "the eleventh cut")
+
+    def test_a_malformed_stamp_is_refused_before_the_first_write(self) -> None:
+        before = (self.tree / "release" / "release.json").read_bytes()
+        with self.assertRaises(ValueError) as caught:
+            self.cut(generated_at="2026-12-13 15:30")
+        self.assertIn("ISO-8601", str(caught.exception))
+        self.assertEqual((self.tree / "release" / "release.json").read_bytes(), before)
+
+    def test_notes_with_a_newline_are_refused(self) -> None:
+        """The document's notes are one line, like `release --notes` takes."""
+        with self.assertRaises(ValueError) as caught:
+            self.cut(notes="one line\nand a second")
+        self.assertIn("one line", str(caught.exception))
+
+
 def recording_run(calls, out_dir: Path):
     def run(argv, env=None):
         calls.append([str(item) for item in argv])
@@ -356,6 +477,12 @@ class TheReleaseIdGrammar(unittest.TestCase):
                 ROOT / "deploy" / "image" / "odile-firstboot.py", "odile_firstboot_release_ids",
             ).RELEASE_ID_RE,
             "scripts/recovery_kit.py": recovery_kit.RELEASE_RE,
+            # The updater orders the fleet by this grammar (t_5e28a4a5), so its
+            # copy is in the same comparison: a release id it can read but the
+            # control plane cannot (or the reverse) is a rule split in two.
+            "update/odile_update.py": load_program(
+                ROOT / "update" / "odile_update.py", "odile_update_release_ids",
+            ).RELEASE_ID_RE,
         }
 
     def test_every_copy_accepts_exactly_what_the_control_plane_accepts(self) -> None:
