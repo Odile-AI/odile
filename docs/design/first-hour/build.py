@@ -178,21 +178,11 @@ pre:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 section{margin:48px 0 0;min-width:0}
 section > h2{max-width:48ch}
 
-/* first-visit: recovery code and file */
+/* first-visit: the recovery code. v3.13 retired the download, so the page
+   paints one control: the exit, greyed at .38 until the saved tick (D6-A). */
 .code{margin:0 0 12px;padding:16px;background:var(--panel);border:1px solid var(--line);
   font:400 clamp(1.05rem,4.2vw,1.35rem)/1.5 var(--mono);letter-spacing:.06em;
   overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
-.download{display:flex;align-items:center;justify-content:center;min-height:44px;padding:15px 24px 14px 26px;
-  margin:0 0 8px;background:var(--ink);border:1px solid var(--ink);color:var(--paper);
-  text-decoration:none;font:600 10px/1 var(--text);text-transform:uppercase;letter-spacing:.28em}
-.download:hover{background:var(--ink-hover);border-color:var(--ink-hover)}
-.download:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
-/* D6-A (ODL-1018): the filled control is the next action. Before the saved
-   tick that is the download; once the tick is set the exit takes the fill and
-   the download yields it. Box, padding and focus ring stay put. */
-body:has(#saved:checked) .download{background:transparent;color:var(--ink);border-color:var(--edge)}
-body:has(#saved:checked) .download:hover{background:rgba(28,24,19,.05);border-color:var(--ink)}
-body:has(#saved:checked) .download::selection{background:var(--ink);color:var(--paper)}
 .label{display:block;margin:0 0 8px;font:600 10px/1 var(--text);text-transform:uppercase;
   letter-spacing:.24em;color:var(--error)}
 .consent{display:flex;align-items:flex-start;gap:12px;min-height:44px;padding:8px 0;margin:16px 0 0;
@@ -228,7 +218,7 @@ main.mail{max-width:640px}
 @media (max-width:560px){
   main{padding:24px 18px 48px}
   h1{font-size:2.5rem}
-  button,.button,.download{width:100%}
+  button,.button{width:100%}
   /* The filled action sits in a form, and the form is the flex item: without
      this it shrinks to the button's min-content and "full width at ≤560"
      (BRAND.md §Component states) resolves against ~141 px, not the column. */
@@ -646,18 +636,16 @@ sign-in.</p>
 </div>"""
     else:  # the recovery code and file page
         body = """<div class="stack">
-<h1>Save these two things</h1>
-<section aria-labelledby="recovery recovery-file">
+<h1>Save your recovery code</h1>
+<section aria-labelledby="recovery">
 <p class="label" id="recovery">Your recovery code</p>
 <p class="code" id="code">A7KA 3M9Q XR2V 8DTW</p>
-<p class="label" id="recovery-file">Your recovery file</p>
-<a class="download" href="/first-visit/recovery.txt">Download your recovery file</a>
-<p class="note">A recovery code and a recovery file are the way back: the code resets your
-sign-in, the file opens your backup. Your first visit gives you both; keep them off the machine.
+<p class="note">One recovery code is the way back: it resets your sign-in and opens your backup.
+Your first visit shows it once; keep it off the machine.
 While the machine is still running, the agent can replace the code and show you the new one.</p>
 </section>
 <label class="consent"><input type="checkbox" id="saved"><span class="box" aria-hidden="true"></span>
-<span class="check-text" id="saved-label">I have saved the code and the file</span></label>
+<span class="check-text" id="saved-label">I have saved the code</span></label>
 <div class="actions actions-gate">
 <form method="get" action="/">
 <button class="gate-wait" type="submit" disabled aria-disabled="true" aria-describedby="saved-label">Open your workspace</button>
@@ -718,7 +706,7 @@ support access PASS no grant</code></pre>
 <ol class="gaps">
 <li><span class="num" aria-hidden="true">1</span><div><strong>The app layer is not hardware-measured yet.</strong> Measured boot covers firmware, kernel, initramfs and command line. Hermes, the installer and the skills are pinned by a signed manifest and a published hash, but the CPU does not measure them. The installer is signed, inspectable and audited at handoff for keys, passwords and keyslots; only a measured image can prove there is no hidden backdoor. The manifest records the machine as provisioned; anything you install afterwards is yours.</div></li>
 <li><span class="num" aria-hidden="true">2</span><div><strong>The console passes through the host.</strong> Serial and VNC can be watched. Never type a secret there; the sign-in goes over TLS to the guest, after the report checks out.</div></li>
-<li><span class="num" aria-hidden="true">3</span><div><strong>Odile keeps three powers.</strong> We can stop or delete the machine (availability, not confidentiality); we control DNS for your slug (pin the certificate fingerprint in your recovery file — the one your machine first served; a renewal changes it) and we can set a different boot image from the panel (detectable via the measurement — compare it to the Measurement line in the recovery kit attached to your ready email before you sign in). A changed image or firmware breaks the seal; the machine is rebuilt.</div></li>
+<li><span class="num" aria-hidden="true">3</span><div><strong>Odile keeps three powers.</strong> We can stop or delete the machine (availability, not confidentiality); we control DNS for your slug (pin the certificate fingerprint on your account page — the machine reports it, and a renewal changes it) and we can set a different boot image from the panel (detectable via the measurement — compare it to the Measurement line in the recovery kit attached to your ready email before you sign in). A changed image or firmware breaks the seal; the machine is rebuilt.</div></li>
 </ol>
 </section>
 </div>"""

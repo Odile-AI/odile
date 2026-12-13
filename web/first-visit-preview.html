@@ -72,13 +72,6 @@ input[aria-invalid=true]{border-bottom-color:var(--error)}
   font-family:ui-monospace,"SF Mono","Cascadia Mono","Liberation Mono",Menlo,Consolas,monospace;
   font-size:clamp(1.05rem,4.2vw,1.35rem);line-height:1.5;letter-spacing:.06em;overflow-wrap:anywhere;
   -webkit-user-select:all;user-select:all}
-.recovery-file{margin:0 0 16px}
-.download{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 24px;
-  margin:0 0 8px;background:var(--ink);border:1px solid var(--ink);color:var(--paper);text-decoration:none;
-  font:600 10px/1 var(--text);
-  text-transform:uppercase;letter-spacing:.28em;transition:background .18s,color .18s}
-.download:hover{background:var(--ink-hover);border-color:var(--ink-hover);color:var(--paper)}
-.download:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 section{margin:0 0 8px}
 .rule{margin:24px 0 0;padding-top:16px;border-top:1px solid var(--line)}
 .foot{margin:32px 0 0;padding-top:16px;border-top:1px solid var(--line-soft);
@@ -90,13 +83,12 @@ section{margin:0 0 8px}
   .act{display:block;margin-top:24px}
   .primary{width:100%}
   .quiet{margin:10px 0 0}
-  .download{width:100%}
   .code{padding:12px}
 }
 @media (max-width:400px){
   .code{font-size:1.02rem;letter-spacing:.02em}
 }
-@media (prefers-reduced-motion:reduce){.primary{transition:none}.download{transition:none}}
+@media (prefers-reduced-motion:reduce){.primary{transition:none}}
 h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--serif)}
 </style>
 <style>:root{--serif:"Cormorant Garamond","Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;--text:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"DejaVu Serif",serif;}

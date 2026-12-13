@@ -92,6 +92,7 @@ class BackupUnitParityTest(TempRoot):
             script=Path("/usr/local/lib/odile/backup.py"),
             repo_file=Path("/etc/odile/backup-repo.txt"),
             repo_arg="",
+            key_file=Path("/etc/odile/repo-key"),
             recovery=Path("/etc/odile/recovery.txt"),
             home=Path("/home/tenant"),
             key=Path("/home/tenant/.ssh/id_ed25519"),
@@ -100,6 +101,7 @@ class BackupUnitParityTest(TempRoot):
             slug="odl-test",
             url="https://odile.fyi/heartbeat",
             heartbeat_dir=Path("/home/tenant/.ssh"),
+            host_arg="",
         )
         self.assertEqual(
             installer.BACKUP_SERVICE_TEMPLATE.format(**values),
@@ -507,11 +509,12 @@ class ReleaseSetupInvocationTest(TempRoot):
         return subprocess.run(["sh", str(SETUP)] + list(argv),
                               env=env, text=True, capture_output=True, timeout=60)
 
-    def test_the_boot_install_confirms_the_recovery_file(self) -> None:
+    def test_the_boot_install_needs_no_recovery_file_confirmation(self) -> None:
         result = self.run_script()
         self.assertEqual(result.returncode, 0, result.stderr)
         argv = json.loads(self.argv_file.read_text(encoding="utf-8"))
-        self.assertIn("--i-have-copied-it", argv)
+        self.assertNotIn("--i-have-copied-it", argv,
+                         "v3.13 retires the copied-it gate with the file")
         self.assertEqual(argv[argv.index("--public-url") + 1],
                          "https://odl-test.odile.fyi")
 

@@ -83,7 +83,6 @@ from attest import read_boot_report, transform_boot_report  # noqa: E402
 MAX_BODY_BYTES = 64 * 1024
 DEFAULT_KEY_DIR = "/etc/odile/heartbeat"
 DEFAULT_STATE = "/etc/odile/first-visit.json"
-DEFAULT_RECOVERY_FILE = "/etc/odile/recovery.txt"
 DEFAULT_RECOVERY_URL = "https://odile.fyi/tenant/recovery"
 DEFAULT_HEARTBEAT_URL = "https://odile.fyi/heartbeat"
 USER_AGENT = "odile-heartbeat/0.1"
@@ -327,6 +326,23 @@ def collect(args: argparse.Namespace) -> dict:
     if args.cause:
         facts["cause"] = args.cause
 
+    # The certificate fact (v3.13, ADR-backup §5/§8.1): the leaf fingerprint
+    # Caddy holds for this machine's own host, read from the local store. A
+    # store this process cannot read omits the fact, never a placeholder.
+    host = getattr(args, "host", None)
+    if host:
+        try:
+            import tls_cert
+        except ModuleNotFoundError:
+            here = str(Path(__file__).resolve().parent)
+            if here not in sys.path:
+                sys.path.insert(0, here)
+            import tls_cert
+        stores = getattr(args, "certificate_store", None) or tls_cert.DEFAULT_STORES
+        fingerprint = tls_cert.certificate_sha256(host, stores)
+        if fingerprint:
+            facts["tls"] = {"host": host, "sha256": fingerprint, "at": int(time.time())}
+
     boot = _boot_fact(getattr(args, "attest", DEFAULT_BOOT_REPORT))
     if boot is not None:
         facts["boot"] = boot
@@ -563,9 +579,6 @@ def post(args: argparse.Namespace) -> int:
         return 1
 
 
-RECOVERY_INSTANCE_RE = re.compile(r"^Instance:[ \t]*(\S+)[ \t]*$", re.M)
-
-
 def _load_recovery_state(path: str | Path) -> dict:
     try:
         state = json.loads(Path(path).expanduser().read_text(encoding="utf-8"))
@@ -637,20 +650,17 @@ def _save_recovery_state(path: str | Path, state: dict) -> None:
 
 
 def _instance_id(args: argparse.Namespace) -> str:
-    """The machine's recorded id, from --instance-id or the recovery file."""
-    if getattr(args, "instance_id", None):
-        return args.instance_id.strip()
-    path = getattr(args, "recovery_file", None)
-    if not path:
-        raise SystemExit("heartbeat: pass --instance-id or --recovery-file")
-    try:
-        text = Path(path).expanduser().read_text(encoding="utf-8")
-    except OSError as error:
-        raise SystemExit(f"heartbeat: cannot read {path}: {error}") from None
-    match = RECOVERY_INSTANCE_RE.search(text) if RECOVERY_INSTANCE_RE else None
-    if match is None:
-        raise SystemExit(f"heartbeat: {path} carries no Instance: line")
-    return match.group(1).strip()
+    """The machine's recorded id, passed by the unit from the seed (v3.13).
+
+    Before v3.13 the id was read out of the legacy recovery file's `Instance:`
+    line. That file retires, so the recovery-push unit passes `--instance-id`
+    from the seed it already holds at unit-render time — one value, no reader
+    of a file that no longer exists.
+    """
+    value = getattr(args, "instance_id", None)
+    if value and value.strip():
+        return value.strip()
+    raise SystemExit("heartbeat: pass --instance-id (the seed's previous instance id)")
 
 
 def _post_signed(url: str, body: bytes, key: str | Path, timeout: float) -> tuple[int, str]:
@@ -844,6 +854,11 @@ def build_parser() -> argparse.ArgumentParser:
     facts.add_argument("--hermes-version")
     facts.add_argument("--cause")
     facts.add_argument("--public-key")
+    facts.add_argument("--host",
+                       help="this machine's own FQDN; adds facts.tls from Caddy's store")
+    facts.add_argument("--certificate-store", action="append", default=None,
+                       help="a Caddy certificate store root; repeatable "
+                            "(default: the two tenant roots)")
     facts.add_argument(
         "--attest",
         default=DEFAULT_BOOT_REPORT,
@@ -856,9 +871,8 @@ def build_parser() -> argparse.ArgumentParser:
         "recovery", help="push the recovery-code hash to HQ, signed")
     push.add_argument("--state", default=DEFAULT_STATE)
     push.add_argument("--slug", required=True)
-    push.add_argument("--instance-id")
-    push.add_argument("--recovery-file", default=DEFAULT_RECOVERY_FILE,
-                      help="the recovery file whose Instance: line names the machine")
+    push.add_argument("--instance-id", required=True,
+                      help="the seed's previous instance id (the unit has it)")
     push.add_argument("--url", default=DEFAULT_RECOVERY_URL)
     push.add_argument("--heartbeat-url", default=DEFAULT_HEARTBEAT_URL,
                       help="where the first signed heartbeat registers the key")

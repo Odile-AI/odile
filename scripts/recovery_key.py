@@ -9,8 +9,8 @@ password is not a second secret and is not the code itself:
     P = base32(HMAC-SHA256(key="odile-recovery-v1", msg=normalise(code)))
 
 Why HMAC and not the code itself (option B, rejected): the machine keeps its
-repository key on disk, at ``/etc/odile/recovery.txt`` (0600) and in the
-first-visit state, and root can read it. If the repository password were the
+repository key on disk, at ``/etc/odile/repo-key`` (0600), and root can read
+it. If the repository password were the
 code, root — or a support grant — would learn the account-reset code from the
 file. HMAC is one-way, so the machine learns the backup key and nothing about
 the code; HQ keeps only the code's scrypt hash, so it cannot compute P either.

@@ -62,40 +62,36 @@ DECK_BLOCK = re.compile(r"^\*\*Deck(?: \(v3\.9\))?:\*\*")
 # verbatim test below is the sharper guard: a paraphrase ("ask me" for "ask the
 # agent") passed the restore-presence check the first writer shipped.
 MACHINE_DIES = (
-    "We rebuild it; you ask the agent to restore last night's backup with your "
-    "recovery file — the one you downloaded on your first visit. If the machine "
-    "is still running and you lost your copy, ask the agent to show you the "
-    "file. Target under an hour; your last day may be lost. The drill is "
-    "practiced before you get a machine."
+    "We rebuild it; you type your recovery code on the rebuilt machine and it "
+    "restores last night's backup. There is no file to find: the code is the "
+    "only thing to keep. Target under an hour; your last day may be lost. The "
+    "drill is practiced before you get a machine."
 )
-# The same answer where the agent is the speaker (`skills/odile-help/SKILL.md`):
-# "ask the agent" becomes "ask me", and nothing else moves. `third_person()`
-# below turns this back into `MACHINE_DIES` exactly, so a re-worded sentence —
-# a changed fact, a dropped clause, a new promise — fails the test that pins it.
-MACHINE_DIES_SPOKEN = (
-    "We rebuild it; you ask me to restore last night's backup with your "
-    "recovery file — the one you downloaded on your first visit. If the machine "
-    "is still running and you lost your copy, ask me to show you the file. "
-    "Target under an hour; your last day may be lost. The drill is practiced "
-    "before you get a machine."
-)
-# A9's row, which the skill's briefing paragraph under §3 quotes. Its last
-# clause is the same self-reference, so the spoken form says "I can show it".
+# The same answer on the speaking surface (`skills/odile-help/SKILL.md`). v3.13
+# removed the "ask the agent ... file" clause, so no pronoun moves any more;
+# the tuple is kept so a future person split still has one place to land.
+MACHINE_DIES_SPOKEN = MACHINE_DIES
+# A9's row as v3.13 re-cut it: one code, no file, and the replacement tail.
+# The skill quotes its first two sentences as a briefing line; the tail is what
+# the deck row adds, pinned here so a lost clause fails before the answers drift.
 WAY_BACK = (
-    "A recovery code and a recovery file are the way back: the code resets "
-    "your sign-in, the file opens your backup. Your first visit gives you "
-    "both; keep them off the machine. While the machine is still running, the "
-    "agent can show it again."
+    "One recovery code is the way back: it resets your sign-in and opens your "
+    "backup. Your first visit shows it once; keep it off the machine. While the "
+    "machine is still running, the agent can replace the code and show you the "
+    "new one."
 )
-WAY_BACK_SPOKEN = WAY_BACK.replace(
-    "the agent can show it again", "I can show it again")
+WAY_BACK_SPOKEN = WAY_BACK
+WAY_BACK_SKILL = (
+    "One recovery code is the way back: it resets your sign-in and opens your "
+    "backup. Your first visit shows it once; keep it off the machine."
+)
 # The clauses a speaking surface must not use about itself, kept in a tuple so
 # this file can name them without tripping its own assertion.
 SELF_REFERENCE = re.compile(r"\b(?:me|I)\b")
 THIRD_PERSON_CLAUSES = (
     "ask the agent to restore",
     "ask the agent to show you the file",
-    "the agent can show it again",
+    "the agent can replace the code",
     "the agent's memory and past prompts",
 )
 # §5's handover paragraph as A10 and the deck's §5 row state it; the skill
@@ -104,13 +100,13 @@ THIRD_PERSON_CLAUSES = (
 GRANT_HANDOVER = (
     "A grant is a handover, not a peek. It can read the mounted disk, every "
     "file, the agent's memory and past prompts, the sign-in hash, and the "
-    "backup password if the recovery file is still on the machine."
+    "backup key the machine holds, derived from your recovery code."
 )
 GRANT_HANDOVER_SPOKEN = GRANT_HANDOVER.replace(
     "the agent's memory and past prompts", "my memory and past prompts")
 GRANT_FACTS = (
     "the agent's memory and past prompts, the sign-in hash, and the backup "
-    "password if the recovery file is still on the machine"
+    "key the machine holds, derived from your recovery code"
 )
 RESET_RESTORE = (
     "Not the machine's sign-in. There is no escrow and no passphrase. A lost "
@@ -124,8 +120,8 @@ SUPPORT_GRANT = (
     "If that is not enough, ask it to run `odile-support grant --hours 24`; it "
     "prints the expiry and the revoke command, and every session is logged. A "
     "grant is a handover: it can read the mounted disk, every file, the "
-    "agent's memory and past prompts, the sign-in hash, and the backup password "
-    "if the recovery file is still on the machine. Expiry and revoke block new "
+    "agent's memory and past prompts, the sign-in hash, and the backup key the "
+    "machine holds, derived from your recovery code. Expiry and revoke block new "
     "logins; an open session keeps running until it exits. A root shell can add "
     "a keyslot, copy the volume key, or leave a service behind, so ask the "
     "agent to check `authorized_keys`, `cryptsetup luksDump` and `crontab -l` "
@@ -157,10 +153,7 @@ DECIDED_ROWS = (
     "At HQ we hold your email, the record of your machine, a boot key with no "
     "private half, a hash of your password and a hash of your recovery code. "
     "Not the disk key. Not your password itself.",
-    "A recovery code and a recovery file are the way back: the code resets "
-    "your sign-in, the file opens your backup. Your first visit gives you "
-    "both; keep them off the machine. While the machine is still running, the "
-    "agent can replace the code and show you the new one.",
+    WAY_BACK,
     "Your recovery code works at both places until you replace it; using it "
     "does not spend it.",
     "A support grant is a time-boxed door into the running machine. It ends "
@@ -269,7 +262,7 @@ class SupportAnswers(unittest.TestCase):
         # and answer 5 to the D- rows, and the survivor A- rows stay named.
         faq = FAQ.read_text(encoding="utf-8")
         self.assertIn("v3.11", faq)
-        for row in ("D-3", "D-4", "D-5", "D-6", "D-14", "D-19", "D-20",
+        for row in ("D-3", "D-4", "D-5", "D-14", "D-19", "D-20",
                     "A5", "A9", "A10", "A11"):
             self.assertRegex(faq, rf"\b{row}\b", f"the FAQ does not cite {row}")
 
@@ -350,8 +343,8 @@ class SupportAnswers(unittest.TestCase):
         skill = plain(SKILL.read_text(encoding="utf-8"))
         self.assertIn(flat(MACHINE_DIES_SPOKEN), skill,
                       "skills/odile-help/SKILL.md does not speak the machine-dies answer in the first person")
-        self.assertIn(flat(WAY_BACK_SPOKEN), skill,
-                      "the skill's briefing paragraph does not say 'I can show it again'")
+        self.assertIn(flat(WAY_BACK_SKILL), skill,
+                      "the skill's briefing paragraph does not carry A9's first two sentences")
         still_third_person = [clause for clause in THIRD_PERSON_CLAUSES if clause in skill]
         self.assertEqual(still_third_person, [],
                          "the skill still speaks about itself in the third person")

@@ -65,7 +65,7 @@ It takes about 20 minutes, and then your data comes back from your backup.
 What happens
 - Your machine is replaced, not updated in place. The same
 address keeps working.
-- Afterwards you paste the recovery file you saved at your first sign-in,
+- Afterwards you type the recovery code you saved at your first sign-in,
 then sign in.
 - The agent is offline until the restore finishes.
 

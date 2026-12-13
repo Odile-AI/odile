@@ -156,21 +156,10 @@ pre:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 section{margin:48px 0 0;min-width:0}
 section > h2{max-width:48ch}
 
-/* first-visit: recovery code and file */
+/* first-visit: the recovery code */
 .code{margin:0 0 12px;padding:16px;background:var(--panel);border:1px solid var(--line);
   font:400 clamp(1.05rem,4.2vw,1.35rem)/1.5 var(--mono);letter-spacing:.06em;
   overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
-.download{display:flex;align-items:center;justify-content:center;min-height:44px;padding:15px 24px 14px 26px;
-  margin:0 0 8px;background:var(--ink);border:1px solid var(--ink);color:var(--paper);
-  text-decoration:none;font:600 10px/1 var(--text);text-transform:uppercase;letter-spacing:.28em}
-.download:hover{background:var(--ink-hover);border-color:var(--ink-hover)}
-.download:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
-/* D6-A (ODL-1018): the filled control is the next action. Before the saved
-   tick that is the download; once the tick is set the exit takes the fill and
-   the download yields it. Box, padding and focus ring stay put. */
-body:has(#saved:checked) .download{background:transparent;color:var(--ink);border-color:var(--edge)}
-body:has(#saved:checked) .download:hover{background:rgba(28,24,19,.05);border-color:var(--ink)}
-body:has(#saved:checked) .download::selection{background:var(--ink);color:var(--paper)}
 .label{display:block;margin:0 0 8px;font:600 10px/1 var(--text);text-transform:uppercase;
   letter-spacing:.24em;color:var(--error)}
 .consent{display:flex;align-items:flex-start;gap:12px;min-height:44px;padding:8px 0;margin:16px 0 0;
@@ -199,7 +188,7 @@ main.mail{max-width:640px}
   main{padding:24px 18px 48px}
   .skip:focus-visible{left:18px}
   h1{font-size:2.5rem}
-  button,.button,.download{width:100%}
+  button,.button{width:100%}
   .actions{gap:16px 0}
   .record{padding:16px}
   pre{font-size:12px}
@@ -208,7 +197,7 @@ main.mail{max-width:640px}
 @media (prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
 }
-/* The first-visit page's own parts: the form fields, the recovery file,
+/* The first-visit page's own parts: the form fields,
    the progress bar, its buttons and the saved-code gate. The comp's shared
    sheet carries the type, the colour and the card. */
 .stamp{display:block;margin-top:8px;font:400 .5em/1.35 var(--mono);
@@ -239,8 +228,7 @@ input[type=text]:focus,input[type=password]:focus{outline:2px solid var(--ink);o
 .primary:hover{background:var(--ink-hover);border-color:var(--ink-hover);color:var(--paper)}
 .primary:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 .act{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;margin:24px 0 0}
-.recovery-file{margin:0 0 16px}
-.primary::selection,.download::selection{background:var(--paper);color:var(--ink)}
+.primary::selection{background:var(--paper);color:var(--ink)}
 button.primary[disabled]{opacity:.38;cursor:not-allowed}
 .act form{margin:0}
 .act .gate-go{display:none}
@@ -303,12 +291,12 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
 <!--/signin-->
 <!--restore-->
   <h1>Your machine is back.</h1>
-  <p class="lede">Paste the recovery file you saved at your first sign-in. It opens your backup.</p>
+  <p class="lede">Type the recovery code you saved at your first sign-in. It opens your backup.</p>
   <form method="post" action="/first-visit/restore">
     <div class="field">
-      <label for="recovery">Recovery file</label>
-      <textarea id="recovery" name="recovery" rows="8" spellcheck="false" autocomplete="off"
-                required{{RECOVERY_ATTRS}}></textarea>
+      <label for="recovery">Recovery code</label>
+      <input type="text" id="recovery" name="recovery" autocomplete="off"
+             autocapitalize="characters" spellcheck="false" required{{RECOVERY_ATTRS}}>
       <!--recovery-error-->
     </div>
     <!--notice-->
@@ -336,16 +324,14 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
   </div>
 <!--/signed-in-->
 <!--done-->
-  <h1>Save these two things</h1>
-  <section aria-labelledby="recovery recovery-file">
+  <h1>Save your recovery code</h1>
+  <section aria-labelledby="recovery">
     <p class="label" id="recovery">Your recovery code</p>
     <p class="code" id="code">{{RECOVERY}}</p>
-    <p class="label" id="recovery-file">Your recovery file</p>
-    {{RECOVERY_FILE}}
-    <p class="note">A recovery code and a recovery file are the way back: the code resets your sign-in, the file opens your backup. Your first visit gives you both; keep them off the machine. While the machine is still running, the agent can replace the code and show you the new one.</p>
+    <p class="note">One recovery code is the way back: it resets your sign-in and opens your backup. Your first visit shows it once; keep it off the machine. While the machine is still running, the agent can replace the code and show you the new one.</p>
   </section>
   <label class="consent"><input type="checkbox" id="saved"><span class="box" aria-hidden="true"></span>
-  <span class="check-text" id="saved-label">I have saved the code and the file</span></label>
+  <span class="check-text" id="saved-label">I have saved the code</span></label>
   <div class="act act-gate">
     <form method="get" action="/">
       <button class="primary gate-wait" type="submit" disabled aria-disabled="true" aria-describedby="saved-label">Open your workspace</button>
@@ -384,42 +370,11 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
 <!--reset-done-->
   <h1>Your sign-in is changed.</h1>
   <p class="lede">Every other signed-in browser on this machine has been signed out.</p>
-  <section aria-labelledby="recovery">
-    <p class="label" id="recovery">Your recovery file</p>
-    {{RECOVERY_FILE}}
-    <p class="note">Your recovery code is unchanged; using it does not spend it.</p>
-  </section>
+  <p class="note">Your recovery code is unchanged; using it does not spend it.</p>
   <div class="act">
     <a class="quiet" href="/">Open your workspace</a>
   </div>
 <!--/reset-done-->
-<!--recover-->
-  <h1>Download your recovery file</h1>
-  <p class="lede">Enter the recovery code you saved at your first visit. This file holds your backup password.</p>
-  <form method="post" action="/first-visit/recovery">
-    <div class="field">
-      <label for="code">Recovery code</label>
-      <input type="text" id="code" name="code" autocomplete="off" autocapitalize="characters"
-             spellcheck="false" required{{CODE_ATTRS}}>
-      <!--code-error-->
-    </div>
-    <!--notice-->
-    <button class="primary" type="submit">Show the download</button>
-  </form>
-  <p class="note">Your sign-in does not change. The code you use still works; using it does not spend it.</p>
-<!--/recover-->
-<!--recovery-done-->
-  <h1>Your recovery file is ready.</h1>
-  <p class="lede">Download it now, before you close this page.</p>
-  <section aria-labelledby="recovery">
-    <p class="label" id="recovery">Your recovery file</p>
-    {{RECOVERY_FILE}}
-    <p class="note">Your recovery code is unchanged; using it does not spend it.</p>
-  </section>
-  <div class="act">
-    <a class="quiet" href="/">Open your workspace</a>
-  </div>
-<!--/recovery-done-->
 <!--replace-->
   <h1>Replace your recovery code</h1>
   <p class="lede">Enter this machine's password. A new recovery code is shown once and replaces the one you have.</p>
@@ -436,18 +391,16 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
 <!--/replace-->
 <!--replaced-done-->
   <h1>Your new recovery code.</h1>
-  <p class="lede">The workspace is open; save the new code and the file now.</p>
-  <section aria-labelledby="recovery recovery-file">
+  <p class="lede">The workspace is open; save the new code now.</p>
+  <section aria-labelledby="recovery">
     <p class="label" id="recovery">Your recovery code</p>
     <p class="code" id="code">{{RECOVERY}}</p>
     <p>This is the only time the new code is shown. The code you had no longer works on this machine.</p>
-    <p class="label" id="recovery-file">Your recovery file</p>
-    {{RECOVERY_FILE}}
-    <p class="note">A recovery code and a recovery file are the way back: the code resets your sign-in, the file opens your backup. Your first visit gives you both; keep them off the machine. While the machine is still running, the agent can replace the code and show you the new one.</p>
+    <p class="note">One recovery code is the way back: it resets your sign-in and opens your backup. Your first visit shows it once; keep it off the machine. While the machine is still running, the agent can replace the code and show you the new one.</p>
     <p class="note">Your recovery code works at both places until you replace it; using it does not spend it.</p>
   </section>
   <label class="consent"><input type="checkbox" id="saved"><span class="box" aria-hidden="true"></span>
-  <span class="check-text" id="saved-label">I have saved the code and the file</span></label>
+  <span class="check-text" id="saved-label">I have saved the code</span></label>
   <div class="act act-gate">
     <form method="get" action="/">
       <button class="primary gate-wait" type="submit" disabled aria-disabled="true" aria-describedby="saved-label">Open your workspace</button>

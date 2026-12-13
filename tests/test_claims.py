@@ -284,10 +284,11 @@ class ClaimsDeckTests(unittest.TestCase):
         claim = (ROOT / "web" / "claim.html").read_text(encoding="utf-8")
         first = (ROOT / "web" / "first-visit.html").read_text(encoding="utf-8")
         for passage in (
-            "A recovery code and a recovery file are the way back: the code resets "
-            "your sign-in, the file opens your backup.",
-            "We rebuild it; you ask the agent to restore last night's backup with "
-            "your recovery file",
+            "One recovery code is the way back: it resets your sign-in and "
+            "opens your backup.",
+            "We rebuild it; you type your recovery code on the rebuilt machine "
+            "and it restores last night's backup. There is no file to find: the "
+            "code is the only thing to keep.",
             "If the disk will not open, the machine is rebuilt and you restore from "
             "your backup.",
             "Ask the agent to run <code>odile-diag</code> and email the bundle to "
@@ -304,8 +305,9 @@ class ClaimsDeckTests(unittest.TestCase):
             claim, "web/claim.html does not carry A10 back",
         )
         self.assertEqual(
-            first.count("the code resets your sign-in, the file opens your backup"), 2,
-            "web/first-visit.html's two done pages must carry A9's full sentence",
+            first.count("One recovery code is the way back: it resets your "
+                        "sign-in and opens your backup."), 2,
+            "web/first-visit.html's two done pages must carry A9's sentence",
         )
 
 
@@ -620,12 +622,32 @@ class PrivacyTests(unittest.TestCase):
         # weakens it only enough to be true in the measured no_backup state.
         row = (
             "When your account is deleted, the encrypted backup, if there is "
-            "one, is kept 30 days, then deleted. Odile can delete it, not read it."
+            "one, is kept 30 days, then deleted. Odile can delete it, not read "
+            "it — unless an operator keeps a recovery code you entered at a "
+            "password reset, which derives the backup key."
         )
         privacy = self.PAGE.read_text(encoding="utf-8")
         faq = FAQ.read_text(encoding="utf-8")
         self.assertIn(row, privacy, "web/privacy.html does not carry the retention row")
         self.assertIn(row, faq, "web/faq.html does not carry the retention row")
+        # t_2abed10a: the terms state the same qualifier in both of their
+        # deleted-account clauses (the end of the alpha and suspension), and
+        # the first keeps v3.13's /forgot caveat beside its own "Odile can
+        # delete the backup; it cannot read it" variant. Pinned here because
+        # nothing else read the page: a reverted qualifier passed the whole
+        # focused set at head 99f86c6e (verifier of t_2abed10a).
+        terms = (ROOT / "web" / "terms.html").read_text(encoding="utf-8")
+        self.assertEqual(
+            terms.count("the encrypted backup, if there is one, is kept for 30 days"),
+            2,
+            "web/terms.html does not carry the qualified retention row in both clauses",
+        )
+        self.assertIn(
+            "it cannot read it — unless an operator keeps a recovery code you "
+            "entered at a password reset, which derives the backup key.",
+            terms,
+            "web/terms.html keeps an absolute read claim the /forgot caveat refutes",
+        )
         # t_66fcaa02: the place row's second sentence landed once ODL-938's
         # drill measured the destination; the FAQ carries the whole row verbatim.
         self.assertIn(

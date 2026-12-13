@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "0212eb2cd189a8ec0d059e553b3918b266a0b9d5bbf8bd9a0854b140dd45ec0c",
-      "size": 1859318,
+      "sha256": "e596e693ca67ef1d86c241ca4b3ca80b5293203f8677e88baf22a1651fb72eb2",
+      "size": 1873713,
       "url": "odile_install.py"
     },
     "skills": {
@@ -14,14 +14,14 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-11T03:00:00Z",
+  "generated_at": "2026-12-09T03:07:00Z",
   "manifest": {
-    "sha256": "3ac63a17b55eb7615de74bf9e42ef5eebf301a77bfa5cb173c09ee51577d7fc0",
+    "sha256": "1878e611c272372e5393c3dd504c90c17cab5fdea2402acbd39dc1bb16712ec6",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "2026-12-11 fresh-root cut of 2026.12.07-2 (t_6e5d4367, ADR-011): the Hermes pin moves to Odile's replayed branch `odile/v1.0.0` at commit `3b7b27ab` (v1.0.0) and the manifest is rebuilt from a fresh scratch tenant (`installer/sim_tenant.py --reset --apply`, 29/29) the shipped installer made. The hermes block moves as one: commit `3b7b27ab`, `install_script_sha256` `834210f0` (71,922 B, the served script), `pnpm-lock.yaml` and a new `uv.lock`; the webapp row moves to the v1.0.0 bundle; the skills bundle and the 48 skill rows are the fresh root's. The installer, its signature, the manifest, this document and `odile-verify.pin` are re-cut and re-signed (`tools/recut_release.py`); the id does not move and `provision_release_sha256` follows the document. No public page changed and no sentence changed.",
+  "notes": "Release 2026.12.09-1 lands v3.13: the recovery file retires and one recovery code is the whole way back (ADR-backup \u00a78/\u00a78.1, Savio 2026-12-08). No page downloads, accepts or shows a file any more. The first visit's done page is headed `Save your recovery code` with one artefact, D-6's row once and one exit greyed at .38 until the saved tick; all four moments that mint or rotate a code (first visit, replace, reset, rebuild) derive the backup key from it and write `/etc/odile/repo-key` (0600 root) before the code is shown, and a pasted file is refused by the code's own grammar. `GET /first-visit/recovery` answers 410 with the sign-in state and the retirement sentence, not a blank line. The certificate pin moves off the file and onto the account page, fed by `facts.tls={host, sha256, at}` on the machine's signed heartbeat and stored in the receiver's `heartbeat_tls` row; a beat that omits the fact never clears it. `/verify`'s three-powers item says the fingerprint is on the account page, the machine reports it, and a renewal changes it; /verify publishes it nowhere. The recovery kit, the three emails, the installed help, the FAQ, the legal pages and the comps carry the v3.13 rows frozen by t_2ba7816a; no sentence in docs/CLAIMS.md moved here. The tree also merges main's ODL-1030 plugin-row fix, `t_66c7ca3d`'s one release-id grammar, and ODL-1040's retirement of the vendored Hermes Mini renderer: `deploy/image/hermes-mini/` and `installer/embed_mobile.py` are gone, `/m` and every path under it answer `302 /` with `Cache-Control: no-store`, and the installer removes the plugin tree from a machine that still carries it, so the manifest names no plugin tree at all; it also carries ODL-1042's demo-session lifecycle, the pool's `reap()` rename-back and the receiver's Odile release-id refusal. This installer embeds installer/first_visit.py d3a50f8d (129,262 bytes), web/first-visit.html 4a0e054d (87,181 bytes), templates/verify.html 04022610 (81,244 bytes), scripts/backup.py a9640860 and scripts/heartbeat.py ee5d1230, and the re-cut also carries skills/odile-help/SKILL.md 25961941 (6,183 bytes) through installer/embed_tenant.py. This cut merges main 81c1dcd0 (ADR-011: the Hermes pin moves to Odile's branch odile/v1.0.0 at 3b7b27ab, the signed manifest is rebuilt from a fresh scratch tenant at that pin, and t_1b8fe0a4's /verify guard proves the page pair before either byte is copied), so release/manifest.json is the fresh root's: its hermes block names commit 3b7b27ab49, install_script_sha256 834210f0 (71,922 bytes), the checkout's pnpm-lock.yaml and uv.lock, the v1.0.0 Webapp row and the 48 skill rows, and release/skills.tar.gz is the fresh root's (a84a5e83, 858,110 bytes). The re-cut re-derived installer_sha256, the 6d3f7be0 handoff-audit row and the backup row a9640860 from this installer, so the pair is one chain again. No public page or sentence changes with the merge. Supersedes 2026.12.07-2 (0212eb2c, 1,859,318 bytes, 2026-12-11T03:00:00Z), the branch-base pair fb8c85a3 (3,900,549 bytes) that took the same id back from 2026.12.08-2's 24d81bd0, and main's own ODL-1040 cut (f747b06d, 1,856,823 bytes) under 2026.12.07-2, which this cut supersedes. This is the ninth cut of 2026.12.09-1: the reset page's migration rekey is best-effort (ADR-backup \u00a77.2) \u2014 the new sign-in is written whether or not the repository rekey proves, a failed proof puts the key file back as it was and keeps the legacy file for the next reset, replace or rebuild, and a v3.13 machine (key file already P, no legacy file) never calls restic, so a reset no longer depends on the storage box answering. The branch also merges main through 938eb8f9; those later heads move no release, installer, page, template or skill byte (measured: an empty diff against b71dd1d3 on every shipped path). Committed, not deployed.",
   "product": "odile",
-  "release": "2026.12.07-2",
+  "release": "2026.12.09-1",
   "schema": 1
 }

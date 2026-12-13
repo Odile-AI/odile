@@ -644,7 +644,7 @@ debootstrap --variant=minbase --arch=amd64 --components=main \
     "${KEYRING[@]}" --include="$INCLUDE" "$SUITE" "$MNT" "$MIRROR"
 
 install -d "$MNT/usr/local/lib/odile-image"
-for f in install-stack.sh bench-heartbeat.sh bench.py smoke.sh odile-firstboot.py bench-attest.py recovery-seed.py odile-webapp-brand.py; do
+for f in install-stack.sh bench-heartbeat.sh bench.py smoke.sh odile-firstboot.py bench-attest.py odile-webapp-brand.py; do
     install -m 0755 "$HERE/$f" "$MNT/usr/local/lib/odile-image/$f"
 done
 for f in config.yaml tenant.service odile-bench-smoke.service \
@@ -674,6 +674,9 @@ for pair in "installer/first_visit.py:first_visit.py:0755" \
             "installer/access_report.sh:access_report.sh:0755" \
             "scripts/verify_and_unlock.sh:verify_and_unlock.sh:0755" \
             "scripts/backup.py:backup.py:0755" \
+            "scripts/recovery_key.py:recovery_key.py:0755" \
+            "scripts/repo_key.py:repo_key.py:0755" \
+            "scripts/tls_cert.py:tls_cert.py:0755" \
             "attest.py:attest.py:0755"; do
     src=${pair%%:*}; rest=${pair#*:}; dst=${rest%%:*}; mode=${rest##*:}
     if [ -f "$REPO/$src" ]; then

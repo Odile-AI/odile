@@ -6,7 +6,7 @@ machine's sign-in, written into the tenant ``.env`` at provision, so the first
 visit is a **login**, not a setup. The installer writes this service's state
 and its unit; the user opens ``https://<slug>.odile.fyi/first-visit`` from the
 ready email, signs in with the password they chose at registration, and is
-shown a recovery code once, with the recovery file. A classic install with no
+shown a recovery code once, with the saved-code checkbox. A classic install with no
 seed — the image's bench path and a hand-run ``--first-visit`` — keeps the
 setup page: there the visit chooses the sign-in, as it did before B-once.
 
@@ -17,17 +17,15 @@ two remaining jobs are machine-side — it authenticates the seed exchange
 it seals the rebuild blob (``seed/seed.py``) — and neither is this service's.
 
     GET  /first-visit             the form: a sign-in (seeded) or a setup (classic),
-                                  or the recovery-file paste on a rebuilt machine;
+                                  or the code field on a rebuilt machine;
                                   a valid forwarded session goes to ``/`` (303)
     POST /first-visit             verify the password, or write the setup hash;
-                                  relay the gateway's session, then ``/``
+                                  rekey the repository, then ``/``
     GET  /login                   the vendor's page, replaced: 302 to ``/first-visit``
-    GET  /first-visit/restore     the paste form (a rebuild, before the sign-in)
-    POST /first-visit/restore     parse the paste, write the recovery file, start the restore
+    GET  /first-visit/restore     the code form (a rebuild, before the sign-in)
+    POST /first-visit/restore     derive P, prove it, start the restore
     GET  /first-visit/restoring   the restore's own status page (meta refresh, no JS)
-    GET  /first-visit/recovery    the recovery page: enter the code, get the file
-    POST /first-visit/recovery    verify the code (not spent), mint a download token
-    GET  /first-visit/recovery?d=<download token>   the recovery file, once
+    GET  /first-visit/recovery    410: the file and its routes retired with v3.13
     GET  /first-visit/reset       the reset form (recovery code + new sign-in)
     POST /first-visit/reset       write a new hash; rotate the session secret
     GET  /first-visit/replace     the replace form (the current sign-in)
@@ -56,11 +54,11 @@ Design notes a reviewer should check:
 * **Nothing in a URL is a credential.** The setup token is not on this page
   at all: ``?t=`` (any value, valid or not) answers 410, and the form carries
   no token field. The sign-in is the password the user typed.
-* **The code is never a bearer in a URL (ODL-579).** The done page shows the
-  code once and links the recovery file with a **one-time download token**
-  (``?d=``, 32 bytes, stored as its SHA-256, ten minutes, one use). The code is
-  only ever POSTed: at ``/first-visit/recovery`` (download the file) and at
-  ``/first-visit/reset`` (change the sign-in). Neither spends it.
+* **The code is never a bearer in a URL.** The done page shows the code and
+  the saved-code checkbox only; since v3.13 there is no file and no download
+  token (ADR-backup §8.1). The code is only ever POSTed: at
+  ``/first-visit/restore`` (a rebuild) and at ``/first-visit/reset`` (change
+  the sign-in). Neither spends it.
 * **The code is stable (ODL-926).** It does not rotate on use and never
   expires: one code verifies at HQ and on this machine, and a burn on one side
   cannot reach the other, so a rotation on use would leave a stale code at one
@@ -68,7 +66,7 @@ Design notes a reviewer should check:
   on request, from this machine, at ``/first-visit/replace``: the current
   sign-in is asked for, a new code is minted from the same alphabet, its
   scrypt hash is written in one transaction, the code is shown once with the
-  save-it checkbox and the recovery file, and the push to HQ is requested.
+  save-it checkbox, and the push to HQ is requested.
   The front-end is stable between visits; the account follows the push.
 * **One sign-in (ODL-1019, D4-A).** The page is the only sign-in the invited
   flow shows. The POST already holds the plaintext password it verified, so it
@@ -90,26 +88,28 @@ Design notes a reviewer should check:
   Ed25519 key the machine's first heartbeat registered — no new secret. The
   timer retries every five minutes until HQ acknowledges, so a push that failed
   while HQ was down heals without the user doing anything.
-* **The recovery file is behind the code or a live download token.** The file
-  holds the backup password, so neither an unauthenticated URL nor a permanent
-  one may serve it. The link is same-origin, the page is
-  ``Referrer-Policy: no-referrer`` and Caddy discards the access log; the
-  download token is the file's own bearer, bounded by ten minutes and one use.
+* **The recovery file retires with v3.13 (ADR-backup §5/§8.1).** The done page
+  shows the code and the saved-code checkbox only: no file, no download, no
+  download token. The first visit derives ``P`` from the code, rekeys the
+  repository, proves it with ``restic snapshots`` and promotes it into
+  ``/etc/odile/repo-key`` (0600); ``GET /first-visit/recovery`` answers 410,
+  the page is same-origin and ``Referrer-Policy: no-referrer``, and Caddy
+  discards the access log.
 * **A whole-machine restore must not restore ``/etc/odile`` (A3's rule).** The
   state file holds this machine's sign-in hash and recovery-code hash; a restore
   that brought back the backup's copy would revoke the code the user was shown
   after the rebuild. A3's restore excludes it (or rotates the code afterwards);
   this service only records the rule, because the state is the anchor the code
   is verified against.
-* **A rebuilt machine asks for the recovery file before the sign-in (ODL-937).**
-  When the seed's ``previous_instance`` is in the state's ``restore`` block, the
-  page serves the paste first (ADR-backup §7.2 steps 3–6). The order is
-  load-bearing: the reborn home is empty, and letting the user in before the
-  restore shows them an agent with no memory. The paste writes
-  ``/etc/odile/recovery.txt`` for **this** machine (same password, new
-  ``Instance:`` and certificate, the repository, the host key and the read-only
-  key) and starts ``odile-restore.service``; the status page polls the state
-  with a meta refresh, so it needs no JavaScript. ``--restore`` *is* that
+* **A rebuilt machine asks for the recovery code before the sign-in (ODL-937,
+  v3.13).** When the seed's ``previous_instance`` is in the state's ``restore``
+  block, the page serves the code field first (ADR-backup §7.2 steps 3–6). The
+  order is load-bearing: the reborn home is empty, and letting the user in
+  before the restore shows them an agent with no memory. The typed code derives
+  ``P`` and writes ``/etc/odile/repo-key`` for **this** machine (``pending``
+  first, promoted after ``restic snapshots`` proves it), then the page starts
+  ``odile-restore.service``; the status page polls the state with a meta
+  refresh, so it needs no JavaScript. ``--restore`` *is* that
   unit's program: it resolves the snapshot (the seed's ``backup_snapshot``, or
   ``latest`` when the seed names none), stops the backup timer and the agent,
   runs ``backup.py restore <id> --target / --include <home>``, writes the
@@ -117,22 +117,21 @@ Design notes a reviewer should check:
   retired password, ADR-backup §6), starts the agent, takes one fresh snapshot
   and starts the timer again. Only after it succeeds does the page offer the
   sign-in.
-* **The paste grammar is the installer's.** A file from another machine is
-  refused by its own ``Tenant:``/``Repository:`` lines before any restic call;
-  a truncated paste and a wrong password both read as ``This file does not open
-  this backup.`` — the page cannot tell a damaged file from a wrong key, and
-  restic exits 12 for the second.
+* **The code grammar is the only paste grammar.** A pasted file is refused by
+  the code grammar before any restic call; a wrong code reaches restic and
+  exits 12; both read as ``This file does not open this backup.``
 * **The fingerprint is the certificate the browser is using.** When the request
   arrived over TLS (Caddy's ``X-Forwarded-Proto: https``), the service reads
-  the certificate for the request's host from Caddy's store and writes its
-  SHA-256 into the file before serving it — and back to ``/etc/odile/recovery.txt``
-  (0600, the same owner), so the copy the agent shows carries the same value.
+  the certificate for the request's host from Caddy's store and puts its
+  SHA-256 on the signed heartbeat's ``facts.tls`` — the account page's pin
+  (v3.13, decision A) — never into a file.
   With no certificate (a bench, or a host Caddy has not issued for yet) the
   placeholder stays and the page says it is pending. Any other proxy protocol
   keeps the placeholder: this service never claims a TLS value it did not see.
-* **The download is the file.** Same bytes, ``text/plain``, a filename from
-  the file's own ``Tenant:`` line, ``no-store``. A missing or empty file means
-  no link and a 404; an empty body is never served.
+* **The retired download is a 410.** ``GET /first-visit/recovery`` renders the
+  page's own sign-in state with the notice ``The recovery file is retired; use
+  your recovery code.`` — a kept bookmark lands somewhere useful, and nothing
+  is served from disk.
 * **The token never leaves a hash.** The state keeps the setup token's
   SHA-256, never the plaintext; the token itself is not this page's any more
   (it is the seed badge and the rebuild-seal key). The tenant Caddyfile logs to
@@ -205,9 +204,10 @@ DEFAULT_STATE = "/etc/odile/first-visit.json"
 DEFAULT_ENV = "/home/odile/.hermes/.env"
 DEFAULT_PAGE = "/usr/local/lib/odile/first-visit.html"
 DEFAULT_RELOAD = "systemctl restart odile-agent"
-# The installer writes this 0600 file; the service completes its fingerprint
-# and hands it to the browser that holds the recovery code.
+# Nothing writes this after v3.13; the one-time migration reads its password
+# (ADR-backup §5, decision 4) and the rekey deletes it.
 DEFAULT_RECOVERY = "/etc/odile/recovery.txt"
+DEFAULT_KEY_FILE = "/etc/odile/repo-key"
 # The machine's own access report (ODL-473). The boot oneshot writes it 0644
 # from `verify_and_unlock.sh --mode access --out`; the support bundle reads it.
 # The tenant's /verify page is not this service's: it is `verify/verify.py`
@@ -240,7 +240,7 @@ DEFAULT_BACKUP_KNOWN_HOSTS = "/etc/odile/backup-ssh/known_hosts"
 DEFAULT_BACKUP_STATUS = "/var/lib/odile/backup.json"
 DEFAULT_AGENT_UNIT = "odile-agent"
 DEFAULT_TIMER_UNIT = "odile-backup-tenant.timer"
-# A recovery file with a key block is about 2 KB; 32 KB is the paste limit, so
+# The code field holds one line (about 60 bytes); 32 KB is the POST limit, so
 # a pasted log file is refused rather than buffered.
 RESTORE_MAX_PASTE = 32 * 1024
 # Caddy stores a leaf certificate at <root>/<issuer>/<host>/<host>.crt. Read
@@ -278,11 +278,6 @@ MIN_PASSWORD = 16
 MAX_PASSWORD = 1024
 RATE_LIMIT = 10
 RATE_WINDOW = 600
-# The recovery file's own bearer (ODL-579): 32 bytes, stored as SHA-256, ten
-# minutes and one use. Short enough that a copied link is worth little, long
-# enough that the download from the done page does not race the user.
-DOWNLOAD_TTL = 600
-
 # Recovery code alphabet: no I, O, 0 or 1, so a code read off a screen and
 # typed on a phone is unambiguous. Five groups of four is ~100 bits.
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -422,11 +417,11 @@ def empty_state() -> dict:
         # is pending; the five-minute timer retries until it lands.
         "recovery_pushed_at": None,
         "recovery_pushed_hash": None,
-        # The recovery file's one-time bearer (ODL-579): its SHA-256, when it
-        # expires, and when it was spent. All null until a page mints one.
-        "download_sha256": None,
-        "download_expires_at": None,
-        "download_used_at": None,
+        # v3.13: a code has been minted (and the repository rekeyed to it) but
+        # the page that shows it has not been written yet. The next sign-in
+        # re-shows the pending code instead of minting a second one
+        # (ADR-backup §7.4); the code itself waits in the key file's sibling.
+        "recovery_pending": False,
     }
 
 
@@ -445,6 +440,9 @@ def validate_state(state: object) -> dict:
         value = state.get(key)
         if value is not None and not isinstance(value, str):
             raise ValueError("%s is not a string or null" % key)
+    pending = state.get("recovery_pending")
+    if pending is not None and not isinstance(pending, bool):
+        raise ValueError("recovery_pending is not a boolean")
     download = state.get("download_sha256")
     if download is not None and not (isinstance(download, str)
                                      and TOKEN_RE.match(download)):
@@ -575,14 +573,30 @@ def locked(state_path: Path):
         handle.close()
 
 
-# --------------------------------------------------------------- recovery file
+# --------------------------------------------------------------- key file
+# The recovery file retires with v3.13 (ADR-backup §5/§8.1).  What the page
+# owns now is the machine's key file and the derivation that fills it; the
+# legacy file is a **reader** for the one-time migration.
 
-class RecoveryFile(NamedTuple):
-    """The bytes to serve, the slug that names the download, and the state."""
+class KeyFileError(Exception):
+    """The page could not write or read the machine's key file."""
 
-    text: str
-    slug: str
-    filled: bool
+
+def _sibling(name: str):
+    """Import a module that sits beside the page at install, or in `scripts/`.
+
+    On a tenant both modules land in `/usr/local/lib/odile/` beside the page;
+    in the tree they are `scripts/`. The import is **lazy** (inside the call),
+    so the installer's embedded source still boots and execs from a temp
+    directory where no sibling module exists (`test_the_embedded_service_still_boots`).
+    """
+    try:
+        return __import__(name)
+    except ModuleNotFoundError:
+        here = str(Path(__file__).resolve().parent.parent / "scripts")
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        return __import__(name)
 
 
 def request_host(raw: str) -> str:
@@ -597,248 +611,43 @@ def request_host(raw: str) -> str:
     return host if HOST_RE.match(host) else ""
 
 
-# A certificate store file may hold a chain: certmagic writes the leaf and
-# its issuer blocks into one .crt, for internal and ACME issuers alike. The
-# value a browser shows, and `openssl x509 -fingerprint` prints, is the leaf
-# alone — so only the first block may enter the digest.
-PEM_LEAF_RE = re.compile(
-    r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", re.S)
+def pending_code_path(key_file: Path) -> Path:
+    """The 0600 sibling that holds a code already minted but not yet shown.
 
-
-def leaf_der(pem: str) -> bytes | None:
-    """DER of the first certificate in a PEM bundle, or None.
-
-    ``ssl.PEM_cert_to_DER_cert`` takes everything between the *first* BEGIN
-    header and the *last* END footer. On a store file that carries the issuer
-    chain it either returns the concatenated DER of every block — a digest no
-    browser shows — or raises, depending on the base64 padding, which left the
-    fingerprint unfilled. Slice the first block out first.
+    The first visit commits `hash(C)` before the response, so a crash after
+    the promote and before the bytes reach the browser would leave a keyed
+    repository and no seen code (ADR-backup §7.4).  The flag in the state says
+    a code is pending; this file is where the code waits until the page that
+    shows it is written.  It is not the state (which never contains the code)
+    and it lives beside the key for exactly one response.
     """
-    match = PEM_LEAF_RE.search(pem)
-    if match is None:
-        return None
+    return key_file.with_name(key_file.name + ".pending-code")
+
+
+def remember_pending_code(key_file: Path, code: str) -> None:
+    write_atomic(pending_code_path(key_file), code.encode("ascii"), 0o600)
+
+
+def pop_pending_code(key_file: Path) -> str | None:
+    path = pending_code_path(key_file)
     try:
-        der = ssl.PEM_cert_to_DER_cert(match.group(0) + "\n")
-    except (ValueError, ssl.SSLError):
-        return None
-    return der or None
-
-
-def certificate_sha256(host: str, stores: Sequence[Path]) -> str | None:
-    """SHA-256 of the leaf certificate Caddy holds for `host`, or None.
-
-    The digest is over the leaf's DER certificate, the same value
-    ``openssl x509 -fingerprint -sha256`` prints and the one a browser shows
-    in the certificate viewer. A store file that carries the issuer chain
-    behind the leaf contributes the leaf only. The newest file wins, so a
-    renewed certificate is not shadowed by an older one in another issuer dir.
-    """
-    if not host:
-        return None
-    newest: tuple[float, bytes] | None = None
-    for root in stores:
-        try:
-            paths = list(root.glob("*/%s/%s.crt" % (host, host)))
-        except OSError:
-            continue
-        for path in paths:
-            try:
-                info = path.stat()
-                pem = path.read_text(encoding="utf-8")
-                der = leaf_der(pem)
-            except (OSError, ValueError):
-                continue
-            if not der:
-                continue
-            if newest is None or info.st_mtime > newest[0]:
-                newest = (info.st_mtime, der)
-    return "sha256:" + hashlib.sha256(newest[1]).hexdigest() if newest else None
-
-
-def read_recovery(path: Path) -> str | None:
-    """The file's text, or None when it is missing, unreadable or empty."""
-    try:
-        text = path.read_text(encoding="utf-8")
+        code = path.read_text(encoding="ascii").strip()
     except OSError:
-        return None
-    return text if text.strip() else None
-
-
-def write_recovery(path: Path, text: str) -> None:
-    """Write the completed file back as 0600, keeping the installer's owner."""
+        code = ""
     try:
-        info = path.stat()
-        owner = (info.st_uid, info.st_gid)
+        path.unlink()
     except OSError:
-        owner = (0, 0)
-    write_atomic(path, text.encode("utf-8"), 0o600, owner)
-
-
-def complete_recovery(path: Path, host: str, secure: bool,
-                      stores: Sequence[Path]) -> RecoveryFile | None:
-    """Read the recovery file, fill the certificate line, write it back.
-
-    The write is a compare-and-replace of one line: a second call with the
-    same certificate leaves the bytes and the mtime alone. Failure to write is
-    logged and does not lose the download; the served bytes are the completed
-    ones either way.
-    """
-    text = read_recovery(path)
-    if text is None:
-        return None
-    tenant = RECOVERY_TENANT_RE.search(text)
-    slug = tenant.group(1) if tenant and SLUG_RE.match(tenant.group(1)) else ""
-
-    match = RECOVERY_CERT_RE.search(text)
-    value = match.group(2).strip() if match else ""
-    if secure:
-        fingerprint = certificate_sha256(host, stores)
-        if fingerprint and fingerprint != value:
-            if match is not None:
-                text = text[:match.start(2)] + fingerprint + text[match.end(2):]
-            else:
-                # A hand-edited file without the line still gets the value,
-                # beside the password it belongs with.
-                anchor = RECOVERY_PASSWORD_RE.search(text)
-                if anchor is not None:
-                    at = anchor.end()
-                    text = text[:at] + "\nCertificate SHA-256: " + fingerprint + text[at:]
-                else:
-                    text = text.rstrip("\n") + "\nCertificate SHA-256: " + fingerprint + "\n"
-            try:
-                write_recovery(path, text)
-                print("first-visit: recovery file completed for %s" % host, flush=True)
-            except OSError as exc:
-                print("first-visit: could not write %s: %s" % (path, exc),
-                      file=sys.stderr, flush=True)
-            value = fingerprint
-    return RecoveryFile(text=text, slug=slug, filled=value.startswith("sha256:"))
-
-
-def recovery_filename(recovery: RecoveryFile) -> str:
-    return "odile-recovery-%s.txt" % recovery.slug if recovery.slug else "odile-recovery.txt"
-
-
-# ------------------------------------------------------- the recovery file text
-# One template, two writers: the installer writes it at install
-# (`render_recovery`) and the rebuilt machine's first visit re-writes it from
-# the paste (`compose_recovery`). The two strings are pinned equal by
-# tests/test_first_visit.py, so a change to the file's grammar lands in both.
-# The certificate placeholder is the installer's own sentence; the first-visit
-# download fills it from Caddy's store.
-RECOVERY_PENDING = "(pending — filled in when you download this file on the first-visit page)"
-RECOVERY_TEXT = """\
-Odile recovery file
-===================
-Tenant:              {slug}
-Instance:            {instance_id}
-Written:             {written}
-
-Backup password:     {backup_password}
-Certificate SHA-256: {certificate}
-Repository:          {repository}
-Host key:            {host_key}
-Host key line:       {host_key_line}
-Read-only key:
-{readonly_key}
-
-Read-only key commands (restic 0.18; the read-only key cannot write, so every
-command carries --no-lock):
-{readonly_commands}
-
-This file is the only copy of the backup password. Download it on this machine's
-first-visit page and keep it somewhere you can reach when the machine is gone.
-The file stays on the machine; ask your agent to show it again if you need it.
-
-Lose it and the encrypted backup cannot be opened; Odile holds no copy.
-"""
-RECOVERY_NO_REPO = "(none — this machine was installed without a backup repository)"
-RECOVERY_NO_KEY = "(none — this machine was installed without a read-only key)"
-REPO_LOGIN_RE = re.compile(r"^(?:sftp:(?://)?)?([^@/:]+)@([^:/]+)")
-
-
-def repo_login(repo: str) -> str:
-    """`user@host` from an sftp repository URL, or '' when it is not one."""
-    match = REPO_LOGIN_RE.match(repo or "")
-    return "%s@%s" % (match.group(1), match.group(2)) if match else ""
-
-
-def host_key_fingerprint(line: str) -> str:
-    """`SHA256:<b64>` of a host-key line's blob, or '' (what ssh-keygen prints).
-
-    Accepts both shapes in this tree: a `known_hosts` line (`host type blob`)
-    and an `authorized_keys`/`.pub` line (`type blob comment`). The digest is
-    SHA-256 over the decoded blob, base64 without padding.
-    """
-    parts = (line or "").split()
-    if len(parts) >= 2 and parts[0].startswith(("ssh-", "ecdsa-", "sk-")):
-        encoded = parts[1]
-    elif len(parts) >= 3:
-        encoded = parts[2]
-    else:
-        return ""
-    try:
-        blob = base64.b64decode(encoded + "=" * (-len(encoded) % 4), validate=True)
-    except (ValueError, TypeError):
-        return ""
-    if not blob:
-        return ""
-    return "SHA256:" + base64.b64encode(
-        hashlib.sha256(blob).digest()).decode("ascii").rstrip("=")
-
-
-def readonly_commands(repo: str, readonly_key: str) -> str:
-    """The two commands a read-only key can run; both carry `--no-lock`.
-
-    A read-only sub-account refuses the lock file restic writes by default, so
-    the flag is the difference between "the file opens your backup" and a
-    permission error (ADR-backup §5). The key is assumed at `~/odile-ro`, 0600.
-    """
-    login = repo_login(repo)
-    if not repo or not readonly_key.strip() or login == "":
-        return "(none — this file carries no read-only key for a repository)"
-    command = ('ssh -i ~/odile-ro -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes '
-               '-s sftp ' + login)
-    return ("  restic -r %s --no-lock -o sftp.command=\"%s\" snapshots\n"
-            "  restic -r %s --no-lock -o sftp.command=\"%s\" restore latest "
-            "--target ~/odile-restore" % (repo, command, repo, command))
-
-
-def compose_recovery(slug: str, instance_id: str, backup_password: str,
-                     fingerprint: str | None, fqdn: str,
-                     written: str | None = None, *, repo: str = "",
-                     host_key: str = "", host_key_line: str = "",
-                     readonly_key: str = "") -> str:
-    """The recovery file for **this** machine, byte for byte.
-
-    Same password; a new `Instance:` and certificate; the repository, the
-    pinned host key and the read-only key the user needs when the machine is
-    gone. `fqdn` is accepted for the installer's signature and unused.
-    """
-    return RECOVERY_TEXT.format(
-        slug=slug,
-        instance_id=instance_id,
-        written=written or utc_now(),
-        backup_password=backup_password,
-        certificate=fingerprint or RECOVERY_PENDING,
-        repository=repo or RECOVERY_NO_REPO,
-        host_key=host_key or host_key_fingerprint(host_key_line) or "(none)",
-        host_key_line=host_key_line or "(none)",
-        readonly_key=readonly_key.strip() or RECOVERY_NO_KEY,
-        readonly_commands=readonly_commands(repo, readonly_key),
-    )
+        pass
+    return code or None
 
 
 def parse_paste(text: str, slug: str, repo: str) -> tuple[dict[str, str], str]:
-    """One pasted recovery file: (the fields, the refusal copy or "").
+    """One pasted **legacy** recovery file: (the fields, the refusal or "").
 
-    The grammar is the installer's (`RECOVERY_PASSWORD_RE`: one line, one
-    token, at least 16 characters with no whitespace). The file's own
-    `Tenant:` and `Repository:` lines are checked **before** anything restic
-    runs, so another machine's file is named as such. A truncated paste is a
-    missing line and reads as the wrong-password sentence: the page cannot
-    tell a damaged file from a wrong key, and restic exits 12 for the key.
-    A file from before the repository line existed is accepted on its tenant.
+    Kept as a reader until the last legacy machine has migrated (ADR-backup
+    §8.1).  The page no longer calls it: a rebuild takes a code, and a file
+    pasted into the code field is refused by the code grammar.  Its one caller
+    left is the migration's own tests and `odilectl` tooling.
     """
     if not text or len(text) > RESTORE_MAX_PASTE:
         return {}, RESTORE_WRONG_COPY
@@ -863,7 +672,7 @@ def parse_paste(text: str, slug: str, repo: str) -> tuple[dict[str, str], str]:
 
 
 def recovery_status(state: dict, raw: str) -> str:
-    """'ok' or 'bad' for a code presented at either use site.
+    """'ok' or 'bad' for a code presented at any use site.
 
     The code is stable (ODL-926): a use does not spend it and it never expires,
     so a verifying code is always 'ok'. The legacy ``recovery_used_at`` marker
@@ -897,59 +706,6 @@ def push_pending(state: dict) -> bool:
     """True when the live hash is not the one HQ acknowledged."""
     stored = state.get("recovery_hash")
     return bool(stored) and state.get("recovery_pushed_hash") != stored
-
-
-def issue_download(state: dict) -> str:
-    """Mint the recovery file's bearer: 32 bytes, hashed, ten minutes, one use."""
-    token = secrets.token_hex(32)
-    state["download_sha256"] = hash_token(token)
-    state["download_expires_at"] = iso_after(DOWNLOAD_TTL)
-    state["download_used_at"] = None
-    return token
-
-
-def download_status(state: dict, raw: str) -> str:
-    """'ok', 'unknown', 'used' or 'expired' for a ``?d=`` token."""
-    stored = state.get("download_sha256")
-    if not isinstance(stored, str) or not TOKEN_RE.match(stored):
-        return "unknown"
-    if not raw or not TOKEN_RE.match(raw):
-        return "unknown"
-    if not secrets.compare_digest(hash_token(raw), stored):
-        return "unknown"
-    if state.get("download_used_at"):
-        return "used"
-    # Both timestamps are UTC in one fixed-width format, so the string
-    # comparison is the chronological one.
-    expires = state.get("download_expires_at")
-    if not isinstance(expires, str) or utc_now() >= expires:
-        return "expired"
-    return "ok"
-
-
-def iso_after(seconds: int) -> str:
-    return datetime.fromtimestamp(time.time() + seconds, timezone.utc).strftime(
-        "%Y-%m-%dT%H:%M:%SZ")
-
-
-def recovery_file_block(recovery: RecoveryFile | None, token: str) -> str:
-    """The done page's download, or the sentence that names the absence."""
-    if recovery is None:
-        return ('<p class="note" id="recovery-file">'
-                'The recovery file is not available on this machine.</p>')
-    href = "/first-visit/recovery?d=" + quote(token, safe="")
-    filename = recovery_filename(recovery)
-    if recovery.filled:
-        holds = "the backup password and this machine's certificate fingerprint"
-    else:
-        holds = ("the backup password; the certificate fingerprint is pending "
-                 "on this machine")
-    return ('<div class="recovery-file" id="recovery-file">\n'
-            '    <a class="download" href="%s" download="%s">Download your recovery file</a>\n'
-            '    <p class="note">It holds %s. This link works once, for ten minutes.</p>\n'
-            '  </div>'
-            % (html.escape(href, quote=True), html.escape(filename, quote=True),
-               html.escape(holds)))
 
 
 # --------------------------------------------------------------------- the env
@@ -1054,7 +810,7 @@ def signin_is_set(state: dict) -> bool:
 # ------------------------------------------------------------- the restore run
 #
 # `--restore` is the program `odile-restore.service` runs (ADR-backup §7.2
-# step 5). It is deliberately in this file: the snapshot, the recovery file and
+# step 5). It is deliberately in this file: the snapshot, the key file and
 # the sign-in hash are this service's own documents, and the unit carries no
 # copy of them. Every external command is a path the installer placed, and
 # `--systemctl` is a flag so the suite can drive the whole sequence with a stub.
@@ -1085,26 +841,17 @@ def run_tool(argv: list[str], timeout: int = 3600) -> tuple[int, str]:
     return code, detail[-1] if detail else ""
 
 
-def read_recovery_password(path: Path) -> str:
-    """The `Backup password:` value, by the installer's grammar, or RestoreError.
+def read_key_file(path: Path) -> str:
+    """The key file's `current`, by `repo_key`'s own reader, or RestoreError.
 
-    The same three refusals `scripts/backup.py` applies, so a truncated file
-    fails here — before the agent is stopped and before restic runs.
+    The restore refuses before the agent is stopped and before restic runs when
+    the machine has no key yet (a rebuilt machine whose code has not been typed).
     """
     try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
+        repo_key = _sibling("repo_key")
+        return repo_key.current_key(path)
+    except (OSError, ValueError) as exc:
         raise RestoreError("cannot read %s: %s" % (path, exc)) from None
-    match = RECOVERY_PASSWORD_RE.search(text)
-    if match is None:
-        raise RestoreError("%s carries no 'Backup password:' line" % path)
-    password = match.group(1)
-    if len(password) < MIN_PASSWORD:
-        raise RestoreError("the backup password in %s is %d characters; %d or more"
-                           % (path, len(password), MIN_PASSWORD))
-    if any(char.isspace() for char in password):
-        raise RestoreError("the backup password in %s contains whitespace" % path)
-    return password
 
 
 def set_restore_status(state_path: Path, **changes: str) -> dict:
@@ -1119,9 +866,9 @@ def set_restore_status(state_path: Path, **changes: str) -> dict:
 
 
 def backup_argv(args: argparse.Namespace, *rest: str) -> list[str]:
-    """`backup.py` with this machine's own paths; the password is in the file."""
+    """`backup.py` with this machine's own paths; the key is in the key file."""
     return [args.backup, *rest, "--repo-file", args.repo_file,
-            "--recovery", args.recovery_file, "--key", args.key,
+            "--key-file", args.key_file, "--key", args.key,
             "--known-hosts", args.known_hosts]
 
 
@@ -1157,8 +904,8 @@ def snapshot_info(args: argparse.Namespace, target: str) -> tuple[int, dict | No
 def restore_main(args: argparse.Namespace) -> int:
     """The unit's program: restore one snapshot over this machine's home.
 
-    Exit 0 ok, 12 the recovery file's password does not open the repository
-    (restic's own code), 1/3 anything else, 2 not a rebuild. The timer is
+    Exit 0 ok, 12 the key does not open the repository (a wrong code; restic's
+    own code), 1/3 anything else, 2 not a rebuild. The timer is
     stopped before the first write that can touch the home, and started only
     after a restore that succeeded and rewrote the seed's sign-in — so a
     half-restored home is never snapshotted and a wrong paste never becomes a
@@ -1171,7 +918,7 @@ def restore_main(args: argparse.Namespace) -> int:
         print("restore: this machine is not a rebuild (the seed names no previous instance)")
         return 2
     try:
-        read_recovery_password(Path(args.recovery_file))
+        read_key_file(Path(args.key_file))
     except RestoreError as exc:
         set_restore_status(state_path, status="failed", restore_error=str(exc))
         print("restore: %s" % exc, flush=True)
@@ -1192,7 +939,7 @@ def restore_main(args: argparse.Namespace) -> int:
             # backup.py propagates its 12 for the page's own sentence.
             set_restore_status(state_path, status="wrong_password",
                                restore_error="restic exit 12 reading the repository")
-            print("restore: the recovery file does not open this backup (restic 12)",
+            print("restore: the key does not open this backup (restic 12)",
                   flush=True)
             return 12
         set_restore_status(state_path, status="failed",
@@ -1207,7 +954,7 @@ def restore_main(args: argparse.Namespace) -> int:
         systemctl(args, "start", args.agent_unit)
         set_restore_status(state_path, status="wrong_password",
                            restore_error="restic exit 12: %s" % (detail or "wrong password"))
-        print("restore: the recovery file does not open this backup (restic 12)", flush=True)
+        print("restore: the key does not open this backup (restic 12)", flush=True)
         return 12
     if code != 0:
         systemctl(args, "start", args.agent_unit)
@@ -1321,7 +1068,7 @@ def password_error(password: str, repeat: str) -> FieldError | None:
 
 def render(template: str, keep: str, *, title: str, error: FieldError | None = None,
            notice: str = "", token: str = "", username: str = DEFAULT_USERNAME,
-           code: str = "", recovery: str = "", recovery_file: str = "",
+           code: str = "", recovery: str = "",
            heading: str = "", snapshot_id: str = "", snapshot_time: str = "",
            refresh: str = "") -> str:
     """Keep one state block, drop the rest, then fill the slots.
@@ -1329,11 +1076,11 @@ def render(template: str, keep: str, *, title: str, error: FieldError | None = N
     Values go in last, so a literal ``{{TOKEN}}`` typed by a user is never
     read back as one of our slots. The recovery-code field is the one slot a
     user can fill with braces, so it goes in after the unfilled-slot check.
-    ``recovery_file`` is this service's own HTML (a link or the unavailable
-    sentence), never a user value. ``notice`` is a form-level line (the rate
-    limit and a refused write), never a field error. ``heading`` is the done
-    page's h1: the action this visit completed (a seeded login signed in, a
-    classic setup set the sign-in), never a fixed sentence.
+    ``notice`` is a form-level line (the rate limit and a refused write), never
+    a field error. ``heading`` is the done page's h1: the action this visit
+    completed (a seeded login signed in, a classic setup set the sign-in),
+    never a fixed sentence. There is no file slot since v3.13: the done page
+    shows the code and the saved-code checkbox only.
     """
     def pick(match: re.Match[str]) -> str:
         return match.group(2) if match.group(1) == keep else ""
@@ -1370,7 +1117,6 @@ def render(template: str, keep: str, *, title: str, error: FieldError | None = N
     body = body.replace("{{TITLE}}", html.escape(title))
     body = body.replace("{{DONE_HEADING}}", html.escape(heading))
     body = body.replace("{{RECOVERY}}", html.escape(recovery))
-    body = body.replace("{{RECOVERY_FILE}}", recovery_file)
     body = body.replace("{{USERNAME}}", html.escape(username))
     body = body.replace("{{TOKEN}}", html.escape(token, quote=True))
     body = body.replace("{{CODE}}", CODE_SENTINEL)
@@ -1613,11 +1359,18 @@ class FirstVisit:
                  push_command: list[str] | None = None,
                  restore_command: list[str] | None = None,
                  webapp_host: str = DEFAULT_WEBAPP_HOST,
-                 webapp_port: int = DEFAULT_WEBAPP_PORT):
+                 webapp_port: int = DEFAULT_WEBAPP_PORT,
+                 key_file: Path = Path(DEFAULT_KEY_FILE),
+                 backup: Path = Path(DEFAULT_BACKUP)):
         self.state = state
         self.env = env
         self.page = page
+        # `recovery` is the **legacy** file: a reader for the one-time
+        # migration, deleted once the rekey proves. The key file is the
+        # machine's own store (v3.13).
         self.recovery = recovery
+        self.key_file = key_file
+        self.backup = backup
         self.reload_command = reload_command
         self.bind = bind
         self.port = port
@@ -1760,25 +1513,127 @@ class FirstVisit:
             return
         print("first-visit: recovery push requested", flush=True)
 
-    def complete_recovery(self, host: str, secure: bool) -> RecoveryFile | None:
-        return complete_recovery(self.recovery, host, secure, self.caddy_stores)
+    # -- the key's moments (v3.13) ---------------------------------------
 
-    def filename(self, recovery: RecoveryFile) -> str:
-        return recovery_filename(recovery)
+    def derive(self, code: str) -> str:
+        """`P` from the one derivation module, imported lazily."""
+        module = _sibling("recovery_key")
+        return module.derive_repo_password(code)
+
+    def write_pending(self, code: str) -> str:
+        """Persist `P` as the key file's `pending` **before** anything proves it.
+
+        A fresh machine keeps the install-time key as `current`; a rebuild has
+        no key file at all, so `P` is written as both (the file must exist
+        before `rekey` runs, and `current` is never read until it promotes).
+        """
+        repo_key = _sibling("repo_key")
+        keys = self.derive(code)
+        current: str | None = None
+        if self.key_file.exists():
+            current = repo_key.read(self.key_file).current
+        if current is None:
+            repo_key.write(self.key_file, keys, pending=keys)
+        else:
+            repo_key.write(self.key_file, current, pending=keys)
+        return keys
+
+    def rekey(self, code: str) -> tuple[int, str]:
+        """Persist, prove, promote — and delete the legacy file on success.
+
+        Returns `(restic's exit code, detail)`: 0 is done, 12 is "no key opens
+        the repository" (a wrong code), anything else is a failed proof. The
+        order is ADR-backup §7.2's: `write_pending` puts `P` in the key file,
+        `backup.py rekey` moves the repository to it with `restic key passwd`,
+        proves it with `snapshots`, promotes and deletes the legacy file. The
+        page shows no code until this returns 0.
+        """
+        try:
+            self.write_pending(code)
+        except (OSError, ValueError) as exc:
+            return 1, "the key file was not written: %s" % exc
+        handle = tempfile.NamedTemporaryFile(
+            "w", prefix="odile-code-", suffix=".txt", delete=False, encoding="utf-8")
+        try:
+            with handle:
+                handle.write(code + "\n")
+            done = subprocess.run(
+                [str(self.backup), "rekey", "--key-file", str(self.key_file),
+                 "--recovery", str(self.recovery), "--code-file", handle.name],
+                capture_output=True, text=True, timeout=600,
+                env={"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                     "LANG": "C.UTF-8"},
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            return 1, "the rekey did not run: %s" % exc
+        finally:
+            try:
+                os.unlink(handle.name)
+            except OSError:
+                pass
+        detail = (done.stderr or done.stdout).strip().splitlines()
+        return done.returncode, detail[-1] if detail else "rekey exited %d" % done.returncode
+
+    def migration_needed(self, code: str) -> bool:
+        """Whether the reset must attempt the one-time migration rekey.
+
+        ADR §7.2's Reset row: "none on a v3.13 machine". A machine whose key
+        file already carries the derived `P` and has no legacy file left is
+        migrated, so the reset never calls restic (and never depends on the
+        storage box). Anything else — a legacy file still present, an
+        install-time key, a crashed attempt's `pending` — attempts the rekey.
+        An unreadable derivation or key file also attempts it, so a broken
+        state is never silently treated as migrated.
+        """
+        try:
+            derived = self.derive(code)
+            repo_key = _sibling("repo_key")
+            keys = repo_key.read(self.key_file)
+        except (ImportError, OSError, ValueError):
+            return True
+        return not (keys.current == derived and not self.recovery.exists())
+
+    def rekey_best_effort(self, code: str) -> tuple[int, str]:
+        """Attempt the reset's migration rekey and undo it when it fails.
+
+        ADR §7.2 makes the reset's rekey **best-effort**: the sign-in is
+        written whether or not the repository rekey proves. On a non-zero exit
+        the key file is restored byte-for-byte (absent stays absent, a crashed
+        attempt's `current`/`pending` stay exactly as they were), so
+        `repo_key.choose` keeps the legacy file as the machine's key and the
+        nightly run is never pointed at a key restic did not prove. The legacy
+        file is untouched on failure; the success path is `rekey`'s own
+        promote-and-delete.
+        """
+        try:
+            before: bytes | None = self.key_file.read_bytes()
+        except OSError:
+            before = None
+        rc, detail = self.rekey(code)
+        if rc == 0:
+            return rc, detail
+        try:
+            if before is None:
+                self.key_file.unlink(missing_ok=True)
+            else:
+                write_atomic(self.key_file, before, 0o600)
+        except OSError as exc:
+            print("first-visit: the failed rekey's key file was not put back: %s"
+                  % exc, file=sys.stderr, flush=True)
+        return rc, detail
 
     # -- responses -------------------------------------------------------
 
     def done(self, keep: str, title: str, code: str, username: str,
-             host: str, secure: bool, download: str, heading: str = "") -> tuple[int, str]:
-        """The one page that shows the code, and the file it unlocks once.
+             heading: str = "") -> tuple[int, str]:
+        """The one page that shows the code — and nothing else (v3.13).
 
         ``title`` and ``heading`` name the action the visitor just completed:
-        the seeded login signed in, the classic setup set the sign-in.
+        the seeded login signed in, the classic setup set the sign-in, a code
+        was replaced.
         """
-        recovery = self.complete_recovery(host, secure)
         body = render(self.template(), keep, title=title, recovery=code,
-                      username=username, heading=heading,
-                      recovery_file=recovery_file_block(recovery, download))
+                      username=username, heading=heading)
         return 200, body
 
     def signed_in(self) -> tuple[int, str]:
@@ -1793,12 +1648,11 @@ class FirstVisit:
                       title="You are signed in — Odile", username=self.username())
         return 200, body
 
-    def file_done(self, keep: str, title: str, host: str, secure: bool,
-                  download: str) -> tuple[int, str]:
-        """The file-only done page: no code is shown, so none is implied."""
-        recovery = self.complete_recovery(host, secure)
-        body = render(self.template(), keep, title=title, username=self.username(),
-                      recovery_file=recovery_file_block(recovery, download))
+    def reset_done(self) -> tuple[int, str]:
+        """After a reset: the sign-in is new, the code is unchanged, no file."""
+        body = render(self.template(), "reset-done",
+                      title="Your sign-in is reset — Odile",
+                      username=self.username())
         return 200, body
 
     def replace_form(self, error: FieldError | None = None,
@@ -1806,14 +1660,6 @@ class FirstVisit:
         """The replace form: it asks for this machine's current sign-in."""
         body = render(self.template(), "replace",
                       title="Replace your recovery code — Odile", error=error,
-                      notice=notice, username=self.username())
-        return 200, body
-
-    def recover_form(self, error: FieldError | None = None,
-                     notice: str = "") -> tuple[int, str]:
-        """The recovery page: the code is POSTed here, never carried in a URL."""
-        body = render(self.template(), "recover",
-                      title="Your recovery file — Odile", error=error,
                       notice=notice, username=self.username())
         return 200, body
 
@@ -1884,7 +1730,7 @@ class FirstVisit:
 
     def restore_form(self, error: FieldError | None = None,
                      notice: str = "") -> tuple[int, str]:
-        """The paste form: one textarea, the whole recovery file, no token."""
+        """The rebuild form: one code field, no file paste, no token (v3.13)."""
         body = render(self.template(), "restore", title="Your machine is back — Odile",
                       error=error, notice=notice)
         return 200, body
@@ -1905,24 +1751,6 @@ class FirstVisit:
                       snapshot_id=str(block.get("snapshot_id") or "")[:12],
                       snapshot_time=str(block.get("snapshot_time") or ""))
         return 200, body
-
-    def recovery_for_this_machine(self, block: dict, password: str,
-                                  host: str, secure: bool) -> str:
-        """The paste's password in this machine's file: new instance, new cert.
-
-        The repository, the pinned host-key line and the read-only key come
-        from the seed (the installer's state block), never from the paste: a
-        file from another machine that got past the tenant check still cannot
-        change what this machine opens.
-        """
-        fingerprint = certificate_sha256(host, self.caddy_stores) if secure else None
-        return compose_recovery(
-            str(block.get("slug") or ""), str(block.get("instance_id") or ""),
-            password, fingerprint, host,
-            repo=str(block.get("repo_url") or ""),
-            host_key=str(block.get("host_key") or ""),
-            host_key_line=str(block.get("host_key_line") or ""),
-            readonly_key=str(block.get("readonly_key") or ""))
 
     def reset_form(self, error: FieldError | None = None, code: str = "",
                    notice: str = "") -> tuple[int, str]:
@@ -2131,54 +1959,6 @@ def build_handler(service: FirstVisit):
             proto = self.headers.get("X-Forwarded-Proto", "")
             return proto.split(",")[0].strip().lower() == "https"
 
-        def _recovery_page(self, head: bool, query: dict[str, list[str]]) -> None:
-            """The recovery page, or the file its one-time token names.
-
-            ``?d=`` is the file's own bearer (32 bytes, hashed, ten minutes,
-            one use); no code ever travels in a URL. Without it the page is a
-            form whose POST spends the code and shows the next one once.
-            """
-            if "d" in query:
-                return self._download_file((query.get("d") or [""])[0], head)
-            state = self._load_state()
-            if state is None:
-                return
-            if not state.get("recovery_hash"):
-                code, body = service.refused(409, state)
-                return self._send(code, body, head)
-            code, body = service.recover_form()
-            return self._send(code, body, head)
-
-        def _download_file(self, token: str, head: bool) -> None:
-            if not allow(self.client_address[0], bucket="recovery"):
-                return self._send(429, "Too many attempts. Try again in ten minutes.\n",
-                                  head, "text/plain; charset=utf-8")
-            with locked(service.state):
-                state = self._load_state()
-                if state is None:
-                    return
-                verdict = download_status(state, token)
-                if verdict == "unknown":
-                    return self._send(
-                        404, "The recovery file is not available on this machine.\n",
-                        head, "text/plain; charset=utf-8")
-                if verdict != "ok":
-                    return self._send(
-                        410, "This download link has been used or has expired.\n",
-                        head, "text/plain; charset=utf-8")
-                recovery = service.complete_recovery(self._host(), self._secure())
-                if recovery is None:
-                    return self._send(
-                        404, "The recovery file is not available on this machine.\n",
-                        head, "text/plain; charset=utf-8")
-                # A HEAD answers "is it there" without spending the one use: a
-                # link previewer or a scanner must not burn the owner's click.
-                if not head:
-                    state["download_used_at"] = utc_now()
-                    save_state(service.state, state)
-            return self._send(200, recovery.text, head, "text/plain; charset=utf-8",
-                              filename=service.filename(recovery))
-
         def _get_path(self, head: bool) -> None:
             url = urlparse(self.path)
             path = url.path
@@ -2201,7 +1981,13 @@ def build_handler(service: FirstVisit):
                 # invited flow never renders it (ODL-1019).
                 return self._redirect("/first-visit", code=302)
             if path in ("/first-visit/recovery", "/first-visit/recovery/"):
-                return self._recovery_page(head, query)
+                # The file and its routes retired with v3.13 (ADR-backup
+                # §8.1). A kept bookmark or an older kit's link lands here and
+                # gets the page's own sign-in at the retired status: paper, the
+                # one field, the code link, and the sentence as #notice.
+                _, body = service.signin_form(
+                    notice="The recovery file is retired; use your recovery code.")
+                return self._send(410, body, head)
             if path in ("/first-visit/restoring", "/first-visit/restoring/"):
                 # The restore's own status page (ODL-937): a meta refresh every
                 # five seconds, no JavaScript, and the id it restored before the
@@ -2258,7 +2044,7 @@ def build_handler(service: FirstVisit):
                 if state is None:
                     return
                 if paste_needed(state):
-                    # A rebuilt machine's home is empty: the recovery file
+                    # A rebuilt machine's home is empty: the code
                     # comes before the sign-in (ADR-004 §5.3). A reload while
                     # the unit runs serves the status page, not the paste.
                     if restore_status(state) == "restoring":
@@ -2307,8 +2093,7 @@ def build_handler(service: FirstVisit):
             except ValueError:
                 length = 0
             if path not in ("/first-visit", "/first-visit/reset",
-                            "/first-visit/recovery", "/first-visit/replace",
-                            "/first-visit/restore"):
+                            "/first-visit/replace", "/first-visit/restore"):
                 # Drain a small body so the next request on this connection
                 # starts where it should; a large one is not worth reading.
                 if 0 < length <= MAX_BODY:
@@ -2326,9 +2111,7 @@ def build_handler(service: FirstVisit):
             if path == "/first-visit":
                 return self._set_signin(fields)
             if path == "/first-visit/restore":
-                return self._restore_paste(fields)
-            if path == "/first-visit/recovery":
-                return self._recover_file(fields)
+                return self._restore_code(fields)
             if path == "/first-visit/replace":
                 return self._replace_code(fields)
             return self._reset_signin(fields)
@@ -2354,8 +2137,6 @@ def build_handler(service: FirstVisit):
                     code, body = service.form(notice=notice)
             elif path == "/first-visit/restore":
                 code, body = service.restore_form(notice=notice)
-            elif path == "/first-visit/recovery":
-                code, body = service.recover_form(notice=notice)
             elif path == "/first-visit/replace":
                 code, body = service.replace_form(notice=notice)
             else:
@@ -2422,13 +2203,31 @@ def build_handler(service: FirstVisit):
                         wait=GATEWAY_START_WAIT)
 
                 at = utc_now()
-                # The code is minted once, at the first sign-in, and is stable
-                # after that (ODL-926): a later sign-in neither rotates it nor
-                # shows it again. A replace is the only rotation.
+                # The code is minted once, at the first sign-in (ODL-926), and
+                # the repository is rekeyed to `P(C)` **before** the page shows
+                # it (pending → prove → promote → commit → show, ADR-backup
+                # §7.2). A crash after the promote re-shows the same code: the
+                # `recovery_pending` flag plus the key file's sibling hold it
+                # until the page is written, so a retry never mints a second.
                 first = not state.get("recovery_hash")
-                code_value = ""
-                if first:
+                reissue = bool(state.get("recovery_pending"))
+                code_value = pop_pending_code(service.key_file) if reissue else ""
+                if not code_value and (first or reissue):
                     code_value = mint_code(state)
+                    rc, detail = service.rekey(code_value)
+                    if rc != 0:
+                        # Do not commit `hash(C)`: the next attempt mints again
+                        # and the rekey converges on whichever key is live.
+                        print("first-visit: the rekey failed (%d): %s" % (rc, detail),
+                              file=sys.stderr, flush=True)
+                        notice = ("The backup was not keyed. Try again."
+                                  if rc != 12 else
+                                  "That recovery code does not open this backup.")
+                        page = (service.signin_form(notice=notice) if login
+                                else service.form(notice=notice))
+                        return self._send(500, page[1])
+                    remember_pending_code(service.key_file, code_value)
+                    state["recovery_pending"] = True
                 state["first_login_at"] = state.get("first_login_at") or at
                 # `signin_set_at` is a fact about the .env (DECISION-first-visit-
                 # state §1): the seeded deploy already made it true, and a
@@ -2437,54 +2236,55 @@ def build_handler(service: FirstVisit):
                 state["signin_set_at"] = state.get("signin_set_at") or at
                 if not login:
                     state["used_at"] = at
-                # The button beside the first code carries a one-time download
-                # token, so fetching the file does not spend the code the
-                # visitor is being asked to save (ODL-579).
-                download = issue_download(state) if first else ""
                 save_state(service.state, state)
+                show = bool(code_value)
             print("first-visit: %s for %r"
                   % ("signed in" if login else "sign-in set", username), flush=True)
             # The report's sign-in line describes the .env the classic setup
             # just wrote; on the seeded path it already names the owner's hash.
             if not login:
                 service.refresh_report()
-            if not first:
+            if not show:
                 # Nothing left to show: the code was issued on an earlier
                 # visit, and the session cookie in this response is the whole
                 # answer (ODL-1019). A 303 makes the browser follow with GET /,
                 # which now opens the workspace instead of the vendor's login.
                 return self._redirect("/", cookies)
-            # The first code exists only in this response: no-store, and the
-            # state keeps its scrypt hash, never the code. The push that mirrors
-            # it at the account is requested now; the timer retries.
+            # The code exists only in this response: no-store, and the state
+            # keeps its scrypt hash, never the code. The push that mirrors it
+            # at the account is requested now; the timer retries.
             service.push()
             # The h1 and the title name the action this visit completed. On the
             # seeded path the registration password was *verified* (a sign-in);
-            # on the classic path the visit *chose* the sign-in. The code and
-            # the download are identical in both, so only the two sentences move.
+            # on the classic path the visit *chose* the sign-in.
             if login:
-                title, heading = "You are signed in — Odile", "You are signed in."
+                title, heading = "You are signed in \u2014 Odile", "You are signed in."
             else:
-                title, heading = "Your sign-in is set — Odile", "Your sign-in is set."
-            code, body = service.done("done", title,
-                                      code_value, username, self._host(), self._secure(),
-                                      download, heading)
+                title, heading = "Your sign-in is set \u2014 Odile", "Your sign-in is set."
+            status, body = service.done("done", title, code_value, username, heading)
             # The session travels with the page that shows the code, so the
             # page's one action — Open your workspace — is already signed in.
-            return self._send(code, body, cookies=cookies)
+            self._send(status, body, cookies=cookies)
+            # The page that shows the code is written; clear the pending flag.
+            # A crash between the two re-shows the same code, never a second.
+            with locked(service.state):
+                state = self._load_state()
+                if state is not None:
+                    pop_pending_code(service.key_file)
+                    state["recovery_pending"] = False
+                    save_state(service.state, state)
+            return
 
-        def _restore_paste(self, fields: dict[str, list[str]]) -> None:
-            """Take the pasted recovery file: refuse early, write, start, poll.
+        def _restore_code(self, fields: dict[str, list[str]]) -> None:
+            """Take the code typed on a rebuilt machine: refuse early, prove, start.
 
-            The refusals happen **before** anything is written or started: the
-            grammar is the installer's, and the file's own `Tenant:` and
-            `Repository:` lines name another machine before restic could see a
-            password. A refused paste leaves the home and the existing file
-            untouched, so a retry is the same step.
+            v3.13: one field, the code grammar only. A pasted recovery file is
+            refused by that grammar before anything is written or run (ADR
+            §7.4), and the machine derives `P` itself, proves it with
+            `backup.py rekey`, and only then starts the restore unit.
             """
             raw = (fields.get(RESTORE_PASTE_FIELD) or [""])[0]
-            host = self._host()
-            secure = self._secure()
+            normalised = normalise_code(raw)
             with locked(service.state):
                 state = self._load_state()
                 if state is None:
@@ -2493,20 +2293,31 @@ def build_handler(service: FirstVisit):
                 if not is_rebuild(state):
                     return self._send(404, "not found\n",
                                       ctype="text/plain; charset=utf-8")
-                parsed, refusal = parse_paste(raw, str(block.get("slug") or ""),
-                                              str(block.get("repo_url") or ""))
-                if refusal:
-                    print("first-visit: recovery file refused (%s)"
-                          % ("another machine" if refusal == RESTORE_OTHER_COPY
-                             else "the password line"), flush=True)
-                    code, body = service.restore_form(FieldError(
-                        refusal, RESTORE_PASTE_FIELD, (RESTORE_PASTE_FIELD,)))
-                    return self._send(code, body)
-                # The file this machine keeps: the paste's password, this
-                # machine's instance and certificate, the seed's repository,
-                # host key and read-only key (ADR-backup §7.2 step 4).
-                write_recovery(service.recovery, service.recovery_for_this_machine(
-                    block, parsed["backup_password"], host, secure))
+                if not CODE_RE.match(normalised):
+                    # A pasted file lands here too: the name says code, the
+                    # grammar refuses a document, and restic is never called.
+                    print("first-visit: rebuild input refused (not a code)", flush=True)
+                    status, body = service.restore_form(FieldError(
+                        RESTORE_WRONG_COPY, RESTORE_PASTE_FIELD, (RESTORE_PASTE_FIELD,)))
+                    return self._send(status, body)
+            rc, detail = service.rekey(normalised)
+            if rc != 0:
+                print("first-visit: rebuild code refused (%d): %s" % (rc, detail),
+                      flush=True)
+                if rc == 12:
+                    set_restore_status(service.state, status="wrong_password",
+                                       restore_error="restic exit 12 reading the repository")
+                else:
+                    set_restore_status(service.state, status="failed",
+                                       restore_error=detail)
+                status, body = service.restore_form(FieldError(
+                    RESTORE_WRONG_COPY, RESTORE_PASTE_FIELD, (RESTORE_PASTE_FIELD,)))
+                return self._send(status, body)
+            with locked(service.state):
+                state = self._load_state()
+                if state is None:
+                    return
+                block = restore_block(state)
                 for key in ("snapshot_id", "snapshot_time", "restored_at"):
                     block[key] = ""
                 block["status"] = "restoring"
@@ -2516,41 +2327,23 @@ def build_handler(service: FirstVisit):
             if not service.start_restore():
                 set_restore_status(service.state, status="failed",
                                    restore_error="the restore service did not start")
-                code, body = service.restore_form(
+                status, body = service.restore_form(
                     notice="The restore did not start. Try again.")
-                return self._send(code, body)
+                return self._send(status, body)
             return self._redirect("/first-visit/restoring")
 
-        def _recover_file(self, fields: dict[str, list[str]]) -> None:
-            """Verify the code at the recovery page and serve the file once.
-
-            The file holds the backup password, so the page asks for the code
-            and the response carries only a one-time download token. The code is
-            not spent (ODL-926): the same code opens this page, the reset and
-            the account, until it is replaced.
-            """
-            code_value = (fields.get("code") or [""])[0]
-            with locked(service.state):
-                state = self._load_state()
-                if state is None:
-                    return
-                if not state.get("recovery_hash"):
-                    code, body = service.refused(409, state)
-                    return self._send(code, body)
-                if recovery_status(state, code_value) != "ok":
-                    code, body = service.recover_form(
-                        FieldError("That recovery code does not match.", "code", ("code",)))
-                    return self._send(code, body)
-                download = issue_download(state)
-                save_state(service.state, state)
-            print("first-visit: recovery file unlocked with the recovery code; "
-                  "the code is unchanged", flush=True)
-            code, body = service.file_done(
-                "recovery-done", "Your recovery file — Odile",
-                self._host(), self._secure(), download)
-            return self._send(code, body)
-
         def _reset_signin(self, fields: dict[str, list[str]]) -> None:
+            """Reset the sign-in with the code; migrate a legacy repository first.
+
+            The reset is one of the v3.13 migration's machine-side moments
+            (ADR §8): the owner types the code, the machine derives `P`, rekeys
+            from the legacy file's password, writes the key file and deletes
+            the file. The rekey is **best-effort** (ADR §7.2's Reset row): the
+            sign-in write never waits on it, a failure puts the key file back
+            as it was and leaves the legacy file for the next reset, replace or
+            rebuild, and a v3.13 machine (key file already `P`, no legacy file)
+            never calls restic at all.
+            """
             code_value = (fields.get("code") or [""])[0]
             password = (fields.get("password") or [""])[0]
             repeat = (fields.get("password2") or [""])[0]
@@ -2560,18 +2353,35 @@ def build_handler(service: FirstVisit):
                     return
                 stored = state.get("recovery_hash")
                 if not isinstance(stored, str) or not stored.startswith("scrypt$"):
-                    code, body = service.refused(409, state)
-                    return self._send(code, body)
+                    status, body = service.refused(409, state)
+                    return self._send(status, body)
                 if recovery_status(state, code_value) != "ok":
-                    code, body = service.reset_form(
+                    status, body = service.reset_form(
                         FieldError("That recovery code does not match.", "code", ("code",)),
                         code_value)
-                    return self._send(code, body)
+                    return self._send(status, body)
                 problem = password_error(password, repeat)
                 if problem is not None:
-                    code, body = service.reset_form(problem, code_value)
-                    return self._send(code, body)
-
+                    status, body = service.reset_form(problem, code_value)
+                    return self._send(status, body)
+            # The migration rides this moment, and ADR §7.2 makes it
+            # **best-effort**: the sign-in write below never waits on it. A
+            # failure is logged, the key file is put back as it was (so the
+            # legacy file stays the machine's key), and the next reset, replace
+            # or rebuild retries. A v3.13 machine skips it: `current` is
+            # already `P` and there is no legacy file to migrate.
+            code = normalise_code(code_value)
+            if service.migration_needed(code):
+                rc, detail = service.rekey_best_effort(code)
+                if rc != 0:
+                    print("first-visit: the reset's best-effort rekey failed "
+                          "(%d): %s; the legacy key is kept and the next reset, "
+                          "replace or rebuild retries it" % (rc, detail),
+                          file=sys.stderr, flush=True)
+            with locked(service.state):
+                state = self._load_state()
+                if state is None:
+                    return
                 password_hash = hash_password(password)
                 try:
                     # The reset rotates the session secret in the same write as
@@ -2582,32 +2392,24 @@ def build_handler(service: FirstVisit):
                     service.reload()
                 except (SystemExit, RuntimeError) as exc:
                     print("first-visit: refused: %s" % exc, file=sys.stderr, flush=True)
-                    code, body = service.reset_form(
+                    status, body = service.reset_form(
                         notice="The sign-in was not reset. Try again.")
                     return self._send(500, body)
-
-                # The code is not spent or rotated by a reset (ODL-926); only
-                # the file's one-time bearer is minted, for the download the
-                # success page offers.
-                download = issue_download(state)
                 save_state(service.state, state)
             print("first-visit: sign-in reset with the recovery code; the code is "
                   "unchanged, the session secret rotated", flush=True)
             service.refresh_report()
-            code, body = service.file_done(
-                "reset-done", "Your sign-in is reset — Odile",
-                self._host(), self._secure(), download)
-            return self._send(code, body)
+            status, body = service.reset_done()
+            return self._send(status, body)
 
         def _replace_code(self, fields: dict[str, list[str]]) -> None:
-            """Mint a new code on request, show it once, and request the push.
+            """Mint a new code on request, rekey to it, show it once, push it.
 
             The signed-in action of the one-card model (ODL-926): the current
-            sign-in is presented, the new scrypt hash replaces the old one in
-            one state write (so the old code stops working at this machine at
-            once), the code is shown once with the checkbox and the recovery
-            file, and the heartbeat-signed push to HQ is requested. HQ keeps
-            the old hash until that push lands.
+            sign-in is presented, the new code is minted and the repository is
+            rekeyed `P`->`P'` before anything is shown (ADR §7.2), then the new
+            hash replaces the old one in one state write. HQ keeps the old hash
+            until the push lands.
             """
             password = (fields.get("password") or [""])[0]
             with locked(service.state):
@@ -2615,25 +2417,50 @@ def build_handler(service: FirstVisit):
                 if state is None:
                     return
                 if not state.get("recovery_hash"):
-                    code, body = service.refused(409, state)
-                    return self._send(code, body)
+                    status, body = service.refused(409, state)
+                    return self._send(status, body)
                 stored = stored_hash(service.env)
                 if not stored or not verify_password(password, stored):
-                    code, body = service.replace_form(FieldError(
+                    status, body = service.replace_form(FieldError(
                         "That password does not match this machine's sign-in.",
                         "password", ("password",)))
-                    return self._send(code, body)
+                    return self._send(status, body)
                 username = service.username()
-                code_value = mint_code(state)
-                download = issue_download(state)
+            # A replace rekeys `P` -> `P'` (ADR §7.2's three moments); a
+            # failure leaves the old code live and the page shows why.
+            code_value = new_recovery_code()
+            rc, detail = service.rekey(normalise_code(code_value))
+            if rc != 0:
+                print("first-visit: the replace's rekey failed (%d): %s" % (rc, detail),
+                      file=sys.stderr, flush=True)
+                status, body = service.replace_form(
+                    notice="The new code was not keyed. Try again.")
+                return self._send(500, body)
+            with locked(service.state):
+                state = self._load_state()
+                if state is None:
+                    return
+                # The rekey proved; retire the old hash in the same write that
+                # makes the new one live, and hold the code until it is shown.
+                state["recovery_hash"] = hash_password(normalise_code(code_value))
+                state["recovery_issued_at"] = utc_now()
+                state["recovery_used_at"] = None
+                state["recovery_pending"] = True
+                remember_pending_code(service.key_file, code_value)
                 save_state(service.state, state)
             print("first-visit: recovery code replaced for %r; "
                   "the old code is retired on this machine" % username, flush=True)
             service.push()
-            code, body = service.done("replaced-done", "Your new recovery code — Odile",
-                                      code_value, username, self._host(), self._secure(),
-                                      download)
-            return self._send(code, body)
+            status, body = service.done("replaced-done", "Your new recovery code \u2014 Odile",
+                                        code_value, username)
+            self._send(status, body)
+            with locked(service.state):
+                state = self._load_state()
+                if state is not None:
+                    pop_pending_code(service.key_file)
+                    state["recovery_pending"] = False
+                    save_state(service.state, state)
+            return
 
     return Handler
 
@@ -2674,7 +2501,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--env-file", default=DEFAULT_ENV)
     parser.add_argument("--page", default=DEFAULT_PAGE)
     parser.add_argument("--recovery-file", default=DEFAULT_RECOVERY,
-                        help="the recovery file the done page offers as a download")
+                        help="the legacy recovery file: read for the one-time "
+                             "migration and deleted after the rekey "
+                             "(default %s)" % DEFAULT_RECOVERY)
+    parser.add_argument("--key-file", default=DEFAULT_KEY_FILE,
+                        help="the machine's repository key file (default %s)"
+                             % DEFAULT_KEY_FILE)
     parser.add_argument("--caddy-store", action="append", default=None,
                         help="Caddy certificate store root; repeatable "
                              "(default: the two tenant roots)")
@@ -2697,7 +2529,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="command the rebuild page runs to start the restore "
                              "unit; empty leaves the paste unsupported")
     parser.add_argument("--restore", action="store_true",
-                        help="run one restore from the state and the recovery file "
+                        help="run one restore from the state and the seed's key "
                              "(the program odile-restore.service runs) and exit")
     parser.add_argument("--home", default=DEFAULT_HOME,
                         help="the tenant home the restore includes (default %s)" % DEFAULT_HOME)
@@ -2742,10 +2574,7 @@ def summary(state: dict) -> dict:
         "recovery_pushed_at": state.get("recovery_pushed_at"),
         "recovery_pushed_hash": ("scrypt…" if state.get("recovery_pushed_hash") else None),
         "recovery_push_pending": push_pending(state),
-        "download_sha256": (state.get("download_sha256") or "")[:16] + "…"
-        if state.get("download_sha256") else None,
-        "download_expires_at": state.get("download_expires_at"),
-        "download_used_at": state.get("download_used_at"),
+        "recovery_pending": bool(state.get("recovery_pending")),
         # The rebuild block (ODL-937), secret-free: no key and no verifier.
         "restore": {
             "rebuild": is_rebuild(state),
@@ -2780,6 +2609,8 @@ def main(argv: list[str] | None = None) -> int:
         env=Path(args.env_file),
         page=Path(args.page),
         recovery=Path(args.recovery_file),
+        key_file=Path(args.key_file),
+        backup=Path(args.backup),
         reload_command=reload_command,
         bind=args.bind,
         port=args.port,

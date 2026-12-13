@@ -120,6 +120,11 @@ input:user-valid{border-bottom-color:var(--ink)}
 .record dt{font-size:16px;line-height:1.5;color:var(--soft);margin:0 0 4px}
 .record dd{margin:0;font-size:18px;line-height:1.5;color:var(--ink);overflow-wrap:anywhere}
 .record .machine{font:400 12.5px/1.55 var(--mono);overflow-wrap:anywhere}
+/* The certificate row's digest is a machine value, so it lives in the mono
+   role beside the address above it; its `--soft` line is prose at 16 px, not
+   a second 18 px display value (Brand review, t_6b4d8cc5 Must 4). */
+.record dd.fingerprint{font:400 12.5px/1.55 var(--mono)}
+.record dd.fingerprint .note{font:400 16px/1.6 var(--text);color:var(--soft)}
 .record .report-link{display:inline-flex;align-items:center;min-height:44px;font:600 10px/1 var(--text);
   text-transform:uppercase;letter-spacing:.20em;text-decoration-thickness:1px;
   text-decoration-color:var(--edge);text-underline-offset:.22em}
@@ -232,6 +237,7 @@ p.way a{display:inline-flex;align-items:center;min-height:44px}
 <div class="row"><dt>Machine</dt><dd class="machine">{{MACHINE}}</dd></div>
 <div class="row"><dt>Trial ends</dt><dd>{{TRIAL}}</dd></div>
 <div class="row"><dt>Report</dt><dd><a class="report-link" href="{{REPORT}}">Check the report</a></dd></div>
+<div class="row"><dt>Certificate</dt><dd class="fingerprint">{{TLS}}</dd></div>
 </dl></section>
 <!--/record-->
 </div>
@@ -276,7 +282,7 @@ p.way a{display:inline-flex;align-items:center;min-height:44px}
 <p class="note">{{BACKUP_RETENTION}}</p>
 <p class="note">Your machine keeps running until you delete your account.</p>
 <p class="note">The machine goes back to the recycle pool instead of being destroyed, and its address and your NEAR AI key go with the account. This cannot be undone.</p>
-<p class="note">Lost your code? There is no other way back: delete your account from your account page (or ask us to), then register again. Your backup is the only way to bring the files.</p>
+<p class="note">Lost your code? There is no other way back: delete your account from your account page (or ask us to), then register again. Your backup is lost with it.</p>
 <form method="post" action="/account/delete" novalidate>
 {{ACCOUNT_DELETE_ERROR}}
 <label for="delete_email">Type your account's email</label>

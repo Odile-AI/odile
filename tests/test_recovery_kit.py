@@ -77,10 +77,10 @@ FALLBACK_PARAGRAPH = (
 # the A9 "the agent can show it again" tail; D-20 (`:62`) is the stability rule;
 # D-4 (`:111`) is one code on two surfaces; D-5 (`:112`) is the lost-code answer.
 D6 = (
-    "A recovery code and a recovery file are the way back: the code resets your "
-    "sign-in, the file opens your backup. Your first visit gives you both; keep "
-    "them off the machine. While the machine is still running, the agent can "
-    "replace the code and show you the new one."
+    "One recovery code is the way back: it resets your sign-in and opens your "
+    "backup. Your first visit shows it once; keep it off the machine. While the "
+    "machine is still running, the agent can replace the code and show you the "
+    "new one."
 )
 D20 = (
     "Your recovery code works at both places until you replace it; using it does "
@@ -92,7 +92,7 @@ D4 = (
 )
 D5 = (
     "If you lose your recovery code there is no other way back: you start a new "
-    "account, and a backup is the only way to bring the files."
+    "account, and the backup is lost with it."
 )
 
 # Every one of these is a deck row (`docs/CLAIMS.md` §1 Access and §1 First run)
@@ -113,7 +113,9 @@ DECK_SENTENCES = (
     "Expiry and revoke block new logins. An open session keeps running until it "
     "exits or you kill it.",
     "When your account is deleted, the encrypted backup, if there is one, is "
-    "kept 30 days, then deleted. Odile can delete it, not read it.",
+    "kept 30 days, then deleted. Odile can delete it, not read it — unless an "
+    "operator keeps a recovery code you entered at a password reset, which "
+    "derives the backup key.",
     D20,
     D4,
     D5,
@@ -303,27 +305,32 @@ class RenderTests(unittest.TestCase):
         self.assertIn(
             "Sign in with the password you chose when you registered.", text)
         self.assertIn(
-            "The first sign-in shows your recovery code once and offers your "
-            "recovery file.", text)
+            "The first sign-in shows your recovery code once and nothing else — "
+            "keep the code off the machine.", text)
         self.assertNotIn("at least 16 characters", text)
         self.assertIn(
-            "Download your copy on the first visit and keep it off the machine: "
-            "it is your only copy of the backup password.", text)
-        self.assertNotIn("The file stays on the machine", text)
+            "Your recovery code is the one thing to keep: it resets your sign-in "
+            "and opens your backup.", text)
+        self.assertNotIn("recovery file", text)
+        self.assertNotIn("Download", text)
+        self.assertNotIn("backup password", text)
 
     def test_the_action_names_the_page_and_carries_d1(self) -> None:
         text = flat(kit_text())
         self.assertIn(f"Open {FIRST_VISIT}.", text)
         self.assertIn(flat(DECK_SENTENCES[1]), text, "D-1 is the page's footer")
 
-    def test_the_two_ways_back_are_printed(self) -> None:
+    def test_the_one_way_back_is_printed(self) -> None:
         text = flat(kit_text())
         self.assertIn(flat(D6), text, "D-6 is the recovery story")
         self.assertIn(f"{URL}/first-visit/reset", text, "the recovery code resets the sign-in")
-        self.assertIn(f"odile-recovery-{SLUG}.txt", text, "the downloaded recovery file is named")
+        self.assertNotIn(f"odile-recovery-{SLUG}.txt", text,
+                         "the recovery file is retired")
         self.assertIn(f"odile-{SLUG}-recovery-kit.txt", text, "this kit is named separately")
-        self.assertIn("backup password", text)
+        self.assertNotIn("backup password", text)
+        self.assertIn("/etc/odile/repo-key", text, "the machine holds the key")
         self.assertIn("certificate fingerprint", text)
+        self.assertIn("on your account page", text, "the pin moves to the account page")
 
     def test_the_retired_rotation_wording_is_gone(self) -> None:
         """NEGATIVE PIN (ODL-926): the code is stable, so no rotation copy survives.

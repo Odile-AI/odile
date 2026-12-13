@@ -158,6 +158,7 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--serif)}
         <tr><td>The raw key, in a 0600 file bound to the setup token's hash<span class="fields"><code>/var/lib/odile/seed-keys.json</code></span></td><td>to hand the key to the machine once, at first boot; the setup token works for 24 hours, and the entry is removed when it is spent or the machine is destroyed</td><td>from the mint to the first boot, or until the machine is destroyed</td></tr>
         <tr><td>The heartbeat key, as a public key<span class="fields"><code>heartbeat_keys.slug</code> <code>heartbeat_keys.public_key</code> <code>heartbeat_keys.registered_at</code></span></td><td>to check each heartbeat's signature</td><td>while the machine exists</td></tr>
         <tr><td>The signed heartbeats<span class="fields"><code>heartbeats.id</code> <code>heartbeats.slug</code> <code>heartbeats.at</code> <code>heartbeats.received_at</code> <code>heartbeats.body</code> <code>heartbeats.signature</code></span></td><td>that the machine is up; disk, spend, versions, the last backup and an upgrade's release and booked window</td><td>while the machine exists</td></tr>
+        <tr><td>The certificate pin the machine reports<span class="fields"><code>heartbeat_tls.slug</code> <code>heartbeat_tls.host</code> <code>heartbeat_tls.sha256</code> <code>heartbeat_tls.at</code> <code>heartbeat_tls.received_at</code></span></td><td>to show the certificate fingerprint on your account page; the host and the digest the machine signed, not the certificate itself</td><td>while the machine exists</td></tr>
         <tr><td>The upgrade booking: the machine's chosen release and window, the request id that makes a retry the same booking, and the stage HQ has reached<span class="fields"><code>upgrade_windows.id</code> <code>upgrade_windows.slug</code> <code>upgrade_windows.request_id</code> <code>upgrade_windows.release</code> <code>upgrade_windows.window</code> <code>upgrade_windows.origin</code> <code>upgrade_windows.state</code> <code>upgrade_windows.heartbeat_id</code> <code>upgrade_windows.created_at</code> <code>upgrade_windows.updated_at</code></span></td><td>to replace the machine in the window it booked, and to send that booking's email once</td><td>while the machine exists</td></tr>
         <tr><td>Health alerts<span class="fields"><code>health_alerts.id</code> <code>health_alerts.slug</code> <code>health_alerts.kind</code> <code>health_alerts.tenant</code> <code>health_alerts.symptom</code> <code>health_alerts.first_command</code> <code>health_alerts.detail</code> <code>health_alerts.first_seen_at</code> <code>health_alerts.last_seen_at</code> <code>health_alerts.resolved_at</code> <code>health_alerts.deliveries</code></span></td><td>a failure, and who was told</td><td>while the machine exists</td></tr>
         <tr><td>Stripe<span class="fields">customer id, subscription id, subscription status</span></td><td>the card and the charge stay at Stripe</td><td>while the subscription is open</td></tr>
@@ -194,7 +195,7 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--serif)}
         <tr><td>The backup status file<span class="fields">/var/lib/odile/backup.json</span></td><td>the last successful backup, reported in the heartbeat</td><td>on your disk</td></tr>
         <tr><td>The support log<span class="fields">/var/log/odile-support.log</span></td><td>every grant session; a root shell can edit it</td><td>on your disk</td></tr>
         <tr><td>The service journal<span class="fields">systemd journal</span></td><td>boot messages and service state</td><td>on your disk</td></tr>
-        <tr><td>The recovery file<span class="fields">backup password and certificate fingerprint</span></td><td>to restore, and to pin the certificate</td><td>kept on your machine, root only; a copy is downloaded to you on your first visit</td></tr>
+        <tr><td>The backup key file<span class="fields">/etc/odile/repo-key</span></td><td>to back up and restore; derived from your recovery code</td><td>root-only on your disk, until the machine is deleted</td></tr>
         <tr><td>The LUKS keyslot<span class="fields">one keyslot, sealed to the measured boot</span></td><td>to unlock the disk</td><td>on your disk</td></tr>
       </tbody>
     </table></div>
@@ -219,7 +220,7 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--serif)}
     <p>For the prompts your machine sends to NEAR AI, Odile acts as your processor and NEAR AI is its subprocessor.</p>
     <p>NEAR AI processes your prompts in a hardware enclave under its own terms, which say it does not use them to train models.</p>
     <p>NEAR AI is a US company; it does not publish the region where inference runs.</p>
-    <p>The backup is encrypted on the machine, and only you hold its password, except a support grant you make while the recovery file remains on the machine.</p>
+    <p>The backup is encrypted on the machine, and its key is derived from your recovery code; only you hold that code, except a support grant you make, which can read the key the machine holds.</p>
     <p>The backup is in Finland.</p>
   </section>
 
@@ -238,7 +239,7 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--serif)}
     <ul class="facts">
       <li>The waitlist keeps the email address, the day it arrived and the link in the confirmation; deleting the email address leaves the count.</li>
       <li>The machine record stays after the machine is destroyed; the event log is append-only and holds no credential.</li>
-      <li>When your account is deleted, the encrypted backup, if there is one, is kept 30 days, then deleted. Odile can delete it, not read it.</li>
+      <li>When your account is deleted, the encrypted backup, if there is one, is kept 30 days, then deleted. Odile can delete it, not read it — unless an operator keeps a recovery code you entered at a password reset, which derives the backup key.</li>
       <li>We keep your account data while your account is open.</li>
       <li>We keep mail logs for four weeks, and the signup rate limit in memory for ten minutes.</li>
       <li>We keep the event log, the admin log and the invitation record after the account is deleted; they hold no password or key.</li>

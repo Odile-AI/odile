@@ -1591,5 +1591,69 @@ class NonAsciiCookieTests(AccountBase):
                 self.assertIsNone(app.read_session(value))
 
 
+class CertificatePinTests(AccountBase):
+    """v3.13: the certificate pin is a row on the account page, from `facts.tls`."""
+
+    DIGEST = "sha256:" + "a" * 64
+    AT = 1796745600
+
+    def ready(self):
+        email = self.email()
+        row = self.seed_account(email, "ready", tenant_ipv4="203.0.113.44")
+        return row, self.sign_in(email)
+
+    def record(self, slug: str, **overrides) -> None:
+        from odilectl import health
+        # The receiver's own schema is the table's definition; opening the
+        # store creates it in a database that predates v3.13.
+        health.HeartbeatStore.open(self.db).close()
+        values = dict(host="%s.test.odile.fyi" % slug, sha256=self.DIGEST,
+                      at=self.AT, received_at="2026-12-08T12:00:00Z")
+        values.update(overrides)
+        connection = self.connect()
+        try:
+            connection.execute(
+                "INSERT OR REPLACE INTO heartbeat_tls"
+                " (slug, host, sha256, at, received_at) VALUES (?, ?, ?, ?, ?)",
+                (slug, values["host"], values["sha256"], values["at"],
+                 values["received_at"]))
+            connection.commit()
+        finally:
+            connection.close()
+
+    def test_the_ready_page_shows_the_reported_digest_and_its_time(self) -> None:
+        row, cookie = self.ready()
+        self.record(row["slug"])
+        _headers, text = self.page(cookie)
+        self.assertIn('<dt>Certificate</dt>', text)
+        self.assertIn(self.DIGEST, text)
+        self.assertIn('<span class="fingerprint">%s</span>' % self.DIGEST, text)
+        self.assertIn("The machine reports it at", text)
+        self.assertIn("and a renewal changes it.", text)
+
+    def test_a_machine_that_never_reported_says_so(self) -> None:
+        _row, cookie = self.ready()
+        _headers, text = self.page(cookie)
+        self.assertIn("The machine has not reported it yet.", text)
+        self.assertNotIn(self.DIGEST, text)
+
+    def test_a_row_naming_another_host_is_not_this_machines_certificate(self) -> None:
+        row, cookie = self.ready()
+        self.record(row["slug"], host="odl-other.test.odile.fyi")
+        _headers, text = self.page(cookie)
+        self.assertIn("The machine has not reported it yet.", text)
+        self.assertNotIn(self.DIGEST, text)
+
+    def test_the_change_answer_fills_the_tls_slot_and_shows_no_pin(self) -> None:
+        # web/account.html is shared with render_change: an unfilled `{{TLS}}`
+        # raises there, so the change page must be exercised, not only the row.
+        for state in ("pending", "changed", "closed"):
+            with self.subTest(state=state):
+                text = app.render_change(state=state)
+                self.assertNotIn("{{", text)
+                self.assertNotIn(self.DIGEST, text)
+                self.assertNotIn("Certificate", text)
+
+
 if __name__ == "__main__":
     unittest.main()

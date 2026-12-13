@@ -66,8 +66,8 @@ These rules sit beside the palette, and are enforced like it:
   for you".
 - **The seal is the key.** *Key* means the boot key in the measured command line
   — a public key with no private half — and the disk key sealed to the measured
-  boot. The owner's credential is the sign-in; the way back is the recovery code
-  and the recovery file. A setup token, an API token or a session is a token.
+  boot. The owner's credential is the sign-in; the way back is the recovery
+  code. A setup token, an API token or a session is a token.
 - **A boundary, not a shield.** Say where another's authority stops. Never
   "fortress", "vault", "impenetrable" or "unhackable".
 - **Kept.** *Kept* is the word for durability; a backup is a copy, not a vault.
@@ -1297,8 +1297,8 @@ Reserved words, one meaning each:
 | password | the single Webapp gate, hashed on the machine | a disk passphrase |
 | passphrase / unlock | retired: there is no passphrase to type and no unlock step; the disk key is sealed to the measured boot | the sign-in, a password reset |
 | recovery code | the code that resets a lost sign-in on the machine | the backup password, a key |
-| recovery file | the file that holds the backup password and the certificate fingerprint; a copy is downloaded on your first visit | the recovery code, a key |
-| recovery kit | the machine's own document attached to the ready email: its facts and the `Measurement:` line the reader keeps | the recovery file, a key |
+| recovery file | **retired (v3.13)**: the way back is one recovery code; the machine derives its backup key from it and keeps the key in `/etc/odile/repo-key` (0600) | the recovery code, a key |
+| recovery kit | the machine's own document attached to the ready email: its facts and the `Measurement:` line the reader keeps | the key to the backup, a key |
 | brief | the job the agent delivers | a chat message |
 
 **Retired terms.** Four words leave the product's voice at this cut (ODL-1046,
@@ -1529,9 +1529,8 @@ the recovery kit attached to the message is the value the reader compares with
 sign-in page's one link, which ODL-1018 adds; the email no longer carries it.
 The guide carries the four steps — open, check the report, sign in, start — and
 no command. The recovery kit attached to the message is the machine's own
-document and is re-cut by its own card; the recovery file is the download the
-first visit offers, a different file, as `templates/recovery-kit.md`'s own
-note says.
+document and is re-cut by its own card; the certificate fingerprint is on the
+account page, reported by the machine.
 
 ### Upgrade booking (`upgrade-booked.txt`)
 
@@ -1545,7 +1544,7 @@ This is a security update: if you do nothing, it is applied after
 What happens
 - Your machine is replaced, not updated in place. The same
 address keeps working.
-- Afterwards you paste the recovery file you saved at your first sign-in,
+- Afterwards you type the recovery code you saved at your first sign-in,
 then sign in.
 - The agent is offline until the restore finishes.
 
@@ -1566,8 +1565,10 @@ zone. The `This is a security update` paragraph is present only when the served
 `03:10 UTC on 15 December 2026` (the block's `security_deadline`, else
 `generated_at` + 14 days); without the block the paragraph is absent, so the two
 rendered faces differ by that paragraph alone. The body is
-`docs/backlog.yaml` ODL-950's block, verbatim — the block ends in the sign-off
-and the footer this sheet gives every account email; "about 20 minutes" is
+`docs/backlog.yaml` ODL-950's block, re-cut by v3.13 — the recovery code
+replaces the recovery file in the restore bullet, and nothing else moved — and
+the block still ends in the sign-off and the footer this sheet gives every
+account email; "about 20 minutes" is
 Savio's approved estimate (ADR-005 §5.3, 24 November 2026) and the receipt's
 only duration. The one action is the reply — `Reply-To` is `help@odile.fyi`,
 because in alpha.0 the window is a scheduled operator run and a reply before it
@@ -1597,8 +1598,8 @@ held.
 | ready | "Sign in: {{URL}}/first-visit — the password you chose when you registered." | §1 First run, D-18: "…you check the report, sign in with the password you chose when you registered, and start." (the sign-in clause) |
 | upgrade-booked | "It takes about 20 minutes, and then your data comes back from your backup." | §2 Reliability: "Backed up nightly. Rebuildable in under an hour — without a key." (the rebuild and the restore from the backup; the estimate sits inside the hour) |
 | upgrade-booked | "The agent is offline until the restore finishes." | §2 Reliability: the same row, which is the rebuild window — the machine the agent runs on is being replaced |
-| upgrade-booked | "The same address keeps working." | §1 Access: "Your slug is yours for the life of the tenant, so the URL and the recovery file's name stay the same." (the address clause) |
-| upgrade-booked | "Afterwards you paste the recovery file you saved at your first sign-in, then sign in." | §1 Access, A9: "A recovery code and a recovery file are the way back: … the file opens your backup."; §5, "What happens if the machine dies?": "We rebuild it; you ask the agent to restore last night's backup with your recovery file — the one you downloaded on your first visit." |
+| upgrade-booked | "The same address keeps working." | §1 Access: "Your slug is yours for the life of the tenant, so the URL stays the same." (the address clause) |
+| upgrade-booked | "Afterwards you type the recovery code you saved at your first sign-in, then sign in." | §1 Access, A9 (v3.13): "One recovery code is the way back: it resets your sign-in and opens your backup. Your first visit shows it once; keep it off the machine."; §5, "What happens if the machine dies?": "We rebuild it; you type your recovery code on the rebuilt machine" |
 
 The money, support and readiness sentences are not privacy, security or
 reliability claims: "Nothing to pay: Odile pays for the machine and the
@@ -1671,9 +1672,11 @@ marketing veil, the painting or the confirmation copy. The comp is
   the only filled control on that state; the signed-in 404's way back is
   filled; `/verify` has no filled control, because it is a check.
 - **The machine record is the one panel.** `--card` `#F2E9D4`, padding 24
-  (16 at ≤560), no border, no shadow, radius 0. It carries three rows at most:
-  the address (12.5 px mono, ink), the trial's last day (18 px, ink) and, when
-  the machine answers, a 44 px quiet **Check the report** link. Labels are
+  (16 at ≤560), no border, no shadow, radius 0. It carries four rows at most:
+  the address (12.5 px mono, ink), the trial's last day (18 px, ink), when the
+  machine reports it the certificate (12.5 px mono digest and a 16 px `--soft`
+  line naming the time it was reported), and, when the machine answers, a 44 px
+  quiet **Check the report** link. Labels are
   16 px `--soft`; a 1 px `--line` separates rows; no status colour, no pill, no
   icon. At ≥980 it is the right 260 px of a 760 px `1fr 48px 260px` grid,
   top-aligned with the h1; below 980 it follows the action, 32 px down. It is
@@ -1728,13 +1731,11 @@ marketing veil, the painting or the confirmation copy. The comp is
   the quiet link `Forgot it? Use your recovery code.` to `/first-visit/reset`,
   and one filled **Sign in**; no sign-in name, no pre-warning and no note. A
   wrong password is a form-level line (`id=notice`, `role=alert`) above the
-  button. The recovery page is headed `Save these two things`, labels the two
-  artefacts (`Your recovery code`, `Your recovery file`), carries the deck's
-  §4.2 row once, and gates its one exit: **Open your workspace** is a primary
-  button, visible and unclickable until the saved tick. The filled control is
-  the next action — the download while the tick is open (the exit's fill is
-  greyed at `.38` until then), the exit once it is set, when the download
-  yields its fill.
+  button. The recovery page is headed `Save your recovery code`, labels one
+  artefact (`Your recovery code`), carries D-6's row once, and gates its one
+  exit: **Open your workspace** is a primary button, visible and greyed at
+  `.38` until the saved tick and filled once it is set. There is no download
+  and no second artefact.
 - **Emails.** The three first-hour emails follow §Email; the confirmation is
   the one named exception to the footer rule, and the invitation's code is
   six characters, shown as one block (`ABCDEF`).
@@ -2115,6 +2116,7 @@ names the `docs/CLAIMS.md` row that moved with it.
 | 2026-12-07 | **The first visit says one thing and asks one action.** §Product surfaces' first-visit paragraph is re-cut to ODL-1018's page: the `Sign-in name` row and the `{{USERNAME}}` slot leave both forms (the service posts its fixed `.env` name and the page renders none), the sign-in state loses the pre-warning lede and the `no 2FA in alpha.0` note and carries one hint and one quiet link to `/first-visit/reset`, the recovery page is headed `Save these two things`, labels both artefacts, and keeps the deck's §4.2 row as its one explanation. **Open your workspace** becomes a primary button, visible and disabled until the saved tick, and the filled control is the next action — the download before the tick, the exit after it. Measured on the comp at 320/390/1440 and on the served page at 390/1440: no overflow, every role ≥4.5:1, one filled control per frame once the tick is set, 0 scripts. No palette, face or artwork change; no `docs/CLAIMS.md` row moved (§4.2 is carried verbatim). The `First-visit preview` row's type cell drops `the sign-in name` beside the row the preview no longer prints. | Designer | verifier, ODL-1018 |
 | 2026-12-07 | **Email, the sheet and the code prose name the recovery kit as the measurement's home.** Round 4 of `t_98bdc4fb` (the contract lens): §Email's one-action rule gains one sentence — “The measurement is the `Measurement:` line in the recovery kit attached to the message.” — and its alpha.0 fallback names the guide and the first-visit sign-in page's reset link where it named the reset page and the guide (ODL-1018 re-cuts the sign-in note to it); §Ready's prose names the kit's `Measurement:` line as the value the reader compares with `/verify` before signing in, calls the attached document the recovery kit, and says the recovery file is the download the first visit offers, a different file (`templates/recovery-kit.md`'s own note); `/verify` stays the page that prints the value. The Lexicon gains a `recovery kit` row beside `recovery file`. The code prose names the kit in `odilectl/claim.py` (the pin comment, `expected_measurement`'s docstring and the `ClaimError` string), `odilectl/health.py` (the guest-ready probe and `machine_measurement`) and `app.py` (`pinned_measurement`), and `docs/architecture/PIN-POLICY.md`'s ODL-398 closure row says the email's body prints neither value and the kit attached to the message prints both: comments, three docstrings, one error string, one lexicon row and one table cell, with no behaviour change. No palette, face, artwork or surface rule moved; no `docs/CLAIMS.md` sentence changed; the §Ready block and `templates/emails/ready.txt` are unchanged and still byte-equal. | Designer | verifier, ODL-1024 |
 | 2026-12-07 | **Odile Mobile (the phone surface)** is recorded: `/m/` is a product surface in the Webapp's role — light only on `#EADFC4`, one painted head (the `web/` set plus a maskable 512 at 75 % on paper), a flat paper header with the agent's name as the `h1`, an ink user block and assistant prose on paper, a paper composer with one filled `→` send, a 320 px `--card` drawer with `Desktop version` and `Install Odile on your phone`, paper install/notification sheets, the re-cut `/login` (no Nous wordmark, no amber, no card), and the quiet `Odile on your phone` handoff on `/`. The viewport drops `maximum-scale` and `user-scalable=no` so 200 % text is reachable. "Hermes Mini" is named as never user-visible in the manifest, title, application name, drawer, notification, login and delivery target; the login, install, push and switch copy is the Designer's microcopy. The comps, the probe (390/320, 200 %, safe areas, coarse pointer, targets, contrast, focus) and the asset hashes are `docs/design/mobile/` and `docs/brand/MOBILE.md`. No palette value, typeface, artwork or public sentence changed. | Designer | verifier, ODL-1028 |
+| 2026-12-09 | **The recovery file retires.** v3.13 (ADR-backup §8/§8.1, `t_6b4d8cc5`) deletes the file from every surface the sheet describes, and the six live sites that still taught it are re-cut to what the service now does. The lexicon's `recovery file` row reads **retired (v3.13)**: one recovery code is the way back, the machine derives its backup key from it and keeps it in `/etc/odile/repo-key` (0600), and the kit is neither the file nor the key; §The name's way-back sentence drops the file; §Ready names the account page, not a download, as the fingerprint's home; §Upgrade booking's bullet types the code (`saved` text is the v3.13 row, not ODL-950's block verbatim), and its map row cites A9's v3.13 text and §5's rebuilt-machine answer; the machine record carries four rows at most, the certificate among them (12.5 px mono digest and a 16 px `--soft` line naming the time the machine reported it, never the server's clock), and the first-visit page is headed `Save your recovery code`, one artefact, D-6's row once, one exit greyed at `.38` until the tick — no download, no second artefact. No public sentence moved: `docs/CLAIMS.md`'s v3.13 row and §1a's retired-sentence table were frozen by `t_2ba7816a`. Measured on the merged tree: `tools/brand_lint.py` OK and `tools/claims_lint.py` OK; the account page's certificate row re-measured after the mono rule (201.5 px of the record at 1440). | Designer | verifier, t_6b4d8cc5 |
 | 2026-12-09 | **The console becomes the first operator-app surface.** Five roles are added and no palette value, face or artwork moves: the **app-shell container** (1180 px stage, 760 px page column, 24 px wordmark, the 390 wrap), the **tab-nav role** (three 44 px links, the current one 600 weight with a 2 px ink underline and `aria-current`, never colour alone), the **data-table row-action role** (a visible caption, `scope`d headers, the first cell as the row link, one quiet 44 px secondary action in the last cell, and the table's own 42 rem stack at 390 and at 1440/200 % text), the **filter-bar role** (a plain-GET `--card` band, labels above 44 px controls, a secondary Filter and a quiet Clear) and the **chip role** (12.5 px mono, the state word as the signal, `--error` / `--soft` tone supplementary). The values, the exact strings and the 390/1440 stacking rules are `docs/design/ADMIN-CONSOLE-SPEC.md`; the comp is `docs/design/admin-console/` (42 states, `probe.json`, `vision/raw.json`, `references.json`). Measured on the comp at 1440×900, 390×844 and 320×640, DSF 1: 0 px horizontal overflow in every state, every control at least 44×44 px at 390 and 320, 0 scripts, every table captioned with one `scope` per column, every state's two references named, and the lowest role contrast 7.55:1 (`--soft` on paper). No public sentence moved; `docs/CLAIMS.md` is untouched. | Designer | verifier, ODL-1033 |
 | 2026-12-10 | **Odile Mobile: the section gains its dated supersede, and no value moves.** §Odile Mobile recorded ODL-1028's cut with `/m/` as the pinned Hermes Mini plugin; ODL-1040 (`DECISION-odile-mobile` §12) retires that renderer — `/m` and every path under it answer `302 /` with `Cache-Control: no-store`, and the next layer is ODL-1041's installable + Web Push + branding layer with no vendor UI — so the section now opens with `> Superseded 2026-12-10 (t_eb52d186, DECISION-odile-mobile §12)` and the two named lists ADR-010's header carries: **still true, and the rule for ODL-1041's layer** (the manifest `theme_color`/`background_color` `--paper` `#EADFC4`; light only; the one painted head and the icon set; the install and notification sheets' copy and shape; "Hermes Mini" never user-visible) and **retired with the renderer** (the plugin's header, chat, composer, 320 px drawer with `Desktop version`, the handoff link's `/m/` target, the plugin's `/login` re-cut, the viewport meta it set — the 200 % floor stays §Accessibility tokens'). The old prose is kept as the record, the way ADR-010 is kept, and `docs/design/mobile/README.md`'s opening sentence gains the same dated qualifier so its "`BRAND.md` §Odile Mobile is the rule" points at the surviving layer rules, not the retired renderer. No palette value, typeface, artwork or public sentence changed — nothing in `docs/CLAIMS.md` moves, and `make check`'s claims and brand lints stay green. | Designer | verifier, t_63f33052 |
 | 2026-12-12 | **Component states: the field's boundary, the confirmation field and the busy state are re-cut to the measured components spec.** §Component states' *Text input* becomes the four-sided `--edge` boundary on the `--paper` fill (rendered 3.61:1 at 390 and 1440; the underline-only field is superseded), gains a *Read-only* row, and names the disabled reason's exact element; *Primary button Busy* becomes the page a no-JS form answers (an `h1` that names the state, one line, the 2 px rule — track `--line`, fill `--ink`, once in 1.2 s, static at 50 % under reduced motion), and *Disabled* names the `.94rem` italic `--soft` reason 8 px under the control, tied by `aria-describedby`; *Checkbox* is the `<label class="check">` row at weight 400, 8 px after its field; the quiet role's `.22em` underline is canonical and the border-bottom variant is superseded; the data table keeps its caption at both widths. §Accessibility tokens' control-boundary cell carries the measured 3.61 (was 3.42/3.32); §The waitlist page's field takes the canonical boundary and `0 24 px` padding; §Brand review row 2's exception reason names the measured mask; the row-1 note that lagged this section is closed. The confirmation field is labelled `Confirm password` and the noun is *the confirmation field* (§Lexicon, *Retired terms*). The values, the markup and the owned-property list are `docs/design/COMPONENTS-SPEC.md`, measured on the reference implementation at 390×844 and 1440×900. No palette value, typeface or artwork changed; no public sentence in `docs/CLAIMS.md` moved. | Designer | verifier, ODL-1048 |
