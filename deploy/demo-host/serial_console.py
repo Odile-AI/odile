@@ -73,6 +73,9 @@ SERVER_ID_FILE = Path("/root/.odile/demo-servury-server-id")
 #: uses, because it is the same session.
 CREDENTIAL_FILE = servury_panel.CREDENTIAL_FILE
 COOKIE_FILE = servury_panel.COOKIE_FILE
+#: The renewal path: a browser's `Cookie` header, pasted (one line, 0600).
+#: The login page is captcha-gated, so `--login` cannot fill this in.
+COOKIE_HEADER = servury_panel.COOKIE_HEADER
 #: How long one command may run. The apply this transport carries restarts
 #: Caddy and takes tens of seconds; a serial line has no 30-second ceiling of
 #: its own the way `shell.exec` does.
@@ -119,8 +122,10 @@ def ticket(server: str) -> dict:
         raise SerialError(f"the panel answered nothing for {url}: {exc}") from exc
     token = servury_panel.parse_csrf(page)
     if not token:
-        raise SerialError(f"no csrf_token on {url}: the panel session has expired "
-                          f"(tools/servury_panel.py --login)")
+        raise SerialError(
+            f"no csrf_token on {url}: the panel session has expired — renew "
+            f"{COOKIE_HEADER} from a browser (docs/runbooks/demo-public.md §11); "
+            f"the login is captcha-gated, so --login cannot renew it")
     try:
         reply = servury_panel.post(opener, url + "?action=console_ticket",
                                    {"csrf_token": token},

@@ -343,12 +343,22 @@ class TicketTests(unittest.TestCase):
                 module.ticket("11112222")
         self.assertIn("no console", str(caught.exception))
 
-    def test_a_page_with_no_csrf_names_the_login(self) -> None:
+    def test_a_page_with_no_csrf_names_the_header_file(self) -> None:
+        """The renewal is a pasted browser header, not `--login`.
+
+        The login page is captcha-gated, so `--login` posts the credential,
+        prints its refusal and exits 1 — naming it here sent the reader to a
+        command that cannot renew the session (measured 2026-12-13).
+        """
         module, _ = self.fake_panel("<html>expired</html>", "{}")
         with self.a_panel_session(module):
             with self.assertRaises(module.SerialError) as caught:
                 module.ticket("11112222")
-        self.assertIn("servury_panel.py --login", str(caught.exception))
+        message = str(caught.exception)
+        self.assertIn("/root/.odile/servury_panel.cookie", message)
+        self.assertIn("docs/runbooks/demo-public.md §11", message)
+        self.assertIn("captcha-gated", message)
+        self.assertNotIn("servury_panel.py --login", message)
 
 
 class ServerIdTests(unittest.TestCase):

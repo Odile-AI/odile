@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
-"""Drive a Blackbox through Servury's panel, without a browser.
+"""Drive a Blackbox through Servury's panel over HTTP.
 
 The reseller API has a boot-image verb now (`?action=boot-image`, probed 12
 November), and `tools/servury_cycle.py` uses it when the account holding a
 machine has a reseller key. The panel is the route for an account with a session
 but no key — `lkbxu6i9`, which owns the bench `168020b4` and the tenant box. Its login is
 not an email form: it is one **32-character credential** field
-(`input#credential`) plus a CSRF token, with a 30-day "remember me". That makes
-the panel drivable with a cookie jar — no headless browser, no brittle clicking.
+(`input#credential`) plus a CSRF token, with a 30-day "remember me". The login
+page also carries an AnCaptcha widget, so the credential alone does not
+authenticate: the session is a browser's `Cookie` header, pasted verbatim into
+`/root/.odile/servury_panel.cookie` (one line, mode 0600), which
+`opener_for()` prefers over the jar. `--login` still posts the credential: with
+a live session the dashboard answers (exit 0), but with none the AnCaptcha gate
+refuses the POST (exit 1), so it cannot renew an expired session. Renewing is a
+browser step, and `docs/runbooks/demo-public.md` §11 has the recipe.
 
-    ./tools/servury_panel.py --login          # once: reads the credential file, saves cookies
+    ./tools/servury_panel.py --whoami         # the account the pasted session belongs to
+    ./tools/servury_panel.py --login          # posts the credential; exit 1 when the captcha answers
     ./tools/servury_panel.py --show --server <server:ukitest>
     ./tools/servury_panel.py --set --server <server:ukitest> \\
         --url https://odile.fyi/releases/uki/9f1c….efi --sha256 9f1c… [--apply --confirm]
@@ -1323,8 +1330,11 @@ def build_parser() -> argparse.ArgumentParser:
     (108/127) is never the default: Servury cannot downgrade a machine, so a
     tester placed on a Core cannot move to a Nano without a rebuild.
     """
-    parser = argparse.ArgumentParser(description="Drive Servury's panel (boot image, disk, power, console) without a browser.")
-    parser.add_argument("--login", action="store_true", help="log in once and save the session cookies")
+    parser = argparse.ArgumentParser(description="Drive Servury's panel (boot image, disk, power, console) over HTTP from a pasted browser session.")
+    parser.add_argument("--login", action="store_true",
+                        help="post the credential; with no live session the captcha gate refuses it "
+                             "(exit 1) — renew /root/.odile/servury_panel.cookie from a browser "
+                             "(docs/runbooks/demo-public.md §11)")
     parser.add_argument("--dump", action="store_true", help="print the forms and their fields (input, select, textarea)")
     parser.add_argument("--show", action="store_true", help="print the current boot image, if present")
     parser.add_argument("--set", action="store_true", help="write the disk image from --url and --sha256")
