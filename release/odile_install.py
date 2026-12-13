@@ -61,8 +61,9 @@ The tenant flow
    generate 32 and print it once) and hashed with scrypt; the plaintext never
    leaves the machine;
 5. install the OS packages at exact Debian 13 pins from one dated snapshot
-   (git, Caddy, Node, restic, tmux, curl, openssl, Python; Chromium best
-   effort); install the pinned Hermes branch head (odile/v1.0.0, v1.0.0, from the
+   (git, Caddy, Node, restic, tmux, curl, openssl, Python and the twenty
+   library pins plus one font Hermes's PM Chromium links against; the OS
+   installs no browser); install the pinned Hermes branch head (odile/v1.0.0, v1.0.0, from the
    published Odile fork named below) as ``odile``; build the Webapp; write the
    Odile skin and link its brand script; write the machine's own NEAR AI key to
    /etc/odile/key.env;
