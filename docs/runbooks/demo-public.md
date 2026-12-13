@@ -1187,12 +1187,16 @@ panel: login refused — the answer is not the dashboard
 ```
 
 The tool exits 1. It also **unlinks the jar before it tries** (`main()`: "a
-stale jar may belong to another account"), so a refused login leaves the machine
-with no jar at all — measured 2026-12-13T03:20Z: `rc=1`, and
-`/root/.odile/servury_panel.cookies` was gone while the header file was
-untouched. `--whoami` does not unlink (a run in the same minute left the jar's
-mtime alone), but on an expired session it answers `panel: user ? balance ?` —
-the panel served `/settings/` its login page.
+stale jar may belong to another account"), so a refused login leaves the jar's
+session gone: with the pasted header present the jar file stays deleted —
+measured 2026-12-13T03:20Z: `rc=1`, and `/root/.odile/servury_panel.cookies`
+was gone while the header file was untouched. On a jar-only machine the same run
+rewrites the path, and it holds the panel's anonymous `PHPSESSID` alone (183
+bytes, no `remember_token`). `--whoami` does not unlink it, and never drops a
+cookie: with the header present it leaves the jar untouched (a run in the same
+minute left the jar's mtime alone), and on a jar-only machine it rewrites the
+same set. On an expired session it answers `panel: user ? balance ?` — the panel
+served `/settings/` its login page.
 
 What works (2026-12-12, and again 2026-12-13 from a session that had died): a
 headful Chrome under its own `Xvfb` display with `--no-sandbox`, a private
@@ -1251,7 +1255,7 @@ transport that works either way).
 |---|---|
 | `error: no Servury server id: … write … to /root/.odile/demo-servury-server-id` | the id file is missing or names two machines; write one id |
 | `error: no panel session: … is missing` | the jar `/root/.odile/servury_panel.cookies` and the credential are **both** missing — that is the pair `serial_console.ticket()` tests, and it does not consult the header file, so a machine holding only `/root/.odile/servury_panel.cookie` still prints this; renew the session as above and write the credential back |
-| `no csrf_token on …/console/: the panel session has expired` | the panel answered a login page, so the header (and the jar) are dead; renew the session as above — the `--login` the message suggests is stale advice |
+| `no csrf_token on …/console/: the panel session has expired` | the panel answered a login page, so the header (and the jar) are dead; renew the session as above — the message names the header file, and `--login` cannot renew it (the login page is captcha-gated) |
 | `the panel refused a console ticket: …` | the console is off for this machine, or the id is another account's |
 | `the serial console is at a login: prompt, not an auto-logged-in shell` | the getty's autologin is gone (an image change); the write steps then need the panel console by hand until it is back |
 | `no __ODILE_Z_…__ within 300s on the serial console` | the command is still running or the line is wedged; open the panel console and press Enter (or Ctrl-C) |
