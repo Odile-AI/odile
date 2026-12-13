@@ -19,6 +19,7 @@ import base64
 import json
 import pathlib
 import subprocess
+import sys
 import time
 
 import urllib.request
@@ -91,17 +92,25 @@ def call(model: str, prompt: str, images: list, attempts: int = 3) -> dict:
 
 def main() -> None:
     shots = HERE / "screenshots"
-    out = {"split": {
-        "tenant": {"model": QWEN, "why": "Private TEE vision model; /register and "
-                                          "/first-visit are tenant-adjacent"},
-        "landing_pair": {"model": SONNET, "why": "public bytes; Frontier allowed for the "
-                                                 "pairwise selection"},
-        "landing_defects": {"model": OPUS, "why": "public bytes; one Opus pass for the "
-                                                  "defect list"},
-    }, "calls": []}
+    landing_only = "--landing-only" in sys.argv
+    raw_path = HERE / "vision" / "raw.json"
+    if landing_only and raw_path.exists():
+        # Re-cut of one surface only: the tenant calls are kept as they were,
+        # because their frames did not move; the landing calls are replaced.
+        out = json.loads(raw_path.read_text())
+        out["calls"] = [c for c in out["calls"] if c.get("surface") != "landing (public)"]
+    else:
+        out = {"split": {
+            "tenant": {"model": QWEN, "why": "Private TEE vision model; /register and "
+                                              "/first-visit are tenant-adjacent"},
+            "landing_pair": {"model": SONNET, "why": "public bytes; Frontier allowed for the "
+                                                     "pairwise selection"},
+            "landing_defects": {"model": OPUS, "why": "public bytes; one Opus pass for the "
+                                                      "defect list"},
+        }, "calls": []}
 
     # Tenant surfaces: Qwen only, both directions, both viewports.
-    for direction in ("a", "b"):
+    for direction in (() if landing_only else ("a", "b")):
         for state in ("register-empty", "first-visit-recovery"):
             for width in (390, 1440):
                 frame = shots / direction / ("%s-%d.png" % (state, width))

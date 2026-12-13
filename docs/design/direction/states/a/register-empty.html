@@ -119,6 +119,27 @@ body:has(#saved:checked) .gate-go{display:inline-flex}
 .consent:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:3px}
 .section{margin:32px 0 0}
 .gate{margin:8px 0 0}
+/* The answer and keep states the template serves beside the form: a note at
+   the shipped 16 px soft, a textarea with the canonical boundary, the status
+   rule (row 8 — static at 50 % under reduced motion), a stamp inside the h1,
+   and the filled control as an anchor. */
+.note{margin:0 0 12px;font-size:16px;line-height:1.6;color:var(--soft);max-width:60ch}
+textarea{display:block;width:100%;min-width:0;min-height:176px;padding:12px 14px;
+  background:var(--card);color:var(--ink);border:1px solid var(--edge);border-radius:0;
+  resize:vertical;font:400 12.5px/1.55 var(--mono);overflow-wrap:anywhere}
+textarea:focus{outline:2px solid var(--ink);outline-offset:3px;border-color:var(--ink)}
+textarea[aria-invalid=true]{border-color:var(--error)}
+.progress{position:relative;height:2px;margin:0 0 16px;max-width:60ch;background:var(--line);
+  overflow:hidden}
+.progress span{position:absolute;top:0;bottom:0;left:0;width:100%;background:var(--ink);
+  transform-origin:left center;animation:progress 1.2s linear 1 forwards}
+@keyframes progress{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.stamp{display:block;margin-top:8px;font:400 .5em/1.35 var(--mono);overflow-wrap:anywhere}
+a.primary{display:inline-flex;align-items:center;justify-content:center;min-height:44px;
+  padding:0 24px;background:var(--ink);border:1px solid var(--ink);color:var(--paper);
+  text-decoration:none;font:600 10px/1 var(--text);text-transform:uppercase;letter-spacing:.28em}
+a.primary:hover{background:var(--ink-hover);border-color:var(--ink-hover)}
+a.primary:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 @media (max-width:560px){
   main{padding:24px 18px 48px}
   .skip:focus-visible{left:18px}
@@ -128,6 +149,7 @@ body:has(#saved:checked) .gate-go{display:inline-flex}
 @media (prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
   button[aria-busy=true]::after{animation:none;opacity:.5}
+  .progress span{animation:none!important;transform:scaleX(.5)}
 }
 </style>
 </head>

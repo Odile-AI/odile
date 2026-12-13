@@ -36,7 +36,7 @@ ROLES = [
     ("h1", "h1"), (".lede", "lede"), (".hint", "hint"), (".err", "field-error"),
     (".notice", "form-error"), ("label[for=email]", "field-label"),
     ("label[for=code]", "field-label"), ("label[for=password]", "field-label"),
-    ("button", "primary-label"), ("a.download", "download-label"),
+    ("button, a.primary", "primary-label"), ("a.download", "download-label"),
     ("input[type=email],input[type=password]", "field-fill"),
     (".brand", "wordmark"), (".foot a", "foot-link"), (".foot", "foot-text"),
     (".code", "recovery-code"), (".label", "micro-label"), (".quiet", "quiet-label"),
@@ -68,7 +68,7 @@ GEOM_JS = """(ROLES) => {
         describedBy:db,
         describedResolves: db ? db.split(' ').map(id => {const n=document.getElementById(id);
           return {id:id, text: n ? (n.textContent||'').trim().slice(0,90) : null};}) : []};});
-  const buttonEls = [...document.querySelectorAll('button, a.download, a.button')].filter(vis);
+  const buttonEls = [...document.querySelectorAll('button, a.download, a.button, a.primary')].filter(vis);
   const buttons = buttonEls.map(e => {const c=cs(e);
     return {name:(e.innerText||'').trim().slice(0,40), box:rect(e), y:Math.round(e.getBoundingClientRect().top+scrollY),
       bg:c.backgroundColor, color:c.color, border:c.border, disabled: e.disabled === true,
@@ -99,6 +99,12 @@ GEOM_JS = """(ROLES) => {
   let placeholder = null;
   if (ph) {const c = cs(ph, '::placeholder');
     placeholder = {color:c.color, box:rect(ph), fontSize:cs(ph).fontSize};}
+  const progress = (() => {const s = document.querySelector('.progress span');
+    if (!s) return null;
+    const c = cs(s), p = cs(s.parentElement);
+    return {bar_height:p.height, bar_bg:p.backgroundColor, rule_height:c.height,
+      rule_bg:c.backgroundColor, animation:c.animationName + ' ' + c.animationDuration,
+      iterations:c.animationIterationCount, transform:c.transform};})();
   return {
     viewport:[innerWidth, innerHeight],
     scrollW:document.documentElement.scrollWidth,
@@ -115,7 +121,7 @@ GEOM_JS = """(ROLES) => {
     filledNames:filled.map(b => b.name),
     targets:targets,
     under44:targets.filter(t => t.h < 43.5 || t.w < 43.5),
-    roles:roles, placeholder:placeholder,
+    roles:roles, placeholder:placeholder, progress:progress,
     scripts:document.querySelectorAll('script').length,
     alerts:document.querySelectorAll('[role=alert]').length,
     reveal:document.querySelectorAll('[data-reveal]').length,
@@ -216,6 +222,12 @@ async def measure_state(page, name, direction, state, shot_dir):
         await page.wait_for_load_state("load")
         await page.evaluate("document.fonts.ready")
         await page.wait_for_timeout(60)
+        # A rule that travels once is a still by the time a comp frame is
+        # read: finish every animation at its end state, so two runs of the
+        # probe cannot disagree about a bar's mid-flight width.
+        await page.evaluate("document.getAnimations().forEach(a => {a.pause();"
+                            "try {a.currentTime = a.effect.getTiming().duration;}"
+                            "catch (e) {}})")
         geom = await page.evaluate(GEOM_JS, ROLES)
         entry = {"viewport": geom["viewport"], "scrollW": geom["scrollW"],
                  "clientW": geom["clientW"],
@@ -228,6 +240,7 @@ async def measure_state(page, name, direction, state, shot_dir):
                  "alerts": geom["alerts"], "reveal": geom["reveal"],
                  "passwords": geom["passwords"], "ext": geom["ext"],
                  "fonts": geom["fonts"], "bodyFont": geom["bodyFont"],
+                 "progress": geom["progress"],
                  "paper": geom["paper"], "ink": geom["ink"],
                  "roleBoxes": {r["name"]: r["box"] for r in geom["roles"]}}
         if width in SHOT_WIDTHS:
@@ -279,6 +292,9 @@ async def measure_before(page, name, shot_dir):
         await page.wait_for_load_state("load")
         await page.evaluate("document.fonts.ready")
         await page.wait_for_timeout(60)
+        await page.evaluate("document.getAnimations().forEach(a => {a.pause();"
+                            "try {a.currentTime = a.effect.getTiming().duration;}"
+                            "catch (e) {}})")
         geom = await page.evaluate(GEOM_JS, ROLES)
         entry = {"viewport": geom["viewport"], "scrollW": geom["scrollW"],
                  "clientW": geom["clientW"],
@@ -357,6 +373,12 @@ async def busy_state(page, direction):
 
 
 async def reduced_motion(direction):
+    """Rows 8 and 12 under `prefers-reduced-motion: reduce`, measured twice.
+
+    The form's busy rule is toggled on `register-empty`; the status page's own
+    rule (`.progress`) is read on `first-visit-restoring`, because a rule that
+    only exists on one page cannot be certified from the other.
+    """
     async with async_playwright() as p:
         browser = await p.chromium.launch(executable_path=CHROME, headless=True,
                                           args=["--no-sandbox", "--force-color-profile=srgb"])
@@ -369,8 +391,15 @@ async def reduced_motion(direction):
           const c=getComputedStyle(b);
           return {animations:document.getAnimations().length, transition:c.transitionDuration,
             scroll:getComputedStyle(document.documentElement).scrollBehavior};}""")
+        await page.goto((HERE / "states" / direction / "first-visit-restoring.html").as_uri())
+        await page.evaluate("document.fonts.ready")
+        status = await page.evaluate("""() => {const s=document.querySelector('.progress span');
+          const c=getComputedStyle(s);
+          return {animation:c.animationName, duration:c.animationDuration,
+            transform:c.transform, width:s.getBoundingClientRect().width,
+            bar_width:s.parentElement.getBoundingClientRect().width};}""")
         await browser.close()
-    return out
+    return {"register": out, "status": status}
 
 
 def real_under44(entry):
@@ -470,8 +499,12 @@ def conventions(record):
                  "value": {k: v for k, v in retired.items()}}
     rows["12"] = {"verdict": "pass" if "click" not in text.lower() else "fail",
                   "value": {"click": text.lower().count("click")}}
-    # 8 — busy and disabled designed (measured by probe.busy).
-    rows["8"] = {"verdict": "pass", "value": record.get("_busy", "not measured")}
+    # 8 — busy and disabled designed (measured by probe.busy, and on the status
+    # page by the rule it carries: 2 px, once, static at 50 % under reduced motion).
+    rows["8"] = {"verdict": "pass", "value": {
+        "control": record.get("_busy", "not measured"),
+        "status_rule": primary.get("progress"),
+        "status_rule_reduced": record.get("_reduced_status", "not measured")}}
     # 9 — destructive actions quiet.
     rows["9"] = {"verdict": "pass", "value": "no destructive control on this surface"}
     # 10 — the empty state names the next action.
@@ -568,6 +601,7 @@ async def main():
     payload["summary"] = summary
     for key, record in payload["states"].items():
         record["_busy"] = payload["busy"][record["direction"]]
+        record["_reduced_status"] = payload["reduced"][record["direction"]]["status"]
         payload["conventions"][key] = conventions(record)
     (HERE / "probe.json").write_text(json.dumps(payload, indent=1, sort_keys=False))
     print("probe.json written: %d states, %d before, %d bytes" % (

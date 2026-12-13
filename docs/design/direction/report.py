@@ -15,11 +15,21 @@ REFS = json.loads((HERE / "references.json").read_text())
 VISION = json.loads((HERE / "vision" / "raw.json").read_text())
 
 STATE_ORDER = [
-    "register-empty", "register-focus", "register-typed", "register-invalid",
+    # /register — the form (app.py ACCOUNT_TITLES["form"]) and its refusals.
+    "register-empty", "register-focus", "register-typed", "register-form-invalid",
     "register-error-code", "register-error-email", "register-error-password",
     "register-error-password2", "register-error-consent", "register-refused-rate",
-    "register-done", "first-visit-signin", "first-visit-wrong",
-    "first-visit-recovery", "landing-open",
+    # /register — the seven answers a mailed link can give.
+    "register-done", "register-confirm", "register-used", "register-used-ready",
+    "register-expired", "register-invalid",
+    # /first-visit — every keep the embedded page serves.
+    "first-visit-signin", "first-visit-wrong", "first-visit-form", "first-visit-reset",
+    "first-visit-replace", "first-visit-recovery", "first-visit-replaced-done",
+    "first-visit-reset-done", "first-visit-recovery-done", "first-visit-restore",
+    "first-visit-restoring", "first-visit-restored", "first-visit-recover",
+    "first-visit-signed-in", "first-visit-refused", "first-visit-refused-set",
+    "first-visit-refused-unknown",
+    "landing-open",
 ]
 
 
@@ -98,7 +108,9 @@ def main() -> None:
     print("\n### Contrast per role, 390 (modal pixel / worst glyph pixel)\n")
     print("| State | Role | Colour | A ratio | B ratio |")
     print("|---|---|---|---|---|")
-    for state in ("register-empty", "register-error-email", "first-visit-recovery", "landing-open"):
+    for state in ("register-empty", "register-error-email", "register-used-ready",
+                  "first-visit-recovery", "first-visit-reset",
+                  "first-visit-replaced-done", "landing-open"):
         a = {p["role"] + ":" + p["text"][:20]: p for p in PROBE["states"]["a/" + state]["390"]["contrast"]}
         b = {p["role"] + ":" + p["text"][:20]: p for p in PROBE["states"]["b/" + state]["390"]["contrast"]}
         for key in a:
