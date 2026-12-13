@@ -244,6 +244,42 @@ DEFAULT_SCRATCH_PORT = 9140
 OS_SUITE = "trixie"
 OS_SNAPSHOT = "20261108T144109Z"
 OS_SNAPSHOT_BASE = "https://snapshot.debian.org/archive/debian"
+# The Debian `chromium` package was *not* unused after all: it was the only
+# thing installing the shared libraries and font the PM build links against.
+# Measured on a bare Debian 13 root at this snapshot, `ldd` on the pinned
+# chrome binary reports 20 "not found" libraries before that package is
+# installed and 0 after (docs/runbooks/install.md §6.1, t_2c7dbd1a). Hermes's
+# own image declares the same set for the same reason — its Dockerfile says
+# "the shared libraries the pinned Chromium links against … pm stages the
+# pinned browser instead, so the libs must be declared here". So the OS carries
+# the libraries and the font, never a browser binary: `chromium` stays out of
+# every pin table, and `browser.executable_path` stays unset.
+BROWSER_LIBRARY_PINS = {
+    "libasound2t64": "1.2.14-1+deb13u1",
+    "libatk-bridge2.0-0t64": "2.56.2-1+deb13u2",
+    "libatk1.0-0t64": "2.56.2-1+deb13u2",
+    "libatspi2.0-0t64": "2.56.2-1+deb13u2",
+    "libcairo2": "1.18.4-1+b1",
+    "libcups2t64": "2.4.10-3+deb13u2",
+    "libdbus-1-3": "1.16.2-2",
+    "libgbm1": "25.0.7-2+deb13u1",
+    "libglib2.0-0t64": "2.84.4-3~deb13u5",
+    "libnspr4": "2:4.36-1",
+    "libnss3": "2:3.110-1+deb13u4",
+    "libpango-1.0-0": "1.56.3-1",
+    "libx11-6": "2:1.8.12-1",
+    "libxcb1": "1.17.0-2+b1",
+    "libxcomposite1": "1:0.4.6-1",
+    "libxdamage1": "1:1.1.6-1+b2",
+    "libxext6": "2:1.3.4-1+b3",
+    "libxfixes3": "1:6.0.0-2+b4",
+    "libxkbcommon0": "1.7.0-2",
+    "libxrandr2": "2:1.5.4-1+b3",
+    # The retired `chromium` package brought a font with it; with no font at
+    # all the browser paints no glyphs. Hermes's own desktop image installs
+    # this one beside its browser.
+    "fonts-dejavu-core": "2.37-8",
+}
 OS_PACKAGE_PINS = {
     "caddy": "2.6.2-12+deb13u1",
     "curl": "8.14.1-2+deb13u5",
@@ -254,10 +290,20 @@ OS_PACKAGE_PINS = {
     "python3": "3.13.5-1",
     "restic": "0.18.0-1+b4",
     "tmux": "3.5a-3",
+    # Hermes's browser, not the OS's: the libraries its pinned PM Chromium
+    # links against, and one font so pages paint glyphs.
+    **BROWSER_LIBRARY_PINS,
 }
-# Chromium is best effort (the browser tool wants it; a minimal image may not);
-# it is still exact-versioned, and a failure skips it — never "latest".
-OS_OPTIONAL_PINS = {"chromium": "150.0.7871.181-1~deb13u1"}
+# No optional OS package is installed (Savio, 2026-12-10). The OS ships no
+# browser: Hermes drives its own PM Chromium, downloaded lazily on the first
+# `browser_exec` (`security.allow_lazy_installs` stays true and no
+# `browser.executable_path` is set), and the Debian `chromium` package was a
+# second, unused browser with its own update path. The optional mechanism stays
+# for a future pin — `ensure_packages` still converges one best-effort and
+# never falls back to "latest" — but it is empty today, so
+# `apt_package_specs(optional=True)` equals the required set and a tenant
+# manifest's `os_optional_packages` is `{}`.
+OS_OPTIONAL_PINS: dict[str, str] = {}
 
 
 SEED_KEYS = (
@@ -17918,7 +17964,7 @@ def apt_command(layout: Layout, *args: str) -> list[str]:
 
 
 def apt_package_specs(*, optional: bool = False) -> list[str]:
-    """Every `name=version` argument; the optional package only when asked."""
+    """Every `name=version` argument; the optional pins (none today) when asked."""
     pins = dict(OS_PACKAGE_PINS)
     if optional:
         pins.update(OS_OPTIONAL_PINS)
@@ -21555,9 +21601,17 @@ def self_test() -> int:
                  len(specs) == len(OS_PACKAGE_PINS)
                  and all(re.fullmatch(r"[^=]+=[0-9][A-Za-z0-9.+~:-]*", spec) for spec in specs),
                  ", ".join(specs))
-        check.ok("the optional browser is pinned too",
-                 apt_package_specs(optional=True)
-                 == specs + [f"{name}={version}" for name, version in OS_OPTIONAL_PINS.items()])
+        check.ok("no optional OS package is installed (the OS ships no browser)",
+                 not OS_OPTIONAL_PINS and apt_package_specs(optional=True) == specs,
+                 ", ".join(specs))
+        # The browser is Hermes's, never the OS's: the PM Chromium's shared
+        # libraries and one font are pinned, and no `chromium` package is.
+        check.ok("the PM Chromium's libraries are pinned and no browser package is",
+                 set(BROWSER_LIBRARY_PINS) <= set(OS_PACKAGE_PINS)
+                 and "chromium" not in OS_PACKAGE_PINS
+                 and "chromium" not in OS_OPTIONAL_PINS
+                 and "fonts-dejavu-core" in OS_PACKAGE_PINS,
+                 f"{len(BROWSER_LIBRARY_PINS)} browser packages")
         check.ok("the pins file lands in the tenant's /etc/odile",
                  apt_pins_file(tenant) == Path("/etc/odile/apt-pins.list"))
         check.ok("the pinned suite is Debian 13 (trixie)", OS_SUITE == "trixie")
