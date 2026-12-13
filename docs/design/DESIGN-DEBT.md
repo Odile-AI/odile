@@ -143,13 +143,20 @@ the frames and every number are
 | 5 targets ≥ 44 px | 0 targets under 44 px on the six views | 0 |
 | 8 busy and disabled | the sheet's `button[disabled]` rule is the only one the page reads | unchanged |
 
-The label is the sheet's too: 10 px caps with `.24em` tracking before, 18 px
-`--ink` at 600 in normal case after, and the label-to-field gap moves 12.00 →
-**8.00 px** on the same probe; the mint's button now sits level with its field
-(9 px above it before). The three views are unchanged in what they carry — the
-accounts list, the account detail and the log render the same rows, forms and
-actions — with 0 horizontal overflow at 390 and 1440, 0 scripts and 0 unscoped
-column headers.
+The two label roles read separately, because the sheet paints two
+(`COMPONENTS-SPEC.md` §6.3 and §7): the filter bar's caps label (BRAND.md
+§Component states, *Filter bar*) and the plain label a form in the page column
+uses.
+
+| Role | Before | After |
+|---|---|---|
+| filter bar (`/admin`, `/admin/invitations`, `/admin/log`) | the page's own copy: 10 px caps / `.24em`, `--ink` **14.61:1** on `--card`, 12.00 px above its control; band **104.52 px** at 1440, **249.52 px** at 390 | the sheet's `.label--caps`: 10 px caps / `.24em`, `--soft` **8.27:1** on `--card` (**7.55:1** on `--paper`), **8.00 px** above its control; band **97.52 px** at 1440, **235.52 px** at 390, 235.52 px at 320 |
+| a form in the page column (mint, re-point, delete) | the same 10 px caps copy at `--ink` | the sheet's plain label role: **18 px** `--ink` at 600, normal case; the mint's `padding-top` is `calc(1.125rem * 1.3 + 8px)`, so its button sits level with its field at a 16 px root (delta 0.00) and at a 32 px root (delta 0.00, band 134.31 px) |
+
+The three views are unchanged in what they carry — the accounts list, the
+account detail and the log render the same rows, forms and actions — with 0
+horizontal overflow at 390, 1440, 320 and at a 32 px root, 0 scripts and 0
+unscoped column headers.
 
 The `Card` column names the card that re-measures the page and ships the shared
 component into it; §3 is authoritative for *row* ownership, so a page whose rows

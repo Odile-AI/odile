@@ -955,5 +955,47 @@ class SheetTitleAndPlaceholderTests(unittest.TestCase):
         self.assertIn("opacity:1", stylesheet)
 
 
+class FilterBandLabelRoleTests(unittest.TestCase):
+    """BRAND.md §Component states, *Filter bar*: a 10 px caps label above each
+    44 px control. ODL-1056's first cut let the sheet's plain label role paint
+    both filter bands, which made the band's labels the loudest small text above
+    the table (the Designer's round-1 Must). The band's labels carry the sheet's
+    `.label--caps`; a form in the page column keeps the 18 px label role
+    (COMPONENTS-SPEC §6.3).
+    """
+
+    def bodies(self) -> dict[str, str]:
+        query = ConsoleFixture.query()
+        return {
+            "/admin": app.accounts_view([], ConsoleFixture.usage(), query),
+            "/admin/invitations": app.invitations_view([], query),
+            "/admin/log": app.log_view(
+                [], 0, 0, {"action": "all", "actor": "all", "page": 1},
+                actions=[], actors=[]),
+        }
+
+    def test_every_filter_band_label_is_the_sheet_caps_role(self):
+        expected = {"/admin": 2, "/admin/invitations": 1, "/admin/log": 2}
+        for path, body in self.bodies().items():
+            bands = re.findall(r'<form class="filters(?! mint)"[^>]*>.*?</form>',
+                               body, re.S)
+            self.assertEqual(len(bands), 1, "%s: one filter band" % path)
+            labels = re.findall(r"<label[^>]*>", bands[0])
+            self.assertEqual(len(labels), expected[path], path)
+            for label in labels:
+                self.assertIn('class="label--caps"', label,
+                              "%s: the band's label is the caps role: %s"
+                              % (path, label))
+
+    def test_a_form_in_the_page_keeps_the_plain_label_role(self):
+        body = self.bodies()["/admin/invitations"]
+        self.assertIn('<label for="days">Days until the code expires</label>',
+                      body)
+        stylesheet = re.sub(
+            r"\s+", " ", (ROOT / "web" / "odile.css").read_text(encoding="utf-8"))
+        self.assertIn(".label--caps{font:600 10px/1 var(--text);"
+                      "letter-spacing:.24em;", stylesheet)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -87,11 +87,12 @@ p.ok{margin:0 0 12px;font-size:1.22rem;line-height:1.4;font-style:italic;
 .filters .acts{display:flex;align-items:center;gap:16px;flex:0 0 auto}
 .filters button{width:auto}
 /* The mint's grid keeps the button level with the input: the label's line box
-   at 1.3 over the sheet's 18 px role plus the 8 px gap is 31.4 px. */
+   at 1.3 over the sheet's 18 px role plus the 8 px gap, both derived from rem
+   so the 32 px root (200 % text) keeps the alignment. */
 .filters.mint{display:grid;grid-template-columns:minmax(0,22rem) auto;
   gap:16px;align-items:start}
 .filters.mint .field{flex:none}
-.filters.mint .acts{padding-top:31.4px}
+.filters.mint .acts{padding-top:calc(1.125rem * 1.3 + 8px)}
 /* --- tables ----------------------------------------------------------- */
 .tablewrap{container:tablecol / inline-size;margin:0 0 24px}
 table.data{width:100%;border-collapse:collapse;table-layout:fixed;margin:0}
