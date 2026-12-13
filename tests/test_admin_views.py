@@ -925,6 +925,10 @@ class SheetTitleAndPlaceholderTests(unittest.TestCase):
     console sets no `text200` class), so a 32 px root painted 80 px and split
     `Invitations.` inside the word at 320. The placeholder had no rule at all,
     so the browser's grey measured 3.48:1 on paper.
+
+    ODL-1056 moved the placeholder rule out of the page with the rest of the
+    private field rule: the sheet declares it once for every page, so the page
+    carries none and the console reads the sheet's.
     """
 
     def sheet(self) -> str:
@@ -941,11 +945,14 @@ class SheetTitleAndPlaceholderTests(unittest.TestCase):
         self.assertNotIn("text200", sheet,
                          "a rule no served page can match is dead weight")
 
-    def test_the_placeholder_is_the_soft_token_not_the_browser_grey(self):
+    def test_the_placeholder_rule_is_the_sheet_s(self):
         sheet = self.sheet()
-        self.assertIn("::placeholder{color:var(--soft)", sheet)
-        self.assertIn("opacity:1", sheet)
-        self.assertNotIn("--placeholder", sheet)
+        self.assertNotIn("::placeholder", sheet)
+        stylesheet = re.sub(
+            r"\s+", " ", (ROOT / "web" / "odile.css").read_text(encoding="utf-8"))
+        self.assertIn("input::placeholder,textarea::placeholder{", stylesheet)
+        self.assertIn("color:var(--placeholder-on-paper)", stylesheet)
+        self.assertIn("opacity:1", stylesheet)
 
 
 if __name__ == "__main__":
