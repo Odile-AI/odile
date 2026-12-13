@@ -10,7 +10,7 @@ not by a flag:
   snapshot with the tenant's read-write key over SFTP on port 22, then delete
   both sub-accounts through `DELETE /v1/storage_boxes/{id}/subaccounts/{id}`
   with the project token, then record `detail.backup.subaccount_deleted_at`.
-  A repository named `repo-<4 hex>` is a lost-recovery-file start-fresh
+  A repository named `repo-<4 hex>` is a start-fresh after a lost code
   (ADR-004 §7.4): the old directory is pruned inside the same sub-account and
   the pair is left alone — the tenant still writes to it — so that branch makes
   no API call.
@@ -21,7 +21,7 @@ not by a flag:
 **The repository password is the user's.** HQ holds the read-write *key*, not
 the password (ADR-004 §3), so on an `sftp:` row:
 
-* with `--password-file` (the user's recovery file, or a bare password file)
+* with `--password-file` (the legacy recovery file, or a bare password file)
   the command runs `restic snapshots --json` and `restic forget --prune <id>`
   for every snapshot — the literal plan;
 * without it, restic answers "wrong password" (exit 12) and the command prunes
@@ -101,9 +101,10 @@ SFTP_PORT = 22
 RESTIC_TIMEOUT = 6 * 60 * 60
 SFTP_TIMEOUT = 30 * 60
 
-# ADR-004 §7.4: a lost recovery file mints a new repository directory named
-# `repo-<4 hex>` inside the same sub-account. The old one is pruned at its
-# keep_until; the pair stays, because the tenant still writes to it.
+# ADR-004 §7.4: a start-fresh after a lost code mints a new repository
+# directory named `repo-<4 hex>` inside the same sub-account. The old one is
+# pruned at its keep_until; the pair stays, because the tenant still writes to
+# it.
 START_FRESH_RE = re.compile(r"^repo-[0-9a-f]{4}$")
 REPOSITORY_ITEM_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -181,7 +182,7 @@ def add_arguments(parser: ArgumentParser) -> None:
     parser.add_argument(
         "--password-file",
         metavar="PATH",
-        help="the user's recovery file (or a bare repository-password file); "
+        help="the legacy recovery file (or a bare repository-password file); "
              "opens the repository for the list and the prune",
     )
 
@@ -190,7 +191,7 @@ def add_arguments(parser: ArgumentParser) -> None:
 
 
 def start_fresh_repository(repo: str) -> bool:
-    """ADR-004 §7.4: the old directory of a lost-recovery-file start-fresh."""
+    """ADR-004 §7.4: the old directory of a start-fresh after a lost code."""
     try:
         relative = sftp_url(repo)[3]
     except UsageError:
@@ -306,7 +307,7 @@ def sftp_key_lines(text: str, tokens: list[str]) -> list[tuple[int, str, str]]:
 
 
 def _read_password(path: str | Path, *, bare: bool = False) -> str:
-    """The `Backup password:` line of the user's recovery file.
+    """The `Backup password:` line of the legacy recovery file.
 
     With `bare` (the BX11 store of record may point at a plain password file,
     as the drill's does) a file with no recovery header is read whole. The
@@ -731,7 +732,7 @@ def _plan_lines(plan_now: dict) -> str:
 def check_repository(path: Path, *, password: str | None, snapshot: str) -> dict:
     """`restic -r <path> snapshots` as the purge's control check.
 
-    With the user's recovery file the repository opens and the recorded snapshot
+    With the legacy recovery file the repository opens and the recorded snapshot
     is looked for by id. Without it the check still runs, with restic's empty
     password explicitly allowed: restic's "wrong password" (exit 12) proves the
     directory is a restic repository that this password does not open — the key

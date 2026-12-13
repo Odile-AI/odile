@@ -2,22 +2,22 @@
 """Render the Odile recovery kit — one plain-text file, no secret Odile can use.
 
 The kit attached to the ready email is the machine's own document: its facts
-(slug, IP address, URL, machine id, release, vCPUs, measurement, signing key), the
-tokenless first-sign-in page, and the two ways back — the recovery code resets
-the sign-in, the recovery file opens the backup (A9, A7 and A5 of
+(slug, IP address, URL, machine id, release, vCPUs, measurement, signing key),
+the tokenless first-sign-in page, and the one way back — the recovery code
+resets the sign-in and opens the backup (A9, A7 and A5 of
 `docs/product/CLAIMS-RECUT-STRICT.md`). It carries no terminal, no key the user
 handles and no passphrase: the install is zero-touch and the first visit is a
 browser page.
 
 What the kit does not carry: the private half of any key, the disk key, the
-Odile sign-in, the backup password or any seed secret. It carries both *public*
+Odile sign-in, the backup key or any seed secret. It carries both *public*
 halves — the release signing key (installers, manifests, releases) and the seed
 signing key (tenant seeds), plus the release key's certificate over the seed
 key — because a kit that names one key stops being an anchor the day the other
 one signs (ODL-514). The setup token is no longer a kit value (ODL-925): its
 two jobs are the seed exchange and the rebuild seal, both machine-side. The
-backup password is generated on the guest and reaches the user in the recovery
-file the first sign-in downloads; Odile holds no copy.
+backup key is derived on the machine from the recovery code and kept in
+`/etc/odile/repo-key` (0600, root only); Odile holds no copy.
 
 The generator touches no network and no database: slug, IPv4, instance id,
 measurement and the first-visit URL are parameters, and the template renders
