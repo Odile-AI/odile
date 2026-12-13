@@ -57,7 +57,7 @@ its values are in §4.
 
 | Page | Served at | Button | Field | `.err` | Password | Reveal | Busy | Rows failing today | Card |
 |---|---|---|---|---|---|---|---|---|---|
-| `web/register.html` | `/register` | no | no | no | yes | no | no | 2 (exception §5); 1, 3, 5, 8 closed by ODL-1049 (§2.1, measured at 390 and 1440); 6, 7, 12 closed at the landing tree (ODL-1047, commit `dc09cef6`) | ODL-1050 re-measures rows 1, 2, 3, 5, 8; rows 6, 7, 12: ODL-1047, commit `dc09cef6` |
+| `web/register.html` | `/register` | no | no | no | yes | no | no | none rendered; 2 (exception §5); 1, 3, 5, 8 closed by ODL-1049 (§2.1, measured at 390 and 1440); 6, 7, 12 closed at the landing tree (ODL-1047, commit `dc09cef6`); all twelve measured on this surface by ODL-1050 at commit `a5e69a30` (§2.2) | ODL-1050 measured the twelve rows at commit `a5e69a30` (§2.2) |
 | `web/first-visit.html` | tenant `/first-visit` | no | no | no | yes | no | no | 2 (exception §5); 1, 3, 5, 6, 8 closed by ODL-1049 (§2.1); row 7's two `Repeat it` labels read `Confirm password` | ODL-1051 re-measures this page |
 | `web/forgot.html` | `/forgot` | no | no | no | yes | no | no | 2 (exception §5); 1, 3, 6, 8 closed by ODL-1049 (§2.1) | ODL-1049 landed |
 | `web/account.html` | `/account` | no | no | no | yes | no | no | 2 (exception §5); 1, 3, 5, 6, 8 closed by ODL-1049 (§2.1) | ODL-1049 landed |
@@ -144,6 +144,54 @@ measure them, which is §6.2's rule. On the landing tree the retired-term census
 falls from seven strings in five pages to four in three: `forgot:155`,
 `first-visit:280` and `:374`, `account:251`.
 
+### Closure by ODL-1050 — 2026-12-13
+
+`/register` is the first surface measured on all twelve rows. The after state is
+`web/register.html` at commit `a5e69a30`, rendered through `app.render_register`, shot
+at 390×844 and 1440×900 in the eight states ODL-1050 names — the empty form,
+the filled form, the four field refusals, the rate limit in `id=notice`, and the
+success state — with the keyboard path walked at both widths. The before tree
+is commit `561ae8ca` (the card's parent merge). The probe, the frames and every
+number are
+`docs/evidence/design-quality-register.md` and the `probe-before.json` /
+`probe-after.json` beside it; each value below is a box edge, a computed style
+or a count read from that record at `device_scale_factor` 1.
+
+| Row | Verdict | Measured at commit `a5e69a30` |
+|---|---|---|
+| 1 field boundary visible | pass | the field's four borders are `1px solid rgba(28,24,19,.55)`, composited on `--paper` to rgb(121,114,99) = **3.62:1**; box 354 × 45.5 at 390 and 560 × 45.5 at 1440 |
+| 2 password reveal | fail — exception §5 | 0 controls match the reveal selector and 2 fields are `type=password`; the reason (no-JS, Chromium's mask), owner (Designer) and re-open trigger are §5's row 2 |
+| 3 error in place | pass | `role="alert"` on `#code-err`, `aria-invalid="true"` and `aria-describedby="code-help code-err"` on `#code`; the message's box top is **+8.0 px** under the field's bottom border at both widths. `#email-err`, `#password-err` and `#password2-err` measure the same +8.0; the 429 is the page's one `#notice` alert and leaves the form and its action whole |
+| 4 one primary action | pass | 1 filled control (`Create account`, fill rgb(28,24,19), 354 × 44 at 390, 340 × 44 at 1440) in all seven form states; the success state carries 0 and names one action (`sign in here`, 108.4 × 21) |
+| 5 targets ≥44 px | pass | fields 45.5, submit 44, footer links 44, wordmark 49.6 × 45.1, skip link 170.7 × 44; the consent row is 354 × 64 at 390 (two lines; 549.7 × 44 at 1440) and a pointer on the drawn 18 × 18 box resolves to the input (`inputHit` and `boxHit` both `{tag: INPUT, id: consent}`); the inline prose links (`terms` 46.9 × 19) are the sheet's one documented exception |
+| 6 label names its action; confirm field | pass | `Invitation code`, `Email`, `Password`, `Confirm password`, `Create account`; 0 retired labels in the rendered DOM |
+| 7 every noun from the lexicon | pass | census 0 hits for `log in`, `instance`, `click`, `repeat the password`, `repeat it` in the visible text of all eight states at both widths; `tools/lexicon_lint.py` 0 findings on 26 files |
+| 8 loading and disabled designed | pass | the sheet carries both halves (`web/odile.css:180–188`: `.progress` 2 px, `--line` track, `--ink` fill, 1200 ms once, `scaleX(.5)` under reduced motion; `button[disabled]` at `.38` with `.disabled-reason` 8 px under the control). The page renders 0 `[aria-busy]`, 0 disabled controls and 0 `aria-disabled`: by `COMPONENTS-SPEC` §4.1 a submit in `web/` navigates, so the busy state is the page the server answers (the success state), and no control is drawn that cannot be used |
+| 9 destructive actions quiet | pass | 0 destructive controls in every state; the only secondary is the prose link `sign in here` |
+| 10 empty state names the next action | pass | no empty region on this surface; each refusal keeps the form and its one action, and the success state names one (`sign in here`) |
+| 11 nothing hover-only | pass | 12 keyboard stops at 390 and at 1440, each painting `solid 2px rgb(28,24,19)` at 3 px offset; the consent stop paints the ring on the `.check` row (`rowHas: true`) because the hidden input's own UA ring is invisible under `opacity:0` |
+| 12 no "click" in copy | pass | 0 `click` hits in the visible text of all eight states at both widths (the sentence is `Follow the link within 24 hours to confirm your email address.`, rendered from `CONFIRM_TTL_HOURS`) |
+
+The copy this card owed is the code explainer, and it changed no row's verdict:
+the hint now reads `The code from your invitation email. It works once; case does
+not matter.` — where the code comes from and that it is spent once, with no length
+typed (the mint owns that number) — and it moved from under the field to **8 px
+above** it, between the label and the control (`COMPONENTS-SPEC` §6.3). Under the
+field it measured 0.0 px from the code field and 8.0 px from the Email label, so
+it read as the next field's note; it now measures label → hint 8.0, hint → field
+8.0, field → error 8.0 at both widths. The success state's message is a
+`role="status"` region as `/claim`, `/forgot` and `/` carry theirs (BRAND.md
+§Component states, *Success*); its before value was 0 such regions.
+
+One measured deviation is recorded rather than fixed: the form-level 429 sits at
+the form's head (0 px under the form top, 16 px above the first label), where
+`BRAND.md` §Component states' *Form-level error* row asks for 16 px under the
+last field and directly above the action. The page-local `.form-err{margin:0 0
+16px}` that puts it there is copied on `account`, `forgot`, `first-visit`,
+`verify` and `verify-public`, so the fix is a sheet rule and not one page's
+margin: owner Designer, re-open trigger the card that consolidates `.form-err`
+into `web/odile.css`. ODL-1050's verdict records it as a Nit and ships it as is.
+
 ## 3. What the rows cost, per row
 
 | Row | Fails today on | Closes with |
@@ -189,8 +237,8 @@ This table is the seed head's measurement. At the landing tree rows 6, 7 and 12
 pass (§2's dated closure, ODL-1047 commit `dc09cef6`). ODL-1049's cut then moved
 rows 1, 3, 5 and 8 on the same page — the four-sided boundary at 3.61:1, the
 error at +8 px, the label row as the target, and the sheet's disabled/busy
-rules (§2.1) — so the table stays the seed baseline and §2.1 is the after-value
-ODL-1050 measures against.
+rules (§2.1) — so the table stays the seed baseline, §2.1 is the after-value
+ODL-1050 measures against, and §2.2 is ODL-1050's own measurement of the twelve.
 
 No horizontal overflow at any of the three widths (`scrollWidth ==
 clientWidth`: 320/320, 390/390, 1440/1440); body ink 13.33:1, error 7.82:1 on
