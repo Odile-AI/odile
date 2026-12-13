@@ -18,7 +18,7 @@ and none of them promises a reset at HQ, a refund or access Odile does not have.
 |---|---|---|---|
 | 1 | The machine restarted and the workspace does not answer | It starts itself; the seal is the key | A5 |
 | 2 | The Odile sign-in is lost | The recovery code resets it on the machine; HQ cannot reset the machine's sign-in | D-4, D-19 |
-| 3 | The machine dies | We rebuild it; the recovery file restores last night's backup | A9 |
+| 3 | The machine dies | We rebuild it; you type your recovery code and it opens last night's backup | A9 |
 | 4 | A bill or a charge is questioned | No price in the alpha; Stripe holds the card | `docs/MVP-V0.1.md` §0; its allowance row is held, §1a |
 | 5 | "Can you log in to my machine?" | No, unless you grant it; a grant is a handover | D-3, A10 |
 
@@ -76,7 +76,7 @@ account, with the backup as the only data path.
 > it does not spend it.
 >
 > If you lose your recovery code there is no other way back: you start a new
-> account, and a backup is the only way to bring the files.
+> account, and the backup is lost with it.
 
 **Deck:** v3.11 D-4 — "One recovery code resets both: your account password at
 the account page and your machine's sign-in on the machine. There is no emailed
@@ -85,38 +85,39 @@ choose a new sign-in. This changes this machine's sign-in; your account password
 is reset at the account page with the same code." · D-20 — "Your recovery code
 works at both places until you replace it; using it does not spend it." · D-5 —
 "If you lose your recovery code there is no other way back: you start a new
-account, and a backup is the only way to bring the files." · D-19 — "A lost
+account, and the backup is lost with it." · D-19 — "A lost
 Odile sign-in is reset on the machine with your recovery code; HQ cannot reset
 your machine's sign-in."
 
 ## 3. The machine dies
 
-We rebuild it; you ask the agent to restore last night's backup with the
-recovery file. Backed up nightly. Rebuildable in under an hour — without a key.
+We rebuild it; you type your recovery code on the rebuilt machine and it
+restores last night's backup. There is no file to find: the code is the only
+thing to keep. Backed up nightly. Rebuildable in under an hour — without a key.
 The drill is practiced before you get a machine.
 
-**Ask first:** is the machine still running? If it is, the agent can show the
-recovery file again. If it is gone, the rebuild makes a new machine.
+**Ask first:** do they still have the recovery code? The code is the only thing
+that opens the backup; a file kept from before this cut opens nothing.
 
 **Reply:**
 
-> We rebuild it; you ask the agent to restore last night's backup with your
-> recovery file — the one you downloaded on your first visit. If the machine is
-> still running and you lost your copy, ask the agent to show you the file.
-> Target under an hour; your last day may be lost. The drill is practiced before
-> you get a machine.
+> We rebuild it; you type your recovery code on the rebuilt machine and it
+> restores last night's backup. There is no file to find: the code is the only
+> thing to keep. Target under an hour; your last day may be lost. The drill is
+> practiced before you get a machine.
 >
 > Backed up nightly. Rebuildable in under an hour — without a key.
 >
 > Reply with the email address you want the rebuild sent to and I will take the
 > next step with you.
 
-**Deck:** v3.9 §5 — "We rebuild it; you ask the agent to restore last night's
-backup with your recovery file — the one you downloaded on your first visit." ·
-"Backed up nightly. Rebuildable in under an hour — without a key." · v3.11 D-6 —
-"Your first visit gives you both; keep them off the machine. While the machine is
-still running, the agent can replace the code and show you the new one." · "The
-recovery file holds the backup password and the certificate fingerprint." (deck, A9)
+**Deck:** v3.13 §5 — "We rebuild it; you type your recovery code on the rebuilt
+machine and it restores last night's backup. There is no file to find: the code
+is the only thing to keep." · "Backed up nightly. Rebuildable in under an
+hour — without a key." · v3.13 A9 — "One recovery code is the way back: it
+resets your sign-in and opens your backup. Your first visit shows it once; keep
+it off the machine. While the machine is still running, the agent can replace
+the code and show you the new one."
 
 ## 4. A bill or a charge
 
@@ -167,8 +168,8 @@ the message and say the target is an answer within 24 hours.
 > that is not enough, ask it to run `odile-support grant --hours 24`; it prints
 > the expiry and the revoke command, and every session is logged. A grant is a
 > handover: it can read the mounted disk, every file, the agent's memory and past
-> prompts, the sign-in hash, and the backup password if the recovery file is
-> still on the machine. Expiry and revoke block new logins; an open session
+> prompts, the sign-in hash, and the backup key the machine holds, derived from
+> your recovery code. Expiry and revoke block new logins; an open session
 > keeps running until it exits. A root shell can add a keyslot, copy the volume
 > key, or leave a service behind, so ask the agent to check `authorized_keys`,
 > `cryptsetup luksDump` and `crontab -l` after revoke. The grant log is written
@@ -184,7 +185,7 @@ the bundle to help@odile.fyi. If that is not enough, ask it to run
 `odile-support grant --hours 24`; it prints the expiry and the revoke command,
 and every session is logged. A grant is a handover: it can read the mounted disk,
 every file, the agent's memory and past prompts, the sign-in hash, and the
-backup password if the recovery file is still on the machine. Expiry and revoke
+backup key the machine holds, derived from your recovery code. Expiry and revoke
 block new logins; an open session keeps running until it exits. A root shell can
 add a keyslot, copy the volume key, or leave a service behind, so ask the agent
 to check `authorized_keys`, `cryptsetup luksDump` and `crontab -l` after revoke.
@@ -205,11 +206,12 @@ solved.
 4. **A support grant.** `odile-support grant --hours 24` prints the expiry and
    the revoke command. It is a root shell for the hours named, and it is logged
    on the machine.
-5. **A rebuild.** Last resort when the disk will not open: We rebuild it; you ask
-   the agent to restore last night's backup with the recovery file.
+5. **A rebuild.** Last resort when the disk will not open: We rebuild it; you
+   type your recovery code on the rebuilt machine and it restores last night's
+   backup. There is no file to find: the code is the only thing to keep.
 6. **A lost recovery code.** There is no other way back: delete your account
    from your account page (or ask us to), then register again. Your backup is
-   the only way to bring the files.
+   lost with the code.
 
 In the Webapp the same three exits are one command: `/odile-help`. It prints
 the FAQ link, the `odile-diag` command and the grant command. Hermes's own
@@ -225,7 +227,7 @@ the FAQ link, the `odile-diag` command and the grant command. Hermes's own
 | "Send us your sign-in password or the recovery code" | HQ holds only hashes of them; a leaked one is the machine | "Copy the output of `odile-diag`" |
 | "We can reset it" | HQ cannot reset the machine's sign-in | "Reset it on the machine with your recovery code" |
 | "We can log in and fix it" | False by default | "Grant support for 24 hours" |
-| "We can restore everything" | The restore is last night's backup; the last day may be lost | "Keep the recovery file; it restores last night's backup" |
+| "We can restore everything" | The restore is last night's backup; the last day may be lost | "Keep the recovery code; it opens last night's backup" |
 | "Refund" / "credit" / "discount" | Money is Savio's, and no row exists | "The target is an answer within 24 hours" |
 | "zero-knowledge", "unhackable", "trustless" | Forbidden in `docs/CLAIMS.md` §2 | The approved sentence beside the answer |
 

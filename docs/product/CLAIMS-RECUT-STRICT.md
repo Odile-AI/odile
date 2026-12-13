@@ -141,12 +141,12 @@ user keys, the sign-in hash and no operator key, read from your own machine.
 The raw report at `/attestation` carries the release id and the
 command line that was measured. Compare the measurement to the Measurement line
 in the recovery kit attached to your ready email. The certificate fingerprint is
-in your recovery file (A9), not on `/verify`. The optional deeper check is the
+on your account page (A9), not on `/verify`. The optional deeper check is the
 verifier bundle, from your laptop:
 
 ```sh
 curl -fsSLO https://odile.fyi/odile-verify.tar.gz
-echo '819479854ec4ee299cf9c21d57869e1f49f2e4c91607f5ed8e3a247b35a5d630  odile-verify.tar.gz' | sha256sum -c -
+echo '4bcf21d32a663ed91ba43ff04883a6b73f4bdb08806191941e823e17b8a5210c  odile-verify.tar.gz' | sha256sum -c -
 tar xzf odile-verify.tar.gz
 cd odile-verify && ./odile-verify --expect <measurement from your recovery kit> https://<slug>.odile.fyi
 ```

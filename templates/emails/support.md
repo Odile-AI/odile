@@ -71,7 +71,7 @@ same code. Your recovery code works at both places until you replace it; using
 it does not spend it.
 
 If you lose your recovery code there is no other way back: you start a new
-account, and a backup is the only way to bring the files.
+account, and the backup is lost with it.
 
 — Odile
 ```
@@ -81,11 +81,10 @@ account, and a backup is the only way to bring the files.
 ```text
 Hello,
 
-We rebuild it; you ask the agent to restore last night's backup with your
-recovery file — the one you downloaded on your first visit. If the machine is
-still running and you lost your copy, ask the agent to show you the file. Target
-under an hour; your last day may be lost. The drill is practiced before you get
-a machine.
+We rebuild it; you type your recovery code on the rebuilt machine and it
+restores last night's backup. There is no file to find: the code is the only
+thing to keep. Target under an hour; your last day may be lost. The drill is
+practiced before you get a machine.
 
 Backed up nightly. Rebuildable in under an hour — without a key.
 
@@ -122,8 +121,8 @@ Ask the agent to run odile-diag and email the bundle to help@odile.fyi. If that
 is not enough, ask it to run odile-support grant --hours 24; it prints the expiry
 and the revoke command, and every session is logged. A grant is a handover: it
 can read the mounted disk, every file, the agent's memory and past prompts, the
-sign-in hash, and the backup password if the recovery file is still on the
-machine. Expiry and revoke block new logins; an open session keeps running until
+sign-in hash, and the backup key the machine holds, derived from your recovery
+code. Expiry and revoke block new logins; an open session keeps running until
 it exits. A root shell can add a keyslot, copy the volume key, or leave a service
 behind, so ask the agent to check authorized_keys, cryptsetup luksDump and
 crontab -l after revoke. The grant log is written on the machine; a root shell

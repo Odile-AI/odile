@@ -1,12 +1,19 @@
 #!/usr/bin/python3
-"""Tenant backup — restic on the guest, a password only its owner holds (ODL-215).
+"""Tenant backup — restic on the guest, a key only the machine holds (ODL-215).
 
-The repository password is generated on the machine at install, written to
-`/etc/odile/recovery.txt`, downloaded by the user on the first-visit page, and
-held by nobody at HQ. This program is the only consumer of that line besides
-the installer: it reads it, puts it in a 0600 file for exactly one restic call,
-and never prints it. HQ sees the repository URL (from `/etc/odile/backup-repo.txt`,
-written from the seed) and, at most, the status record this program writes.
+Since v3.13 (`docs/architecture/ADR-backup.md`) the repository password is
+`P = derive(code)`, held by nobody at HQ and by no user file: the machine keeps
+it in `/etc/odile/repo-key` (`scripts/repo_key.py`), written at a code-bearing
+moment and read here for every restic call.  A legacy `/etc/odile/recovery.txt`
+is still a **reader** — its `Backup password:` line opens the repository on a
+machine that has not migrated — but the key file wins, and `rekey` migrates the
+repository once from a code typed on the machine.
+
+This program is the only consumer of the key besides the first-visit page and
+the restore unit: it reads it through `repo_key.choose`, puts it in a 0600 file
+for exactly one restic call, and never prints it. HQ sees the repository URL
+(from `/etc/odile/backup-repo.txt`, written from the seed) and, at most, the
+status record this program writes and the signed heartbeat's certificate fact.
 
     backup.py init        # generate the SFTP key, record the host key, restic init
     backup.py run         # one nightly snapshot + 7 daily / 4 weekly, then status
@@ -14,7 +21,8 @@ written from the seed) and, at most, the status record this program writes.
     backup.py restore latest --target /var/tmp/restore
     backup.py snapshot-info latest          # the id and time a restore would take
     backup.py drill       # create a canary, back it up, delete it, restore it, compare
-    backup.py verify      # the recovery password opens the repo; a wrong one does not
+    backup.py verify      # the key opens the repo; a wrong one does not
+    backup.py rekey       # derive P from a code typed on the machine, migrate the repo
     backup.py heartbeat   # post the status to HQ as a signed heartbeat (optional)
     backup.py install     # write and enable the systemd unit + timer
 
@@ -24,19 +32,22 @@ when a run fails — a silent failure becomes a freshness alert, not a lie.
 
 The SFTP transport key is generated here, on the machine, and only its public
 half leaves (the provisioning step and a rebuild register it again). The
-repository password is the one thing a rebuild needs from the user's recovery
-file; the runbook is `docs/runbooks/backup.md`.
+repository key is the one thing a rebuild derives from the code; the runbook is
+`docs/runbooks/backup.md`.
 
 Exit codes: 0 ok, 1 a restic/verify failure, 2 usage, 3 a missing prerequisite
-(no restic, no recovery file, no repository URL), 12 a wrong repository password
-(restic's own code, so a rebuilt machine's first visit can tell it from anything else).
+(no restic, no key file and no legacy file, no repository URL), 12 a wrong
+repository password (restic's own code, so a rebuilt machine's first visit can
+tell it from anything else).
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import datetime
+import fcntl
 import hashlib
 import json
 import os
@@ -54,6 +65,7 @@ from pathlib import Path
 
 DEFAULT_REPO_FILE = "/etc/odile/backup-repo.txt"
 DEFAULT_RECOVERY = "/etc/odile/recovery.txt"
+DEFAULT_KEY_FILE = "/etc/odile/repo-key"
 DEFAULT_KEY_DIR = "/etc/odile/backup-ssh"
 DEFAULT_HOME = "/home/tenant"
 DEFAULT_STATUS = "/var/lib/odile/backup.json"
@@ -195,7 +207,9 @@ def read_recovery_password(path: str | Path) -> str:
 
     The file is the user's document (mode 0600 on the guest). A blank or short
     value is refused here rather than sent to restic, so a truncated file reads
-    as "no password" instead of "wrong password".
+    as "no password" instead of "wrong password". It accepts the 32-character
+    install password and the 52-character derived key alike: the grammar is the
+    one line, not a length.
     """
     text = Path(path).expanduser()
     try:
@@ -209,6 +223,72 @@ def read_recovery_password(path: str | Path) -> str:
     if len(password) < 16:
         raise Missing(f"the backup password in {text} is {len(password)} characters; 16 or more")
     return password
+
+
+def sibling_module(name: str):
+    """Import a module that sits beside this program at install, or in `scripts/`.
+
+    On a tenant the two modules land in `/usr/local/lib/odile/` beside this
+    program; in the tree they are `scripts/`. `tests/test_backup.py` execs this
+    file by path with only the repository root on `sys.path`, so a bare import
+    fails there and the fallback is what makes the tree runnable.
+    """
+    try:
+        return __import__(name)
+    except ModuleNotFoundError:
+        here = str(Path(__file__).resolve().parent)
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        return __import__(name)
+
+
+@contextlib.contextmanager
+def key_lock(key_file: str | Path, *, exclusive: bool):
+    """The one lock between a key read and the restic call that spends it.
+
+    The nightly run takes it shared for its whole restic work; a rekey takes it
+    exclusive, so `key passwd` and the promote cannot land between a run's read
+    of `current` and that run's authentication — which is exactly the window
+    that would make a nightly run authenticate with a dead key (exit 12).
+    """
+    lock_path = Path(str(key_file) + ".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(lock_path, "a+")
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        yield
+    finally:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        handle.close()
+
+
+def repository_password(args) -> tuple[str, str]:
+    """`(password, source)` for this command: the key file first, legacy second.
+
+    The precedence is ``repo_key.choose`` (ADR-backup §5): the key file's
+    `current` wins; the legacy recovery file is read only when the key file has
+    no key, and a machine with neither is a clear `Missing`, not an empty
+    password sent to restic.
+    """
+    repo_key = sibling_module("repo_key")
+    key_file = Path(getattr(args, "key_file", DEFAULT_KEY_FILE)).expanduser()
+    current: str | None = None
+    if key_file.exists():
+        try:
+            current = repo_key.current_key(key_file)
+        except (OSError, repo_key.KeyFileError) as error:
+            raise BackupError(f"cannot read the key file {key_file}: {error}") from None
+    legacy: str | None = None
+    recovery = Path(getattr(args, "recovery", DEFAULT_RECOVERY)).expanduser()
+    if recovery.exists():
+        try:
+            legacy = read_recovery_password(recovery)
+        except Missing:
+            legacy = None
+    try:
+        return repo_key.choose(current, legacy)
+    except repo_key.KeyMissing as error:
+        raise Missing(str(error)) from None
 
 
 def resolve_repo(value: str | None, repo_file: str) -> str:
@@ -499,7 +579,7 @@ def command_init(args) -> int:
             print(f"warning      ssh-keyscan {host} failed; the first restic call will too",
                   file=sys.stderr)
 
-    password = read_recovery_password(args.recovery)
+    password, _ = repository_password(args)
     restic = Restic(repo, password, key=key if target else None,
                     known_hosts=known_hosts if target else None,
                     connections=args.sftp_connections)
@@ -556,7 +636,7 @@ def command_run(args) -> int:
     target = sftp_target(repo)
     if target and not key.exists():
         raise Missing(f"no SFTP key at {key}; run `backup.py init` first")
-    password = read_recovery_password(args.recovery)
+    password, _ = repository_password(args)
     restic = Restic(repo, password, key=key if target else None,
                     known_hosts=known_hosts if target else None,
                     connections=args.sftp_connections)
@@ -742,7 +822,7 @@ def command_restore(args) -> int:
     target = sftp_target(repo)
     if target and not key.exists():
         raise Missing(f"no SFTP key at {key}; run `backup.py init` first")
-    password = read_recovery_password(args.recovery)
+    password, _ = repository_password(args)
     restic = Restic(repo, password, key=key if target else None,
                     known_hosts=known_hosts if target else None,
                     connections=args.sftp_connections)
@@ -831,7 +911,7 @@ def command_snapshot_info(args) -> int:
     target = sftp_target(repo)
     if target and not key.exists():
         raise Missing(f"no SFTP key at {key}; run `backup.py init` first")
-    password = read_recovery_password(args.recovery)
+    password, _ = repository_password(args)
     restic = Restic(repo, password, key=key if target else None,
                     known_hosts=known_hosts if target else None,
                     connections=args.sftp_connections)
@@ -883,7 +963,7 @@ def command_drill(args) -> int:
     target = sftp_target(repo)
     if target and not key.exists():
         raise Missing(f"no SFTP key at {key}; run `backup.py init` first")
-    password = read_recovery_password(args.recovery)
+    password, _ = repository_password(args)
     restic = Restic(repo, password, key=key if target else None,
                     known_hosts=known_hosts if target else None,
                     connections=args.sftp_connections)
@@ -973,7 +1053,7 @@ def command_verify(args) -> int:
     target = sftp_target(repo)
     if target and not key.exists():
         raise Missing(f"no SFTP key at {key}; run `backup.py init` first")
-    password = read_recovery_password(args.recovery)
+    password, _ = repository_password(args)
     options = {
         "key": key if target else None,
         "known_hosts": known_hosts if target else None,
@@ -1005,6 +1085,166 @@ def command_verify(args) -> int:
     return 0 if refused else 1
 
 
+def _code_from(args) -> str:
+    """The code from `--code-file`, else stdin — never argv (a code is a secret)."""
+    if getattr(args, "code_file", None):
+        try:
+            text = Path(args.code_file).expanduser().read_text(encoding="utf-8")
+        except OSError as error:
+            raise Missing(f"cannot read the code file {args.code_file}: {error}") from None
+    else:
+        text = sys.stdin.read()
+    code = text.strip()
+    if not code:
+        raise BadInput("no recovery code: pass --code-file or write the code on stdin")
+    if any(char.isspace() for char in code):
+        code = "".join(code.split())
+    return code
+
+
+def _restic_for(args, repo: str, password: str) -> Restic:
+    key = Path(args.key).expanduser()
+    known_hosts = Path(args.known_hosts).expanduser()
+    target = sftp_target(repo)
+    return Restic(repo, password, key=key if target else None,
+                  known_hosts=known_hosts if target else None,
+                  connections=args.sftp_connections)
+
+
+def _opens(restic: Restic) -> bool:
+    return restic.run(["snapshots", "--json", "--no-lock"]).returncode == 0
+
+
+def _key_count(restic: Restic) -> int | None:
+    """The repository's key count, from `restic key list`; None when unknown."""
+    done = restic.run(["key", "list", "--json", "--no-lock"])
+    if done.returncode == 0:
+        try:
+            return len(json.loads(done.stdout or "[]"))
+        except ValueError:
+            pass
+    plain = restic.run(["key", "list", "--no-lock"])
+    if plain.returncode != 0:
+        return None
+    # `restic key list` prints one `* <id>` block per key, the current one
+    # starred; every key line starts with `*` or a hex id.
+    return sum(1 for line in plain.stdout.splitlines()
+               if line.strip().startswith("*") or re.match(r"^[0-9a-f]{8,}", line.strip()))
+
+
+def command_rekey(args) -> int:
+    """Migrate the repository to `P = derive(code)`, once, on the machine.
+
+    The order is persist → prove → promote (ADR-backup §7.2): the new key is
+    written as `pending` **before** restic runs, `key passwd` moves the
+    repository from the live key to it, `snapshots` proves the new key opens it,
+    and only then is `pending` promoted and the legacy file deleted. A crash in
+    the middle leaves both candidates in the key file and the next attempt
+    converges on whichever one is live.
+
+    The code comes from `--code-file` or stdin, never argv; it is derived here
+    and never written anywhere.
+    """
+    repo = resolve_repo(args.repo, args.repo_file)
+    key_file = Path(args.key_file).expanduser()
+    recovery = Path(args.recovery).expanduser()
+    recovery_key = sibling_module("recovery_key")
+    repo_key = sibling_module("repo_key")
+    try:
+        new = recovery_key.derive_repo_password(_code_from(args))
+    except ValueError as error:
+        raise BadInput(str(error)) from None
+
+    with key_lock(key_file, exclusive=True):
+        current: str | None = None
+        pending: str | None = None
+        if key_file.exists():
+            try:
+                keys = repo_key.read(key_file)
+            except repo_key.KeyFileError as error:
+                raise BackupError(f"cannot read the key file {key_file}: {error}") from None
+            current, pending = keys.current, keys.pending
+        legacy: str | None = None
+        if recovery.exists():
+            try:
+                legacy = read_recovery_password(recovery)
+            except Missing:
+                legacy = None
+        if current is None:
+            current = legacy
+        candidates = [key for key in (current, pending, legacy) if key]
+        if not candidates:
+            raise Missing(
+                "no repository key: %s has no key and %s carries no password; "
+                "a legacy machine needs its recovery file for the migration"
+                % (key_file, recovery))
+        if args.dry_run:
+            print(f"would derive  P from the code ({len(new)} characters)")
+            print(f"would rekey   {repo} from the live key to P")
+            print(f"would write   {key_file} (0600), pending, then promote after `snapshots` proves")
+            if legacy is not None:
+                print(f"would delete  {recovery} after the promote")
+            return 0
+
+        live: str | None = None
+        for candidate in candidates:
+            if _opens(_restic_for(args, repo, candidate)):
+                live = candidate
+                break
+        if live is None:
+            raise WrongPassword(
+                "no key opens the repository: the key file's current/pending and "
+                "the legacy file's password were all refused (restic exit 12)")
+        if live == new:
+            # A retry after the promote (or after a crash just before it): the
+            # repository already opens with the derived key. Promote and finish.
+            repo_key.write(key_file, new, pending=None)
+            print(f"rekey        {repo} already opens with the derived key; nothing to do")
+        else:
+            # Persist before restic: pending is the new key, current stays the
+            # one the nightly run may still read until the promote.
+            repo_key.write(key_file, live, pending=new)
+            with tempfile.NamedTemporaryFile("w", prefix="odile-new-key-",
+                                             suffix=".tmp", delete=False) as handle:
+                handle.write(new)
+                handle.flush()
+                os.fchmod(handle.fileno(), 0o600)
+                new_path = handle.name
+            try:
+                moved = _restic_for(args, repo, live).run(
+                    ["key", "passwd", "--new-password-file", new_path])
+            finally:
+                try:
+                    os.unlink(new_path)
+                except OSError:
+                    pass
+            if moved.returncode != 0:
+                detail = (moved.stderr or moved.stdout).strip().splitlines()
+                raise BackupError(
+                    "restic key passwd failed (%d): %s"
+                    % (moved.returncode, detail[-1] if detail else "no output"))
+            if not _opens(_restic_for(args, repo, new)):
+                raise WrongPassword(
+                    "the derived key did not open the repository after `key passwd`; "
+                    "the pending key stays in %s for the retry" % key_file)
+            repo_key.promote(key_file)
+            print(f"rekey        {repo} now opens with the derived key")
+
+        count = _key_count(_restic_for(args, repo, new))
+        if count is not None and count != 1:
+            raise BackupError(
+                "the repository carries %d keys after the rekey; a code-only "
+                "rebuild expects exactly one" % count)
+        if recovery.exists():
+            try:
+                recovery.unlink()
+                print(f"deleted      {recovery} (the key file is the only store now)")
+            except OSError as error:
+                raise BackupError(f"cannot delete the legacy file {recovery}: {error}") from None
+        print(f"key file     {key_file} (0600)")
+        return 0
+
+
 def command_heartbeat(args) -> int:
     """Post the status record to HQ as a signed heartbeat (the freshness signal)."""
     status = read_json(Path(args.status).expanduser())
@@ -1023,6 +1263,17 @@ def command_heartbeat(args) -> int:
     }
     if args.slug:
         facts["slug"] = args.slug
+    # The certificate fact (v3.13, ADR-backup §5/§8.1): the leaf fingerprint
+    # Caddy holds for this machine's own host, recomputed every beat from the
+    # local store — never a self-connect. A store this process cannot read
+    # omits the fact instead of sending a placeholder.
+    if getattr(args, "host", None):
+        tls_cert = sibling_module("tls_cert")
+        stores = getattr(args, "certificate_store", None) or tls_cert.DEFAULT_STORES
+        fingerprint = tls_cert.certificate_sha256(args.host, stores)
+        if fingerprint:
+            facts["tls"] = {"host": args.host, "sha256": fingerprint,
+                            "at": int(time.time())}
     body = {
         "slug": args.slug or status.get("slug") or socket.gethostname(),
         "at": int(time.time()),
@@ -1090,16 +1341,16 @@ Description=Odile tenant backup (restic, nightly)
 Documentation=file:///usr/local/lib/odile/backup.py
 After=network-online.target
 Wants=network-online.target
-# ADR-004 §7.4: a rebuilt machine has no recovery file until the user pastes it,
-# so the nightly run is skipped rather than reported as a failed backup.
-ConditionPathExists={recovery}
+# A machine with no key file and no legacy file has nothing to open: the
+# nightly run is skipped rather than reported as a failed backup (v3.13).
+ConditionPathExists={key_file}
 
 [Service]
 Type=oneshot
 # Transport: restic -o sftp.connections=2, so one run asks for two of the box's
 # published ten connections (five runs share the ceiling, ADR-004 §4.3).
-ExecStart=/usr/bin/python3 {script} run --repo-file {repo_file}{repo_arg} --recovery {recovery} --home {home} --key {key} --known-hosts {known_hosts} --status {status} --slug {slug} --sftp-connections 2
-ExecStartPost=-/usr/bin/python3 {script} heartbeat --status {status} --slug {slug} --url {url} --key-dir {heartbeat_dir}
+ExecStart=/usr/bin/python3 {script} run --repo-file {repo_file}{repo_arg} --key-file {key_file} --home {home} --key {key} --known-hosts {known_hosts} --status {status} --slug {slug} --sftp-connections 2
+ExecStartPost=-/usr/bin/python3 {script} heartbeat --status {status} --slug {slug}{host_arg} --url {url} --key-dir {heartbeat_dir}
 Nice=10
 IOSchedulingClass=idle
 """
@@ -1124,7 +1375,8 @@ def command_install(args) -> int:
     service = SERVICE_TEMPLATE.format(
         script=script, repo_file=args.repo_file,
         repo_arg=f" --repo {args.repo}" if args.repo else "",
-        recovery=args.recovery, home=args.home,
+        key_file=args.key_file, home=args.home,
+        host_arg=f" --host {args.host}" if args.host else "",
         key=args.key, known_hosts=args.known_hosts, status=args.status, slug=args.slug,
         url=args.heartbeat_url, heartbeat_dir=args.heartbeat_key_dir,
     )
@@ -1192,7 +1444,10 @@ def build_parser() -> argparse.ArgumentParser:
             sub.add_argument("--repo-file", default=DEFAULT_REPO_FILE,
                              help=f"the seed-written URL (default: {DEFAULT_REPO_FILE})")
         sub.add_argument("--recovery", default=DEFAULT_RECOVERY,
-                         help=f"the user's recovery file (default: {DEFAULT_RECOVERY})")
+                         help=f"the legacy user's recovery file, read only before a "
+                              f"migration (default: {DEFAULT_RECOVERY})")
+        sub.add_argument("--key-file", default=DEFAULT_KEY_FILE,
+                         help=f"the machine's repository key file (default: {DEFAULT_KEY_FILE})")
         sub.add_argument("--key", default=str(Path(DEFAULT_KEY_DIR) / "id_ed25519"),
                          help="the SFTP private key (generated by init)")
         sub.add_argument("--known-hosts", default=str(Path(DEFAULT_KEY_DIR) / "known_hosts"),
@@ -1255,14 +1510,24 @@ def build_parser() -> argparse.ArgumentParser:
     drill.add_argument("--drill", default=DEFAULT_DRILL)
     drill.set_defaults(function=command_drill)
 
-    verify = subparsers.add_parser("verify", help="the recovery password opens the repo")
+    verify = subparsers.add_parser("verify", help="the key opens the repo")
     common(verify)
     verify.add_argument("--json", action="store_true")
     verify.set_defaults(function=command_verify)
 
+    rekey = subparsers.add_parser(
+        "rekey", help="derive P from a code typed on the machine, migrate the repo")
+    common(rekey)
+    rekey.add_argument("--code-file", help="read the code from this file (default: stdin)")
+    rekey.set_defaults(function=command_rekey)
+
     beat = subparsers.add_parser("heartbeat", help="post the status to HQ, signed")
     beat.add_argument("--status", default=DEFAULT_STATUS)
     beat.add_argument("--slug")
+    beat.add_argument("--host", help="this machine's own FQDN; adds facts.tls from Caddy's store")
+    beat.add_argument("--certificate-store", action="append", default=None,
+                      help="a Caddy certificate store root; repeatable "
+                           "(default: the two tenant roots)")
     beat.add_argument("--url", default=DEFAULT_HEARTBEAT_URL)
     beat.add_argument("--key-dir", default=DEFAULT_HEARTBEAT_KEY_DIR)
     beat.add_argument("--dry-run", action="store_true")
@@ -1273,7 +1538,8 @@ def build_parser() -> argparse.ArgumentParser:
     install.add_argument("--unit-dir", default="/etc/systemd/system")
     install.add_argument("--repo", help="restic repository URL (default: --repo-file)")
     install.add_argument("--repo-file", default=DEFAULT_REPO_FILE)
-    install.add_argument("--recovery", default=DEFAULT_RECOVERY)
+    install.add_argument("--key-file", default=DEFAULT_KEY_FILE)
+    install.add_argument("--host", help="this machine's FQDN for the heartbeat's facts.tls")
     install.add_argument("--home", default=DEFAULT_HOME)
     install.add_argument("--key", default=str(Path(DEFAULT_KEY_DIR) / "id_ed25519"))
     install.add_argument("--known-hosts", default=str(Path(DEFAULT_KEY_DIR) / "known_hosts"))
@@ -1290,6 +1556,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if getattr(args, "key_file", None) and args.command != "rekey":
+            # The shared half of the key-file lock: a rekey holds it
+            # exclusively across `key passwd` and the promote, so no run of
+            # this program authenticates with a key the rekey just retired.
+            with key_lock(Path(args.key_file).expanduser(), exclusive=False):
+                return int(args.function(args))
         return int(args.function(args))
     except BackupError as error:
         print(f"backup: {error}", file=sys.stderr)

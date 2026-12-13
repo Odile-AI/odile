@@ -1833,6 +1833,52 @@ ACCOUNT_EMAIL_FIELDS = ("new_email", "current_password")
 ACCOUNT_DELETE_FIELDS = ("delete_email", "delete_password")
 
 
+def tenant_tls(con: sqlite3.Connection, slug: str) -> dict | None:
+    """The last certificate fact the machine reported, or None (v3.13).
+
+    `facts.tls` on the signed heartbeat is stored by the receiver in
+    `heartbeat_tls`, one row per slug. A database that predates the table has
+    none; the account page then says the machine has not reported it.
+    """
+    try:
+        row = con.execute(
+            "SELECT host, sha256, at, received_at FROM heartbeat_tls WHERE slug = ?",
+            (slug,)).fetchone()
+    except sqlite3.Error:
+        return None
+    return dict(row) if row is not None else None
+
+
+def certificate_line(tls: dict | None, slug: str) -> str:
+    """The account page's certificate sentence: the pin, its host, its age.
+
+    The host must be the tenant's own `<slug>.<domain>`: a beat that named
+    another host is not this machine's certificate. The value is escaped and
+    the time is the machine's `at` (when it computed the digest), never the
+    server's clock — the page says "reported", not "current" (ADR-backup §7.4).
+    """
+    if not tls:
+        return "The machine has not reported it yet."
+    host = str(tls.get("host") or "")
+    expected = "%s.%s" % (slug, TENANT_DOMAIN)
+    digest = str(tls.get("sha256") or "")
+    at = tls.get("at")
+    if host != expected or not digest.startswith("sha256:"):
+        return "The machine has not reported it yet."
+    moment = datetime.fromtimestamp(int(at), timezone.utc)
+    # A9's approved clause ("the machine reports it, and a renewal changes it")
+    # with the report's own time as the value: the page says "reports", never
+    # "current", and claims_lint cannot see a Python string, so the sentence is
+    # the deck's, not a new one (Brand review, t_6b4d8cc5 Should 2).
+    return ('<span class="fingerprint">%s</span><br>'
+            '<span class="note">The machine reports it at %s UTC on %d %s %d, '
+            'and a renewal changes it.</span>'
+            % (html.escape(digest), moment.strftime("%H:%M"), moment.day,
+               ("January", "February", "March", "April", "May", "June", "July",
+                "August", "September", "October", "November", "December")[moment.month - 1],
+               moment.year))
+
+
 def account_state(row: sqlite3.Row, *, repointed: bool = False) -> str:
     """The one state the page shows, from the account row and the admin log.
 
@@ -1849,7 +1895,8 @@ def account_state(row: sqlite3.Row, *, repointed: bool = False) -> str:
 
 
 def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
-                        state: str | None = None, *, error: str = "",
+                        state: str | None = None, *, tls: dict | None = None,
+                        error: str = "",
                         field: str = "", repointed: bool = False,
                         email_change: str | None = None,
                         form: str = "password") -> str:
@@ -1912,6 +1959,7 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
     values = {
         "EMAIL": html.escape(row["email"]),
         "MACHINE": html.escape(host),
+        "TLS": certificate_line(tls, slug),
         "IPV4": html.escape(ipv4),
         "REPORT": html.escape("https://%s/verify" % host, quote=True),
         "OPEN": html.escape("https://%s/login" % host, quote=True),
@@ -1993,6 +2041,7 @@ def render_change(*, state: str, new_email: str = "") -> str:
     body = ACCOUNT_ACTIONS_RE.sub("", body)
     body = ACCOUNT_RECORD_RE.sub("", body)
     body = ACCOUNT_BODY_RE.sub("", body)
+    body = body.replace("{{TLS}}", "")
     body = body.replace("{{NEW_EMAIL}}", html.escape(new_email))
     body = body.replace("{{CHANGE_PENDING}}", CHANGE_PENDING)
     body = body.replace("{{CHANGE_CLOSED}}", CHANGE_CLOSED)
@@ -4524,10 +4573,11 @@ class Handler(BaseHTTPRequestHandler):
                                  (row["slug"],)).fetchone()
             repointed = is_repoint(con, row)
             pending = pending_change(con, row["id"])
+            tls = tenant_tls(con, row["slug"])
         finally:
             con.close()
         return self._send(200, render_account_page(
-            row, tenant=tenant, repointed=repointed,
+            row, tenant=tenant, repointed=repointed, tls=tls,
             email_change="pending" if pending is not None else None), head=head)
 
     def _repointed(self, row) -> bool:

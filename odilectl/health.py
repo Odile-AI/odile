@@ -680,6 +680,10 @@ def probe_host_keys(
 MAX_HEARTBEAT_BYTES = 64 * 1024
 MAX_CLOCK_SKEW_SECONDS = 300
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
+# The certificate fact's host: a tenant FQDN, dotted, lowercase, no scheme and
+# no port (v3.13, ADR-backup §8.1).
+HOST_RE = re.compile(r"^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$")
+TLS_SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 # The five conditions the poll can raise.  One word per condition; the alert
 # ledger is keyed by (slug, kind) so a condition that keeps being true is one
@@ -968,6 +972,18 @@ CREATE TABLE IF NOT EXISTS heartbeats (
 );
 
 CREATE INDEX IF NOT EXISTS heartbeats_slug_at ON heartbeats(slug, at DESC);
+
+-- The certificate pin's home (v3.13, ADR-backup §5): the last leaf digest a
+-- machine reported in its signed heartbeat, one row per slug.  A beat that
+-- omits `facts.tls` does not touch this row, so a store that was briefly
+-- unreadable cannot erase the value the account page shows.
+CREATE TABLE IF NOT EXISTS heartbeat_tls (
+    slug        TEXT PRIMARY KEY,
+    host        TEXT NOT NULL,
+    sha256      TEXT NOT NULL,
+    at          INTEGER NOT NULL,
+    received_at TEXT NOT NULL
+);
 
 -- One row per condition, open or closed.  The partial unique index is what
 -- makes "run it again" safe: a live condition cannot acquire a second row.
@@ -1319,6 +1335,32 @@ def _validated_facts(facts: dict[str, Any]) -> None:
     upgrade = facts.get("upgrade")
     if upgrade is not None:
         _validated_upgrade(upgrade)
+    tls = facts.get("tls")
+    if tls is not None:
+        _validated_tls(tls)
+
+
+def _validated_tls(tls: Any) -> None:
+    """The certificate fact's shape (v3.13, ADR-backup §5/§8.1).
+
+    `host` is the tenant's own FQDN, `sha256` the leaf digest the machine read
+    from Caddy's store, `at` the Unix second the machine computed it. A
+    malformed one is refused at the door, and (in `record`) does not lose the
+    beat's other facts — the body is one document, so the beat lands whole or
+    is refused whole; an absent fact simply never clears a stored row.
+    """
+    if not isinstance(tls, dict):
+        raise HeartbeatRejected("facts.tls must be an object", 400)
+    host = tls.get("host")
+    if not isinstance(host, str) or not HOST_RE.match(host.strip()):
+        raise HeartbeatRejected("facts.tls.host must be a bare hostname", 400)
+    digest = tls.get("sha256")
+    if not isinstance(digest, str) or not TLS_SHA256_RE.match(digest.strip()):
+        raise HeartbeatRejected(
+            "facts.tls.sha256 must be sha256:<64 lowercase hex>", 400)
+    at = tls.get("at")
+    if not isinstance(at, int) or isinstance(at, bool) or at <= 0:
+        raise HeartbeatRejected("facts.tls.at must be a positive Unix timestamp", 400)
 
 
 def _validated_upgrade(upgrade: Any) -> None:
@@ -1645,6 +1687,19 @@ class HeartbeatStore:
                 " VALUES (?, ?, ?, ?, ?)",
                 (slug, at, stamp, body.decode("utf-8"), signature_text),
             )
+            tls = facts.get("tls")
+            if isinstance(tls, dict):
+                # Present → upsert; absent → the stored value and its `at`
+                # stay exactly as the last able beat left them (v3.13).
+                self._con.execute(
+                    "INSERT INTO heartbeat_tls (slug, host, sha256, at, received_at)"
+                    " VALUES (?, ?, ?, ?, ?)"
+                    " ON CONFLICT(slug) DO UPDATE SET host = excluded.host,"
+                    " sha256 = excluded.sha256, at = excluded.at,"
+                    " received_at = excluded.received_at",
+                    (slug, str(tls["host"]).strip(), str(tls["sha256"]).strip(),
+                     int(tls["at"]), stamp),
+                )
             if upgrade is not None and answer is None:
                 heartbeat_id = cursor.lastrowid
                 if heartbeat_id is None:
@@ -1828,6 +1883,18 @@ class HeartbeatStore:
             (slug,),
         ).fetchone()
         return _heartbeat(row) if row else None
+
+    def tls(self, slug: str) -> dict[str, Any] | None:
+        """The last certificate fact stored for this slug, or None.
+
+        Written only by a beat that carried `facts.tls`; a beat without it
+        leaves the row (and its `at`) in place (v3.13, ADR-backup §8.1).
+        """
+        row = self._con.execute(
+            "SELECT slug, host, sha256, at, received_at FROM heartbeat_tls"
+            " WHERE slug = ?", (slug,),
+        ).fetchone()
+        return dict(row) if row is not None else None
 
     def latest_all(self) -> dict[str, Heartbeat]:
         rows = self._con.execute(

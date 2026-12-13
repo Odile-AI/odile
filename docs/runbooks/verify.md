@@ -354,7 +354,7 @@ attached to the ready email (`templates/recovery-kit.md`). The commands are:
 
 ```sh
 curl -fsSLO https://odile.fyi/odile-verify.tar.gz
-echo '819479854ec4ee299cf9c21d57869e1f49f2e4c91607f5ed8e3a247b35a5d630  odile-verify.tar.gz' | sha256sum -c -
+echo '4bcf21d32a663ed91ba43ff04883a6b73f4bdb08806191941e823e17b8a5210c  odile-verify.tar.gz' | sha256sum -c -
 tar xzf odile-verify.tar.gz
 cd odile-verify && ./odile-verify --expect <measurement from your recovery kit> https://<slug>.odile.fyi
 ```
@@ -534,7 +534,7 @@ new `releases` map is keyed by release id. A v1 verifier still reads the file.
 
 `provision_release` and the `releases` keys answer two different questions. The
 first names the release a build bakes — `release/release.json`'s `release`,
-`2026.12.07-2` at this head — and `tools/recut_release.py` writes it here at
+`2026.12.09-1` at this head — and `tools/recut_release.py` writes it here at
 every cut so it cannot drift again (`t_ed25f572`). The map's keys name the
 Servury image a tenant's boot was measured from (`2026.11.1`, `2026.11.2`), and
 rotation there stays additive. The sample above is a 2026-11 file, from when the

@@ -55,10 +55,9 @@
 # again on every boot so a failed write is repaired without a re-install.
 #
 # Two arguments the boot cannot get from a terminal (t_d95b8c13): the installer
-# ends `rc=4` when the recovery file has not been confirmed and stdin is not a
-# TTY, so this script passes `--i-have-copied-it` — the first-visit page and
-# /verify are where the user downloads that file, and the machine keeps it at
-# /etc/odile/recovery.txt. And `ODILE_RELEASE_PUBLIC_URL` overrides the public
+# used to end `rc=4` until the recovery file was confirmed and stdin was not a
+# TTY; v3.13 retires that gate with the file, so the installer runs to the end
+# with no confirmation. And `ODILE_RELEASE_PUBLIC_URL` overrides the public
 # name the config carries: `bb.host` is the machine's slug, which is not the
 # name an owner who moved the Webapp (ODL-503) answers on.
 #
@@ -215,7 +214,7 @@ done
         --signature "$SIGNATURE" --pubkey "$PUBKEY" \
         --slug "$HOST" --user tenant --port 9130 \
         --seed-url "$SEED_URL" \
-        --public-url "$PUBLIC_URL" --i-have-copied-it --json 2>&1
+        --public-url "$PUBLIC_URL" --json 2>&1
     rc=$?
     echo "=== rc=$rc"
     printf 'ran %s · %s · instance %s · rc=%s\n' \

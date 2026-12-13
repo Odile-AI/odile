@@ -3018,9 +3018,9 @@
      900
     ],
     "scrollW": 1440,
-    "scrollH": 656,
+    "scrollH": 653,
     "h1": {
-     "text": "Save these two things",
+     "text": "Save your recovery code",
      "size": "65.6px",
      "lh": "66.912px",
      "family": "\"Cormorant Garamond\"",
@@ -3028,7 +3028,7 @@
       364,
       97,
       560,
-      67
+      134
      ]
     },
     "lede": null,
@@ -3036,7 +3036,7 @@
     "reportCard": null,
     "code": [
      364,
-     230,
+     297,
      560,
      66
     ],
@@ -3044,27 +3044,15 @@
     "settings": null,
     "buttons": [
      {
-      "name": "DOWNLOAD YOUR RECOVERY FILE",
-      "w": 560,
-      "h": 44,
-      "y": 326,
-      "fill": "rgb(28, 24, 19)"
-     },
-     {
       "name": "OPEN YOUR WORKSPACE",
       "w": 340,
       "h": 44,
-      "y": 548,
+      "y": 545,
       "fill": "rgb(28, 24, 19)"
      }
     ],
-    "filledCount": 2,
+    "filledCount": 1,
     "controls": [
-     {
-      "name": "DOWNLOAD YOUR RECOVERY FILE",
-      "w": 560,
-      "h": 44
-     },
      {
       "name": "OPEN YOUR WORKSPACE",
       "w": 340,
@@ -3097,9 +3085,9 @@
      844
     ],
     "scrollW": 390,
-    "scrollH": 676,
+    "scrollH": 621,
     "h1": {
-     "text": "Save these two things",
+     "text": "Save your recovery code",
      "size": "40px",
      "lh": "40.8px",
      "family": "\"Cormorant Garamond\"",
@@ -3107,7 +3095,7 @@
       18,
       89,
       343,
-      41
+      82
      ]
     },
     "lede": null,
@@ -3115,7 +3103,7 @@
     "reportCard": null,
     "code": [
      18,
-     196,
+     236,
      354,
      59
     ],
@@ -3123,27 +3111,15 @@
     "settings": null,
     "buttons": [
      {
-      "name": "DOWNLOAD YOUR RECOVERY FILE",
-      "w": 354,
-      "h": 44,
-      "y": 285,
-      "fill": "rgb(28, 24, 19)"
-     },
-     {
       "name": "OPEN YOUR WORKSPACE",
       "w": 354,
       "h": 44,
-      "y": 584,
+      "y": 529,
       "fill": "rgb(28, 24, 19)"
      }
     ],
-    "filledCount": 2,
+    "filledCount": 1,
     "controls": [
-     {
-      "name": "DOWNLOAD YOUR RECOVERY FILE",
-      "w": 354,
-      "h": 44
-     },
      {
       "name": "OPEN YOUR WORKSPACE",
       "w": 354,
@@ -3176,9 +3152,9 @@
      640
     ],
     "scrollW": 320,
-    "scrollH": 795,
+    "scrollH": 672,
     "h1": {
-     "text": "Save these two things",
+     "text": "Save your recovery code",
      "size": "40px",
      "lh": "40.8px",
      "family": "\"Cormorant Garamond\"",
@@ -3202,27 +3178,15 @@
     "settings": null,
     "buttons": [
      {
-      "name": "DOWNLOAD YOUR RECOVERY FILE",
-      "w": 284,
-      "h": 51,
-      "y": 326,
-      "fill": "rgb(28, 24, 19)"
-     },
-     {
       "name": "OPEN YOUR WORKSPACE",
       "w": 284,
       "h": 44,
-      "y": 703,
+      "y": 580,
       "fill": "rgb(28, 24, 19)"
      }
     ],
-    "filledCount": 2,
+    "filledCount": 1,
     "controls": [
-     {
-      "name": "DOWNLOAD YOUR RECOVERY FILE",
-      "w": 284,
-      "h": 51
-     },
      {
       "name": "OPEN YOUR WORKSPACE",
       "w": 284,
@@ -8487,7 +8451,7 @@
      640
     ],
     "scrollW": 320,
-    "scrollH": 2958,
+    "scrollH": 2929,
     "h1": {
      "text": "Verify",
      "size": "40px",
@@ -8669,7 +8633,7 @@
      640
     ],
     "scrollW": 320,
-    "scrollH": 3073,
+    "scrollH": 3044,
     "h1": {
      "text": "Verify",
      "size": "40px",
@@ -10210,8 +10174,8 @@
    },
    "primary-label": {
     "fg": "rgb(234, 223, 196)",
-    "bg": "#1C1813",
-    "ratio": 13.33
+    "bg": "#9B9280",
+    "ratio": 2.33
    },
    "code": {
     "fg": "rgb(28, 24, 19)",
@@ -11281,12 +11245,6 @@
     [
      "A",
      "Odile",
-     "2px",
-     "solid"
-    ],
-    [
-     "A",
-     "DOWNLOAD YOUR RECOVERY F",
      "2px",
      "solid"
     ],
@@ -12825,26 +12783,18 @@
  "summary": {
   "states": 33,
   "frames": 66,
-  "contrast_below_4_5": [],
-  "overflow": [],
-  "targets_under_44": [],
-  "filled_control_over_one": [
+  "contrast_below_4_5": [
    [
     "first-visit-recovery",
-    "1440",
-    2
-   ],
-   [
-    "first-visit-recovery",
-    "390",
-    2
-   ],
-   [
-    "first-visit-recovery",
-    "320",
-    2
+    "primary-label",
+    2.33,
+    "rgb(234, 223, 196)",
+    "#9B9280"
    ]
   ],
+  "overflow": [],
+  "targets_under_44": [],
+  "filled_control_over_one": [],
   "scripts": [
    0
   ],
