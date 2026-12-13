@@ -377,6 +377,11 @@ class RegistrationTests(FlowBase):
         status, _headers, body = self.register(email)
         self.assertEqual(status, 200, body[:400])
         self.assertIn(b"Check your email", body)
+        # The confirmation is the sheet's Success row: the form is removed (the
+        # render drops the block) and the state's message is a status region,
+        # as `/claim`, `/forgot` and `/` carry it (BRAND.md §Component states,
+        # ODL-1050).
+        self.assertIn(b'<div role="status">', body)
         account = self.account(email)
         self.assertIsNotNone(account)
         self.assertIsNone(account["email_verified_at"])
