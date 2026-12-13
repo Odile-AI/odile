@@ -40,12 +40,12 @@ What is pinned here, in the card's own words:
 
 Five of these tests were written as `expectedFailure` while the console's
 rewrite was in flight, each naming a defect it found: the mint's deleted
-`invitation_template`, the second delete's unreachable `?deleted=already`
-answer, the failed destroy's missing `delete-err` id, the Log counts line that
-counted the whole filter rather than the page it rendered, and the 403 whose
-masthead lost ODL-1010's sign-out control when the header moved. All five are
-fixed on this head, so the decorators are gone and the tests are ordinary
-passes.
+`invitation_template`, the second delete's 404 where `?deleted=already`
+belonged, the failed destroy's missing `delete-err` id, the Log counts line
+that counted the whole filter rather than the page it rendered, and the 403
+whose masthead lost ODL-1010's sign-out control when the header moved. All
+five were found and fixed on ODL-1034's head, so the decorators are gone and
+the tests are ordinary passes.
 
     /usr/bin/python3 -m unittest tests.test_admin -v
 """
@@ -510,10 +510,9 @@ class AdminBase(unittest.TestCase):
                   expires_at: str = "2027-01-01T00:00:00Z") -> str:
         """One outstanding invitation code, as a mint leaves it; its prefix.
 
-        The mint route is the console's one broken path (`_admin_codes` calls
-        the deleted `invitation_template()`; see `LogRouteTests`), so a revoke
-        is exercised against the row the store holds rather than a code minted
-        through the page: the same columns, the same hash, the same prefix.
+        The fixture writes the row the store holds — the same columns, the same
+        hash, the same prefix a mint writes — so a revoke is exercised against
+        that row rather than a code minted through the page first.
         """
         code = prefix + "CDEF"[: max(0, app.INVITATION_LENGTH - len(prefix))]
         connection = self.connect()
@@ -1057,10 +1056,8 @@ def invitation_body(code: str = "ABCDEF") -> str:
     """The shipped invitation with its code filled: the mint's one-time block.
 
     `templates/emails/invite.txt` is the message and the console's answer (one
-    template). The mint route itself is broken — `_admin_codes` calls
-    `invitation_template()`, which the console rewrite deleted; see
-    `LogRouteTests` — so a fixture that needs the answer reads the file the
-    product reads and fills its one slot.
+    template, `app.invitation_template()`), so a fixture that needs the answer
+    reads the file the product reads and fills its one slot.
     """
     template = (ROOT / "templates" / "emails" / "invite.txt").read_text(
         encoding="utf-8")
@@ -1779,10 +1776,9 @@ class DeleteTests(AdminBase):
     def test_the_destroy_failure_line_carries_its_id(self):
         """The failed destroy's line is `id="delete-err"` (spec §8).
 
-        Expected failure: `detail_view`'s page-level branch renders
-        `<p class="err" role="alert">…</p>` with no id, so the documented slot
-        name is missing on the one answer that names it. The assertion is the
-        spec's; the fix adds the id to that branch.
+        A failed destroy is the page-level line above the button (spec §8), and
+        the detail page paints it as `<p class="err" id="delete-err"
+        role="alert">…</p>`; the 502's body carries that id.
         """
         target = self.email()
         self.seed_account(target)
@@ -1828,10 +1824,10 @@ class DeleteTests(AdminBase):
     def test_a_second_delete_writes_nothing_and_moves_nothing(self):
         """The second press is harmless: no line, no destroy, no timestamp.
 
-        ODL-1034 answers `Already deleted.` from `/admin?deleted=already`; the
-        notice is the expected-failure test below, because the route cannot
-        reach it (see that test). Everything the second press must not do is
-        asserted here.
+        ODL-1034 answers the second press with `/admin?deleted=already` (a 404
+        for an address no record names is accepted too); either way it writes
+        no new line, calls no destroy and moves nothing, so the destroyed
+        machine record, its time and its log are as the first press left them.
         """
         target = self.email()
         account = self.seed_account(target)
@@ -1862,15 +1858,12 @@ class DeleteTests(AdminBase):
                          "the second delete moved the destroyed row")
 
     def test_a_second_delete_answers_already_deleted(self):
-        """The second press answers 303 `/admin?deleted=already` (spec §8).
+        """The second press answers 303 `/admin?deleted=already` (spec §4.9).
 
-        Expected failure: `_admin_delete` resolves the object through
-        `_detail_row` first, which needs a live `accounts` row, and the first
-        delete removed it — so the second POST for the same address answers
-        404 `No account has that email.` on the Accounts view and
-        `_destroyed_named` (the `Already deleted.` branch) is unreachable from
-        the form. The assertion is the shipped behaviour; the fix resolves the
-        typed address against the destroyed machine record too.
+        `_admin_delete` resolves the typed address against the destroyed
+        machine record as well as a live `accounts` row, so a second POST for
+        an already-deleted address answers 303 to `/admin?deleted=already`, and
+        the Accounts view it lands on says `Already deleted.` (spec §4.9).
         """
         target = self.email()
         self.seed_account(target)
@@ -3052,12 +3045,11 @@ class LogRouteTests(AdminBase):
     action adds one, and the count (exactly one new line) proves the route
     writes through `log_admin`.
 
-    The mint is the one route the walk cannot reach: `_admin_codes` calls
-    `invitation_template()`, which the console rewrite deleted, so a POST ends
-    the connection with a NameError — a product bug, not a page shape. The walk
-    asserts the table still names the route (so a new action cannot hide where
-    the walk does not look) and the route's own answer is the expected-failure
-    test below; the fix deletes that decorator.
+    The mint's success payload is the invitation it mints, so its one `mint`
+    line and its one-time block are asserted by
+    `test_the_mint_answers_its_one_time_block` below rather than by the
+    fixture loop; the walk still asserts that the dispatcher table names the
+    route, so a new action cannot hide where the walk does not look.
     """
 
     MINT = "/admin/codes"
@@ -3165,14 +3157,12 @@ class LogRouteTests(AdminBase):
                     self.assertIsNone(self.account(target))
 
     def test_the_mint_answers_its_one_time_block(self):
-        """The mint's success answer, which the route cannot reach today.
+        """The mint's success answer is its one-time block (spec §6).
 
-        Expected failure: `_admin_codes` calls `invitation_template()`, which
-        the console rewrite deleted from `app.py`; the POST raises NameError
-        and the connection closes with no response at all. The assertions are
-        the behaviour the route owes — 200 with the invitation's one copyable
-        block and its one log line — so the fix is the deletion of this
-        decorator.
+        `POST /admin/codes` answers 200 with `<div class="issued"
+        role="status">` holding the invitation in `<pre class="invitation">`
+        — the only place the plaintext is painted (spec §6) — and writes
+        exactly one `mint` line.
         """
         before = len(self.log_rows())
         status, _headers, body = request(
@@ -3323,12 +3313,10 @@ class LogLimitTests(AdminBase):
     def test_the_counts_line_reconciles_the_page_it_renders(self):
         """`50 of 51 lines · newest first`, the rows this page renders.
 
-        Expected failure: `log_view`'s counts line is built from the *matching*
-        count and the total, so with more than one page it prints
-        `51 lines · newest first` above a fifty-row table — while the Accounts
-        view's line reconciles its window (`50 of 51 accounts`). §4.2 makes the
-        line "a reconciliation of the rows the table renders"; the assertion is
-        that sentence.
+        Spec §4.2 makes the counts line a reconciliation of the rows the table
+        renders, never a second query: the Log view builds it from the fifty
+        entries in the window and the total, so page one of 51 lines reads
+        `50 of 51 lines · newest first` above its fifty-row table.
         """
         connection = self.connect()
         try:
@@ -3392,14 +3380,13 @@ class SignOutTests(AdminBase):
         self.assertIsNone(re.search(r"<a\b[^>]*>\s*Sign out\s*</a>", text))
 
     def test_the_refusal_keeps_the_sign_out_control(self):
-        """ODL-1010 shipped the header's sign-out on the 403 too.
+        """ODL-1010's sign-out control stays on the 403 (spec §9).
 
-        Expected failure: the redesign moved the masthead inside the allowed
-        block, so `render_admin(allowed=False)` carries the refusal paragraph
-        and its link and no header form — while spec §9 calls the 403 the
-        shipped page unchanged (which, since ODL-1010, carried the control).
-        The assertion is the card's; the fix is a masthead on the forbidden
-        block (or a spec sentence retiring the control).
+        Spec §9 keeps the 403 as the shipped page, `render_admin(allowed=False)`
+        — h1 `Not here.`, one sentence, one way back — and since ODL-1010 its
+        masthead carries the one `<form class="signout">` posting to
+        `/account/signout`, so the signed-in non-admin can end the session
+        without clearing cookies by hand.
         """
         target = self.email()
         self.seed_account(target)
