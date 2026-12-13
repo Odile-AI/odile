@@ -24,6 +24,10 @@ back to the installer's own embedded pin when a scratch root predates that
 step, because that pin is the bytes the installer would write. A tenant root
 without the program is a refusal.
 
+t_2c7dbd1a makes the OS package row follow the installer: the tenant read is
+every name in the installer's own `--manifest` `os_packages`, so the reader no
+longer carries a nine-name list beside a thirty-name pin table.
+
     /usr/bin/python3 -m unittest tests.test_manifest -v
 """
 
@@ -64,10 +68,15 @@ import sys
 
 PIN = "<PIN>"
 BACKUP = "<BACKUP_PIN>"
+OS_PACKAGES = <OS_PACKAGES>
 
 if "--manifest" in sys.argv:
-    print(json.dumps({"name": "odile_install", "version": "0.1.0",
-                      "hermes_install_sha256": PIN, "backup_sha256": BACKUP}))
+    record = {"name": "odile_install", "version": "0.1.0",
+              "hermes_install_sha256": PIN, "backup_sha256": BACKUP,
+              "os_optional_packages": {}}
+    if OS_PACKAGES is not None:
+        record["os_packages"] = OS_PACKAGES
+    print(json.dumps(record))
     raise SystemExit(0)
 print("installer")
 """
@@ -117,19 +126,30 @@ def write(path: Path, data: bytes, mode: int = 0o644) -> Path:
     return path
 
 
-def installer_source(pin: str = FIXED_INSTALL_PIN, backup_pin: str = FIXED_BACKUP_PIN) -> bytes:
+def installer_source(pin: str = FIXED_INSTALL_PIN, backup_pin: str = FIXED_BACKUP_PIN,
+                     os_packages: dict | None = FIXED_VERSIONS) -> bytes:
+    """The fixture installer's bytes, carrying the pin table `--manifest` prints.
+
+    `os_packages: None` writes an installer older than the pin table, which is
+    what `scripts/manifest.py` refuses (t_2c7dbd1a): a tenant manifest whose
+    names came from anywhere but that dict is a second list that can drift.
+    """
     return (INSTALLER_SOURCE.replace("<PIN>", pin)
-            .replace("<BACKUP_PIN>", backup_pin)).encode("utf-8")
+            .replace("<BACKUP_PIN>", backup_pin)
+            .replace("<OS_PACKAGES>", "None" if os_packages is None
+                     else json.dumps(os_packages))).encode("utf-8")
 
 
 def make_root(base: Path, name: str = "root", user: str = "tester",
               install_pin: str = FIXED_INSTALL_PIN, backup_pin: str = FIXED_BACKUP_PIN,
-              backup_program: bytes = BACKUP_PROGRAM) -> Path:
+              backup_program: bytes = BACKUP_PROGRAM,
+              os_packages: dict | None = FIXED_VERSIONS) -> Path:
     """A scratch root shaped like the installer leaves one."""
     root = base / name
     home = root / "home" / user
     hermes = home / ".hermes"
-    write(root / "bootstrap/odile_install.py", installer_source(install_pin, backup_pin), 0o755)
+    write(root / "bootstrap/odile_install.py",
+          installer_source(install_pin, backup_pin, os_packages), 0o755)
     write(root / "usr/local/lib/odile/backup.py", backup_program, 0o755)
     write(root / "etc/odile/seed.json", json.dumps({
         "slug": "odl-test", "model": MODEL, "near_api_key": "near-secret",
@@ -324,9 +344,12 @@ class ManifestBuildTests(unittest.TestCase):
 
     def test_a_scratch_root_without_program_or_pin_is_refused(self):
         (self.root / "usr/local/lib/odile/backup.py").unlink()
+        # The stub carries the pin table the real installer prints and no
+        # backup pin, so the refusal reached is the backup one.
         bare = write(self.tmp / "bare2/odile_install.py",
                      ('#!/usr/bin/python3\nimport json\n'
-                      f'print(json.dumps({{"hermes_install_sha256": "{FIXED_INSTALL_PIN}"}}))\n'
+                      f'print(json.dumps({{"hermes_install_sha256": "{FIXED_INSTALL_PIN}", '
+                      f'"os_packages": {json.dumps(FIXED_VERSIONS)}}}))\n'
                       ).encode(), 0o755)
         with self.assertRaises(self.module.ManifestError) as raised:
             self.build(installer=bare)
@@ -411,15 +434,18 @@ class ManifestBuildTests(unittest.TestCase):
                 return 1, "", "no packages found matching restic"
             return 0, "1.2.3\n", ""
         with self.assertRaises(self.module.ManifestError) as raised:
-            self.module.collect_os_versions(mode="tenant", root=Path("/"), runner=runner)
+            self.module.collect_os_versions(mode="tenant", root=Path("/"), runner=runner,
+                                            pins=dict(FIXED_VERSIONS))
         self.assertIn("restic", str(raised.exception))
 
     def test_dpkg_mode_records_the_installed_versions(self):
         def runner(command):
             return 0, "1:2.47.3-1\n", ""
-        versions = self.module.collect_os_versions(mode="tenant", root=Path("/"), runner=runner)
+        versions = self.module.collect_os_versions(mode="tenant", root=Path("/"), runner=runner,
+                                                   pins=dict(FIXED_VERSIONS))
         self.assertEqual(versions["source"], "dpkg")
         self.assertEqual(versions["os"]["git"], "1:2.47.3-1")
+        self.assertEqual(set(versions["os"]), set(FIXED_VERSIONS))
         self.assertEqual(versions["missing"], [])
 
     def test_probe_mode_records_a_version_from_the_binary_output(self):
@@ -556,6 +582,81 @@ class ShippedInstallerTests(unittest.TestCase):
         manifest = json.loads((ROOT / "release" / "manifest.json").read_text())
         self.assertEqual(manifest["audit_sha256"], record["audit_sha256"],
                          "the release manifest names an audit program the installer does not place")
+
+
+class InstallerPinAgreementTests(unittest.TestCase):
+    """t_2c7dbd1a: the tenant package row is the installer's own pin table.
+
+    The installer prints every OS package it installs in its `--manifest`
+    `os_packages` dict. `scripts/manifest.py` kept a second list of nine names
+    beside it, so a tenant build recorded 9 of the installer's 30 pins and
+    called the other 21 missing — while `manifest.md` says the tenant's
+    `packages.os` must equal those pins. The read now comes from the dict.
+    """
+
+    REAL_INSTALLER = ROOT / "installer" / "odile_install.py"
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="odl214-pins-"))
+        self.module = load_manifest_script()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def real_record(self) -> dict:
+        result = subprocess.run([sys.executable, str(self.REAL_INSTALLER), "--manifest"],
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr[-500:])
+        return json.loads(result.stdout)
+
+    def test_the_tenant_read_covers_exactly_the_installers_pins(self):
+        record = self.real_record()
+        pins = record["os_packages"]
+        versions = self.module.collect_os_versions(
+            mode="tenant", root=Path("/"), runner=lambda command: (0, "1.0\n", ""), pins=pins)
+        self.assertEqual(set(versions["os"]), set(pins))
+        self.assertEqual(versions["missing"], [])
+        # The retired optional pin stayed retired: no browser package is in the
+        # required set and none is installed best-effort.
+        self.assertEqual(record["os_optional_packages"], {})
+        self.assertEqual([name for name in pins if "chromium" in name], [])
+        # And the reader is no longer the old nine-name tuple.
+        self.assertGreater(len(pins), 9)
+
+    def test_the_manifest_row_is_driven_by_the_pin_dict(self):
+        pins = self.real_record()["os_packages"]
+        root = make_root(self.tmp, "root-real-pins", os_packages=pins)
+        # The supplied table carries a name the installer does not pin and
+        # omits one it does: the row must follow the installer's dict, not the
+        # caller's dict (the old nine-name tuple followed neither).
+        supplied = {name: "1.0" for name in pins if name != "libnss3"}
+        supplied["chromium"] = "150.0.7871.181-1~deb13u1"
+        manifest = self.module.build_manifest(
+            root, installer=root / "bootstrap/odile_install.py",
+            os_versions=supplied, now=FIXED_NOW)
+        self.assertEqual(set(manifest["packages"]["os"]), set(pins))
+        self.assertIsNone(manifest["packages"]["os"]["libnss3"])
+        self.assertEqual(manifest["packages"]["missing"], ["libnss3"])
+        self.assertNotIn("chromium", manifest["packages"]["os"])
+
+    def test_a_pinned_package_with_no_installed_version_is_refused(self):
+        pins = {"caddy": "2.6.2-12+deb13u1", "libnss3": "2:3.110-1+deb13u4"}
+
+        def runner(command):
+            if command[-1] == "libnss3":
+                return 1, "", "no packages found matching libnss3"
+            return 0, "2.6.2-12+deb13u1\n", ""
+
+        with self.assertRaises(self.module.ManifestError) as raised:
+            self.module.collect_os_versions(mode="tenant", root=Path("/"), runner=runner, pins=pins)
+        self.assertIn("libnss3", str(raised.exception))
+
+    def test_an_installer_without_the_pin_table_is_refused(self):
+        root = make_root(self.tmp, "root-no-pins", os_packages=None)
+        with self.assertRaises(self.module.ManifestError) as raised:
+            self.module.build_manifest(root, installer=root / "bootstrap/odile_install.py",
+                                       os_versions=dict(FIXED_VERSIONS), now=FIXED_NOW)
+        self.assertIn("os_packages", str(raised.exception))
 
 
 class SignatureTests(unittest.TestCase):
