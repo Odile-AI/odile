@@ -53,9 +53,10 @@ them.
 
 1. **Is the machine up?** `odilectl status <slug> --json` for the provider's
    view, `https://<slug>.odile.fyi/verify` for the machine's own answer.
-2. **Does the user still hold the two things?** The recovery code (resets the
-   sign-in) and the recovery file (opens the backup). They are different files;
-   a class that ignores the difference gives the wrong answer (§4.3 vs §4.4).
+2. **Does the user still hold the recovery code?** It resets the sign-in **and**
+   the key it derives opens the backup — one code, two doors, and no file since
+   v3.13. A class that treats them as different artifacts gives the wrong answer
+   (§4.3 vs §4.4).
 3. **Is it one tenant or all of them?** One is an incident; all of them is a
    provider or a release (§4.9), and the first command is different.
 
@@ -132,7 +133,7 @@ Two `odilectl` habits that bite:
 | `https://<slug>.odile.fyi/verify` | The machine's own access report: measurement, boot key, seal, sign-in hash, operator key, grant. `200` with `PASS — five checks` means the machine is up and serving. |
 | `https://<slug>.odile.fyi/first-visit` | The page the ready email names: `200` the login form on a machine whose sign-in was written at provision (a classic install with no seed gets the setup form instead). `?t=` — any value — answers `410` (`This link is closed`), the stale A-era link: no page accepts the setup token any more (ODL-925). The bare path is the page, not a 404. |
 | `https://<slug>.odile.fyi/first-visit/reset` | `200` the reset form once the first sign-in has run (a recovery hash exists); `409` (`This link is closed.`) when it has not — the state has no recovery hash, which is §4.2, not §4.3. |
-| `https://<slug>.odile.fyi/first-visit/recovery` | `GET` the form; `POST` the code (no `?c=` any more) and get a page with a one-time download link (`?d=`, ten minutes, one use). The old permanent `?c=<code>` URL returns the form and never the file (ODL-579). |
+| `https://<slug>.odile.fyi/first-visit/recovery` | **`410`** with `The recovery file is retired; use your recovery code.` — the download route and the file retired in v3.13 (ODL-579's `POST` + one-time `?d=` link was the last form it had). A kept bookmark or an older kit's link lands here and nowhere useful. |
 | `https://odile.fyi/manifest.json` | The signed manifest: release, versions, hashes. (`/manifest` answers 404.) |
 
 `/health` on a tenant is the Webapp route; it answers `302` to `/login`, not a
@@ -148,7 +149,7 @@ user, in the comms template, to ask the agent. Nothing here needs a grant.
 ```sh
 df -h /; sudo du -sh /var/lib/odile /var/log /home/odile
 sudo odile-diag                     # the bundle to email to help@odile.fyi
-sudo cat /etc/odile/recovery.txt    # the file the user lost (§4.4)
+sudo cat /etc/odile/repo-key      # the machine's key file, root-only (§4.4)
 sudo odile-support status
 systemctl list-timers --all; systemctl --failed
 ```
@@ -194,9 +195,11 @@ page uses the agent or the grant instead.
   with no private half.
 * **No HQ reset of the sign-in and no disk unlock.** The recovery code resets
   the sign-in on the machine; a disk that will not open is a rebuild.
-* **No reading of the backup without the user's recovery file.** Measured in
-  §6.4.1: restic answers `wrong password or no key found`, and HQ's own key is
-  not accepted by the backup box.
+* **No reading of the backup without the user's recovery code.** The machine's
+  key is in `/etc/odile/repo-key`, root-only, and is what a code derives; a
+  machine with no code-derived key opens nothing. Measured in §6.4.1: restic
+  answers `wrong password or no key found`, and HQ's own key is not accepted by
+  the backup box.
 * **No repair of a broken seal in place.** Change the image or the firmware and
   the disk stays locked; the exit is rebuild + restore (`image.md` §8).
 
@@ -226,10 +229,10 @@ limit.
 **C-1.** Your Odile machine (<slug>) has stopped answering. Status: <powered on and
 restarting / powered off, with the provider>. Your disk is encrypted and
 untouched, and we hold no key to it. Next: we restart it and read its boot log;
-if it does not come back by <time>, we rebuild it and restore the last backup
-with your recovery file, so keep odile-recovery-<slug>.txt within reach. Nothing
-is needed from you yet; we will write again when it is back or when the rebuild
-starts.
+if it does not come back by <time>, we rebuild it; you type your recovery code
+on the rebuilt machine and it restores last night's backup. Keep your recovery
+code within reach. Nothing is needed from you yet; we will write again when it is
+back or when the rebuild starts.
 
 **C-2.** A machine is reserved for you. When you claim it, it is built and starts
 itself. Check the machine before you trust it: the verify page shows PASS or
@@ -243,14 +246,15 @@ refused, tell us.
 lost Odile sign-in is reset on the machine with your recovery code; HQ cannot
 reset your machine's sign-in. Open https://<slug>.odile.fyi/first-visit/reset and
 enter the code you saved at your first visit. There is no emailed reset. If you
-cannot find the code, tell us: the way back is a rebuild, and your recovery file
-still opens the backup. Nothing is lost except the time it takes to rebuild.
+cannot find the code, tell us: the way back is a rebuild, and the code's key
+opens the backup. Nothing is lost except the time it takes to rebuild.
 
-**C-4.** Your backup is encrypted with a password that only your recovery file holds;
-Odile keeps no copy and cannot read it. Two cases. If the machine is still
-running, the agent can show the file again — ask it: "show me my recovery file".
-If the machine is gone and the file is lost, the last backup cannot be opened;
-we rebuild the machine empty and you start from today. Your URL and slug stay
+**C-4.** Your backup is encrypted on the machine, and its key is derived from
+your recovery code; only you hold that code, and Odile keeps no copy and cannot
+read it. Two cases. If the machine is still running, the agent can replace the
+code and show you the new one — ask it: "replace my recovery code". If the
+machine is gone and the code is lost, the last backup cannot be opened; we
+rebuild the machine empty and you start from today. Your URL and slug stay
 yours. Tell us which case you are in and we will do the next step.
 
 **C-5.** The machine fetched its one-time configuration token too late: the token
@@ -294,26 +298,26 @@ a rebuild on a different host.
 **C-10.** Your machine powers on but never reaches your workspace: it is stuck in a boot
 loop. The disk is intact and encrypted; nothing has been written since it
 stopped. A loop is fixed by a rebuild, not a repair — a changed image or
-firmware breaks the seal and the disk stays locked — so we will rebuild it and
-restore last night's backup with your recovery file. Keep
-odile-recovery-<slug>.txt within reach. Target under an hour once the rebuild
-starts; the last day may be lost.
+firmware breaks the seal and the disk stays locked — so we will rebuild it; you
+type your recovery code on the rebuilt machine and it restores last night's
+backup. Keep your recovery code within reach. Target under an hour once the
+rebuild starts; the last day may be lost.
 
 **The counts.**
 
 | Template | Words |
 |---|---|
 | C-0 | 42 |
-| C-1 | 84 |
+| C-1 | 91 |
 | C-2 | 79 |
-| C-3 | 81 |
-| C-4 | 90 |
+| C-3 | 80 |
+| C-4 | 103 |
 | C-5 | 86 |
 | C-6 | 99 |
 | C-7 | 87 |
 | C-8 | 81 |
 | C-9 | 78 |
-| C-10 | 86 |
+| C-10 | 94 |
 
 ### 3.2 The rule behind the wording
 
@@ -322,8 +326,8 @@ thing the user must do (or "nothing"). None of them promises a time that has not
 been measured; "target under an hour" and "your last day may be lost" are the
 approved reliability rows. None of them names a mechanism that is not in
 `docs/CLAIMS.md`: the disk is encrypted, Odile holds no key, the sign-in is
-hashed on the machine, the recovery file opens the backup and Odile keeps no
-copy, the allowance is the key's prepaid credit.
+hashed on the machine, one recovery code opens the sign-in and the backup and
+Odile keeps no copy, the allowance is the key's prepaid credit.
 
 ---
 
@@ -440,7 +444,7 @@ on the machine with your recovery code; HQ cannot reset your machine's sign-in."
 2. # the user opens https://<slug>.odile.fyi/first-visit/reset and enters the code
 3. # a wrong code answers 200 with "That recovery code does not match." — test the text, not the status
 4. curl -sS -o /dev/null -w '%{http_code}\n' https://<slug>.odile.fyi/verify
-5. # code lost: §4.4's rebuild path; the recovery file still opens the backup
+5. # code lost: §4.4's lost-code path; the code's derived key opens the backup
 ```
 
 The machine's reset form is the only in-place way back. "One recovery code resets
@@ -466,8 +470,10 @@ sign-in." (D-19) Four things the drill measured (§6.2):
   and **restarts the gateway** to load the new hash: the workspace answers `502`
   for a few seconds, so wait for `/` to answer `302` before calling a login a
   refusal (measured at 3.6–4.2 s in `docs/evidence/m1-tenant.md` §10);
-* the **recovery page** is a `POST` now, and its answer carries a one-time
-  download link (`?d=`, ten minutes); the old `?c=<code>` URL returns the form.
+* the **recovery page** was a `POST` with a one-time download link (`?d=`, ten
+  minutes) at the pre-v3.13 head; v3.13 retired the file and the route, and
+  `GET /first-visit/recovery` now answers **410** (`The recovery file is
+  retired; use your recovery code.`).
 
 **What the user is told.** C-3.
 
@@ -481,54 +487,55 @@ this head, and the unchanged code once ODL-926 lands.
 
 ---
 
-### 4.4 Lost recovery kit
+### 4.4 Lost recovery code ("lost recovery kit")
 
-**Detect.** The user says so, or a restore finds it. The kit is two things and
-they fail differently: the **recovery code** resets the sign-in; the **recovery
-file** (`odile-recovery-<slug>.txt`) holds the backup password and the
-certificate fingerprint. Losing the code is annoying; losing the file makes the
-backup unreadable.
+**Detect.** The user says so, or a restore finds it. Since v3.13 the kit is one
+thing: **the recovery code**. It resets the sign-in **and** its derived key
+opens the backup, so losing it loses both — the retired recovery file is not a
+second copy, and the machine's key file (`/etc/odile/repo-key`) is root-only on
+the disk it is trying to read.
 
-**Blast radius.** With the file lost and the machine alive: no loss yet. With the
-machine dead: the last backup is ciphertext nobody can open — Odile holds no
-copy (`CLAIMS.md` A9; `backup.md` §1).
+**Blast radius.** With the code lost and the machine alive: no loss yet — the
+sign-in still works and the agent can replace the code with a new one, which is
+shown once. With the machine dead: the last backup is ciphertext nobody can
+open — Odile holds no copy (`CLAIMS.md` A1's lost-code row; `backup.md` §1).
 
 **First five commands.**
 
 ```sh
-1. # machine alive, code in hand: POST the code; the answer carries a one-time link
-   curl -sS -o form.html -w '%{http_code}\n' -X POST -d 'code=<code>' \
-     https://<slug>.odile.fyi/first-visit/recovery
-   # then GET the ?d=<token> link the page shows (ten minutes, one use)
-2. # code lost too: ask the agent (the file stays on the machine)
-   #   in the chat: "show me my recovery file"
-3. # machine dead: does the file we have open the repo?
-   restic -r <repo> snapshots          # with the file's password
+1. # machine alive, code in hand: replace it and show the new one once
+   curl -sS -o /dev/null -w '%{http_code}\n' https://<slug>.odile.fyi/first-visit/replace
+2. # the machine's key file is the only copy on the machine (root-only, 0600)
+   sudo cat /etc/odile/repo-key          # via the agent, or with a support grant
+3. # machine dead: does the key we hold open the repo?
+   restic -r <repo> snapshots --password-file <key>
 4. # and can HQ open it?
-   /usr/bin/python3 -m odilectl restore <slug> --verify --password-file <file>
-5. # the honest answer when the file is gone: rebuild, and name what is lost
+   /usr/bin/python3 -m odilectl restore <slug> --verify --password-file <key>
+5. # the honest answer when the code is gone with the machine: rebuild, and name
+   # what is lost — the backup was derived from the code
    /usr/bin/python3 -m odilectl status <slug> --json   # last_backup_at, repo_bytes
 ```
 
 `restic` answers `Fatal: wrong password or no key found` (exit 12) for a wrong
 password and `an empty password is not allowed` (exit 1) for none. `odilectl
-restore --verify` without `--password-file` exits 2 and says the recovery file
-is the only copy. Step 1 is a `POST` since ODL-579: the old permanent
-`?c=<code>` URL answers `200` with the *form* and never the file (measured on
-the demo tenant, 22 November 2026). Step 4 is the HQ check, and for a live
-tenant it fails before the password is read: `backup.odile.fyi` does not resolve
-and HQ's key is not in the backup box's `authorized_keys`. The restore is the
-rebuilt machine's job (§5). All of it is measured in §6.4.1.
+restore --verify` without `--password-file` exits 2 and says the key is the only
+copy. `GET /first-visit/recovery` answers **410** with `The recovery file is
+retired; use your recovery code.` — a kept bookmark or an older kit's link lands
+there and nowhere useful, and no download exists (`installer/first_visit.py`).
+Step 4 is the HQ check, and for a live tenant it fails before the password is
+read: `backup.odile.fyi` does not resolve and HQ's key is not in the backup
+box's `authorized_keys`. The restore is the rebuilt machine's job (§5). The
+pre-v3.13 route's measurements are in §6.4.1.
 
 **What the user is told.** C-4.
 
-**Escalate when.** The file is lost and the data matters: Savio decides whether
-the rebuild is a courtesy or a paid restore; the technical answer does not
+**Escalate when.** The code is lost **and** the machine is dead: Savio decides
+whether the rebuild is a courtesy or a paid restore; the technical answer does not
 change.
 
-**Exit.** Either the file is found and `restic snapshots` lists it, or the
-rebuild completes and the incident note names the last backup that is now
-unreadable.
+**Exit.** Either the code is replaced (shown once, the old one dead) and the
+nightly run keeps working, or the rebuild completes and the incident note names
+the last backup that is now unreadable.
 
 ---
 
@@ -799,12 +806,13 @@ tenant).
 /usr/bin/python3 -m odilectl provision <slug> \
   --key /root/.odile/tenants/<slug>.pub --pin odile-verify.pin --apply
 # 3. wait for first visit; the image installs itself and fetches its seed
-# 4. the user signs in on the new machine with their account password (the ready
-#    email's link)
-# 5. the user asks the agent to restore, with the recovery file (the guest's
-#    own copy of the backup program; it reads /etc/odile/recovery.txt):
-#    /usr/bin/python3 /usr/local/lib/odile/backup.py restore latest \
-#      --target /home/odile --include /home/odile
+# 4. the rebuilt machine's first visit asks for the recovery code BEFORE the
+#    sign-in: the typed code derives the repository key on the machine, proves it
+#    with `restic snapshots`, writes /etc/odile/repo-key and starts
+#    odile-restore.service, which restores the seed's snapshot
+#    (docs/runbooks/backup.md §2.2)
+# 5. the user signs in on the new machine with their account password (the ready
+#    email's link) — offered only after the restore succeeds
 # 6. verify: the snapshot count, sha256sum -c against the drill manifest, the
 #    workspace's files
 ```
@@ -816,7 +824,7 @@ row says `available` — while the box keeps running at the provider under
 (`nothing ordered (the machine already exists)`, `created: False`) instead of
 ordering. The release also clears the row's `server_id`, so the seed's
 `backup.previous_instance` is empty and a replacement machine's first visit
-installs and signs in rather than offering the recovery-file paste (`backup.md`
+installs and signs in rather than offering the recovery-code step (`backup.md`
 §2.2). Step 1 therefore terminates the box explicitly; a box released for a
 **handover** instead goes to its new tenant by `recycle.md` §3a.
 
@@ -828,8 +836,8 @@ config carries the same 31 days; the one box that keeps a longer term is the
 paid 365-day `odl-c56ea7`. Pass explicit flags only to deviate, and name the
 measured reason on the card: Servury cannot downgrade a machine.
 
-The restore runs on the machine that holds the recovery file. From HQ,
-`odilectl restore --apply` needs `--repo`, the backup box's `--ssh-key` and
+The restore runs on the machine, which holds the key file the code wrote. From
+HQ, `odilectl restore --apply` needs `--repo`, the backup box's `--ssh-key` and
 `--known-hosts`; HQ holds neither for a live tenant (§6.4.1), so HQ is the
 fallback for a bench, not the plan. The last day may be lost; the approved row
 is "Rebuildable in under an hour — without a key" (`backup.md` §5).

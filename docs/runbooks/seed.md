@@ -1139,7 +1139,9 @@ append-only trigger; a token row is operational state, not the event log).
   `installer/odile-signing-key.pub` from the deployed tree on every request
   (200, `application/x-pem-file`, `Cache-Control: public, max-age=300`), so the
   PEM a stranger fetches is the kit's `signing_public_key`. Writing its
-  fingerprint into the recovery file is still later wiring.
+  fingerprint into a user artifact is retired with the recovery file (v3.13):
+  the certificate pin is the account page's, fed by the machine's signed
+  heartbeat (`facts.tls`).
 - **Not in v0:** email delivery of the token, and a web form. The token is
   handed over by the ready email; the seed is fetched by the installer.
   Per-tenant NEAR keys landed with ODL-242 (§2a): one minted key per instance,
