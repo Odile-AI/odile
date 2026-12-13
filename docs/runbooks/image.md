@@ -70,7 +70,7 @@ root from the Debian snapshot the release installer pins —
 `https://snapshot.debian.org/archive/debian/<OS_SNAPSHOT>`, the date in
 `installer/odile_install.py` — and that is its default `--mirror`. Do not build
 a tenant disk from `deb.debian.org`: it moves with every point release, while
-the first boot's release installer installs the nine `OS_PACKAGE_PINS` from the
+the first boot's release installer installs the 30 `OS_PACKAGE_PINS` from the
 snapshot and refuses any other version. A disk from the moved archive therefore
 ends the first boot at `=== rc=1` (measured 2026-11-21, t_30da4de3; §5 has the
 failure and the converging rebuild). The two dates are one date: the script
@@ -232,12 +232,14 @@ partition and `sda3` the LUKS container, exactly as on a Blackbox.
 proves the set matches.** `debootstrap` fills `sda3` from
 `https://snapshot.debian.org/archive/debian/<OS_SNAPSHOT>` — the date
 `installer/odile_install.py` pins — and the release installer then installs its
-nine `OS_PACKAGE_PINS` from that same snapshot, refusing any other version
+30 `OS_PACKAGE_PINS` from that same snapshot, refusing any other version
 rather than falling back. A disk built from `deb.debian.org` carries whatever
 the live archive held that day; when the archive takes a point release between
 builds, the two sets diverge and the first boot ends at the OS pins. Measured
 2026-11-21 on the same `2026.11.21-2` tree (t_30da4de3), whose default mirror
-was still `deb.debian.org`:
+was still `deb.debian.org` — that tree pinned nine OS packages, and the table is
+thirty today (t_2c7dbd1a added the PM Chromium's 21 library pins), so the
+record below is the shape of the failure, not today's count:
 
 ```
 install      OS packages (9 pinned to Debian 13 trixie, snapshot 20261108T144109Z)
@@ -266,7 +268,7 @@ mirror       https://snapshot.debian.org/archive/debian/20261108T144109Z (the re
 The disk then reads curl `8.14.1-2+deb13u5`, libcurl4t64 `8.14.1-2+deb13u5`,
 openssl `3.5.7-1~deb13u2`, libssl3t64 `3.5.7-1~deb13u2` and git
 `1:2.47.3-0+deb13u1`, and the installer's package step prints
-`same OS packages (9 pinned to Debian 13 trixie, snapshot 20261108T144109Z)`.
+`same OS packages (30 pinned to Debian 13 trixie, snapshot 20261108T144109Z)`.
 Read it back from a built disk before publishing — mount `sda2`, open `sda3`
 with `/odile/luks-bootstrap.key` (the production image's first-boot key), mount
 the mapper at `$ROOT`, and query inside it:

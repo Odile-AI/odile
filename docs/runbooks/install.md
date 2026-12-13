@@ -60,7 +60,7 @@ is a password or a private key.
 
 | Command | What it does | Changes anything? |
 |---|---|---|
-| `./installer/odile_install.py --self-test` | tests the pure functions: scrypt format, `.env` allowlist, config merge, the embedded tenant bundle's pins, Caddy splice, gate shape, recovery rendering, seed validation, signature, signing-key fingerprint, the boot decision and its record, heap sizing, readiness | no |
+| `./installer/odile_install.py --self-test` | tests the pure functions: scrypt format, `.env` allowlist, config merge, the embedded tenant bundle's pins, Caddy splice, gate shape, the key file's contract, seed validation, signature, signing-key fingerprint, the boot decision and its record, heap sizing, readiness | no |
 | `--verify-signature --pubkey <pem>` | prints the key's file SHA-256 and `SHA256:` fingerprint, then checks this file against a detached signature | no |
 | `--print-source` / `--manifest` | prints the whole program or the static manifest (JSON) for audit | no |
 | `--dry-run --recovery-kit <json>` | prints the plan; verifies nothing, writes nothing, starts nothing | no |
@@ -135,8 +135,9 @@ curl -s https://odile.fyi/odile-signing-key.pub | sha256sum
    it. Your machine is built with a copy of that hash; after that, changing one
    does not change the other.
 5. **Install.** OS packages at their exact Debian 13 pins from one dated
-   snapshot (git, Caddy, Node, restic, tmux, curl, openssl, Python; Chromium
-   best-effort — §6.1), the pinned Hermes commit `3b7b27ab` (v1.0.0, from
+   snapshot (git, Caddy, Node, restic, tmux, curl, openssl, Python and the
+   libraries Chromium links against; the OS installs no browser — §6.1), the
+   pinned Hermes commit `3b7b27ab` (v1.0.0, from
    Odile's published fork, branch `odile/v1.0.0`; §7) as
    `odile`, the Webapp bundle, the skills,
    the machine's own NEAR AI key from the seed (`/etc/odile/key.env`), the units,
@@ -150,27 +151,28 @@ curl -s https://odile.fyi/odile-signing-key.pub | sha256sum
 7. **DNS and ACME.** It waits for `<slug>.odile.fyi` to resolve and retries
    ACME until a certificate is issued (15 minutes each), then prints the
    certificate's SHA-256 fingerprint.
-8. **Recovery file.** `/etc/odile/recovery.txt` (0600) holds the backup
-   password and a certificate-fingerprint placeholder, and — since ODL-937 —
-   the repository URL, the pinned host-key line (with its `SHA256:` fingerprint)
-   and the **read-only** key, so the user needs nothing from Odile to open their
-   own backup on another machine. The read-only key's two commands in the file
-   carry `--no-lock`: a read-only sub-account refuses the lock restic writes by
-   default (ADR-backup §5). The first-visit page downloads the completed file
-   beside the recovery code, and the service fills the fingerprint from the
-   certificate the browser is using and writes it back to this file; the file
-   stays on the machine as the agent fallback. The installer prints the file's
-   path and refuses to exit without the exact phrase
-   `I have copied it off the machine` (or `--i-have-copied-it` when driven
-   non-interactively).
+8. **The machine's key file.** `/etc/odile/repo-key` (0600 root) is the
+   machine's one key store: one JSON object, `current` is the password restic
+   opens today, written atomically by `scripts/repo_key.py`. A fresh tenant gets
+   the install-time random 32-character key here (`ensure_repo_key`), so its
+   first nightly run is not suppressed; the user's first code-bearing moment
+   re-keys it to `P`, derived on the machine from the recovery code (ADR-backup
+   §5, §7.2). Nothing is downloaded and nothing is copied off the machine: the
+   first-visit page shows the **code** once, with the `I have saved the code`
+   checkbox, and the certificate fingerprint is reported over the signed
+   heartbeat to the account page (`facts.tls`), never into a file. The installer
+   prints the key-file line (`write /etc/odile/repo-key (the machine's key,
+   0600)`, or `same`) and exits normally: there is no confirmation phrase, no
+   exit 4 and no `--i-have-copied-it` flag — all three retired with the file in
+   v3.13.
 
-   **On a rebuild the user's paste writes this file, not the installer.** A seed
+   **On a rebuild the user's code writes this file, not the installer.** A seed
    that carries the previous instance id (`backup.previous_instance`) is a
-   rebuilt machine: `ensure_recovery` writes nothing (a freshly minted password
-   would not open the old repository), `/first-visit` asks for the recovery file
-   **before** the sign-in, and the paste writes this machine's file — the same
-   password, the new `Instance:` and certificate, the seed's repository, host
-   key and read-only key — then starts `odile-restore.service`. That unit stops
+   rebuilt machine: `ensure_repo_key` writes nothing (a freshly minted key
+   would not open the old repository), `/first-visit` asks for the recovery code
+   **before** the sign-in, and the typed code derives `P`, proves it with
+   `restic snapshots` and writes this machine's key file — then starts
+   `odile-restore.service`. That unit stops
    the nightly timer and the agent, restores the seed's `backup_snapshot` (or
    `latest` when the seed names none) through `backup.py restore <id>
    --target / --include <home>`, writes the seed's `sign_in_hash` back over the
@@ -288,10 +290,10 @@ prints `same` and restarts nothing (the smoke turn is not repeated unless
 | `/etc/odile/boot-record.json` | 0644 | root | the boot the app layer was installed on: release, measurement, cmdline hash, vCPUs, the checked `expected` number, installer sha256 and source (§3a) |
 | `/etc/odile/apt-pins.list` | 0644 | root | the only apt source the package step reads: `snapshot.debian.org/archive/debian/<stamp> trixie main` (§6.1) |
 | `/etc/odile/key.env` | 0600 | root | the machine's own NEAR AI key, one line `HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY=<key>`; `odile-agent.service` carries `EnvironmentFile=` for it |
-| `/etc/odile/recovery.txt` | 0600 | root | backup password + certificate fingerprint |
+| `/etc/odile/repo-key` | 0600 | root | the machine's one key store: `{"version", "current", "pending", "written"}`, written atomically by `scripts/repo_key.py`; `current` is the install-time random key until the user's first code-bearing moment re-keys it to `P`, derived from the recovery code (ADR-backup §5) |
 | `/etc/odile/{support-key.pub,backup-repo.txt}` | 0644 | root | the seed's public material |
 | `/etc/odile/backup-ssh/{id_ed25519,known_hosts}` | 0600 | root | the seed's SFTP transport key (the read-write sub-account) and the box's pinned host-key lines, both from the seed; the machine generates no key of its own (ODL-924/933). The directory is 0700 |
-| `/usr/local/lib/odile/backup.py` | 0755 | root | the reviewed tenant backup (ODL-215), pinned by SHA-256; reads `/etc/odile/backup-repo.txt` and `/etc/odile/recovery.txt` at run time (ODL-215 follow-up) |
+| `/usr/local/lib/odile/backup.py` | 0755 | root | the reviewed tenant backup (ODL-215), pinned by SHA-256; reads `/etc/odile/backup-repo.txt` and the key through `/etc/odile/repo-key` at run time (the legacy recovery file only while a machine has not migrated) |
 | `/etc/systemd/system/odile-backup-tenant.service` | 0644 | root | the nightly oneshot: one restic snapshot, retention, the status record, and the signed heartbeat |
 | `/etc/systemd/system/odile-backup-tenant.timer` | 0644 | root | daily in the 02:00–06:00 UTC window at the slug's own minute (`OnCalendar=*-*-* <HH:MM>:00`, `HH:MM = 02:00 + int(sha256(slug)[:2], 16) % 240`), `RandomizedDelaySec=0`, `Persistent=true`; enabled and started by the tenant install |
 | `/usr/local/bin/odile-install.sh` | 0755 | root | this program's exact bytes, placed right after the signature check and before the boot record, so `--manifest`, `scripts/manifest.py` and CLAIMS §4.6 hash a file that exists (ODL-332 follow-up) |
@@ -688,9 +690,11 @@ own smoke output:
   environment holds it, and the profile `.env` carries no inference key;
 - the setup token is refused with `410 used` on replay, and a backdated token
   with `410 expired`;
-- the recovery file carries the backup password, the fingerprint placeholder,
-  and browser-only instructions that name the agent (no `scp`, `shred` or
-  `root@`).
+- the machine's key file is `/etc/odile/repo-key` (0600): `current` holds the
+  install key, `pending` is `null`, the JSON carries no `Backup password:` and
+  no `Tenant:` line, and a second `ensure_repo_key` is `same`;
+- a rebuild's seed (`previous_instance` and no key file) mints nothing, and once
+  the code has written the file a later installer run keeps it.
 
 The boot check is on the same code path: a scratch run with no report prints
 `skip boot check (simulation)` and continues (so the harness above still runs);
@@ -745,11 +749,16 @@ ok   the second run changes nothing: 0 write line(s)
 simulation: PASS (29 passed, 0 failed)
 ```
 
-ODL-471 re-cut the recovery-file copy, so the four recovery lines read
-`ok the recovery file carries the backup password`,
+ODL-471 re-cut the recovery-file copy, so the four recovery lines in that
+record read `ok the recovery file carries the backup password`,
 `ok the recovery file carries the fingerprint placeholder`,
 `ok the recovery file is browser-only (no scp, shred or root@)` and
-`ok the recovery file names the agent as the way to see it again`. The run above
+`ok the recovery file names the agent as the way to see it again`. **v3.13
+replaces those four rows with two:** `sim_tenant.py` now asserts `ok the
+machine's key is at /etc/odile/repo-key, 0600` (`current` holds the install
+key, `pending` is `null`) and `ok no recovery file is written anywhere on the
+machine` (`/etc/odile/recovery.txt` absent), so the count moves with them and
+the block above is the 2026-11-23 record, not this head's output. The run above
 is 29 checks: the meter is out of the installer (t_e237e261), the guest export
 program has its own leg (ODL-218 follow-up), and the gate row names the file
 that asserts the table, `deploy/demo-host/check_demo_host.sh`, not the
@@ -886,7 +895,31 @@ Debian snapshot; there is no bare `apt-get install` left in the installer.
 | suite | Debian 13 `trixie` (13.7, published 2026-09-12) |
 | snapshot | `20261108T144109Z` — <https://snapshot.debian.org/archive/debian/20261108T144109Z> |
 | required | `caddy=2.6.2-12+deb13u1` `curl=8.14.1-2+deb13u5` `git=1:2.47.3-0+deb13u1` `nodejs=20.19.2+dfsg-1+deb13u2` `npm=9.2.0~ds1-3` `openssl=3.5.7-1~deb13u2` `python3=3.13.5-1` `restic=0.18.0-1+b4` `tmux=3.5a-3` |
-| best effort | `chromium=150.0.7871.181-1~deb13u1` (a failure skips it; never "latest") |
+| browser libraries | `libasound2t64=1.2.14-1+deb13u1` `libatk-bridge2.0-0t64=2.56.2-1+deb13u2` `libatk1.0-0t64=2.56.2-1+deb13u2` `libatspi2.0-0t64=2.56.2-1+deb13u2` `libcairo2=1.18.4-1+b1` `libcups2t64=2.4.10-3+deb13u2` `libdbus-1-3=1.16.2-2` `libgbm1=25.0.7-2+deb13u1` `libglib2.0-0t64=2.84.4-3~deb13u5` `libnspr4=2:4.36-1` `libnss3=2:3.110-1+deb13u4` `libpango-1.0-0=1.56.3-1` `libx11-6=2:1.8.12-1` `libxcb1=1.17.0-2+b1` `libxcomposite1=1:0.4.6-1` `libxdamage1=1:1.1.6-1+b2` `libxext6=2:1.3.4-1+b3` `libxfixes3=1:6.0.0-2+b4` `libxkbcommon0=1.7.0-2` `libxrandr2=2:1.5.4-1+b3` `fonts-dejavu-core=2.37-8` |
+
+The OS ships no browser (Savio, 2026-12-10). `OS_OPTIONAL_PINS` is `{}`, so
+`apt_package_specs(optional=True)` equals the required set above and a first
+boot installs no Debian `chromium`; the optional mechanism and
+`ensure_packages`' best-effort skip path stay for a future pin. Hermes's own PM
+Chromium is the only browser a tenant gets: it is downloaded lazily on the first
+`browser_exec` (`security.allow_lazy_installs` stays true and the installer sets
+no `browser.executable_path`), and the store it lands in is named for the PM
+lock's revision — `chromium-1254` at the v1.0.0 pin (`1254+158.0.8127.88`); the
+card that asked for this change measured `chromium-1248`, which was the lock
+before the Hermes pin moved to v1.0.0 on 11 December.
+
+**The libraries are the OS's half of that bargain, and measurement is what put
+them there.** The retired `chromium` package was not unused: it was the only
+thing installing what the PM build links against. On a bare Debian 13 root at
+the pinned snapshot, `ldd` on the pinned `chrome` binary reports 20 `not found`
+libraries, and 0 once that package is installed (both measured, §6.1 below). So
+`BROWSER_LIBRARY_PINS` — the same 20 trixie names Hermes's own Dockerfile
+declares ("the shared libraries the pinned Chromium links against … the libs
+must be declared here") plus `fonts-dejavu-core`, which the retired package also
+brought — is merged into `OS_PACKAGE_PINS` as required. Thirty packages, no
+browser binary. A machine installed before this change keeps the Debian package
+it already has until it is rebuilt or upgraded; purging it is a separate
+cleanup.
 
 The step writes `/etc/odile/apt-pins.list` and runs apt with
 `-o Dir::Etc::sourcelist=<that file> -o Dir::Etc::sourceparts=- -o
@@ -897,8 +930,11 @@ reads `same`; a package at another version is converged with
 `--allow-downgrades`, because a tenant's manifest must record the pins, not the
 image's drift.
 
-The installer's own record of the table. The pins and snapshot are unchanged
-since the reviewed ODL-214 head. `installer_sha256` is computed from
+The installer's own record of the table. The snapshot and suite are unchanged
+since the reviewed ODL-214 head; the required pin table is not: it grew from
+the original nine to thirty at the head below, when the browser libraries
+(`BROWSER_LIBRARY_PINS`, above) became required and the optional browser left
+(t_2c7dbd1a). `installer_sha256` is computed from
 `INSTALLER_PATH` (`__file__`), so `--manifest` always agrees with `sha256sum`
 on the installer you ran — and it moves on every re-sign, so the excerpt below
 is measured at this tree's head, which merges `main`'s `-9` cut (the ODL-947
@@ -922,7 +958,12 @@ upgrade-consent re-cut as `2026.11.25-4` over `2026.11.25-2` (installer
 backup re-cut as `2026.11.26-1` over `2026.11.25-4` (installer 1,661,100
 bytes; `installer/embed_backup.py` re-pinned `scripts/backup.py` at
 `6d15f06d…` for the `sftp:` transport, the slug timer and the cap, and
-`tools/recut_release.py` re-signed the pair), and
+`tools/recut_release.py` re-signed the pair), and t_2c7dbd1a's cut as
+`2026.12.13-1`, re-cut on the merged tree and re-cut in place when the
+installer's own step-5 summary still named a best-effort Chromium, over the
+`2026.12.09-1` line that `main` re-cut as `b3a70f9b…` (installer 1,879,857
+bytes; `OS_OPTIONAL_PINS` is `{}`, so no Debian browser is installed, and the
+PM Chromium's 21 library pins are required instead, above), and
 must be re-cut whenever
 `installer/odile_install.py` is re-signed.
 `backup_sha256` is the pin embedded for `scripts/backup.py`; at this head the
@@ -930,18 +971,39 @@ two agree:
 
 ```sh
 $ sha256sum installer/odile_install.py scripts/backup.py
-18bdf333ad52bc174f1336e5aac7dbf18a4dae905986a833ae93571d28d9dd6e  installer/odile_install.py
-6d15f06d66eb69c744827911a1adee6a9f11d1b7c834db0b46b202368e41533a  scripts/backup.py
+a98bf382f2474496e5cb9dc67e91df8c374b861f7ed0a2b56c36874b543b10d4  installer/odile_install.py
+4a37a5c3b53501070bef8d1201a896c2127a56ea31e3cf2014d469fbe4d68f11  scripts/backup.py
 $ ./installer/odile_install.py --manifest
-  "installer_sha256": "18bdf333ad52bc174f1336e5aac7dbf18a4dae905986a833ae93571d28d9dd6e",
-  "backup_sha256": "6d15f06d66eb69c744827911a1adee6a9f11d1b7c834db0b46b202368e41533a",
+  "installer_sha256": "a98bf382f2474496e5cb9dc67e91df8c374b861f7ed0a2b56c36874b543b10d4",
+  "backup_sha256": "4a37a5c3b53501070bef8d1201a896c2127a56ea31e3cf2014d469fbe4d68f11",
   "os_snapshot": "20261108T144109Z",
   "os_snapshot_url": "https://snapshot.debian.org/archive/debian/20261108T144109Z",
   "os_suite": "trixie",
   "os_packages": {
     "caddy": "2.6.2-12+deb13u1",
     "curl": "8.14.1-2+deb13u5",
+    "fonts-dejavu-core": "2.37-8",
     "git": "1:2.47.3-0+deb13u1",
+    "libasound2t64": "1.2.14-1+deb13u1",
+    "libatk-bridge2.0-0t64": "2.56.2-1+deb13u2",
+    "libatk1.0-0t64": "2.56.2-1+deb13u2",
+    "libatspi2.0-0t64": "2.56.2-1+deb13u2",
+    "libcairo2": "1.18.4-1+b1",
+    "libcups2t64": "2.4.10-3+deb13u2",
+    "libdbus-1-3": "1.16.2-2",
+    "libgbm1": "25.0.7-2+deb13u1",
+    "libglib2.0-0t64": "2.84.4-3~deb13u5",
+    "libnspr4": "2:4.36-1",
+    "libnss3": "2:3.110-1+deb13u4",
+    "libpango-1.0-0": "1.56.3-1",
+    "libx11-6": "2:1.8.12-1",
+    "libxcb1": "1.17.0-2+b1",
+    "libxcomposite1": "1:0.4.6-1",
+    "libxdamage1": "1:1.1.6-1+b2",
+    "libxext6": "2:1.3.4-1+b3",
+    "libxfixes3": "1:6.0.0-2+b4",
+    "libxkbcommon0": "1.7.0-2",
+    "libxrandr2": "2:1.5.4-1+b3",
     "nodejs": "20.19.2+dfsg-1+deb13u2",
     "npm": "9.2.0~ds1-3",
     "openssl": "3.5.7-1~deb13u2",
@@ -949,26 +1011,40 @@ $ ./installer/odile_install.py --manifest
     "restic": "0.18.0-1+b4",
     "tmux": "3.5a-3"
   },
-  "os_optional_packages": {
-    "chromium": "150.0.7871.181-1~deb13u1"
-  },
+  "os_optional_packages": {},
 ```
 
-The proof, on a bare Debian 13 root — no tenant, no kit, no key:
+Thirty names, no browser package: `BROWSER_LIBRARY_PINS` is the twenty-library
+set plus `fonts-dejavu-core`, and `os_optional_packages` is `{}`.
+
+The proof, on a bare Debian 13 root — no tenant, no kit, no key. It is
+debootstrapped from the snapshot the pins name, so the base matches the pins;
+`/tmp/chrome` is the pinned PM build's binary, copied in to prove the libraries
+it links against are the ones the OS installs:
 
 ```sh
 $ debootstrap --variant=minbase --arch=amd64 \
       --include=ca-certificates,python3-minimal trixie \
-      /var/tmp/odl214pin-root http://deb.debian.org/debian
+      /var/tmp/odile-t_2c7dbd1a/pin-root \
+      http://snapshot.debian.org/archive/debian/20261108T144109Z
 …
 # the image the installer runs on has the full python3; a minbase chroot needs
 # it for the harness (the installer itself imports getpass):
-$ chroot /var/tmp/odl214pin-root apt-get update -qq
-$ chroot /var/tmp/odl214pin-root apt-get install -y -qq --no-install-recommends python3
-$ cp installer/odile_install.py /var/tmp/odl214pin-root/tmp/
-$ cat > /var/tmp/odl214pin-root/tmp/pin_harness.py <<'PY'
-"""Drive odile_install.ensure_packages on a bare Debian 13 chroot."""
+$ chroot /var/tmp/odile-t_2c7dbd1a/pin-root apt-get update -qq
+$ chroot /var/tmp/odile-t_2c7dbd1a/pin-root apt-get install -y -qq --no-install-recommends python3
+$ cp installer/odile_install.py /var/tmp/odile-t_2c7dbd1a/pin-root/tmp/
+$ cp /var/tmp/odile-t_2c7dbd1a/pin_harness.py /var/tmp/odile-t_2c7dbd1a/pin-root/tmp/
+$ cp ~/.hermes/tools/chromium-1254/chrome-linux64/chrome /var/tmp/odile-t_2c7dbd1a/pin-root/tmp/chrome
+$ cat > /var/tmp/odile-t_2c7dbd1a/pin-root/tmp/pin_harness.py <<'PY'
+"""Drive odile_install.ensure_packages on a bare Debian 13 chroot.
+
+The card's package-layer proof (t_2c7dbd1a): a root that has never had a
+browser must come out of `ensure_packages` with no Debian chromium and no
+`/usr/bin/chromium`, because the OS ships no browser and Hermes's PM Chromium
+is the only one.
+"""
 import importlib.util
+import os
 import subprocess
 import sys
 
@@ -976,8 +1052,12 @@ spec = importlib.util.spec_from_file_location("odile_install", "/tmp/odile_insta
 mod = importlib.util.module_from_spec(spec)
 sys.modules["odile_install"] = mod
 spec.loader.exec_module(mod)
-layout = mod.Layout.tenant(user="odile", webapp_port=9120, meter_port=8010,
+layout = mod.Layout.tenant(user="odile", webapp_port=9120,
                            public_url="https://odl-test.odile.fyi")
+
+print("OS_OPTIONAL_PINS:", mod.OS_OPTIONAL_PINS)
+print("apt_package_specs(optional=True) == apt_package_specs():",
+      mod.apt_package_specs(optional=True) == mod.apt_package_specs())
 
 mode = sys.argv[1] if len(sys.argv) > 1 else "install"
 if mode == "badpin":
@@ -996,16 +1076,45 @@ for name, pin in mod.OS_PACKAGE_PINS.items():
     ok = ok and same
     print(f"{'ok  ' if same else 'MISMATCH'} {name} {out} (pin {pin})")
 print("packages.os == pins:", ok)
+
+# The browser: none, by design.
+dpkg = subprocess.run(["dpkg-query", "-W", "-f=${Status}", "chromium"],
+                      capture_output=True, text=True)
+print("dpkg chromium status rc:", dpkg.returncode, repr(dpkg.stdout))
+print("dpkg -l chromium is empty:", "install ok installed" not in dpkg.stdout)
+print("/usr/bin/chromium present:", os.path.exists("/usr/bin/chromium"))
+print("/usr/bin/chromium-browser present:", os.path.exists("/usr/bin/chromium-browser"))
+# The browser is Hermes's PM build; the OS carries the libraries it links
+# against. `/tmp/chrome` is the pinned build's binary, copied in by the caller.
+if os.path.exists("/tmp/chrome"):
+    ldd = subprocess.run(["ldd", "/tmp/chrome"], capture_output=True, text=True)
+    missing = [line.strip() for line in ldd.stdout.splitlines() if "not found" in line]
+    print("PM chrome ldd missing libraries:", len(missing))
+    for line in missing[:5]:
+        print("  ", line)
+print("browser library pins:", len(mod.BROWSER_LIBRARY_PINS))
+# A second run is `same`: the empty optional set changes nothing either.
+second = mod.ensure_packages(layout, dry=False)
+print("second run changed:", second)
 sys.exit(0 if ok else 1)
 PY
-$ chroot /var/tmp/odl214pin-root /usr/bin/python3 /tmp/pin_harness.py install
-install      OS packages (9 pinned to Debian 13 trixie, snapshot 20261108T144109Z)
+$ chroot /var/tmp/odile-t_2c7dbd1a/pin-root /usr/bin/python3 /tmp/pin_harness.py install
+OS_OPTIONAL_PINS: {}
+apt_package_specs(optional=True) == apt_package_specs(): True
+install      OS packages (30 pinned to Debian 13 trixie, snapshot 20261108T144109Z)
              caddy=2.6.2-12+deb13u1 curl=8.14.1-2+deb13u5 git=1:2.47.3-0+deb13u1
              nodejs=20.19.2+dfsg-1+deb13u2 npm=9.2.0~ds1-3 restic=0.18.0-1+b4
-             tmux=3.5a-3
-             chromium=150.0.7871.181-1~deb13u1 (best effort)
+             tmux=3.5a-3 libasound2t64=1.2.14-1+deb13u1
+             libatk-bridge2.0-0t64=2.56.2-1+deb13u2 libatk1.0-0t64=2.56.2-1+deb13u2
+             libatspi2.0-0t64=2.56.2-1+deb13u2 libcairo2=1.18.4-1+b1
+             libcups2t64=2.4.10-3+deb13u2 libdbus-1-3=1.16.2-2 libgbm1=25.0.7-2+deb13u1
+             libglib2.0-0t64=2.84.4-3~deb13u5 libnspr4=2:4.36-1
+             libnss3=2:3.110-1+deb13u4 libpango-1.0-0=1.56.3-1 libx11-6=2:1.8.12-1
+             libxcb1=1.17.0-2+b1 libxcomposite1=1:0.4.6-1 libxdamage1=1:1.1.6-1+b2
+             libxext6=2:1.3.4-1+b3 libxfixes3=1:6.0.0-2+b4 libxkbcommon0=1.7.0-2
+             libxrandr2=2:1.5.4-1+b3 fonts-dejavu-core=2.37-8
+create       /var/cache/odile-apt/lists (mode 0o755)
 write        /etc/odile/apt-pins.list (snapshot 20261108T144109Z)
-install      chromium=150.0.7871.181-1~deb13u1 (best effort)
 ensure_packages changed: True
 ok   caddy 2.6.2-12+deb13u1 (pin 2.6.2-12+deb13u1)
 ok   curl 8.14.1-2+deb13u5 (pin 8.14.1-2+deb13u5)
@@ -1016,19 +1125,64 @@ ok   openssl 3.5.7-1~deb13u2 (pin 3.5.7-1~deb13u2)
 ok   python3 3.13.5-1 (pin 3.13.5-1)
 ok   restic 0.18.0-1+b4 (pin 0.18.0-1+b4)
 ok   tmux 3.5a-3 (pin 3.5a-3)
+ok   libasound2t64 1.2.14-1+deb13u1 (pin 1.2.14-1+deb13u1)
+ok   libatk-bridge2.0-0t64 2.56.2-1+deb13u2 (pin 2.56.2-1+deb13u2)
+ok   libatk1.0-0t64 2.56.2-1+deb13u2 (pin 2.56.2-1+deb13u2)
+ok   libatspi2.0-0t64 2.56.2-1+deb13u2 (pin 2.56.2-1+deb13u2)
+ok   libcairo2 1.18.4-1+b1 (pin 1.18.4-1+b1)
+ok   libcups2t64 2.4.10-3+deb13u2 (pin 2.4.10-3+deb13u2)
+ok   libdbus-1-3 1.16.2-2 (pin 1.16.2-2)
+ok   libgbm1 25.0.7-2+deb13u1 (pin 25.0.7-2+deb13u1)
+ok   libglib2.0-0t64 2.84.4-3~deb13u5 (pin 2.84.4-3~deb13u5)
+ok   libnspr4 2:4.36-1 (pin 2:4.36-1)
+ok   libnss3 2:3.110-1+deb13u4 (pin 2:3.110-1+deb13u4)
+ok   libpango-1.0-0 1.56.3-1 (pin 1.56.3-1)
+ok   libx11-6 2:1.8.12-1 (pin 2:1.8.12-1)
+ok   libxcb1 1.17.0-2+b1 (pin 1.17.0-2+b1)
+ok   libxcomposite1 1:0.4.6-1 (pin 1:0.4.6-1)
+ok   libxdamage1 1:1.1.6-1+b2 (pin 1:1.1.6-1+b2)
+ok   libxext6 2:1.3.4-1+b3 (pin 2:1.3.4-1+b3)
+ok   libxfixes3 1:6.0.0-2+b4 (pin 1:6.0.0-2+b4)
+ok   libxkbcommon0 1.7.0-2 (pin 1.7.0-2)
+ok   libxrandr2 2:1.5.4-1+b3 (pin 2:1.5.4-1+b3)
+ok   fonts-dejavu-core 2.37-8 (pin 2.37-8)
 packages.os == pins: True
+dpkg chromium status rc: 1 ''
+dpkg -l chromium is empty: True
+/usr/bin/chromium present: False
+/usr/bin/chromium-browser present: False
+PM chrome ldd missing libraries: 0
+browser library pins: 21
+same         OS packages (30 pinned to Debian 13 trixie, snapshot 20261108T144109Z)
+second run changed: False
 ```
 
-Two of the nine were already at the pin in the chroot (`openssl` came in with
-`ca-certificates`, `python3` with the harness prep), so the run names seven
-`name=version` arguments and then verifies all nine. A second run reads
-`same OS packages (9 pinned to Debian 13 trixie, snapshot 20261108T144109Z)` and
-`ensure_packages changed: False`. One pin that does not exist stops the install
-before apt changes anything:
+Two of the runtime pins were already at the pin in the chroot (`openssl` came in
+with `ca-certificates`, `python3` with the harness prep); the twenty browser
+libraries and the font arrived through the snapshot-scoped transaction. Every one
+of the 30 reads `ok` at its exact version, `dpkg-query` answers `1` with an empty
+status for `chromium`, neither `/usr/bin/chromium` nor `/usr/bin/chromium-browser`
+exists, and `ldd` on the PM build's binary reports **0** missing libraries — that
+last line is what says Hermes's browser still runs without the OS owning a
+browser. A second run reads `same OS packages (30 pinned to Debian 13 trixie,
+snapshot 20261108T144109Z)` and `ensure_packages changed: False`.
+
+The same root without those pins, and then with the retired package installed:
 
 ```sh
-$ chroot /var/tmp/odl214pin-root /usr/bin/python3 /tmp/pin_harness.py badpin
-install      OS packages (9 pinned to Debian 13 trixie, snapshot 20261108T144109Z)
+$ chroot … /usr/bin/python3 -c '…'   # the 21 library pins removed from OS_PACKAGE_PINS
+PM chrome ldd missing libraries: 20
+$ chroot … apt-get -o Dir::Etc::sourcelist=/etc/odile/apt-pins.list … \
+      install -y --no-install-recommends chromium=150.0.7871.181-1~deb13u1
+$ chroot … ldd /tmp/chrome | grep -c 'not found'
+0
+```
+
+One pin that does not exist stops the install before apt changes anything:
+
+```sh
+$ chroot /var/tmp/odile-t_2c7dbd1a/pin-root /usr/bin/python3 /tmp/pin_harness.py badpin
+install      OS packages (30 pinned to Debian 13 trixie, snapshot 20261108T144109Z)
              tmux=0.0.0-not-a-version
              converging tmux 3.5a-3 -> 0.0.0-not-a-version
 same         /etc/odile/apt-pins.list
@@ -1533,8 +1687,10 @@ returns a stock machine, and the strict run starts again from §12.2.
    runs the release installer; the machine's `/usr/local/bin/odile-install.sh`
    and its `/manifest` pair are the release's own bytes (ODL-472);
 3. the first-visit page answers on loopback; Caddy serves
-   `https://<slug>.odile.fyi` with a certificate whose SHA-256 fingerprint the
-   done page writes into the recovery file;
+   `https://<slug>.odile.fyi` with a certificate whose SHA-256 the machine
+   reports over its signed heartbeat (`facts.tls`) for the account page, and
+   the done page shows the recovery code and the saved-code checkbox — no file,
+   no download;
 4. a second boot prints `same`, spends nothing and touches no token.
 
 The one console line is the contract: `odile-firstboot: installed … ·
@@ -1560,12 +1716,12 @@ What the tree does now, and what `--self-test` asserts:
    the gateway reads at start changed (the config's public URLs, the `.env`, the
    unit, the skin), not only when a unit file did. A rewritten
    `webapp.public_url` reaches the running process only by a restart.
-2. The boot half passes `--i-have-copied-it` (the first-visit page and `/verify`
-   are where the user downloads `/etc/odile/recovery.txt`) and the name the
-   machine was built for: the command line's `odile.public_url=`
-   (`ODILE_RELEASE_PUBLIC_URL` overrides it on an operator re-run; production
-   falls back to `https://<slug>.odile.fyi`), so a converged install ends
-   `=== rc=0` and a machine whose owner moved its public name keeps it. It also
+2. The boot half passes the name the machine was built for: the command line's
+   `odile.public_url=` (`ODILE_RELEASE_PUBLIC_URL` overrides it on an operator
+   re-run; production falls back to `https://<slug>.odile.fyi`), so a converged
+   install ends `=== rc=0` and a machine whose owner moved its public name keeps
+   it. It no longer passes `--i-have-copied-it`: v3.13 retired the recovery
+   file, its confirmation phrase and the exit-4 gate with it. It also
    passes `odile.seed_url=` through, so the installer's heartbeat receiver and
    default site name come from the environment that issued the seed (ODL-340
    follow-up).
@@ -3220,6 +3376,8 @@ and `tools/recut_release.py --check` is rc=0 with four signatures. The change-lo
 `main`'s `v3.13k`/`v3.13l` rows and renumbers this branch's six to `v3.13m`–`v3.13r`.
 Committed, not deployed.
 
+**The `2026.12.13-1` cut (t_2c7dbd1a: the OS ships no browser and pins the libraries Hermes's browser needs; re-cut on the merged tree over the v3.13 follow-up's cut of `2026.12.09-1`).** Savio (2026-12-10) asked for Hermes's Chromium to stay the default and the OS to install no optional one, so `installer/odile_install.py` sets `OS_OPTIONAL_PINS = {}` and keeps only the mechanism: `ensure_packages` still converges an optional pin best-effort when one exists and still never falls back to "latest", `apt_package_specs(optional=True)` now equals `apt_package_specs()`, and the self-test check that read `the optional browser is pinned too` reads `no optional OS package is installed (the OS ships no browser)`. Measurement then corrected the card's premise: the Debian package was not unused — it was the only thing installing the shared libraries the pinned PM Chromium links against (on a bare Debian 13 root at this snapshot `ldd` on that binary reports 20 `not found` libraries, and 0 once the package is installed; §6.1 carries both runs). So the OS now pins `BROWSER_LIBRARY_PINS` — the same 20 trixie names Hermes's own Dockerfile declares for exactly this reason, plus `fonts-dejavu-core`, which the retired package also brought — inside `OS_PACKAGE_PINS` as required: 30 packages, no browser binary, and a second self-test check (`the PM Chromium's libraries are pinned and no browser package is`) guards the pair. Hermes drives its own PM Chromium, downloaded lazily on the first `browser_exec`; the installer sets no `browser.executable_path` and `security.allow_lazy_installs` stays true (`--skip-browser` is Hermes's own installer flag and stays). `--manifest`'s `os_optional_packages` is `{}` and its `os_packages` carries all 30, and at the cut `scripts/manifest.py` needed no change for that to be true (`diff` against the follow-up cut's `f85dc2b7…` prints one line, `installer_sha256`, `b3a70f9b…` → `a98bf382…`) — but its tenant read was still a nine-name list, so it now reads the installer's own `os_packages` with `dpkg-query` and keeps no package set of its own (round 2, `tests/test_manifest.py::InstallerPinAgreementTests`); that file is not hashed by the release document, so the signed chain still names this tree. The branch first cut this id on its own base (installer `72179e9a…`, 1,879,812 bytes); `main` then landed ODL-1056 and the v3.13 follow-up's re-cut of `2026.12.09-1` at commit `42bb3554` (installer `b3a70f9b…`, manifest `f85dc2b7…`, `release/release.json` `dbd5da2b…`, 5,792 bytes), so the branch was rebased onto that head and the cut re-ran on the merged tree: the installer is `a98bf382…` (1,879,857 bytes), carrying the follow-up's heartbeat pin (`72fcdb1f…`) and backup pin (`4a37a5c3…`) beside this card's table, the manifest `6ad625e0…` (51,894 bytes) and `release/release.json` `1c6007fe…` (3,274 bytes), which names `2026.12.13-1` at `2026-12-13T15:04:32Z` and is the document `odile-verify.pin` (`6692716d…`, 2,680 bytes) names. A fourth review round then found the installer's own step-5 summary — printed by `--print-source` — still calling the browser a best-effort package in the same file that installs none, so the installer moved again and `tools/recut_release.py` re-derived and re-signed the pair under the same id (round 4; the bytes and sizes above are that cut) and the signed notes' "no … script byte moved" sentence now names `scripts/manifest.py` as the one script that moved. `main` has advanced to commit `670b9f6b` since the cut without moving the release chain: `git diff --stat 42bb3554..670b9f6b` names six files, none of them the installer, manifest, release document or pin. `--self-test` prints `self-test: PASS`, `tools/recut_release.py --check` is rc=0 with four signatures, and the id ledger is empty for `2026.12.13-*`: no other ref carries it. A machine installed before this cut keeps the Debian package it already has until it is rebuilt or upgraded; purging it is a separate cleanup. Committed, not deployed.
+
 **The `2026.12.04-1` cut (ODL-1003: the first visit's sign-in and recovery
 code, the machine's `/verify`, and the three first-hour emails, over
 `2026.11.28-3`).** The reviewed pages are re-embedded, not edited here:
@@ -4177,10 +4335,10 @@ to the first-visit page is 17–26 s on every installed boot; the
 panel-to-restart latency is the rest. The simulation's 3m22s (warm) and 14m47s
 (cold runtime) are not a tenant measurement.
 
-**The `2026.12.09-1` re-cut at a later stamp (t_5e28a4a5: the release document goes forward
+**The `2026.12.13-1` re-cut at a later stamp (t_5e28a4a5: the release document goes forward
 in time, and the updater's order rule is written down).** `main`'s record went backwards at the
 v3.13 merge: the release the demo tenant's disk installed — cut from `main` at commit `1d46cab3` on 11
-December — bakes `2026.12.07-2` at `2026-12-11T03:00:00Z` (`0212eb2c…`, 1,859,318 bytes), so the
+December — bakes `2026.12.07-2` at `2026-12-11T03:00:00Z` (installer `0212eb2c…`, 1,859,318 bytes), so the
 v3.13 release `2026.12.09-1` at `2026-12-09T03:07:00Z` was older *by its stamp* than the release
 its own signed notes say it supersedes, and `odile_update.py check` refused it with exit 5 on
 every tenant at `2026.12.07-2`; the demo tenant was moved with `--allow-downgrade` (demo-public.md
@@ -4190,15 +4348,16 @@ not a downgrade; an earlier id — or an earlier cut of the same id — is still
 unless `apply --allow-downgrade` (update.md §3). The rule is pinned against the measured pair by
 `tests/test_update_release.py` (`Ordering`, `OrderingCheckTests`) and by `odile_update.py
 self-test`, and the copy of the release-id grammar the updater now compiles is compared with the
-control plane's in `tests/test_release_pin.py`. This cut moves only the document: the eleventh
-cut's installer `b3a70f9b3eaf608d…` (1,876,890 bytes) and manifest `f85dc2b7fa29b3b6…` (51,894
-bytes) are unchanged, so the installer, `release/odile_install.py`, `release/manifest.json`,
-`release/skills.tar.gz` and the `release/odile_install.py.sig` are the eleventh cut's bytes.
-`tools/recut_release.py --generated-at 2026-12-13T15:10:11Z --notes-file …` wrote the document's
+control plane's in `tests/test_release_pin.py`. `main` then cut `2026.12.13-1` for t_2c7dbd1a's
+no-browser change before this branch could merge, so the merge took `main`'s derived files and
+re-ran the cut on the merged tree: this is the fourth cut of `2026.12.13-1` after the card's own
+base, its merged-tree re-cut and its round-4 installer move. It moves no embedded byte — the
+installer `a98bf382…` (1,879,857 bytes), `release/odile_install.py`, `release/manifest.json`
+(`6ad625e0…`, 51,894 bytes) and `release/skills.tar.gz` are `main`'s — and
+`tools/recut_release.py --generated-at 2026-12-13T20:39:01Z --notes-file …` wrote the document's
 two authored fields, re-derived the chain, re-signed the four files, wrote `odile-verify.pin` and
-prints rc=0 on `--check`; `release/release.json` is `0037fd3f…` (6,972 bytes, `2026.12.09-1`) and
-the signed notes state the rule and call this the twelfth cut of `2026.12.09-1`. No public
-sentence and no embedded byte moved. Committed, and staged byte-identically at
-`https://odile.fyi/releases/release-2026.12.09-1/` (each file fetched back and hashed); the
-default `https://odile.fyi/release.json` still serves `2026.11.28-3`, and repointing it is a
-separate decision.
+prints rc=0 on `--check`; `release/release.json` is `012f3a2f…` (4,638 bytes, `2026.12.13-1` at
+`2026-12-13T20:39:01Z`) and the signed notes state the rule. No public sentence and no embedded
+byte moved. Committed, not deployed: the default `https://odile.fyi/release.json` still serves
+`2026.11.28-3`, repointing it is a separate decision, and publishing `main`'s cut to
+`https://odile.fyi/releases/release-2026.12.13-1/` is the deploy.

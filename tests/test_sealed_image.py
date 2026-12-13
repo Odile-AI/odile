@@ -5330,7 +5330,7 @@ class RecoverySeedRetirementTests(unittest.TestCase):
 class BuildMirrorTests(unittest.TestCase):
     """t_84e94f4b: the disk is debootstrapped from the installer's snapshot.
 
-    The first boot's release installer installs nine OS packages from
+    The first boot's release installer installs the pinned OS packages from
     `snapshot.debian.org/archive/debian/<OS_SNAPSHOT>` and refuses a different
     version rather than fall back. The disk must therefore carry exactly that
     set: built from `deb.debian.org`, which takes a point release every few

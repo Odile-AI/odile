@@ -55,12 +55,18 @@ from pathlib import Path
 VERSION = "0.1.0"
 SCHEMA = 1
 
-# The installer's package set (ODL-203's ensure_packages). Every one needs an
-# exact version in the manifest: an unpinned apt install is a moving target.
-RUNTIME_PACKAGES = ("caddy", "curl", "git", "nodejs", "npm", "openssl", "python3", "restic", "tmux")
+# The installer's own record of every OS package it pins. `--manifest` prints
+# `os_packages` as {name: version} — the table `ensure_packages` installs — so
+# the tenant read is driven by that dict instead of a second list that can
+# drift: the reader here knew nine names while the installer pinned thirty
+# (t_2c7dbd1a), so a tenant build recorded 9 of 30 and `manifest.md`'s "the
+# tenant's `packages.os` must equal those pins" was false.
+OS_PACKAGES_FIELD = "os_packages"
 
 # Probe paths for a scratch root: the simulation uses the host's toolchain, and
-# an absolute path is stable where PATH is not.
+# an absolute path is stable where PATH is not. A tenant read uses the
+# installer's pin table instead; this table only stands in for a root with no
+# dpkg, and an entry the host lacks is recorded null and named in `missing`.
 PROBES = {
     "caddy": ("/usr/bin/caddy", ("version",)),
     "curl": ("/usr/bin/curl", ("--version",)),
@@ -165,20 +171,48 @@ def extract_version(output: str) -> str | None:
     return match.group(1) if match else None
 
 
-def collect_os_versions(*, mode: str, root: Path, runner=None) -> dict:
+def installer_os_pins(installer_record: dict) -> dict[str, str]:
+    """The installer's pin table, exactly as its `--manifest` prints it.
+
+    Every OS package the installer installs has an exact version in
+    `os_packages`; that dict, not a copy kept here, is the set a tenant build
+    records. An installer that predates the table is a refusal — a manifest
+    whose `packages.os` came from somewhere else would not say what the machine
+    carries.
+    """
+    pins = installer_record.get(OS_PACKAGES_FIELD)
+    if not isinstance(pins, dict) or not pins:
+        raise ManifestError(
+            f"the installer records no {OS_PACKAGES_FIELD}; it predates the pin table, so "
+            "the manifest cannot say which packages the machine carries")
+    for name, version in pins.items():
+        if not isinstance(name, str) or not name or any(ch.isspace() for ch in name):
+            raise ManifestError(f"{OS_PACKAGES_FIELD} names a bad package: {name!r}")
+        if not isinstance(version, str) or not version.strip():
+            raise ManifestError(f"{OS_PACKAGES_FIELD} pins {name} with no version")
+    return dict(pins)
+
+
+def collect_os_versions(*, mode: str, root: Path, runner=None,
+                        pins: dict[str, str] | None = None) -> dict:
     """Every OS package version, or a loud refusal.
 
-    A tenant reads dpkg: a package without an installed version means the
-    installer did not pin it, and the manifest is not allowed to guess. The
-    scratch simulation has no dpkg, so it probes the host binaries the
-    simulation actually runs; a missing binary is recorded as null and named in
-    `missing` rather than silently dropped.
+    A tenant reads dpkg for **every package the installer pins** — `pins` is
+    that installer's own `--manifest` `os_packages` dict, so a pin added to the
+    installer appears here without a second list to keep in step. A package
+    without an installed version means the installer did not converge it, and
+    the manifest is not allowed to guess. The scratch simulation has no dpkg, so
+    it probes the host binaries the simulation actually runs; a missing binary
+    is recorded as null and named in `missing` rather than silently dropped.
     """
     run = runner or _run
     versions: dict[str, str | None] = {}
     missing: list[str] = []
     if mode == "tenant":
-        for name in RUNTIME_PACKAGES:
+        if not pins:
+            raise ManifestError(
+                f"the tenant package read needs the installer's {OS_PACKAGES_FIELD} pins")
+        for name in sorted(pins):
             code, out, _err = run([DPKG_QUERY, "-W", "-f=${Version}", name])
             version = out.strip()
             if code != 0 or not version:
@@ -190,9 +224,6 @@ def collect_os_versions(*, mode: str, root: Path, runner=None) -> dict:
                 f"no installed version for {', '.join(missing)}: no apt install without a "
                 "version or a snapshot (dpkg-query on the tenant)"
             )
-        code, out, _err = run([DPKG_QUERY, "-W", "-f=${Version}", "chromium"])
-        if code == 0 and out.strip():
-            versions["chromium"] = out.strip()
         return {"source": "dpkg", "os": versions, "missing": []}
 
     for name, (binary, flags) in PROBES.items():
@@ -598,13 +629,15 @@ def build_manifest(root: str | Path, *, installer: str | Path | None = None,
         model_name = model_name.strip()
 
     if os_versions is None:
-        packages = collect_os_versions(mode=layout["mode"], root=layout["root"], runner=runner)
+        packages = collect_os_versions(mode=layout["mode"], root=layout["root"], runner=runner,
+                                       pins=installer_os_pins(installer_record))
     else:
-        supplied = {name: os_versions.get(name) for name in os_versions}
+        pins = installer_os_pins(installer_record)
+        supplied = {name: os_versions.get(name) for name in sorted(pins)}
         packages = {
             "source": "file",
             "os": supplied,
-            "missing": [name for name in RUNTIME_PACKAGES if not supplied.get(name)],
+            "missing": [name for name in sorted(pins) if not supplied[name]],
         }
     packages["toolchain"] = read_toolchain(layout["hermes_home"] / "tools/facts.json")
 

@@ -270,10 +270,10 @@ line — and a support grant cannot reach it.
   It does not open the initramfs on the next boot; only `bb.key` does. It keeps
   a way in while the machine is up, which is the only window in which a lost
   boot key can be worked around.
-- After a reboot without the boot key, the recovery is the backup password you
-  saved off the machine, plus a rebuild (`docs/CLAIMS.md` §5, "Can you reset my
+- After a reboot without the boot key, the recovery is the **recovery code** you
+  kept off the machine, plus a rebuild (`docs/CLAIMS.md` §5, "Can you reset my
   password or unlock my disk?").
-- A lost **Odile sign-in** is reset on the machine with your recovery code; HQ cannot reset your machine's sign-in. The boot key is only the way to reach the machine while it still runs. (Strict bar: with no usable boot key, the reset is the recovery code printed once at the first visit — the done page's recovery file, or the reset form. A broken seal is rebuild plus restore.)
+- A lost **Odile sign-in** is reset on the machine with your recovery code; HQ cannot reset your machine's sign-in. The boot key is only the way to reach the machine while it still runs. (Strict bar: with no usable boot key, the reset is the recovery code shown once at the first visit, on the page's done state, or the reset form. A broken seal is rebuild plus restore.)
 
 ## 7. The pin — for whoever ships the next machine
 

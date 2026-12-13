@@ -26,7 +26,7 @@ checking it against the installed tree — is ODL-332's evidence.
 | File | Role |
 |---|---|
 | `scripts/manifest.py` | build, sign, verify, diff and serve; standard library plus the system `openssl` |
-| `tests/test_manifest.py` | 40 hermetic tests: two roots, the signature, a changed file, the install-script pin, the backup program's row, the HTTP surface |
+| `tests/test_manifest.py` | 48 hermetic tests: two roots, the signature, a changed file, the install-script pin, the backup program's row, the installer's pin table, the HTTP surface |
 | `docs/runbooks/manifest.md` | this page |
 | `installer/odile-signing-key.pub` | the published public key; the recovery kit carries the same bytes |
 | `/root/.odile/installer-signing.pem` | the HQ private key, mode 0600, never in git |
@@ -54,7 +54,7 @@ what the installer put on the machine.
 | `hermes.webapp` | `node`, the bundle's input `sourceHash` and output `outputHash` |
 | `skills` | one content hash per installed skill directory |
 | `skills_bundle_sha256` | sha256 of `.bundled_manifest` |
-| `packages.os` | the installer's package set with an exact version each |
+| `packages.os` | every OS package the installer pins — read from its own `--manifest` `os_packages` — with the version found on the machine |
 | `packages.toolchain` | the Hermes-managed toolchain pins: version and digest per package |
 | `packages.missing` | names a scratch build could not resolve; a tenant build refuses instead |
 | `model` | the model pin from the guest's seed cache |
@@ -330,9 +330,10 @@ git -C ~odile/.hermes/hermes-agent rev-parse HEAD # must equal manifest.hermes.c
 ./scripts/manifest.py build --root / --user odile --out /tmp/tenant.json
 ```
 
-The tenant build reads dpkg, so `packages.os` carries the guest's exact
-versions rather than HQ's probe; it refuses a package without an installed
-version. Compare the app-layer fields, not the whole document: `mode`,
+The tenant build reads dpkg for every name in the installer's own `os_packages`
+table (`--manifest`), so `packages.os` carries the guest's exact versions for
+exactly the pinned set rather than HQ's probe; it refuses a package without an
+installed version. Compare the app-layer fields, not the whole document: `mode`,
 `packages.source` and the version strings are build provenance; the installer,
 backup program, commit, webapp, skill and package *sets* are the pinned layer.
 The guest's own comparison of the backup row is `odile-update check`: it prints
@@ -381,10 +382,13 @@ manifest verifies only with the key that signed it.
   recovery kit's copy and the URL cannot drift; a missing file is a 500, not a
   stale body. Rotation is §9: replace the file and deploy.
 - **A scratch manifest says so.** `mode: scratch` and `packages.source: probe`
-  mean HQ's toolchain stood in for the guest's dpkg. `restic` and `npm` are
-  `null` and named in `packages.missing` on HQ because there is no
-  `/usr/bin/restic` and no `/usr/bin/npm`; the tenant build reads dpkg and
-  refuses a missing package instead.
+  mean HQ's toolchain stood in for the guest's dpkg: the probe table covers the
+  nine packages that have a host binary, `restic` and `npm` are `null` and
+  named in `packages.missing` on HQ because there is no `/usr/bin/restic` and
+  no `/usr/bin/npm`, and the tenant read is the installer's `os_packages` table
+  instead — so a pin added to the installer appears in `packages.os` with no
+  second list to update (t_2c7dbd1a). The tenant build refuses a missing
+  package rather than recording `null`.
 - **The Webapp bundle must match the checkout.** `hermes-build.json`'s
   `pinnedCommit` and the checkout's `HEAD` are compared; a bundle built from
   another commit is an error, not a warning.

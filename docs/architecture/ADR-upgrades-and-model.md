@@ -36,6 +36,15 @@ there goes stale on any merge that touches it. Two pointers also move to the
 symbol the code really is: §5.2's public-host line is `tenant_main`'s and §5.1's
 `daemon-reload` block is `ensure_systemd_services`'s. No decision, reading or
 measurement changes.
+**Revision 14** — 13 December 2026, v3.13's recovery-file retirement is re-cut
+in this ADR and no decision changes: §5's "what the user sees" cell and §5.3's
+stage list and first-visit paragraph say the recovery **code** is typed (the
+page derives `P` and writes `/etc/odile/repo-key`), §5.1's convergence sentence
+and argument list drop the retired `--i-have-copied-it` gate while keeping
+`--snapshot-dir` for ODL-956, the pre-image list names `repo-key` instead of
+`recovery.txt`, §5.3's risk row says "never types the code", and §11's
+convergence row cites `ensure_repo_key`. No other pointer, reading or
+measurement moves.
 **Revision 11** — 28 November 2026, every in-text pointer is re-resolved and
 §11 is re-run at `main`'s `5fb4c27`
 (`5fb4c2719c262f26b3c16019465db84c966ff380`): ODL-965 moved `app.py` by 245/38
@@ -731,7 +740,7 @@ between.**
 | App layer (rows 6–9) | the machine — `odile-update.timer`, installed **on** by default in alpha.0; the user may also run it | daily, at this machine's own minute — `backup_timer_start(slug)` + 30 min, `OnCalendar=*-*-* <HH:MM>:00`, `RandomizedDelaySec=0`, `Persistent=true`, after this machine's nightly copy; and after boot, bounded by a wait while that backup is still running | A journal line and a record; the app release readable at `/manifest` and recorded in `/etc/odile/release.json` (the `/verify` row checks the **boot** release); a failed post-check rolls back by itself and the release is still the old one |
 | Installer placements (row 15) | the machine — the same timer, one installer re-run after the bytes are written | only when the release's installer artifact changed (a handful of times a year), immediately after the write | nothing visible: the unit or Caddy block moves, `odile-agent` restarts only if a file the gateway reads moved, and the release's journal line says the re-run's exit code |
 | Default model (row 10) | the machine — `odile-update model apply --yes` on its own timer, which is a no-op when current; the user may also run it | on boot, every 15 min ± 3 min, and on demand; a 404 costs one request; a held digest is not retried | The About panel's model label; the one-line `notes` in `/etc/odile/model.json`; the next turn on the new model |
-| Boot chain, OS, environment (rows 1–5) | **the user clicks Upgrade; the machine books its own window; HQ writes the disk; the user restores** | the tenant's next own window at least 15 minutes after the click — or the first window after a security deadline, with no click (§5.3) | A corner notice with two buttons, and a booked notice with **Change** and **Cancel**; the booking email is a notification only; "Upgrading your machine" on the account page while it is rebuilt; then the machine's own page — paste the recovery file, "Restoring your data…", the snapshot id and time, sign in (§5.3) |
+| Boot chain, OS, environment (rows 1–5) | **the user clicks Upgrade; the machine books its own window; HQ writes the disk; the user restores** | the tenant's next own window at least 15 minutes after the click — or the first window after a security deadline, with no click (§5.3) | A corner notice with two buttons, and a booked notice with **Change** and **Cancel**; the booking email is a notification only; "Upgrading your machine" on the account page while it is rebuilt; then the machine's own page — type the recovery code, "Restoring your data…", the snapshot id and time, sign in (§5.3) |
 
 **Why the app layer's timer is installed on by default.** V0.1's design was a
 manual default with an opt-in timer (`update.md` §8), for paying strangers with a
@@ -784,8 +793,9 @@ The re-run is the one program on the machine written to converge rather than to
 install again: every step compares and reports `same`
 (the module docstring), the seed comes from the verified cache
 (`cached_seed`), the measurement from the boot record (a re-run
-without `--expect` reads that record), the recovery-file prompt is
-`--i-have-copied-it`, the first-visit state is left exactly as it is
+without `--expect` reads that record), the recovery-file prompt is gone with the
+file (v3.13 deleted `--i-have-copied-it` and the exit-4 gate), the first-visit
+state is left exactly as it is
 (`ensure_first_visit`), and the paid smoke turn is skipped
 while `smoke.ok` exists unless `--force-smoke` is passed. So a converged re-run
 changes nothing and spends nothing — but only if it is called correctly, and
@@ -807,7 +817,7 @@ The rest of the call is read from the machine, not remembered by a timer:
 `--slug` and `--instance-id` from `/etc/odile/seed.json` (the signed cache
 carries both), `--pubkey /etc/odile/odile-signing-key.pub` (the image places it,
 `deploy/image/sealed-image.sh:559`), `--signature
-/usr/local/bin/odile-install.sh.sig`, `--i-have-copied-it`, `--snapshot-dir`,
+/usr/local/bin/odile-install.sh.sig`, `--snapshot-dir`,
 `--json` — and no `--expect` (the boot record) and no `--first-visit` (the
 state file exists).
 
@@ -815,7 +825,7 @@ state file exists).
 more than the four placement files: `config.yaml`, `.env`, the skin, the
 first-visit page and its icons, `odile-export`, `odile-backup`, `odile-support`
 and its `odile-diag` link, `attest.py`, the verify page, the installer copy, the
-Webapp bundle, the pin files, `recovery.txt`, `apt-pins.list`, the sudoers and
+Webapp bundle, the pin files, `repo-key`, `apt-pins.list`, the sudoers and
 sshd drop-ins, the skills and `AGENTS.md`. A hand list would be stale by the
 next commit, so `--snapshot-dir DIR` makes the installer record the pre-image of
 every path at the two choke points every tenant write already goes through —
@@ -1200,7 +1210,7 @@ the booking, so the page must not keep saying `Queued`. **Stages, not a
 percentage**, because the variable is the panel write:
 
 ```
-queued → backed up ✓ → upgrading your machine → booting → waiting for your file
+queued → backed up ✓ → upgrading your machine → booting → waiting for your code
        → restoring your data → done
 ```
 
@@ -1211,7 +1221,7 @@ queued → backed up ✓ → upgrading your machine → booting → waiting for 
   reinstall call (§5.4).
 - **booting** — the panel answers `Running`; the seed token's `used_at` marks
   the installer.
-- **waiting for your file** — the machine is up and the restore has not finished
+- **waiting for your code** — the machine is up and the restore has not finished
   — no post-restore beat yet.
 - **restoring your data** — the `backup.py run` that `odile-restore.service`
   makes after the restore (ADR-backup §7.2 step 5) posts the beat that flips
@@ -1224,7 +1234,7 @@ restore — but that restore was a **3.630 MiB** home, not a 3.14 GB one, and th
 repository is now a Hetzner box in the EU read from Montréal (ADR-backup §7.2's
 transfer term). The copy says "about 20 minutes", inside the 15–25 minute
 estimate, and **the number that replaces the estimate is the drill's** — the
-destroy → rebuild → paste → restore run against the real box (ADR-backup §8's
+destroy → rebuild → type the code → restore run against the real box (ADR-backup §8's
 first-visit row; `t_12b3720a` superseded ODL-938 and measured only the fixed
 costs); until it lands the copy carries "about", the same rule ADR-backup §7.2
 applies to "under an hour". **The one comparison worth showing:**
@@ -1245,13 +1255,14 @@ by the first visit. **`previous_instance`** is the old machine's id, and the
 rebuild marker the first visit reads; it is new because the marker it replaces
 does not survive the BX11 re-cut — at this head a rebuild is the seed's
 `backup.previous_instance`, which the installer writes into the first-visit
-state's `restore` block (`installer/first_visit.py:463`, `is_rebuild`), and the
-old repository's password arrives in the recovery file the user pastes
-(`deploy/image/recovery-seed.py`, `rebuild_waiting_for_paste`).
+state's `restore` block (`installer/first_visit.py`, `is_rebuild`), and the
+old repository's key arrives as the user's recovery code, typed on the machine's
+own page, which derives `P` and writes `/etc/odile/repo-key` for this machine
+(v3.13 deleted the pasted file and `deploy/image/recovery-seed.py`).
 **`backup_snapshot`** is
 the T-0 id, armed by the same step after the gate.
 
-The page asks for the recovery file first; `odile-restore.service` restores
+The page asks for the recovery code first; `odile-restore.service` restores
 **that id**, not `latest` (`backup.py restore <id>` takes it positionally,
 `scripts/backup.py:1233`; `latest` stays the fallback for a seed that names none,
 which is what an older seed means); then the page shows the id and its time; only
@@ -1420,7 +1431,7 @@ stages rather than a percentage for that reason.
 | The rebuilt machine's first heartbeat is `409` | no post-restore beat, so the page never says "restored"; the freshness watchdog opens a false alert three days later | §5.4 step 2 clears `heartbeat_keys` for the slug at the `writing` transition; `record()` then registers the new public key on first sight (`odilectl/health.py:1552`–`:1558`) |
 | Two windows fall due at once, and the allow-list is one file | at best one run is refused; at worst both runs carry the **wrong** tenant's id and one disk is erased | §5.4: one window at a time under the host lock, `--server` from the booking row and never read back from the allow-list, the allow-list written and used inside the lock |
 | The restore puts back a **retired** password | the old password works and the current one does not, silently | the first-visit service re-writes the seed's `sign_in_hash` after the restore and before it offers the sign-in (§5.3); `/etc/odile` is not restored, so the recovery-code hash survives |
-| The user never pastes | the machine waits at the first-visit page with an empty home; the data is safe in the repository | the page re-offers the paste, the 36-hour freshness watchdog reports the silence, and no second write happens — the booking is `done` only after the post-restore beat |
+| The user never types the code | the machine waits at the first-visit page with an empty home; the data is safe in the repository | the page re-offers the code field, the 36-hour freshness watchdog reports the silence, and no second write happens — the booking is `done` only after the post-restore beat |
 | A prompt-injected agent presses Upgrade | a rebuild the human did not press | the consenting party is the machine (§5.3, stated); the window, the T-0, the restore and, once ODL-961 lands it, the in-app **Cancel** bound what it can cost; the booking email is the human's **record**, not their consent. This is the residual of choosing the click on the machine over the account site |
 
 Blast radius: one tenant. The document is per-tenant, the `slug` check is
@@ -1666,7 +1677,7 @@ provider, a per-response proxy) are Savio's. **The windowed executor's automatio
 is a card and Savio's** (§5.4): the alpha can run the same command by hand inside
 the window, and the flow's promise — the click never waits on a person — holds
 either way. **The duration in copy is not decided here**: "about 20 minutes" is
-Savio's approved wording, and the destroy → rebuild → paste → restore drill
+Savio's approved wording, and the destroy → rebuild → type the code → restore drill
 against the real box (ADR-backup §8) owns the number that either keeps it or
 re-cuts it.
 
@@ -2053,7 +2064,7 @@ invariant this ADR turns on is also in a tracked file, verbatim:
 | no Odile service is in the prompt path today | `docs/MVP-V0.1.md` §6.1 invariant 4; `docs/CLAIMS.md` §1 *Inference*; `docs/runbooks/install.md` §4 |
 | the proxy re-creates the retired meter and central key | `docs/CLAIMS.md` §1 *Money and place* (v3.9c, ODL-205) |
 | the installer's placements have no mover; a re-run needs `--force` | `installer/odile_install.py` (`ensure_units`, `ensure_caddy_site`, `ensure_backup_units`, `ensure_packages`, `ensure_pin_files`, `ensure_export_program`); `update/odile_update.py:996`; `deploy/image/odile-release-setup.sh:118` |
-| a re-run is designed to converge: `same`, cached seed, boot record, `smoke.ok` | `installer/odile_install.py` (the module docstring, `cached_seed`, `load_or_fetch_seed`, `ensure_first_visit`, `--i-have-copied-it`/`--force-smoke` in `build_parser`) |
+| a re-run is designed to converge: `same`, cached seed, boot record, `smoke.ok` | `installer/odile_install.py` (the module docstring, `cached_seed`, `load_or_fetch_seed`, `ensure_first_visit`, `ensure_repo_key`, `--force-smoke` in `build_parser`) |
 | the re-run has no signature beside the installed installer | `update/odile_update.py:1093`–`:1098`; `installer/odile_install.py` (`verify_or_die`) |
 | the re-run's token is demanded before the cache is read | `installer/odile_install.py` (`load_or_fetch_seed`); `seed/seed.py:1142` |
 | the snapshot choke points every tenant write already goes through | `installer/odile_install.py` (`write_atomic`, `ensure_file`) |

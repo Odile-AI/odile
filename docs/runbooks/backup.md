@@ -1,8 +1,9 @@
 # Tenant backup and the restore drill
 
 This is the tenant's backup: restic on the guest, to a repository whose
-password is generated on the guest, downloaded by its owner on the first-visit
-page, and held by nobody at Odile. HQ knows the repository URL, its size, the
+password is generated on the guest and, at the user's first code-bearing
+moment, re-keyed to the value the **recovery code** derives on the machine —
+held by nobody at Odile. HQ knows the repository URL, its size, the
 last status and the latest snapshot id — and its own stores cannot open any of
 it.
 
@@ -67,7 +68,8 @@ land; the SFTP material stays the v5 record.
 chose it for all Odile user backups, and `docs/architecture/ADR-backup.md` v3
 replaces the R2 interim **and** the B2 target with one box and a **sub-account
 pair per tenant** (`odile-<slug>-rw`, its key on the guest; `odile-<slug>-ro`,
-its key in the recovery file), both confined to the box's `tenants/<slug>`
+its key in the seed only since v3.13 — no user artifact carries it), both
+confined to the box's `tenants/<slug>`
 directory. So:
 **every R2 sentence in §1, §3.1, §8 and §9, the bucket token, the 9 GB cap and
 the three-bucket ceiling are superseded on that date**; the SFTP shape in §3 is
@@ -86,8 +88,8 @@ pair and restic drill are in place, and the box's `stats` reads 1,048,576 bytes
 
 | Fact | Where it lives | Who can read it |
 |---|---|---|
-| Repository password (32 chars) | `/etc/odile/recovery.txt` on the guest, mode 0600; the only copy the user holds | the user (first-visit download), root on the guest, and `scripts/backup.py` for one restic call |
-| Repository password during a rebuild | nowhere at HQ: the user's own recovery file, pasted at the rebuilt machine's first visit and written there to `/etc/odile/recovery.txt` for **this** machine (§2.2) | the user, who holds the file; root on the guest after the paste |
+| Repository password | `/etc/odile/repo-key` on the guest (0600 root): one JSON object, `current` is the key restic opens today — the install-time random 32-character key until the user's first code-bearing moment, then `P`, derived on the machine from the recovery code (ADR-backup §5). Not a recovery file: no tenant, no URL, no certificate, no instructions, and no page serves it | root on the guest, and `scripts/backup.py` for one restic call; nobody at HQ. The user holds the **code**, and nothing else |
+| Repository password during a rebuild | nowhere at HQ: the user types their recovery code at the rebuilt machine's first visit, the page derives `P`, proves it with `restic snapshots` and writes it to `/etc/odile/repo-key` for **this** machine (§2.2) | the user, who holds the code; root on the guest once the code is typed |
 | Repository URL | `/etc/odile/backup-repo.txt` (from the seed, 0644) and the tenant row | everyone; it is an address, not a secret |
 | Repository contents | the SFTP box (v5) / the tenant's R2 bucket `odile-t-<slug>` (interim), restic ciphertext | anyone can copy the bytes; only the password decrypts them |
 | SFTP transport key | `/etc/odile/backup-ssh/id_ed25519` (0600 root, **written from the seed** since ODL-924/933: the key is generated at provision and the machine has none of its own); its public half is installed on the box at provision. `known_hosts` (0600 root) holds the box's pinned host keys, also from the seed | root on the guest; the backup box sees the public half |
@@ -95,16 +97,18 @@ pair and restic drill are in place, and the box's `stats` reads 1,048,576 bytes
 | Last status, size, snapshot id | `/var/lib/odile/backup.json` on the guest; the signed heartbeat carries the same fields to HQ | the user, HQ (the fields only) |
 | File names, file contents | inside the encrypted repository | nobody without the password |
 
-`scripts/backup.py` reads the `Backup password:` line, writes it to a 0600
-file for exactly one restic invocation, and never prints it. `ps` shows no
-secret: the password is not on argv.
+`scripts/backup.py` gets the password through `repo_key.choose`: the key file
+`/etc/odile/repo-key` first, the legacy `Backup password:` line only on a
+machine that has not migrated. It writes the password to a 0600 file for
+exactly one restic invocation, and never prints it. `ps` shows no secret: the
+password is not on argv.
 
 The 30-day purge (`docs/runbooks/offboard.md` §4, **t_9d6fb595**) is the one
 command that touches a destroyed tenant's repository: `odilectl purge <slug>`
 reads only the row's `detail.backup`, runs `restic snapshots` as the control
-check (with the user's recovery file when the operator has it, and without it
-otherwise — restic's "wrong password" still proves the directory is a restic
-repository), deletes `/srv/odile-backup/tenants/<slug>` and the guest's
+check (with the user's key in a bare `--password-file` when the operator has it,
+and without it otherwise — restic's "wrong password" still proves the directory
+is a restic repository), deletes `/srv/odile-backup/tenants/<slug>` and the guest's
 `authorized_keys` line, and records the purge on the row. **That is the HQ-root branch, kept byte for
 byte. The BX11 exit shipped with ODL-935 on 2026-11-26:** a row whose URL is the
 pair's account-relative `data/restic` (or a `repo-<4 hex>` start-fresh) is
@@ -133,9 +137,10 @@ $ strings /srv/odile-backup/tenants/odl-fake01/data/77/77c52743… | grep -c odi
 The control plane's stores — `/root/.odile`, `/etc/odile`, `/opt/odile` — hold
 no copy of the password, which is why the exact-password grep above is `rc=1`;
 a data pack carries no plaintext name. A **rebuild** does not change that: the
-rebuilt machine has no recovery file until the user pastes theirs at the first
-visit (§2.2), and the paste writes it on the machine, not at HQ — so the same
-grep finds nothing there either, before or after the paste. The host that runs
+rebuilt machine has no key file until the user's code is typed at the first
+visit (§2.2), and the derived key is written on the machine, not at HQ — so the
+same grep finds nothing there either, before or after the code is typed. The host
+that runs
 the control plane does hold the user's own recovery files under `/var/tmp`,
 because the drill acted as the user and kept the download there:
 `/var/tmp/odile-332-run/recovery-final.txt` opens the live tenant's repository
@@ -153,7 +158,8 @@ none of the three control-plane trees.)
 **v5 (SFTP), and since ODL-933 the BX11 form.** The block below is the live
 tenant's unit as `systemctl cat` prints it with `--key` and `--known-hosts`; a
 BX11 tenant's unit is the same shape with the installer's extra
-`--sftp-connections 2` and `ConditionPathExists=/etc/odile/recovery.txt`. The
+`--sftp-connections 2` and `ConditionPathExists=/etc/odile/repo-key` (v3.13:
+the condition and the key argument moved off the retired recovery file). The
 R2 `s3:` branch (§3.1) was **never shipped** and is cancelled, not adapted: the
 repository is `sftp:u<box>-sub<N>@u<box>-sub<N>.your-storagebox.de:repo`.
 
@@ -161,7 +167,7 @@ repository is `sftp:u<box>-sub<N>@u<box>-sub<N>.your-storagebox.de:repo`.
 /usr/local/lib/odile/backup.py run
   --repo sftp://odile-backup@203.0.113.139:2222/tenants/odl-fake01
   --repo-file /etc/odile/backup-repo.txt      # the seed's URL; --repo wins
-  --recovery  /etc/odile/recovery.txt
+  --key-file  /etc/odile/repo-key
   --home      /home/tenant
   --key       /etc/odile/backup-ssh/id_ed25519
   --known-hosts /etc/odile/backup-ssh/known_hosts
@@ -228,15 +234,14 @@ the prune. Over the cap the status record is `status: over_cap` with the size
 and the cap, and the run exits 0 so the heartbeat still reaches HQ — the
 watchdog reports it, a prune by an operator is what clears it.
 
-**A rebuilt machine has no password until the user pastes.** The backup
-**service** carries `ConditionPathExists=/etc/odile/recovery.txt`; the
-installer's `ensure_recovery` mints the file on a fresh install and **skips it
-when the seed names the previous instance and the file is absent** (a freshly
-minted password would not open the old repository). So a rebuilt machine's
-timer fires, the condition fails, the unit is skipped silently, and no false
-"backup failed" reaches the watchdog. The first-visit paste writes the file;
-once it exists a later installer run keeps its password and refreshes only the
-instance and certificate lines.
+**A rebuilt machine has no key until the user types the code.** The backup
+**service** carries `ConditionPathExists=/etc/odile/repo-key`; the installer's
+`ensure_repo_key` writes the file on a fresh install and **skips it when the seed
+names the previous instance and the file is absent** (a freshly minted key would
+not open the old repository). So a rebuilt machine's timer fires, the condition
+fails, the unit is skipped silently, and no false "backup failed" reaches the
+watchdog. The first-visit page writes the key when the user's code is typed;
+once it exists a later installer run keeps its key and prints `same`.
 
 **The seed's half.** An `sftp:` seed makes the installer write
 `/etc/odile/backup-repo.txt` (the no-port colon URL), `/etc/odile/backup-ssh/id_ed25519`
@@ -253,8 +258,8 @@ The signed installer places the program and both units (ODL-215 follow-up): it
 carries `scripts/backup.py` byte for byte, writes it to
 `/usr/local/lib/odile/backup.py` (0755 root), writes
 `odile-backup-tenant.service` and `.timer` with the seed-written repository URL
-(`/etc/odile/backup-repo.txt`) and the recovery file
-(`/etc/odile/recovery.txt`), and enables the timer. A converged scratch root
+(`/etc/odile/backup-repo.txt`) and the machine's key file
+(`/etc/odile/repo-key`), and enables the timer. A converged scratch root
 reads `same` for the program and both units (`/var/tmp/odile-215b-rc`,
 installer `8ab356cf…`, the third run; the first run's `write` lines are in the
 QEMU transcript at §2.1):
@@ -492,31 +497,31 @@ terminals; the account is `odile-backup`, an address, not a secret.)
 `last_backup_at`, `age_seconds`, `snapshot`, `repo`, `repo_bytes`,
 `backup_status`. No file name ever leaves the guest.
 
-### 2.2 The rebuilt machine: the paste, the restore, and the snapshot (ODL-937)
+### 2.2 The rebuilt machine: the code, the restore, and the snapshot (ODL-937, v3.13)
 
 A rebuilt machine's home is empty and its seed names the machine it replaced
-(`backup.previous_instance`), so the installer writes no recovery file and the
-first-visit page asks for one **before** it offers the sign-in (ADR-004 §5.3,
-ADR-backup §7.2). The page's copy is fixed by the card: `Your machine is back.`
-/ `Paste the recovery file you saved at your first sign-in. It opens your
-backup.` / `Recovery file` / `Restore`; while the unit runs it shows
+(`backup.previous_instance`), so the installer writes no key file and the
+first-visit page asks for the recovery code **before** it offers the sign-in
+(ADR-004 §5.3, ADR-backup §7.2). The page's copy is fixed by the card: `Your machine is back.`
+/ `Type the recovery code you saved at your first sign-in. It opens your
+backup.` / `Recovery code` / `Restore`; while the unit runs it shows
 `Restoring your data…` with a five-second meta refresh (no JavaScript); and on
 success `Your data is back. Snapshot <id> of <time>.` with the first 12 hex
 characters of the snapshot the restore named — the same substring the account
 page shows. The words `Installing upgrades` and `Upgrading` never appear: the
-old machine was replaced, not upgraded.
+old machine was replaced, not upgraded. There is no file field and no paste: a
+pasted recovery file is refused by the page's code grammar.
 
-The paste is refused **before** anything runs: the installer's own
-`RECOVERY_PASSWORD_RE` grammar, the file's `Tenant:` line (another tenant's file
-reads `This file is for a different machine.`) and its `Repository:` line (a
-different repository for the same tenant is the same answer), and a truncated
-paste fails at the page with `This file does not open this backup.` A wrong
-password reaches restic, which exits **12**; `backup.py restore` propagates
-that code, and the page shows the same sentence. The home is untouched on every
-refusal, and a retry converges: restic overwrites into the same target.
+The typed code is refused **before** anything runs: the page's code grammar
+(the installer's `normalise_code` and `CODE_RE`) rejects anything that is not a
+code, so a pasted file never reaches restic, and a wrong code reaches restic,
+which exits **12**; `backup.py rekey` propagates that code, and the page shows
+`This file does not open this backup.` The home is untouched on every refusal,
+and a retry converges: restic overwrites into the same target.
 
 `odile-restore.service` is one oneshot, root, admitted only by
-`ConditionPathExists=/etc/odile/recovery.txt` (the paste). It runs
+`ConditionPathExists=/etc/odile/repo-key` (the key the typed code derived and
+proved). It runs
 `/usr/local/lib/odile/first_visit.py --restore`, which, in order: stops
 `odile-backup-tenant.timer` (so a 02:00–06:00 UTC run cannot snapshot a
 half-restored home), stops the agent, resolves the snapshot (the seed's
@@ -538,8 +543,9 @@ worse than before the paste.
 `backup.py snapshot-info <id|latest> --json` is the read-only verb the restore
 uses to resolve the id and its time: it runs `restic snapshots --json
 --no-lock` and prints `{id, short_id, time, host, paths}`; no match is exit 3.
-Its `--no-lock` is the read-only key's rule too: the two commands in the
-recovery file carry it, because a read-only sub-account refuses restic's lock.
+The `--no-lock` is the read-only sub-account's rule: a read-only sub-account
+refuses restic's lock. Since v3.13 that sub-account's key is in the seed only,
+so no user artifact carries a restic command at all.
 
 ---
 
@@ -594,8 +600,9 @@ appended to the backup box's `authorized_keys`; a second `init` is `same`.
 first sight.
 
 The repository is created **once**. A second `init` answers
-`the repository already answers; init is a no-op`. A wrong recovery-file
-password against an existing repository is refused by name, never re-initialised.
+`the repository already answers; init is a no-op`. A wrong key — or, on a
+machine that has not migrated, a wrong legacy recovery-file password — against
+an existing repository is refused by name, never re-initialised.
 
 ### 3.1 The interim destination — Cloudflare R2, 19 November 2026
 
@@ -1091,8 +1098,8 @@ sentence is quoted (ODL-474 lands it).
 
 | Symptom | Check | Fix |
 |---|---|---|
-| `backup: cannot read the recovery file` | `ls -l /etc/odile/recovery.txt` | the file is gone (the user shredded the local copy): restore it from the user's kit; the repository is unreadable without it |
-| `the recovery file's password does not open the existing repository` | `sed -n 's/^Backup password:.*/present/p'` | the file is from another machine or truncated; use the user's file, never re-`init` |
+| `backup: no repository key: /etc/odile/repo-key has no key and no legacy recovery file carries one` | `ls -l /etc/odile/repo-key` | the key file is missing (a rebuilt machine before the code is typed, or the file was deleted): type the recovery code on `/first-visit`, which derives `P` and writes it; the repository is unreadable without it |
+| `backup: … does not open the existing repository` | `grep -c '"current"' /etc/odile/repo-key` | the key file is from another machine, is truncated, or holds a key the repository was re-keyed away from; type the recovery code on `/first-visit` (it derives and rewrites `P`), never re-`init`. The program's exact prefix is `t_d97b2ad1`'s re-cut |
 | `restic init failed: … unable to start the sftp session` | `ssh -i /etc/odile/backup-ssh/id_ed25519 … -s sftp odile-backup@host` | the guest's public key is not in the box's `authorized_keys`; register it (§3) |
 | `Host key verification failed` | `ssh-keygen -F host -f /etc/odile/backup-ssh/known_hosts` | the box was rebuilt; re-run `init` to record the new host key, then a run |
 | `repository is already locked` | `restic list locks` | `restic unlock` when no run is active |
@@ -1109,21 +1116,28 @@ sentence is quoted (ODL-474 lands it).
   `--host`, so the group stays one.
 - **Rotate the repository password:** `restic key add` with a new password,
   prove a restore with it, then `restic key remove` the old one, and update the
-  user's recovery file. Never all three without a successful drill between.
+  machine's key file (`/etc/odile/repo-key`, 0600) to the new value. A password
+  that is **not** derived from the code leaves the key file as the only way in:
+  a rebuild's code derives `P` and would no longer open the repository, so a
+  code-only rebuild after such a rotation needs `backup.py rekey` from the code
+  instead (ADR-backup §10). Never all three without a successful drill between.
 - **Move the repository:** a new URL is `--repo` on the next `init`/`run` and
   the seed's `backup_repo_url`; the password and the program do not change.
   Keep the old box for 30 days, then delete it. **The interim → B2 move
   (19 November 2026)** is `restic init` on the B2 bucket with the tenant's existing
-  password, `restic copy --from-repo <the R2 repository>`, one drill, a re-rendered
-  recovery file (new URL and read-only key, same password line), then 30 days and
-  the R2 bucket is emptied and deleted; ADR-004 §10 has the paragraph.
+  password, `restic copy --from-repo <the R2 repository>`, one drill, then 30
+  days and the R2 bucket is emptied and deleted; ADR-004 §10 has the paragraph.
+  Under v3.13 nothing is re-rendered for the user: the move touches the seed and
+  the machine's key file, and the user's one secret is the code.
 - **Exit:** `odilectl destroy` — the account page's `POST /account/delete` and
   the console's `POST /admin/delete` — offers one backup choice, `keep30`
   (ODL-982; `docs/CLAIMS.md` §1 *Money and place* is v3.11g, 1 December 2026):
   the encrypted repository is kept 30 days — `purge_after = run + 30 days` on
   the destroyed row — and the daily `odile-purge.timer` runs `odilectl purge
-  --due`, which deletes it on that day. The user can download it with the
-  password before then; Odile can delete it, not read it. The manual path's
+  --due`, which deletes it on that day. The user's own restic route is gone
+  (v3.13 dropped it with the file): the code opens the backup only through a
+  machine Odile rebuilt, so nothing the user holds reads the repository before
+  the purge. Odile can delete it, not read it. The manual path's
   date is the row's 30-day `keep_until`; the deletion is `odilectl purge
   <slug>` (`docs/runbooks/offboard.md` §4.1, **ODL-935**, measured 2026-11-26
   on the bench pair). On the BX11 it forgets and prunes every snapshot with the
@@ -1157,15 +1171,14 @@ sentence is quoted (ODL-474 lands it).
 
 ## 9. What this card leaves open
 
-- **The interim destination (19 November 2026).** The items below describe the
-  SFTP stand-in; the live interim is Cloudflare R2 (§3.1). What remains open:
-  Savio creates at most three `odile-t-<slug>` buckets (the demo `odl-7971a8`,
-  the bench `odl-bench`, the first paying tenant) and mints two bucket-scoped
-  tokens each; `odilectl provision` records
-  them and verifies the scope; the demo and bench repositories are re-initialised
-  against the R2 URL; and the R2-era 9 GB readback/alert is superseded by the
-  box's readback (**ODL-934**, shipped at this head: §3.2, 800 GiB warn /
-  950 GiB critical). The return to B2 is ADR-004 §10, not a new design.
+- **The interim destination (19 November 2026).** The bullet on this date
+  described Cloudflare R2 (§3.1) as the live interim; it was **superseded on 24
+  November 2026** by the Hetzner box's per-tenant pair (§3) and it never
+  shipped — no code ever loaded `backup-s3.env`. What it left open is closed:
+  the pair is provisioned from the seed (ODL-924), the cap and the schedule are
+  the unit's (§2), the readback is `odilectl backup-usage` (§3.2, ODL-934,
+  shipped: 800 GiB warn / 950 GiB critical) and the purge is the BX11 exit
+  (§7, ODL-935). The return to B2 is ADR-004 §10, not a new design.
 - **The repository and its key registration.** The installer now places the
   program and arms the timer (t_19148cba), so a fresh tenant has the job. The
   repository still needs its first `backup.py init`: it generates the SFTP key
@@ -1179,34 +1192,34 @@ sentence is quoted (ODL-474 lands it).
   fate. The drill's copy of the user's file under `/var/tmp` is the only
   password beside the ciphertext, and it is the user's own download, not an
   Odile store.
-- **A rebuilt machine continues the same repository — by the paste, not a seal
-  (t_fec9f699 measured it; ODL-937 made the paste the live path).**
+- **A rebuilt machine continues the same repository — the code is typed, not a
+  seal (t_fec9f699 measured the sealed path; ODL-937 made the paste the live
+  path; v3.13 made it the code).**
   `odilectl provision odl-7f3a2c --key odile-boot.pub --pin odile-verify.pin
   --apply` reopens the destroyed row and orders the machine, and passes no
   password. The reopen records the dead machine's id in the seed
   (`backup.previous_instance`); a seed that names the machine it replaces makes
-  the installer write no recovery file, so the rebuilt machine's first visit is
-  the paste (§2.2). The paste writes the user's file back for **this** machine
-  — the same password, the new `Instance:` and certificate, the repository, the
-  pinned host key and the read-only key — and starts the restore, so HQ holds
-  no copy at any point. Measured on the bench (§5.2), on the sealed path this
-  replaces: the rebuilt guest's recovery file opened the repository,
-  `backup.py init` printed `same`, and the user's old file still opened it. The
+  the installer write no key file, so the rebuilt machine's first visit is the
+  recovery code (§2.2). The typed code derives `P` on the machine, proves it
+  with `restic snapshots`, writes `/etc/odile/repo-key` for **this** machine and
+  starts the restore, so HQ holds no copy at any point. Measured on the bench
+  (§5.2), on the sealed path this replaces: the rebuilt guest's own file opened
+  the repository, `backup.py init` printed `same`, and the user's old file still
+  opened it. The
   live tenant's rebuild is ODL-218's
   destroy-and-re-provision path (`docs/runbooks/offboard.md` §5), a human step.
   ADR-007 (`t_ce52bb8d`) makes it the same slug: `destroyed -> claimed` is the
   one edge back, `provision <slug>` reopens the row before it orders, points
   the web row and the state row at the new machine and moves the state row to
-  `first_boot` (so the new machine's first boot records itself), and the URL,
-  the recovery file's name and the `tenants/<slug>` repository all survive — so
-  `backup-repo.txt` names the same repository and the paste is the live path,
+  `first_boot` (so the new machine's first boot records itself), and the URL and
+  the `tenants/<slug>` repository survive — so
+  `backup-repo.txt` names the same repository and the code is the live path,
   not a bench-only one. The sealed-password rebuild is retired: ODL-937 removed
   every writer and reader of `--backup-password-file` and
-  `/var/lib/odile/seed-rebuilds.json` from the tracked tree. `recovery-seed.py
-  --password-stdin` survives as the operator's tool, not as a rebuild step —
-  its own docstring: "Nothing runs it automatically: a rebuild's recovery file
-  comes from the first-visit paste, and this program leaves the machine without
-  one until then (`rebuild_waiting_for_paste`, ODL-937)."
+  `/var/lib/odile/seed-rebuilds.json` from the tracked tree, and v3.13 removed
+  the third recovery-file renderer with the artifact (`deploy/image/recovery-seed.py`
+  is absent from every shipped head — `main` and `origin/main` — and survives
+  only in dated branch history).
 - **The Servury rebuild.** Drill 2 rebuilds a VM from the same signed recipe;
   destroying and re-provisioning the *live tenant* is ODL-218's path (destroy
   needs the provider API and a new order, i.e. Savio), and it reuses this

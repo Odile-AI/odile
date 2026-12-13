@@ -493,8 +493,9 @@ The order is the one the API imposes:
    `dns`, `export`, `grant`, `machine` and `reason`.
 
 **The repository password is the user's** (ADR-004 §3): HQ holds the keys, not
-the password. With `--password-file` (the user's recovery file, or a bare
-password file) the command runs the two restic calls above. Without it — the
+the password. With `--password-file` (a bare file holding the user's key — the
+value the code derived, or a pre-v3.13 machine's recovery file) the command runs
+the two restic calls above. Without it — the
 production case at `keep_until` — restic answers "wrong password" (exit 12),
 and the command deletes the repository's `snapshots/`, `index/` and `data/`
 objects with the read-write key instead, which is the same end state: no user
@@ -525,7 +526,7 @@ does not open the repository is exit 4 and nothing is deleted.
   over: up to about ten days. The 30-day promise is about the repository, and
   it is unchanged.
 
-**A `repo-<4 hex>` directory** is a lost-recovery-file start-fresh (ADR-004
+**A `repo-<4 hex>` directory** is a start-fresh after a lost code (ADR-004
 §7.4): the old repository is pruned inside the same sub-account and the pair
 **stays**, because the tenant still writes to it — so that branch makes **no
 API call** and records `detail.backup.prunes` (one entry per pruned old
@@ -631,9 +632,9 @@ own date, and past it:
 
 1. `restic -r <path> snapshots --no-lock` as the control check — the row
    records the guest's URL, and on the box the same bytes are the local path
-   below `--root`. With `--password-file` (the user's recovery file) the
-   repository opens and the recorded snapshot is looked for by id (reported, not
-   required: `restic forget --prune` may have removed it); without the file
+   below `--root`. With `--password-file` (a bare file holding the user's key)
+   the repository opens and the recorded snapshot is looked for by id (reported,
+   not required: `restic forget --prune` may have removed it); without the key
    restic answers "wrong password" (exit 12), which proves the directory is a
    restic repository that this password does not open — the key is the user's.
    The purge never reads a file name or a byte.
@@ -714,8 +715,8 @@ destroy's), with `dns`, `export`, `grant`, `machine` and `reason` untouched:
 {"absent_at": "2026-11-02T00:00:00Z", "backup": {"days": 30, "keep_until": "2026-11-01T00:00:00Z", "purged": {"already_absent": false, "at": "2026-11-16T02:39:19Z", "path": "/var/tmp/odile-t_9d6fb595/box/tenants/odl-218purge", "repo": "sftp:odile-backup@backup.odile.fyi:/tenants/odl-218purge", "restic": "opened", "sftp_keys_dropped": 1, "snapshot": "b806dcd180c0dcf0850fa2c772ee376df860fce81df95ce60a30a30e6743cd07", "snapshot_present": true, "snapshots": 1}, "repo": "sftp:odile-backup@backup.odile.fyi:/tenants/odl-218purge", "snapshot": "b806dcd180c0dcf0850fa2c772ee376df860fce81df95ce60a30a30e6743cd07"}, "dns": {"action": "deleted", "name": "odl-218purge.odile.fyi", "record_id": "fixture-record-1", "zone": "odile.fyi"}, "export": {"skipped": true}, "grant": {"source": "https://odl-218purge.odile.fyi/verify", "status": "unknown"}, "machine": {"ipv4": "203.0.113.99", "server_id": "purge001"}, "reason": "ODL-218 follow-up drill"}
 ```
 
-Without the recovery file — the production case, where the user keeps the
-password — the same run says `restic: present, not opened (its password is the
+Without the user's key — the production case, where the code stays with the
+user — the same run says `restic: present, not opened (its password is the
 user's)` and deletes anyway; it is the delete that Odile is allowed to do, not
 the read (`docs/runbooks/backup.md` §7). The scratch run for `odl-218nopass`
 did exactly that, and no password appeared in the output.
@@ -786,15 +787,15 @@ same row. The same write points the web `tenants` row at the new `server_id`
 (address, expiry, release, `state='provisioned'`) and moves the state row on
 to `first_boot`, so the machine's own first boot has a row to land on
 (`odilectl/bootrecord.py` checks `tenants.server_id` and refuses a
-`provisioning` spine). **The slug does not change**: the URL, the recovery
-file's name and the `tenants/<slug>` repository survive (ADR-007;
+`provisioning` spine). **The slug does not change**: the URL and the
+`tenants/<slug>` repository survive (ADR-007;
 `docs/CLAIMS.md` §1). A dry run on a destroyed slug lists `state.reopen` as
 its first action and writes nothing. No password travels on that command: the
 reopen records the dead machine's id as the seed's `backup.previous_instance`,
-and a seed that names the machine it replaces makes the installer write no
-recovery file — the rebuilt machine's first visit is the paste
-(`docs/runbooks/backup.md` §2.2), which writes the user's file back for **this**
-machine with the same password — so `backup.py init` against the surviving
+and a seed that names the machine it replaces makes the installer write no key
+file — the rebuilt machine's first visit is the recovery code
+(`docs/runbooks/backup.md` §2.2), which derives and writes the key for **this**
+machine with the same value — so `backup.py init` against the surviving
 repository says `same` and the repository continues (the bench drill is §5.2,
 §9). The drill's order was **plan 120 / 7 days** — the drill config's
 `default_plan_id: 120` and `default_days: 7`, the panel's Blackbox Core (the
@@ -847,8 +848,8 @@ it. The re-provision is now:
    both the state row and the web row, the release from the pin, and the state
    row at `first_boot`. The reopen puts the dead machine's id in the seed's
    `backup.previous_instance`; that marker, not a flag, is what makes step 4's
-   visit the paste instead of a first install, and the user's recovery file
-   stays with the user until they paste it.
+   visit the recovery code instead of a first install, and the user's code
+   stays with the user until they type it.
 2. `odilectl dns create <slug> --ip <the machine's address> --apply` — the A
    record the destroy deleted, for the **same** slug (the replay used the
    module entry point `python3 -m odilectl.dns` before **t_1520be38**
@@ -859,13 +860,13 @@ it. The re-provision is now:
    §6 of the spike, `docs/product/SPIKE-servury-reinstall.md`). Arm
    the seed row before the disk write — the first boot exchanges the token the
    image bakes, and an unarmed row fails closed (below; the spike's §5 #3).
-4. First boot → first visit → the paste of the user's recovery file, the
+4. First boot → first visit → the recovery code typed, the
    restore, and then the sign-in (`docs/runbooks/install.md`,
    `docs/runbooks/backup.md` §2.2; the bench drill is §5.2). The first
    boot's measured line lands because step 1 left `tenants.server_id` naming
    this machine and the state row at `first_boot`; a record from the dead
    machine's instance is refused.
-5. The home comes back from restic with the user's own recovery file
+5. The home comes back from restic with the key the code derived
    (`docs/runbooks/backup.md` §5.3–§5.4, measured 38m03s for the timed rebuild).
 
 ### The signed image is the panel's, not the API's

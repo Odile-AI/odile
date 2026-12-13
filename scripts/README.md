@@ -101,18 +101,19 @@ installer places it at `/usr/local/bin/odile-audit`; on a machine installed
 before that step landed, run the same file from a checkout —
 `sudo python3 scripts/audit.py` — or check `/usr/local/bin` first.
 
-### `backup.py` — does the recovery password open the backup?
+### `backup.py` — does the derived key open the backup?
 
 ```sh
-sudo /usr/local/lib/odile/backup.py verify          # the recovery password opens the repo
+sudo /usr/local/lib/odile/backup.py verify          # the key opens the repo
 sudo /usr/local/lib/odile/backup.py drill           # create, back up, delete, restore, compare
 sudo /usr/local/lib/odile/backup.py status
 sudo /usr/local/lib/odile/backup.py restore latest --target /var/tmp/restore
 ```
 
-`verify` is the one to run after a first visit: it reads the backup password
-from the recovery file (`--recovery`, default `/etc/odile/recovery.txt`) and
-proves the repository opens — a wrong password is refused. `drill` proves the
+`verify` is the one to run after a first visit: it reads the key through
+`repo_key.choose` — `/etc/odile/repo-key` (`--key-file`) first, the legacy
+`/etc/odile/recovery.txt` (`--recovery`) only while a machine has not migrated —
+and proves the repository opens; a wrong key is refused. `drill` proves the
 other half: a canary file is backed up, deleted, restored and compared. `init`,
 `run`, `heartbeat` and `install` are the operator/timer side; the runbook is
 [`docs/runbooks/backup.md`](../docs/runbooks/backup.md).
@@ -127,5 +128,6 @@ python3 scripts/recovery_kit.py render --slug <slug> --ipv4 <address> \
 
 Renders [`templates/recovery-kit.md`](../templates) — the install-time file
 that carries the setup token, the measurement to check and the signing key. It
-is **not** the user's recovery file: that one is written on the machine at first
-visit (`/etc/odile/recovery.txt`, see [`installer/README.md`](../installer/README.md)).
+is **not** the machine's key file: that one is written on the machine at install
+and re-keyed from the recovery code at the first code-bearing moment
+(`/etc/odile/repo-key`, see [`installer/README.md`](../installer/README.md)).

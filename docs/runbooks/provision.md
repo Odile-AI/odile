@@ -468,13 +468,13 @@ the web row at its `server_id` and moves the state row to `first_boot`, so the
 new machine's first boot records itself. No password travels with the command:
 the seed's `backup.previous_instance` is the `server_id` the state row still
 carries when the reopen runs, and a non-empty marker is what makes the rebuilt
-machine's first visit the recovery-file paste (`docs/runbooks/backup.md` §2.2) —
+machine's first visit the recovery-code step (`docs/runbooks/backup.md` §2.2) —
 the action `docs/runbooks/offboard.md` §5 puts at step 4, after step 1's order.
 A provider terminate leaves that id on the row, and `odilectl reconcile <slug>
 --apply` marks the row `destroyed` without clearing it, so the marker survives;
 `odilectl destroy`'s release clears it, so a rebuild after a destroy records an
 empty marker and the new machine's first visit installs and signs in rather than
-asking for its recovery file. The URL, the recovery file's name and the
+asking for the recovery code. The URL and the
 `tenants/<slug>` repository keep their names; the address does not survive —
 re-create the A record for the same slug (`docs/runbooks/offboard.md` §5).
 `claim._advance_state_provisioned` (`claim.py`) already took the same
