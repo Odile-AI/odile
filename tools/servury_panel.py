@@ -91,12 +91,13 @@ a real disk write also needs `--confirm`.
 
 The credential lives at `/root/.odile/servury_panel_credential` (0600, one line)
 and the session at `/root/.odile/servury_panel.cookie` (0600). The panel rotates
-`PHPSESSID` when it re-authenticates from `remember_token`, so the tool reads the
-pasted header **once** into its cookie jar (`/root/.odile/servury_panel.cookies`)
-and lets the jar carry the rotated session; a POST that presents the previous id
-is answered `Invalid request. Reload the page and try again.` `--dump` prints
-every form and field on a server's manage page — inputs, selects and textareas —
-which is how the boot-image field names are confirmed the first time.
+`PHPSESSID` on the requests that use the session, so each run starts its
+opener's jar from the pasted header and sets the jar file aside: with the header
+present nothing writes `/root/.odile/servury_panel.cookies`, and a POST that
+presents the previous id is answered `Invalid request. Reload the page and try
+again.` `--dump` prints every form and field on a server's manage page —
+inputs, selects and textareas — which is how the boot-image field names are
+confirmed the first time.
 
 Exit: 0 done; 1 the panel refused or the field was not found; 2 usage/login.
 """
