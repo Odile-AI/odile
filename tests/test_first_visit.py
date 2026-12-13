@@ -167,6 +167,11 @@ D1_DECIDED = (
 # the reset route; none of them is coined here.
 SIGNIN_HINT = "The password you chose when you registered."
 RESET_LINK = "Forgot it? Use your recovery code."
+# The recovery-code field's one hint (ODL-1051): where the code came from and
+# the one fact `normalise_code` makes true about its case. The deck's noun is
+# `recovery code`; the words are the page's, not a claim.
+CODE_HINT = ("The recovery code you saved at your first visit. "
+             "Upper and lower case both work.")
 RECOVERY_HEADING = "Save these two things"
 SIGNED_IN_LEDE = ("The workspace is open; the recovery code and the file come "
                   "first.")
@@ -1250,7 +1255,8 @@ class ResetTests(unittest.TestCase):
              "password2": NEW_PASSWORD})
         self.assertEqual(status, 200)
         self.assertEqual(page.count('aria-invalid="true"'), 1)
-        self.assertIn('aria-describedby="error"', page)
+        # The field's hint was named in ODL-1051, so the error joins it.
+        self.assertIn('aria-describedby="code-hint error"', page)
         self.assertGreater(page.index('id="error"'), page.index('name="code"'))
         self.assertLess(page.index('id="error"'), page.index('id="password"'))
 
@@ -1908,6 +1914,62 @@ class PageTests(unittest.TestCase):
         self.assertNotIn("Sign-in name", page)
         self.assertIn("This is the first visit. Choose the password that opens "
                       "your Odile workspace.", page)
+
+    def test_the_confirmation_field_reads_confirm_password_in_both_pair_states(self):
+        """Row 6 (ODL-1051): both places a second password is typed name it.
+
+        The setup form and the reset form are the page's two pair states, and
+        neither carries a retired form of the label (`BRAND.md` §Brand review,
+        row 6: `Repeat the password`, `Repeat it` and `Repeat the new password`
+        are retired).
+        """
+        setup = self.harness.call("GET", "/first-visit")[2]
+        status, _, done = self.harness.set_signin()
+        self.assertEqual(status, 200)
+        reset = self.harness.call("GET", "/first-visit/reset")[2]
+        for name, page in (("setup", setup), ("reset", reset)):
+            with self.subTest(state=name):
+                self.assertIn('<label for="password2">Confirm password</label>', page)
+                self.assertEqual(re.findall(r"Repeat (?:it|the password|the new password)",
+                                            page), [])
+        self.assertNotIn("Repeat it", done)
+
+    def test_the_recovery_code_field_names_where_the_code_came_from_and_its_case(self):
+        """The one hint both code forms carry (ODL-1051).
+
+        `The recovery code you saved at your first visit. Upper and lower case
+        both work.` — the deck's noun (recovery code) and the two facts
+        `normalise_code` makes true: the code is the first visit's, and a code
+        typed in any case is the same code. It is a named hint, so the field
+        points at it with `aria-describedby` exactly as the password fields
+        point at theirs.
+        """
+        page = self.harness.call("GET", "/first-visit")[2]          # setup
+        self.assertIn("At least 16 characters.", page)
+        status, _, _done = self.harness.set_signin()
+        self.assertEqual(status, 200)
+        for path in ("/first-visit/reset", "/first-visit/recovery"):
+            with self.subTest(route=path):
+                status, _, page = self.harness.call("GET", path)
+                self.assertEqual(status, 200)
+                self.assertIn('<p class="hint" id="code-hint">%s</p>' % CODE_HINT, page)
+                self.assertIn('id="code" name="code"', page)
+                self.assertIn('aria-describedby="code-hint"', page)
+
+    def test_the_recovery_explanation_is_the_deck_row_verbatim(self):
+        """The page's one recovery sentence is the deck's, not the page's.
+
+        The existing test asserts the rendered block carries `D6_DECIDED`; this
+        one asserts the constant is the deck's own text, read from
+        `docs/CLAIMS.md`, so the page cannot drift from the deck in either
+        direction: a card that re-cuts the deck and forgets the page reds here.
+        """
+        deck = (ROOT / "docs" / "CLAIMS.md").read_text(encoding="utf-8")
+        one_line = " ".join(deck.split())
+        self.assertIn(D6_DECIDED, one_line,
+                      "the page's recovery row is not the deck's row")
+        page = " ".join(PAGE.read_text(encoding="utf-8").split())
+        self.assertIn(D6_DECIDED, page)
 
     def test_the_recovery_screens_carry_d6_and_no_coined_custody_sentence(self):
         text = PAGE.read_text(encoding="utf-8")

@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "c4ad2557e9fd7b829d7bed78b0d5c1d16313fc83eb653217434c0ef248e4c68d",
-      "size": 1861922,
+      "sha256": "53f86bae2fe81621210142fbd101213411e2494d92c271b31b557ea6e825f38d",
+      "size": 1863334,
       "url": "odile_install.py"
     },
     "skills": {
@@ -16,11 +16,11 @@
   },
   "generated_at": "2026-12-11T03:00:00Z",
   "manifest": {
-    "sha256": "961aaa119eeca2bb43ffa73ffe5e0e1a35268bb471f01295f87b3c254209953f",
+    "sha256": "b6218632fbd7349edac9bdba87aeb7e50cbe63f73214c6f0e26aabdbecdf960f",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "2026-12-11 fresh-root cut of 2026.12.07-2 (t_6e5d4367, ADR-011): the Hermes pin moves to Odile's replayed branch `odile/v1.0.0` at commit `3b7b27ab` (v1.0.0) and the manifest is rebuilt from a fresh scratch tenant (`installer/sim_tenant.py --reset --apply`, 29/29) the shipped installer made. The hermes block moves as one: commit `3b7b27ab`, `install_script_sha256` `834210f0` (71,922 B, the served script), `pnpm-lock.yaml` and a new `uv.lock`; the webapp row moves to the v1.0.0 bundle; the skills bundle and the 48 skill rows are the fresh root's. The installer, its signature, the manifest, this document and `odile-verify.pin` are re-cut and re-signed (`tools/recut_release.py`); the id does not move and `provision_release_sha256` follows the document. No public page changed and no sentence changed. 2026-12-12 re-cut for ODL-1049 (one component source): `web/odile.css` is the one declaration of the eight components, every public and account page links it, and the signed installer carries the same bytes for the tenant's pages; the installer, manifest and this document are re-cut and re-signed, the id does not move, and no public sentence changed. 2026-12-13 second cut in the same branch (the designer's Brand review, round 2): the stylesheet link moved above each page's own style block, and the three forms that lay out as a flex column now carry one 8 px rhythm, so the tenant page and the verify template changed and the installer, the manifest and this document are re-cut and re-signed; the id does not move and no public sentence changed.",
+  "notes": "2026-12-11 fresh-root cut of 2026.12.07-2 (t_6e5d4367, ADR-011): the Hermes pin moves to Odile's replayed branch `odile/v1.0.0` at commit `3b7b27ab` (v1.0.0) and the manifest is rebuilt from a fresh scratch tenant (`installer/sim_tenant.py --reset --apply`, 29/29) the shipped installer made. The hermes block moves as one: commit `3b7b27ab`, `install_script_sha256` `834210f0` (71,922 B, the served script), `pnpm-lock.yaml` and a new `uv.lock`; the webapp row moves to the v1.0.0 bundle; the skills bundle and the 48 skill rows are the fresh root's. The installer, its signature, the manifest, this document and `odile-verify.pin` are re-cut and re-signed (`tools/recut_release.py`); the id does not move and `provision_release_sha256` follows the document. No public page changed and no sentence changed. 2026-12-12 re-cut for ODL-1049 (one component source): `web/odile.css` is the one declaration of the eight components, every public and account page links it, and the signed installer carries the same bytes for the tenant's pages; the installer, manifest and this document are re-cut and re-signed, the id does not move, and no public sentence changed. 2026-12-13 second cut in the same branch (the designer's Brand review, round 2): the stylesheet link moved above each page's own style block, and the three forms that lay out as a flex column now carry one 8 px rhythm, so the tenant page and the verify template changed and the installer, the manifest and this document are re-cut and re-signed; the id does not move and no public sentence changed. 2026-12-13 third cut in the same branch (ODL-1051, the first-visit convention pass): the recovery-code field carries one hint naming where the code came from and that its case does not matter, the wrong-password line sits 8 px under the field it belongs to, and the tenant `/verify` program's own header now permits the same-origin component sheet its page links; the page, the first-visit service, the verify program and the embedded copies are re-cut and re-signed, the id does not move and no public sentence changed.",
   "product": "odile",
   "release": "2026.12.07-2",
   "schema": 1
