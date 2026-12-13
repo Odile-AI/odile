@@ -1215,7 +1215,8 @@ sentence is quoted (ODL-474 lands it).
   every writer and reader of `--backup-password-file` and
   `/var/lib/odile/seed-rebuilds.json` from the tracked tree, and v3.13 removed
   the third recovery-file renderer with the artifact (`deploy/image/recovery-seed.py`
-  is on no ref).
+  is absent from every shipped head — `main` and `origin/main` — and survives
+  only in dated branch history).
 - **The Servury rebuild.** Drill 2 rebuilds a VM from the same signed recipe;
   destroying and re-provisioning the *live tenant* is ODL-218's path (destroy
   needs the provider API and a new order, i.e. Savio), and it reuses this
