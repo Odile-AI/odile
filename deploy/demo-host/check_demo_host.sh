@@ -53,6 +53,17 @@ DEMO_PASSWORD_FILE=${DEMO_PASSWORD_FILE:-}
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 #: The machine's /etc/odile. A test points this at a fixture root.
 ODILE_ETC=${ODILE_ETC:-/etc/odile}
+#: The machine's /usr/local/lib/odile, where the installer writes the backup
+#: program and its three modules. A test points this at a fixture root.
+ODILE_LIB=${ODILE_LIB:-/usr/local/lib/odile}
+#: Where `--tenant` leaves the files it uploads. A test points this at a
+#: fixture root; on the machine it is /run and the driver writes there.
+ODILE_RUN=${ODILE_RUN:-/run}
+#: The modules `scripts/backup.py` imports from its own directory (v3.13): the
+#: machine's key file, the code's one derivation, the certificate digest. The
+#: installer writes them (`ensure_modules_source`, installer/odile_install.py);
+#: a warm-moved tenant never re-runs it, so this check uploads them.
+MODULE_NAMES=(recovery_key repo_key tls_cert)
 #: The account HQ's own SFTP stand-in accepts — sshd_odile_backup.conf's
 #: `AllowUsers odile-backup`. It is a stand-in, never a tenant's off-site box.
 LANDING_BACKUP_USER=${LANDING_BACKUP_USER:-odile-backup}
@@ -122,7 +133,10 @@ if [ "$MODE" = tenant ]; then
     LOGIN_SHA=$(sha256sum "$REPO/deploy/demo-host/login.html" | awk '{print $1}')
     BACKUP_SHA=$(sha256sum "$REPO/scripts/backup.py" | awk '{print $1}')
     echo "upload       $(sha256sum "$0" | awk '{print $1}') -> /run/odile-check-demo-host.sh"
-    echo "backup       $BACKUP_SHA (scripts/backup.py) -> /usr/local/lib/odile/backup.py"
+    echo "backup       $BACKUP_SHA (scripts/backup.py) -> $ODILE_LIB/backup.py"
+    for MODULE in "${MODULE_NAMES[@]}"; do
+        echo "module       $(sha256sum "$REPO/scripts/$MODULE.py" | awk '{print $1}') (scripts/$MODULE.py) -> $ODILE_LIB/$MODULE.py"
+    done
     echo "page         $LOGIN_SHA (deploy/demo-host/login.html)"
     # One console for the whole drive. The Webapp rate-limits a wrong sign-in
     # (`401` then `429 Too many login attempts` for about a minute, measured
@@ -131,7 +145,9 @@ if [ "$MODE" = tenant ]; then
     # transient; only a 401 (the password) is fatal. The restart leg closes
     # this socket on purpose, and the run's own log file is its record.
     VERDICT=$(python3 - "$CONSOLE" "$PW_FILE" "$0" "$LOGIN_SHA" \
-        "$REPO/scripts/backup.py" "$BACKUP_SHA" "$DEMO_USER" "$DEMO_HOME" <<'PY'
+        "$REPO/scripts/backup.py" "$BACKUP_SHA" "$DEMO_USER" "$DEMO_HOME" \
+        "${MODULE_NAMES[*]}" <<'PY'
+import hashlib
 import json
 import os
 import sqlite3
@@ -148,9 +164,16 @@ password = open(password_path, encoding="utf-8").read().strip()
 REMOTE_SCRIPT = "/run/odile-check-demo-host.sh"
 REMOTE_PW = "/run/odile-check-demo-host.pass"
 REMOTE_BACKUP = "/run/odile-backup.py"
+#: The modules `backup.py` imports from its own directory (v3.13). The shell
+#: passes them so the upload, the hashes the run verifies and the cleanup
+#: share one list.
+MODULE_NAMES = tuple(sys.argv[9].split())
+REMOTE_MODULES = {name: f"/run/odile-{name}.py" for name in MODULE_NAMES}
 REMOTE_LOG = "/run/odile-check-demo-host.log"
 REMOTE_FILES = ("odile-check-demo-host.sh odile-check-demo-host.pass"
-                " odile-backup.py odile-check-demo-host.log")
+                " odile-backup.py"
+                + "".join(f" odile-{name}.py" for name in MODULE_NAMES)
+                + " odile-check-demo-host.log")
 #: The whole drive: sign-in, upload, the detached run (which restarts the
 #: gateway) and the read-back. Past this the transport gives up with exit 2.
 #: It has to outlast the inner first-backup wait (BACKUP_WAIT_SECONDS, 900 s
@@ -240,6 +263,29 @@ def cleanup(client):
         except (tenant_console.ConsoleError, OSError, ValueError) as error:
             print(f"cleanup      console session {session_id[:20]}… -> {error}")
     print(f"cleanup      console sessions this run opened: {len(CONSOLES)}")
+
+
+def upload(client) -> dict[str, str]:
+    """Put the check, the password, the program and its three modules on the machine.
+
+    The program is useless without its siblings: v3.13 made `repo_key` and
+    `tls_cert` modules it imports from the directory it is installed into, and
+    the installer is what places them (`ensure_modules_source`) — a warm-moved
+    tenant never runs it again. Each module's sha256 is computed here from the
+    same bytes that are put, and the shell half installs an absent module only
+    when the file it received matches that hash (its `install_modules`).
+    """
+    directory = os.path.dirname(os.path.abspath(backup_path))
+    client.put(script_path, REMOTE_SCRIPT)
+    client.put(password_path, REMOTE_PW)
+    client.put(backup_path, REMOTE_BACKUP)
+    digests = {}
+    for name in MODULE_NAMES:
+        source = os.path.join(directory, name + ".py")
+        with open(source, "rb") as handle:
+            digests[name] = hashlib.sha256(handle.read()).hexdigest()
+        client.put(source, REMOTE_MODULES[name])
+    return digests
 
 
 client = connect()
@@ -548,9 +594,7 @@ print(f"root         serial console on servury {root.server} "
       f"(relay {root.relay}): every sudo runs there")
 
 try:
-    client.put(script_path, REMOTE_SCRIPT)
-    client.put(password_path, REMOTE_PW)
-    client.put(backup_path, REMOTE_BACKUP)
+    module_digests = upload(client)
     client.run(f"sudo chmod 0600 {REMOTE_PW}", check=False)
     # Bare names after `cd /run`: the Webapp's command guard reads an absolute
     # path after `rm` as destructive (tenant_console.put's note).
@@ -596,10 +640,14 @@ try:
     repo_env = (
         f" --setenv=BACKUP_REPO_URL={repo_override}" if repo_override else ""
     )
+    module_env = "".join(
+        f" --setenv={name.upper()}_SHA={digest}"
+        for name, digest in module_digests.items())
     launch = (
         f"sudo systemd-run --unit={unit} --collect"
         f" --setenv=CHECK_LOG={REMOTE_LOG} --setenv=DEMO_PASSWORD_FILE={REMOTE_PW}"
-        f" --setenv=LOGIN_SHA={login_sha} --setenv=BACKUP_SHA={backup_sha}{repo_env}"
+        f" --setenv=LOGIN_SHA={login_sha} --setenv=BACKUP_SHA={backup_sha}"
+        f"{module_env}{repo_env}"
         f" bash {REMOTE_SCRIPT} --local"
     )
     started = client.run(launch)
@@ -1171,7 +1219,7 @@ expect "odile-meter unit" "not-found" "$(systemctl is-enabled odile-meter 2>&1 |
 # chosen, the host key below is pinned for *that* host before `backup.py
 # install` runs, so the nightly run can never dial a host ssh has not seen.
 echo "== heartbeat and backup timers"
-BACKUP=/usr/local/lib/odile/backup.py
+BACKUP=$ODILE_LIB/backup.py
 KEY_DIR=$ODILE_ETC/backup-ssh
 HEARTBEAT_DIR=$ODILE_ETC/heartbeat
 SLUG=$(/usr/bin/python3 - <<'PY' 2>/dev/null || true
@@ -1196,15 +1244,15 @@ note "$SLUG -> $REPO_URL"
 
 # The program: uploaded with this check on the HQ path, or already installed.
 if [ ! -x "$BACKUP" ]; then
-    if [ -s /run/odile-backup.py ]; then
+    if [ -s "$ODILE_RUN/odile-backup.py" ]; then
         if [ -n "${BACKUP_SHA:-}" ]; then
             expect "the uploaded backup program is this checkout's scripts/backup.py" \
-                "$BACKUP_SHA" "$(sha256sum /run/odile-backup.py | awk '{print $1}')"
+                "$BACKUP_SHA" "$(sha256sum "$ODILE_RUN/odile-backup.py" | awk '{print $1}')"
         fi
-        if install -m 0755 -o root -g root /run/odile-backup.py "$BACKUP"; then
+        if install -m 0755 -o root -g root "$ODILE_RUN/odile-backup.py" "$BACKUP"; then
             ok "installed $BACKUP (uploaded with this check)"
         else
-            bad "could not install $BACKUP from /run/odile-backup.py"
+            bad "could not install $BACKUP from $ODILE_RUN/odile-backup.py"
         fi
     else
         bad "$BACKUP is missing; run this check with --tenant from HQ (it uploads the program)"
@@ -1212,6 +1260,54 @@ if [ ! -x "$BACKUP" ]; then
 else
     ok "$BACKUP exists (sha256 $(sha256sum "$BACKUP" | cut -c1-12)…)"
 fi
+
+module_sha() { # name -> the sha of the copy this run uploaded for it ('' if none)
+    case $1 in
+        recovery_key) printf '%s' "${RECOVERY_KEY_SHA:-}" ;;
+        repo_key) printf '%s' "${REPO_KEY_SHA:-}" ;;
+        tls_cert) printf '%s' "${TLS_CERT_SHA:-}" ;;
+    esac
+}
+
+# The program's siblings. v3.13 made `repo_key` and `tls_cert` modules it
+# imports from its own directory, and the installer writes all three
+# (`ensure_modules_source`) — but a warm-moved tenant does not re-run the
+# installer, and `--tenant` uploads the program, so it uploads the modules too
+# and this places the absent ones. The machine's copy wins when one is already
+# there: the check never rewrites a module, and prints both shas so an operator
+# can see which copy the run kept.
+install_modules() {
+    local name target source expected actual
+    for name in "${MODULE_NAMES[@]}"; do
+        target=$ODILE_LIB/$name.py
+        source=$ODILE_RUN/odile-$name.py
+        expected=$(module_sha "$name")
+        if [ -f "$target" ]; then
+            actual=$(sha256sum "$target" | awk '{print $1}')
+            if [ -n "$expected" ] && [ "$actual" != "$expected" ]; then
+                note "kept         $target (machine sha256 ${actual:0:12}…, this checkout's is ${expected:0:12}…): the machine's copy wins"
+            else
+                ok "$target exists (sha256 ${actual:0:12}…)"
+            fi
+            continue
+        fi
+        if [ ! -s "$source" ]; then
+            bad "$target is missing and no copy was uploaded: backup.py imports $name from its own directory (a --tenant run from HQ uploads it)"
+            continue
+        fi
+        actual=$(sha256sum "$source" | awk '{print $1}')
+        if [ -n "$expected" ] && [ "$actual" != "$expected" ]; then
+            bad "the uploaded $name module is not this checkout's scripts/$name.py (got ${actual:0:12}…, expected ${expected:0:12}…)"
+            continue
+        fi
+        if install -m 0755 -o root -g root "$source" "$target"; then
+            ok "installed $target (uploaded with this check, sha256 ${actual:0:12}…)"
+        else
+            bad "could not install $target from $source"
+        fi
+    done
+}
+install_modules
 
 # The repository URL the units and `backup.py run` read.
 REPO_FILE=$ODILE_ETC/backup-repo.txt

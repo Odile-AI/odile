@@ -14,11 +14,13 @@ deleted boot re-assert.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import http.server
 import importlib.util
 import io
 import json
 import os
+import re
 import shlex
 import sqlite3
 import subprocess
@@ -1238,10 +1240,7 @@ class HostDriverConsoleTests(unittest.TestCase):
     """The --tenant driver deletes the console sessions it opened, by id."""
 
     def driver_function(self, name: str) -> str:
-        text = CHECK_HOST.read_text(encoding="utf-8")
-        start = text.index(f"def {name}(")
-        end = text.index("\n\n\nclient = connect()", start)
-        return text[start:end]
+        return driver_function(name)
 
     def test_every_console_session_is_deleted_and_proved_gone(self) -> None:
         calls: list[str] = []
@@ -1319,6 +1318,22 @@ def host_check_literal(name: str) -> str:
         if line.startswith(f"{name}="):
             return line
     raise AssertionError(f"{name}= is not an assignment in {CHECK_HOST}")
+
+
+def driver_function(name: str) -> str:
+    """One function of the `--tenant` driver, body included, cut from the check."""
+    text = CHECK_HOST.read_text(encoding="utf-8")
+    start = text.index(f"def {name}(")
+    end = text.index("\n\n\nclient = connect()", start)
+    return text[start:end]
+
+
+def driver_literal(name: str) -> str:
+    """One top-level ``NAME = …`` assignment from the embedded driver."""
+    for line in CHECK_HOST.read_text(encoding="utf-8").splitlines():
+        if line.startswith(f"{name} = "):
+            return line
+    raise AssertionError(f"{name} = is not a literal in {CHECK_HOST}'s driver")
 
 
 def host_check_statement(label: str) -> str:
@@ -1788,7 +1803,7 @@ class HostRootTransportTests(unittest.TestCase):
         self.assertNotIn("client.put(", block)
         text = CHECK_HOST.read_text(encoding="utf-8")
         self.assertLess(text.index("root = serial_console.connect("),
-                        text.index("    client.put(script_path, REMOTE_SCRIPT)"))
+                        text.index("    module_digests = upload(client)"))
         _, events = self.run_root_block("")
         self.assertEqual(
             [event if isinstance(event, str) else event[0] for event in events],
@@ -1946,6 +1961,217 @@ class EnvAllowlistTests(unittest.TestCase):
             failures,
             ["the gateway process environment carries the key: got '0', expected '1'"],
             result.stdout)
+
+
+class BackupModulePlacementTests(unittest.TestCase):
+    """t_3b64ce01: the modules `backup.py` imports from its own directory.
+
+    v3.13 (2026-12-09-1) gave `scripts/backup.py` siblings it imports from
+    the directory it is installed into — `repo_key` for every restic call,
+    `tls_cert` for the heartbeat's certificate digest, and `recovery_key` for
+    the recovery flow — and the installer writes all three
+    (`ensure_modules_source`). A warm-moved tenant does not re-run the
+    installer, and the demo check uploaded only the program, so its
+    `backup.py` died `ModuleNotFoundError: repo_key` on every run. These run
+    the check's own `install_modules`, cut from `check_demo_host.sh`, against
+    fixture roots: an absent module is installed from the upload, a machine's
+    own module is never rewritten, and a missing one is named.
+    """
+
+    NAMES = ("recovery_key", "repo_key", "tls_cert")
+
+    def root(self) -> tuple[Path, Path]:
+        """A fixture `$ODILE_LIB` and `$ODILE_RUN`, both empty."""
+        directory = tempfile.TemporaryDirectory(prefix="odile-backup-modules-")
+        self.addCleanup(directory.cleanup)
+        base = Path(directory.name)
+        lib = base / "usr-local-lib-odile"
+        run = base / "run"
+        lib.mkdir()
+        run.mkdir()
+        return lib, run
+
+    def upload(self, run: Path, payloads: dict[str, bytes]) -> dict[str, str]:
+        """Write this run's uploaded copies under ``run``; return their shas."""
+        shas = {}
+        for name, payload in payloads.items():
+            (run / f"odile-{name}.py").write_bytes(payload)
+            shas[name] = hashlib.sha256(payload).hexdigest()
+        return shas
+
+    def placement(self, lib: Path, run: Path,
+                  shas: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+        """Run the check's placement block over one fixture root, its real verbs."""
+        script = (
+            "set -u\n"
+            "ok() { printf 'ok   %s\\n' \"$*\"; }\n"
+            "bad() { printf 'FAIL %s\\n' \"$*\"; }\n"
+            "note() { printf '     %s\\n' \"$*\"; }\n"
+            + host_check_function("module_sha")
+            + host_check_function("install_modules")
+            + host_check_literal("MODULE_NAMES") + "\n"
+            + host_check_literal("ODILE_LIB") + "\n"
+            + host_check_literal("ODILE_RUN") + "\n"
+            + "install_modules\n")
+        environment = {name: value for name, value in os.environ.items()
+                       if not name.endswith("_SHA")}
+        environment.update({"ODILE_LIB": str(lib), "ODILE_RUN": str(run)})
+        for name, sha in (shas or {}).items():
+            environment[f"{name.upper()}_SHA"] = sha
+        return subprocess.run(["/bin/bash", "-c", script], env=environment,
+                              capture_output=True, text=True)
+
+    @unittest.skipUnless(os.geteuid() == 0, "install -o root -g root needs root")
+    def test_the_absent_modules_are_installed_from_the_upload(self) -> None:
+        """The warm-move shape: the program is there, none of its siblings."""
+        lib, run = self.root()
+        (lib / "backup.py").write_bytes(b"# the machine's program\n")
+        (lib / "backup.py").chmod(0o755)
+        payloads = {name: f"# {name} from the tree\n".encode() for name in self.NAMES}
+        shas = self.upload(run, payloads)
+        result = self.placement(lib, run, shas)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("FAIL", result.stdout)
+        for name in self.NAMES:
+            target = lib / f"{name}.py"
+            self.assertTrue(target.is_file(), result.stdout)
+            self.assertEqual(target.read_bytes(), payloads[name])
+            self.assertEqual(target.stat().st_mode & 0o777, 0o755)
+            self.assertIn(f"installed {target} (uploaded with this check", result.stdout)
+        # The program's own copy is untouched: this block places siblings only.
+        self.assertEqual((lib / "backup.py").read_bytes(), b"# the machine's program\n")
+
+    @unittest.skipUnless(os.geteuid() == 0, "install -o root -g root needs root")
+    def test_a_machines_own_module_is_kept_and_the_transcript_says_so(self) -> None:
+        """An existing module wins; the tree's sha is printed beside it."""
+        lib, run = self.root()
+        old = b"# the machine's repo_key, from an older release\n"
+        (lib / "repo_key.py").write_bytes(old)
+        (lib / "repo_key.py").chmod(0o755)
+        payloads = {name: f"# {name} from the tree\n".encode() for name in self.NAMES}
+        shas = self.upload(run, payloads)
+        result = self.placement(lib, run, shas)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((lib / "repo_key.py").read_bytes(), old)
+        self.assertIn(f"kept         {lib / 'repo_key.py'}", result.stdout)
+        self.assertIn("the machine's copy wins", result.stdout)
+        # Both copies are named, so an operator can see which one the run kept.
+        self.assertIn(hashlib.sha256(old).hexdigest()[:12], result.stdout)
+        self.assertIn(shas["repo_key"][:12], result.stdout)
+        for name in ("recovery_key", "tls_cert"):
+            self.assertEqual((lib / f"{name}.py").read_bytes(), payloads[name])
+
+    @unittest.skipUnless(os.geteuid() == 0, "install -o root -g root needs root")
+    def test_a_module_that_matches_this_checkout_is_reported_as_present(self) -> None:
+        lib, run = self.root()
+        payloads = {name: f"# {name} from the tree\n".encode() for name in self.NAMES}
+        for name, payload in payloads.items():
+            (lib / f"{name}.py").write_bytes(payload)
+            (lib / f"{name}.py").chmod(0o755)
+        result = self.placement(lib, run, self.upload(run, payloads))
+        self.assertNotIn("FAIL", result.stdout)
+        self.assertNotIn("kept ", result.stdout)
+        for name in self.NAMES:
+            self.assertIn(f"{lib / (name + '.py')} exists (sha256 ", result.stdout)
+
+    def test_a_missing_module_with_no_upload_is_named(self) -> None:
+        """A `--local` run on a warm-moved machine that was not uploaded to."""
+        lib, run = self.root()
+        result = self.placement(lib, run)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in self.NAMES:
+            self.assertIn(f"FAIL {lib / f'{name}.py'} is missing", result.stdout)
+        self.assertIn("backup.py imports", result.stdout)
+
+    @unittest.skipUnless(os.geteuid() == 0, "install -o root -g root needs root")
+    def test_a_corrupt_upload_is_refused_and_not_installed(self) -> None:
+        lib, run = self.root()
+        (run / "odile-repo_key.py").write_bytes(b"# truncated\n")
+        result = self.placement(lib, run, {"repo_key": "0" * 64})
+        self.assertIn("FAIL the uploaded repo_key module is not this checkout's", result.stdout)
+        self.assertFalse((lib / "repo_key.py").exists())
+
+    def test_the_program_and_the_modules_share_one_directory(self) -> None:
+        """One `$ODILE_LIB` decides where both land; a test points it at a root."""
+        self.assertEqual(host_check_literal("BACKUP"), "BACKUP=$ODILE_LIB/backup.py")
+        self.assertEqual(host_check_literal("ODILE_LIB"),
+                         "ODILE_LIB=${ODILE_LIB:-/usr/local/lib/odile}")
+
+    def test_the_names_are_the_modules_the_shipped_programs_import(self) -> None:
+        """A sibling added to the programs has to reach the check's list."""
+        imported = set()
+        for path in sorted((ROOT / "scripts").glob("*.py")):
+            imported.update(re.findall(r'sibling_module\(\s*"([a-z_]+)"\s*\)',
+                                       path.read_text(encoding="utf-8")))
+        self.assertEqual(imported, set(self.NAMES))
+
+
+class TenantModuleUploadTests(unittest.TestCase):
+    """t_3b64ce01: `--tenant` uploads the modules beside the program."""
+
+    NAMES = BackupModulePlacementTests.NAMES
+
+    def namespace(self, scripts: Path) -> dict:
+        namespace: dict = {
+            "os": os,
+            "hashlib": hashlib,
+            "sys": types.SimpleNamespace(argv=["check"] * 9 + [" ".join(self.NAMES)]),
+        }
+        for literal in ("MODULE_NAMES", "REMOTE_SCRIPT", "REMOTE_PW",
+                        "REMOTE_BACKUP", "REMOTE_MODULES"):
+            exec(driver_literal(literal), namespace)
+        namespace.update({
+            "script_path": str(scripts / "check_demo_host.sh"),
+            "password_path": str(scripts / "pass"),
+            "backup_path": str(scripts / "backup.py"),
+        })
+        return namespace
+
+    def test_every_module_is_uploaded_and_its_tree_sha_returned(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="odile-upload-") as directory:
+            scripts = Path(directory)
+            payloads = {"backup": b"# the program\n",
+                        **{name: f"# {name}\n".encode() for name in self.NAMES}}
+            for name, payload in payloads.items():
+                (scripts / f"{name}.py").write_bytes(payload)
+            namespace = self.namespace(scripts)
+            exec(compile(driver_function("upload"), "check_demo_host-driver", "exec"),
+                 namespace)
+            puts: list[tuple[str, str]] = []
+
+            class FakeClient:
+                def put(self, local: str, remote: str, **_kwargs) -> None:
+                    puts.append((Path(local).name, remote))
+
+            digests = namespace["upload"](FakeClient())
+        self.assertEqual(
+            {remote for _, remote in puts},
+            {"/run/odile-check-demo-host.sh", "/run/odile-check-demo-host.pass",
+             "/run/odile-backup.py"}
+            | {f"/run/odile-{name}.py" for name in self.NAMES})
+        self.assertEqual({name for name, _ in puts},
+                         {"check_demo_host.sh", "pass", "backup.py"}
+                         | {f"{name}.py" for name in self.NAMES})
+        self.assertEqual(
+            digests,
+            {name: hashlib.sha256(payloads[name]).hexdigest() for name in self.NAMES})
+
+    def test_the_shell_passes_the_names_to_the_driver_and_the_shas_to_the_run(self) -> None:
+        text = CHECK_HOST.read_text(encoding="utf-8")
+        start = text.index("VERDICT=$(python3 - ")
+        argv = text[start:text.index("import json", start)]
+        self.assertIn('"${MODULE_NAMES[*]}"', argv)
+        launch = text[text.index("    launch = ("):]
+        launch = launch[:launch.index(")\n")]
+        self.assertIn("module_env", launch)
+        self.assertIn("--setenv={name.upper()}_SHA=", text)
+
+    def test_the_uploads_are_cleaned_up_with_the_program(self) -> None:
+        text = CHECK_HOST.read_text(encoding="utf-8")
+        start = text.index("REMOTE_FILES = (")
+        block = text[start:text.index(")\n", start)]
+        self.assertIn("odile-{name}.py", block)
+        self.assertIn("MODULE_NAMES", block)
 
 
 if __name__ == "__main__":

@@ -1364,6 +1364,20 @@ stopped, because `pm install` builds a new one. Do not drop `tools/ffmpeg` or
    `/usr/local/lib/odile/backup.py` and the next `check` prints
    `plan same: this machine already matches the release` with exit 10.
 
+   **`backup.py` is not one file.** Since v3.13 (release `2026.12.09-1`) it
+   imports three siblings from the directory it is installed into —
+   `repo_key.py` (the machine's key file, read by every restic call),
+   `recovery_key.py` and `tls_cert.py` (the heartbeat's `facts.tls`). The
+   installer writes them (`ensure_modules_source`,
+   `installer/odile_install.py`); a warm move does not re-run the installer, so
+   a   machine moved this way has a `backup.py` that dies
+   `ModuleNotFoundError: repo_key` on every `run`/`verify`. A `--tenant` run of
+   `check_demo_host.sh` uploads all three beside the program and installs the
+   absent ones at `/usr/local/lib/odile/` 0755 root (the transcript says
+   `installed …`); a module already on the machine is never rewritten — the
+   check prints `kept` with both shas and the machine's copy wins. Placing them
+   by hand is the same four files from this tree.
+
    **`--release-url` is not optional yet.** HQ's `https://odile.fyi/release.json`
    is a copy in the deployed tree and was still serving 2026.11.28-3 on
    2026-12-13, while the tree's `release/` was 2026.12.07-2. The release
