@@ -3095,7 +3095,7 @@ class LogRouteTests(AdminBase):
         expectation are added beside it.
         """
         self.assertIn(self.MINT, app.ADMIN_POST_ROUTES,
-                      "the broken mint left the dispatcher table")
+                      "the dispatcher table does not name the mint")
 
         def payload(route: str, target: str) -> tuple[str, bool]:
             if route == "/admin/repoint":
@@ -3111,8 +3111,8 @@ class LogRouteTests(AdminBase):
                             email=target, backup_choice="keep7"), False
             if route == "/admin/codes/revoke":
                 # The revoke acts on a code, so its fixture is the row a mint
-                # leaves in the store: the mint route itself is the one broken
-                # path (see this class's docstring).
+                # leaves in the store; the mint's own success payload is
+                # asserted by `test_the_mint_answers_its_one_time_block`.
                 return form(prefix=self.seed_code(
                     app.new_invitation_code()[2])), False
             self.fail("add this console action's success payload here,"

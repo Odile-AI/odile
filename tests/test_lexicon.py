@@ -161,15 +161,18 @@ class AllowListTests(unittest.TestCase):
     def flat(text: str) -> str:
         return lexicon_lint.normalise(text)[0]
 
-    def test_the_list_is_exactly_five_entries(self) -> None:
-        # A dead entry (a sentence no site carries) or a sixth entry is a
+    def test_the_list_is_exactly_four_entries(self) -> None:
+        # A dead entry (a sentence no site carries) or a fifth entry is a
         # change to the lexicon, not a tidy-up: pin the shape and the terms.
-        self.assertEqual(len(lexicon_lint.ALLOWED), 5)
+        # v3.13 (t_6b4d8cc5) retires the fifth: the recovery file's
+        # `Instance: {instance_id}` label left `installer/first_visit.py` with
+        # the file the page no longer writes.
+        self.assertEqual(len(lexicon_lint.ALLOWED), 4)
         self.assertEqual([entry.term for entry in lexicon_lint.ALLOWED],
-                         ["log in", "log in", "log in", "instance", "instance"])
+                         ["log in", "log in", "log in", "instance"])
         self.assertEqual([entry.source for entry in lexicon_lint.ALLOWED], [
             "docs/CLAIMS.md:53", "docs/CLAIMS.md:81", "docs/CLAIMS.md:382",
-            "installer/first_visit.py:734", "installer/first_visit.py:1171",
+            "installer/first_visit.py:1171",
         ])
 
     def test_every_allowed_sentence_is_a_row_of_its_source(self) -> None:
@@ -207,7 +210,7 @@ class AllowListTests(unittest.TestCase):
         deck = [entry for entry in lexicon_lint.ALLOWED if entry.term == "log in"]
         protocol = [entry for entry in lexicon_lint.ALLOWED
                     if entry.term == "instance"]
-        self.assertEqual((len(deck), len(protocol)), (3, 2))
+        self.assertEqual((len(deck), len(protocol)), (3, 1))
         for protocol_entry in protocol:
             for deck_entry in deck:
                 self.assertNotIn(self.flat(deck_entry.text),

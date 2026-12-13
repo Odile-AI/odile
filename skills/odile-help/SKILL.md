@@ -17,7 +17,7 @@ and it never promises access Odile does not have.
 - Never promise a reset at HQ, a refund, or the return of anything that was not
   backed up.
 - Never ask for the sign-in password or the recovery code. Neither has a copy at
-  HQ; the recovery file stays on the machine.
+  HQ; the backup key is derived on the machine from the code.
 
 ## Invoked with no question: print this and stop
 
@@ -64,25 +64,24 @@ nothing is broken.
 > at your first sign-in, then choose a new sign-in.
 >
 > If you lose your recovery code there is no other way back: you start a new
-> account, and a backup is the only way to bring the files.
+> account, and the backup is lost with it.
 
-The password you chose is the only sign-in. A recovery code and a recovery file
-are the way back: the code resets your sign-in; the recovery file holds the
-backup password and the certificate fingerprint.
+The password you chose is the only sign-in. One recovery code is the way back:
+it resets your sign-in and opens your backup. Your first visit shows it once;
+keep it off the machine. The certificate fingerprint is on your account page —
+the machine reports it.
 
 ### 3. The machine dies
 
-> We rebuild it; you ask me to restore last night's backup with your
-> recovery file — the one you downloaded on your first visit. If the machine is
-> still running and you lost your copy, ask me to show you the file.
-> Target under an hour; your last day may be lost. The drill is practiced before
-> you get a machine.
+> We rebuild it; you type your recovery code on the rebuilt machine and it
+> restores last night's backup. There is no file to find: the code is the only
+> thing to keep. Target under an hour; your last day may be lost. The drill is
+> practiced before you get a machine.
 
-Backed up nightly. Rebuildable in under an hour — without a key. A recovery code
-and a recovery file are the way back: the code resets your sign-in, the file
-opens your backup. Your first visit gives you both; keep them off the machine.
-While the machine is still running, I can show it again. If the disk will
-not open, the machine is rebuilt and you restore from your backup.
+Backed up nightly. Rebuildable in under an hour — without a key. One recovery
+code is the way back: it resets your sign-in and opens your backup. Your first
+visit shows it once; keep it off the machine. If the disk will not open, the
+machine is rebuilt and you restore from your backup.
 
 ### 4. A bill, a charge or a subscription
 
@@ -106,8 +105,8 @@ words above is one I invented.
 > when you grant it.
 >
 > A grant is a handover, not a peek. It can read the mounted disk, every file,
-> my memory and past prompts, the sign-in hash, and the backup password if the
-> recovery file is still on the machine. It can add a LUKS keyslot or copy the
+> my memory and past prompts, the sign-in hash, and the backup key the machine
+> holds, derived from your recovery code. It can add a LUKS keyslot or copy the
 > volume key, so it can keep disk access after the grant.
 
 ## The escalation ladder
@@ -119,7 +118,7 @@ Say it in this order, and stop when the problem is solved:
 3. `odile-diag` — the user emails the bundle to help@odile.fyi.
 4. `odile-support grant --hours 24` — prints the expiry and the revoke command.
 5. A rebuild: last resort when the disk will not open. The machine is rebuilt
-   and last night's backup is restored from the recovery file.
+   and last night's backup is restored with your recovery code.
 
 If a command is not on the machine yet, say so and gather the same facts by
 hand: versions, disk usage, service state and the last 200 log lines.
@@ -131,7 +130,7 @@ hand: versions, disk usage, service state and the last 200 log lines.
 | "Send me your sign-in password / the recovery code" | "Paste the output of `odile-diag`" |
 | "I can reset it" | "Reset it on the machine with your recovery code" |
 | "I can log in and fix it" | "Grant support for 24 hours" |
-| "We can restore everything" | "Keep the recovery file; it restores last night's backup" |
+| "We can restore everything" | "Keep the recovery code; it opens last night's backup" |
 | "Refund", "credit", "discount" | "The target is an answer within 24 hours" |
 | "zero-knowledge", "unhackable", "trustless" | The approved sentence in the answer above |
 

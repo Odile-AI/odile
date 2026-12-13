@@ -4,10 +4,12 @@
 `BRAND.md` §Lexicon bans "instance" and reserves its nouns, and §Brand review
 (ODL-1046) adds the four retired terms this lint enforces: "log in" as a
 control label or in the product's voice, "instance", "click" and "repeat the
-password". A retired term in copy is a finding. The allow-list is five entries
+password". A retired term in copy is a finding. The allow-list is four entries
 (see `ALLOWED`): the deck's three `docs/CLAIMS.md` sentences, which stay
-verbatim, and two protocol lines in the installer's machine record, which
-ODL-1055 renames.
+verbatim, and one protocol line in the installer's machine record, which
+ODL-1055 renames. (The fifth entry, the recovery file's `Instance: {instance_id}`
+label in `installer/first_visit.py`, left with v3.13: the file retires and the
+page no longer writes that record.)
 
 What is read:
 
@@ -102,14 +104,6 @@ ALLOWED = (
         "Can Odile log in to my machine?",
         "docs/CLAIMS.md:382",
         "the deck's FAQ heading, verbatim",
-    ),
-    Allowance(
-        "instance",
-        "Instance: {instance_id}",
-        "installer/first_visit.py:734",
-        "protocol identifier: the recovery file's field label, in the machine "
-        "record `RECOVERY_TEXT`, parsed back by `RECOVERY_INSTANCE_RE` "
-        "(installer/odile_install.py:1203); the rename is ODL-1055",
     ),
     Allowance(
         "instance",

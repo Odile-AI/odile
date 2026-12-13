@@ -112,13 +112,16 @@ if command == "init":
         print("Fatal: create repository failed", file=sys.stderr)
         sys.exit(1)
     STATE.write_text("init")
+    STATE.with_name("active-key").write_text(PASSWORD)
     print("created restic repository (fake)")
     sys.exit(0)
 if command == "snapshots":
+    active = STATE.with_name("active-key")
+    valid = active.read_text() if active.exists() else PASSWORD
     if not STATE.exists():
         print("Fatal: unable to open config file: stat: no such file", file=sys.stderr)
         sys.exit(1)
-    if entry["password"] != PASSWORD:
+    if entry["password"] != valid:
         print("Fatal: wrong password", file=sys.stderr)
         sys.exit(1)
     # A test hands over the array the real restic would print; the default is
@@ -169,6 +172,27 @@ if command == "restore":
         shutil.copy2(source, destination)
     print("Summary: Restored 1 files (fake)")
     sys.exit(0)
+if command == "key":
+    sub = rest[1] if len(rest) > 1 else ""
+    active = STATE.with_name("active-key")
+    valid = active.read_text() if active.exists() else PASSWORD
+    if sub == "passwd":
+        if os.environ.get("FAKE_FAIL_KEY_PASSWD"):
+            print("Fatal: wrong password", file=sys.stderr)
+            sys.exit(1)
+        if entry["password"] != valid:
+            print("Fatal: wrong password", file=sys.stderr)
+            sys.exit(1)
+        new_path = Path(rest[rest.index("--new-password-file") + 1])
+        active.write_text(new_path.read_text())
+        print("saved new key")
+        sys.exit(0)
+    if sub == "list":
+        if "--json" in rest:
+            print(json.dumps([{"id": "0" * 64, "current": True}]))
+        else:
+            print("* " + "0" * 64 + "  current")
+        sys.exit(0)
 print("fake restic: unknown command %r" % command, file=sys.stderr)
 sys.exit(2)
 '''
@@ -244,6 +268,7 @@ class BackupFixture(unittest.TestCase):
         return [
             "--repo-file", str(self.repo_file),
             "--recovery", str(self.recovery),
+            "--key-file", str(self.directory / "repo-key"),
             "--key", str(self.key_dir / "id_ed25519"),
             "--known-hosts", str(self.key_dir / "known_hosts"),
             *extra,
@@ -619,6 +644,81 @@ class InitTest(BackupFixture):
         self.assertIn("does not open the existing repository", err)
 
 
+class RekeyTest(BackupFixture):
+    """The one-shot migration: persist P, prove it, promote, delete the file."""
+
+    CODE = "K7QM-3XPA-9RWD-2FHN-5TCB"
+
+    def derived(self) -> str:
+        spec = importlib.util.spec_from_file_location(
+            "recovery_key_rekey_test", ROOT / "scripts" / "recovery_key.py")
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.derive_repo_password(self.CODE)
+
+    def key_file(self) -> Path:
+        return self.directory / "repo-key"
+
+    def code_file(self) -> Path:
+        path = self.directory / "code.txt"
+        path.write_text(self.CODE + "\n", encoding="utf-8")
+        return path
+
+    def test_a_rekey_moves_the_repository_and_deletes_the_legacy_file(self):
+        self.call("init", *self.common())
+        code, out, err = self.call("rekey", *self.common(),
+                                   "--code-file", str(self.code_file()))
+        self.assertEqual(code, 0, out + err)
+        spec = importlib.util.spec_from_file_location(
+            "repo_key_rekey_test", ROOT / "scripts" / "repo_key.py")
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        keys = module.read(self.key_file())
+        self.assertEqual((keys.current, keys.pending), (self.derived(), None))
+        self.assertEqual(stat.S_IMODE(self.key_file().stat().st_mode), 0o600)
+        self.assertFalse(self.recovery.exists(), "the legacy file is deleted after the promote")
+        argv = [call["argv"] for call in self.calls()]
+        self.assertIn(["key", "passwd"], [call[:2] for call in argv],
+                      "restic moved the key before the promote")
+        self.assertTrue(any(call[:2] == ["snapshots", "--json"] for call in argv),
+                        "the new key is proved with snapshots")
+
+    def test_a_failed_passwd_leaves_the_pending_key_and_the_file_for_the_retry(self):
+        self.call("init", *self.common())
+        os.environ["FAKE_FAIL_KEY_PASSWD"] = "1"
+        self.addCleanup(os.environ.pop, "FAKE_FAIL_KEY_PASSWD", None)
+        code, out, err = self.call("rekey", *self.common(),
+                                   "--code-file", str(self.code_file()))
+        self.assertNotEqual(code, 0)
+        self.assertIn("key passwd failed", err)
+        self.assertTrue(self.key_file().exists())
+        self.assertTrue(self.recovery.exists(), "a failed proof must not delete the file")
+
+    def test_a_crash_after_passwd_converges_on_the_live_key_and_promotes(self):
+        self.call("init", *self.common())
+        # The state a crash between `key passwd` and `promote` leaves: current
+        # is the old key, pending is P, and the repository already opens with P.
+        spec = importlib.util.spec_from_file_location(
+            "repo_key_crash_test", ROOT / "scripts" / "repo_key.py")
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.write(self.key_file(), PASSWORD, pending=self.derived())
+        self.fake_state.with_name("active-key").write_text(self.derived())
+        before = len(self.calls())
+        code, out, err = self.call("rekey", *self.common(),
+                                   "--code-file", str(self.code_file()))
+        self.assertEqual(code, 0, out + err)
+        keys = module.read(self.key_file())
+        self.assertEqual((keys.current, keys.pending), (self.derived(), None))
+        self.assertFalse(self.recovery.exists())
+        new_calls = [call["argv"] for call in self.calls()[before:]]
+        self.assertFalse(any(call[:2] == ["key", "passwd"] for call in new_calls),
+                         "a retry does not move a key that already works")
+
+
 class DrillTest(BackupFixture):
     def _prime_repo(self):
         """Put the pre-deletion home in the fake repository's source mirror."""
@@ -696,7 +796,7 @@ class InstallTest(BackupFixture):
         self.assertIn(f"--home {self.home}", service)
         self.assertIn(f"--slug {SLUG}", service)
         self.assertIn("heartbeat --status", service)
-        self.assertIn("ConditionPathExists=/etc/odile/recovery.txt", service)
+        self.assertIn("ConditionPathExists=/etc/odile/repo-key", service)
         self.assertIn("--sftp-connections 2", service)
         self.assertIn("OnCalendar=*-*-* %s:00" % BACKUP.timer_start(SLUG), timer)
         self.assertIn("RandomizedDelaySec=0", timer)
@@ -979,11 +1079,12 @@ class InstallerUnitTest(unittest.TestCase):
             self.assertIn("RandomizedDelaySec=0", timer)
             self.assertIn("Persistent=true", timer)
 
-    def test_the_service_carries_two_connections_and_the_recovery_condition(self):
+    def test_the_service_carries_two_connections_and_the_key_file_condition(self):
         service, _ = self.units("odl-alpha")
         self.assertIn("-o sftp.connections=2", service)
         self.assertIn("--sftp-connections 2", service)
-        self.assertIn(f"ConditionPathExists={self.layout.recovery}", service)
+        self.assertIn(f"ConditionPathExists={self.layout.repo_key}", service)
+        self.assertIn(f"--key-file {self.layout.repo_key}", service)
 
     def test_the_rendered_units_are_the_programs_own(self):
         service, timer = self.units("odl-alpha")
@@ -993,7 +1094,8 @@ class InstallerUnitTest(unittest.TestCase):
                 script=self.layout.backup_source,
                 repo_file=self.layout.backup_repo_file,
                 repo_arg="",
-                recovery=self.layout.recovery,
+                key_file=self.layout.repo_key,
+                host_arg=f" --host {self.layout.fqdn}" if self.layout.fqdn else "",
                 home=self.layout.home,
                 key=self.layout.backup_key_dir / "id_ed25519",
                 known_hosts=self.layout.backup_key_dir / "known_hosts",
@@ -1005,12 +1107,12 @@ class InstallerUnitTest(unittest.TestCase):
         self.assertEqual(timer, BACKUP.TIMER_TEMPLATE.format(start=BACKUP.timer_start("odl-alpha")))
 
 
-class RecoverySkipTest(unittest.TestCase):
-    """ADR-004 §7.4: a rebuild mints no password until the user pastes."""
+class RepoKeyTest(unittest.TestCase):
+    """v3.13: a fresh tenant gets the install key; a rebuild gets no file."""
 
     def setUp(self):
         self.installer = load_installer("odile_install_backup_recovery")
-        self.directory = Path(tempfile.mkdtemp(prefix="odile-backup-recovery-skip-"))
+        self.directory = Path(tempfile.mkdtemp(prefix="odile-backup-repo-key-"))
         self.addCleanup(shutil.rmtree, self.directory, True)
         self.layout = self.installer.Layout.scratch(
             root=self.directory / "root", user="tenant", webapp_port=9142,
@@ -1020,38 +1122,32 @@ class RecoverySkipTest(unittest.TestCase):
     def call(self, previous, supplied=None):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            changed, password, created = self.installer.ensure_recovery(
-                self.layout, "odl-test", "srv-2", None, False, supplied,
-                previous_instance=previous)
-        return changed, password, created, out.getvalue()
+            changed, key = self.installer.ensure_repo_key(
+                self.layout, supplied, False, previous_instance=previous)
+        return changed, key, out.getvalue()
 
-    def test_a_rebuild_with_no_file_skips_and_keeps_no_password(self):
-        changed, password, created, out = self.call("srv-old-0001")
+    def test_a_rebuild_with_no_key_file_mints_nothing(self):
+        changed, key, out = self.call("srv-old-0001")
         self.assertFalse(changed)
-        self.assertFalse(created)
-        self.assertEqual(password, "")
-        self.assertFalse(self.layout.recovery.exists())
+        self.assertEqual(key, "")
+        self.assertFalse(self.layout.repo_key.exists())
         self.assertIn("skip", out)
         self.assertIn("rebuild", out)
 
-    def test_a_fresh_install_still_mints_the_file(self):
-        changed, password, created, out = self.call("")
+    def test_a_fresh_install_writes_the_install_key_0600(self):
+        changed, key, out = self.call("")
         self.assertTrue(changed)
-        self.assertTrue(created)
-        self.assertEqual(len(password), 32)
-        self.assertTrue(self.layout.recovery.exists())
-        self.assertEqual(stat.S_IMODE(self.layout.recovery.stat().st_mode), 0o600)
+        self.assertEqual(len(key), 32)
+        self.assertTrue(self.layout.repo_key.exists())
+        self.assertEqual(stat.S_IMODE(self.layout.repo_key.stat().st_mode), 0o600)
+        self.assertEqual(json.loads(self.layout.repo_key.read_text())["current"], key)
 
-    def test_once_the_file_exists_a_later_run_keeps_the_password(self):
-        _, pasted, _ = self.installer.ensure_recovery(
-            self.layout, "odl-test", "srv-1", None, False, "P" * 32)
-        changed, password, created, out = self.call("srv-old-0001")
-        self.assertEqual(password, pasted)
-        self.assertTrue(changed)   # the instance line moved srv-1 -> srv-2
-        self.assertFalse(created)
-        text = self.layout.recovery.read_text()
-        self.assertIn("Backup password:     " + "P" * 32, text)
-        self.assertIn("Instance:            srv-2", text)
+    def test_a_converged_machine_keeps_its_key_and_is_same(self):
+        _, first, _ = self.call("")
+        changed, second, out = self.call("srv-old-0001")
+        self.assertFalse(changed)
+        self.assertEqual(first, second)
+        self.assertIn("same", out)
 
 
 @unittest.skipUnless(shutil.which("restic"), "restic is not installed")
@@ -1085,6 +1181,7 @@ class RealResticTest(unittest.TestCase):
     def common(self, *extra):
         return [
             "--repo-file", str(self.repo_file), "--recovery", str(self.recovery),
+            "--key-file", str(self.directory / "repo-key"),
             "--key", str(self.directory / "id_ed25519"),
             "--known-hosts", str(self.directory / "known_hosts"),
             *extra,
@@ -1139,7 +1236,14 @@ class RealResticTest(unittest.TestCase):
 
     def test_a_wrong_password_does_not_open_the_repository(self):
         self.call("init", *self.common())
-        self.recovery.write_text("Backup password:     test-wrong-password-000000\n", encoding="utf-8")
+        # v3.13: the key file is the machine's store, so the wrong password is
+        # written there; the legacy file is no longer what `verify` reads first.
+        spec = importlib.util.spec_from_file_location(
+            "repo_key_verify_test", ROOT / "scripts" / "repo_key.py")
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.write(self.directory / "repo-key", "test-wrong-password-000000")
         code, out, err = self.call("verify", *self.common())
         self.assertEqual(code, 1)
         self.assertIn("did not open", err)

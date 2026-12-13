@@ -292,11 +292,13 @@ id in full).
 
 `--pins-out FILE` writes that file from the panel, so the snapshot a prune ran
 against is the one in the evidence directory. The panel session is the pasted
-browser cookie in `/root/.odile/servury_panel.cookie` (mode 0600; the panel is
-captcha-gated, so a re-login is a human step — `tools/servury_panel.py
---login`). An expired session serves the login page, which names no image; the
-verb then exits 2 with `pass --pins` instead of pruning against an empty keep
-set.
+browser cookie in `/root/.odile/servury_panel.cookie` (mode 0600); the login is
+captcha-gated, so renewing it is a human browser step that pastes the header
+back — `docs/runbooks/demo-public.md` §11 is the recipe, and
+`tools/servury_panel.py --login` cannot do it (with no live session it posts the
+credential to the captcha and exits 1). An expired session serves the login
+page, which names no image; the verb then exits 2 with `pass --pins` instead of
+pruning against an empty keep set.
 
 ## 5. What is never pruned
 

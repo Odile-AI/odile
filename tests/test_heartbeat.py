@@ -522,6 +522,65 @@ class HeartbeatStoreTest(TempStoreMixin):
 # ---------------------------------------------------------------------------
 
 
+class HeartbeatTlsTest(TempStoreMixin):
+    """`facts.tls` is stored once per slug and never cleared by a beat without it."""
+
+    DIGEST = "sha256:" + "a" * 64
+
+    def tls_fact(self, **overrides) -> dict:
+        fact = {"host": "odl-7f3a2c.odile.fyi", "sha256": self.DIGEST,
+                "at": NOW - 60}
+        fact.update(overrides)
+        return fact
+
+    def facts_with(self, tls: dict | str | None) -> dict:
+        payload = facts()
+        if tls is not None:
+            payload["tls"] = tls
+        return payload
+
+    def test_a_beat_carrying_tls_stores_the_row_with_its_received_time(self) -> None:
+        self.beat(payload=self.facts_with(self.tls_fact()))
+        row = self.beats.tls("odl-7f3a2c")
+        assert row is not None
+        self.assertEqual(row["host"], "odl-7f3a2c.odile.fyi")
+        self.assertEqual(row["sha256"], self.DIGEST)
+        self.assertEqual(row["at"], NOW - 60)
+        self.assertEqual(row["received_at"], iso(self.clock.now))
+
+    def test_a_later_beat_that_omits_tls_keeps_the_row(self) -> None:
+        self.beat(payload=self.facts_with(self.tls_fact()))
+        self.beat(at=NOW + 300, key="later", payload=self.facts_with(None))
+        row = self.beats.tls("odl-7f3a2c")
+        assert row is not None
+        self.assertEqual(row["sha256"], self.DIGEST)
+
+    def test_a_later_beat_replaces_the_row(self) -> None:
+        self.beat(payload=self.facts_with(self.tls_fact()))
+        newer = "sha256:" + "b" * 64
+        self.beat(at=NOW + 300, key="later",
+                  payload=self.facts_with(self.tls_fact(sha256=newer,
+                                                       at=NOW + 240)))
+        row = self.beats.tls("odl-7f3a2c")
+        assert row is not None
+        self.assertEqual((row["sha256"], row["at"]), (newer, NOW + 240))
+
+    def test_a_malformed_tls_fact_is_rejected_at_the_door(self) -> None:
+        for bad in ({"host": "odl-7f3a2c.odile.fyi", "sha256": "abc", "at": NOW},
+                    {"host": "not a host", "sha256": self.DIGEST, "at": NOW},
+                    {"host": "odl-7f3a2c.odile.fyi", "sha256": self.DIGEST,
+                     "at": "soon"},
+                    "sha256:" + "c" * 64):
+            with self.subTest(bad=bad):
+                with self.assertRaises(health.HeartbeatRejected) as caught:
+                    self.beat(payload=self.facts_with(bad))
+                self.assertEqual(caught.exception.status, 400)
+                self.assertIsNone(self.beats.tls("odl-7f3a2c"))
+
+    def test_an_unknown_slug_has_no_row(self) -> None:
+        self.assertIsNone(self.beats.tls("odl-nothing"))
+
+
 class ReceiverTest(TempStoreMixin):
     def setUp(self) -> None:
         super().setUp()

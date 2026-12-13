@@ -971,7 +971,11 @@ class CopyListTests(unittest.TestCase):
         self.assertEqual(reads["webapp-brand.js"], frozenset({"always"}),
                          "the brand pair list is a `for` loop of name:mode items")
         self.assertEqual(reads["verify.html"], frozenset({"verify"}))
-        self.assertEqual(reads["recovery-seed.py"], frozenset({"seed"}))
+        for name in ("recovery_key.py", "repo_key.py", "tls_cert.py",
+                     "first_visit.py", "backup.py"):
+            self.assertEqual(reads[name], frozenset({"seed"}), name)
+        self.assertNotIn("recovery-seed.py", reads,
+                         "the recovery-file minter retires with the artifact")
         for name in ("tenant.service", "config.yaml", "bench-heartbeat.sh",
                      "bench.py", "smoke.sh", "odile-webapp-brand.conf"):
             self.assertEqual(reads.get(name), frozenset({"always"}), name)
@@ -1116,6 +1120,7 @@ class RestoreUnitParityTests(unittest.TestCase):
             state="/etc/odile/first-visit.json",
             env_file="/home/tenant/.hermes/.env",
             recovery="/etc/odile/recovery.txt", home="/home/tenant",
+            key_file="/etc/odile/repo-key",
             repo_file="/etc/odile/backup-repo.txt",
             backup="/usr/local/lib/odile/backup.py",
             key="/etc/odile/backup-ssh/id_ed25519",
@@ -1194,14 +1199,23 @@ class RestoreUnitSandboxTests(unittest.TestCase):
             "Odile recovery file\n"
             "Tenant:              odl-bench\n"
             "Backup password:     %s\n" % self.PASSWORD, encoding="utf-8")
+        # v3.13's restore reads the key file: the page writes it after the code
+        # derives and proves P. The fixture writes the same password there; the
+        # legacy file stays beside it for the migration reader.
+        repo_key = _load("repo_key_restore_fixture", ROOT / "scripts" / "repo_key.py")
+        repo_key.write(self.etc / "repo-key", self.PASSWORD, pending=None)
         (self.etc / "backup-repo.txt").write_text(str(self.repo) + "\n", encoding="utf-8")
         (self.etc / "backup-ssh" / "id_ed25519").write_text("fixture\n", encoding="utf-8")
         (self.etc / "backup-ssh" / "known_hosts").write_text("", encoding="utf-8")
         self.state_path = self.etc / "first-visit.json"
-        # The unit's ExecStart names these two programs at their installed
-        # paths; the bind above puts this checkout's bytes there.
+        # The unit's ExecStart names these programs at their installed paths;
+        # the bind above puts this checkout's bytes there. v3.13's page imports
+        # the key modules beside itself, so they travel with it.
         for source, name in ((ROOT / "installer" / "first_visit.py", "first_visit.py"),
-                             (ROOT / "scripts" / "backup.py", "backup.py")):
+                             (ROOT / "scripts" / "backup.py", "backup.py"),
+                             (ROOT / "scripts" / "repo_key.py", "repo_key.py"),
+                             (ROOT / "scripts" / "recovery_key.py", "recovery_key.py"),
+                             (ROOT / "scripts" / "tls_cert.py", "tls_cert.py")):
             copy = self.lib / name
             copy.write_bytes(source.read_bytes())
             copy.chmod(0o755)
@@ -3801,7 +3815,8 @@ class ProductionImageTests(unittest.TestCase):
         self.assertIn('odile.seed_url=*) SEED_URL=', script)
         self.assertIn('--seed-url "$SEED_URL"', script)
         self.assertIn('--public-url "$PUBLIC_URL"', script)
-        self.assertIn("--i-have-copied-it", script)
+        self.assertNotIn("--i-have-copied-it", script,
+                         "v3.13 retires the copied-it gate with the file")
         self.assertIn("--user tenant --port 9130", script)
         self.assertLess(script.index("--instance-id"), script.index("--slug"))
         image = (IMAGE / "sealed-image.sh").read_text()
@@ -5264,159 +5279,31 @@ class ProductionStandInTests(unittest.TestCase):
         self.assertIn("no pin at /nonexistent.pin", result.stderr)
 
 
-class RecoverySeedTests(unittest.TestCase):
-    """ODL-332 round 7: the done page offered no recovery file.
+class RecoverySeedRetirementTests(unittest.TestCase):
+    """v3.13: the recovery-file minter and its ExecStartPre are gone.
 
-    The first-visit page is reachable as soon as Caddy answers; the release
-    installer writes /etc/odile/recovery.txt only near the end of its run. A
-    user who set the sign-in inside that window got a done page saying "The
-    recovery file is not available on this machine" and no download (measured:
-    page at 09:17:37.890Z, file at 09:17:37.994Z). The first-visit unit now
-    seeds the file first. These tests run the program and compare its bytes
-    with the installer's own renderer, so the two formats cannot drift.
+    The program had one job — write /etc/odile/recovery.txt before the page
+    served — and the page now writes the key file from the code at the moment
+    the code exists. A tree that still ships the writer, or a unit that still
+    runs it, is the artifact left half-alive.
     """
 
-    SCRIPT = IMAGE / "recovery-seed.py"
-
-    def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.dir = pathlib.Path(self.tmp.name)
-        self.path = self.dir / "recovery.txt"
-        self.cmdline = self.dir / "cmdline"
-        self.cmdline.write_text(
-            "root=/dev/mapper/root_crypt ro console=ttyS0 bb.release=2026.11.2"
-            " bb.host=odl-fake01 bb.iid=0badc0de seal_id=0123456789abcdef\n",
-            encoding="utf-8")
-        self.installer = _load("odile_install_recovery_seed",
-                               ROOT / "installer" / "odile_install.py")
-
-    def run_seed(self, *extra: str) -> subprocess.CompletedProcess:
-        return subprocess.run(
-            [sys.executable, str(self.SCRIPT), "--path", str(self.path),
-             "--cmdline", str(self.cmdline), *extra],
-            capture_output=True, text=True, timeout=60)
-
-    def run_seed_stdin(self, password: str) -> subprocess.CompletedProcess:
-        """An operator's call: the password on stdin, never on argv."""
-        return subprocess.run(
-            [sys.executable, str(self.SCRIPT), "--path", str(self.path),
-             "--tenant", "odl-fake01", "--instance", "0badc0de", "--password-stdin"],
-            input=password, capture_output=True, text=True, timeout=60)
-
-    def test_a_password_from_stdin_replaces_a_generated_one_and_keeps_written(self) -> None:
-        first = self.run_seed()
-        self.assertEqual(first.returncode, 0, first.stderr)
-        generated = self.installer.parse_recovery(self.path.read_text(encoding="utf-8"))
-        password = "test-rebuild-password-2026-0001"
-        result = self.run_seed_stdin(password)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        parsed = self.installer.parse_recovery(self.path.read_text(encoding="utf-8"))
-        self.assertEqual(parsed["backup_password"], password)
-        self.assertNotEqual(parsed["backup_password"], generated["backup_password"])
-        self.assertEqual(parsed["written"], generated["written"])
-        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
-        self.assertIn("the password from stdin", result.stdout)
-        self.assertNotIn(password, result.stdout)
-        self.assertNotIn(password, result.stderr)
-
-    def test_the_stdin_reader_refuses_a_short_blank_or_spaced_value(self) -> None:
-        self.assertEqual(self.run_seed().returncode, 0)
-        before = self.path.read_bytes()
-        for bad in ("short", "", "two words 0123456789abcdef"):
-            result = self.run_seed_stdin(bad)
-            self.assertNotEqual(result.returncode, 0, bad)
-            self.assertIn("recovery-seed:", result.stderr)
-            self.assertEqual(self.path.read_bytes(), before, bad)
-
-    def test_the_seed_is_the_installers_own_recovery_file(self) -> None:
-        result = self.run_seed()
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
-        text = self.path.read_text(encoding="utf-8")
-        parsed = self.installer.parse_recovery(text)
-        self.assertEqual(len(parsed.get("backup_password", "")), 32)
-        # `ensure_recovery` adopts the password and Written it finds and
-        # rewrites from its own renderer; that renderer must produce exactly
-        # these bytes from the same inputs.
-        self.assertEqual(
-            text,
-            self.installer.render_recovery(
-                "odl-fake01", "0badc0de", parsed["backup_password"], None,
-                "odl-fake01.odile.fyi", written=parsed["written"]))
-        self.assertIn("Certificate SHA-256: (pending", text)
-
-    def test_a_second_run_leaves_the_file_byte_identical(self) -> None:
-        first = self.run_seed()
-        self.assertEqual(first.returncode, 0, first.stderr)
-        before = self.path.read_bytes()
-        stamp = self.path.stat().st_mtime_ns
-        second = self.run_seed()
-        self.assertEqual(second.returncode, 0, second.stderr)
-        self.assertEqual(self.path.read_bytes(), before)
-        self.assertEqual(self.path.stat().st_mtime_ns, stamp)
-
-    def test_an_installers_recovery_file_is_not_replaced(self) -> None:
-        canonical = self.installer.render_recovery(
-            "odl-fake01", "0badc0de", "Z" * 32, "sha256:" + "a" * 64,
-            "odl-fake01.odile.fyi", written="2026-11-12T09:17:37Z")
-        self.path.write_text(canonical, encoding="utf-8")
-        os.chmod(self.path, 0o600)
-        result = self.run_seed()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.path.read_text(encoding="utf-8"), canonical)
-
-    def test_the_seed_names_the_machine_from_the_command_line(self) -> None:
-        result = self.run_seed()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        parsed = self.installer.parse_recovery(self.path.read_text(encoding="utf-8"))
-        self.assertIn("odl-fake01", self.path.read_text(encoding="utf-8"))
-        self.assertIn("0badc0de", self.path.read_text(encoding="utf-8"))
-        self.assertIn("written", parsed)
-        # A command line with no bb.host writes nothing rather than a file
-        # naming the wrong machine.
-        self.cmdline.write_text("root=/dev/mapper/root_crypt ro\n", encoding="utf-8")
-        self.path.unlink()
-        result = self.run_seed()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse(self.path.exists())
-
-    def test_a_rebuild_waits_for_the_paste_and_a_first_install_gets_a_file(self) -> None:
-        """ODL-938 §9.1: the state's block is what stops the fresh password.
-
-        This is the page's ExecStartPre on an image built with the fix: the
-        state the first boot writes names the previous instance, so the seed
-        leaves no file for the paste to overwrite (the drill measured 1028
-        bytes minted at install — a password that cannot open the old
-        repository). A first install's state has no block and still gets one.
-        """
-        state = self.dir / "first-visit.json"
-        state.write_text(json.dumps({"version": 1, "token_sha256": "ab" * 32,
-                                     "restore": {"previous_instance": "srv-old"}}),
-                         encoding="utf-8")
-        result = self.run_seed("--state", str(state))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse(self.path.exists(), "a rebuild must wait for the paste")
-        self.assertIn("waits for the paste", result.stdout)
-        state.write_text(json.dumps({"version": 1, "token_sha256": "ab" * 32}),
-                         encoding="utf-8")
-        result = self.run_seed("--state", str(state))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue(self.path.exists(), "a first install still gets its recovery file")
-
-    def test_the_first_visit_unit_seeds_before_it_serves(self) -> None:
+    def test_the_minter_and_its_start_pre_are_gone(self) -> None:
+        self.assertFalse((IMAGE / "recovery-seed.py").exists())
         unit = (IMAGE / "odile-first-visit.service").read_text(encoding="utf-8")
-        self.assertIn(
-            "ExecStartPre=/usr/bin/python3 /usr/local/lib/odile/recovery-seed.py",
-            unit)
-        self.assertIn("--path /etc/odile/recovery.txt", unit)
-        self.assertLess(unit.index("ExecStartPre="), unit.index("\nExecStart="))
+        self.assertNotIn("recovery-seed.py", unit)
+        self.assertNotIn("recovery.txt", unit)
+        self.assertNotIn("ExecStartPre=", unit)
+
+    def test_both_build_paths_install_the_five_modules_the_page_imports(self) -> None:
         stack = (IMAGE / "install-stack.sh").read_text(encoding="utf-8")
-        self.assertIn(
-            'install_file "$HERE/recovery-seed.py" /usr/local/lib/odile/recovery-seed.py 0755',
-            stack)
         image = (IMAGE / "sealed-image.sh").read_text(encoding="utf-8")
-        self.assertIn("recovery-seed.py", image)
+        for name in ("first_visit.py", "backup.py", "recovery_key.py",
+                     "repo_key.py", "tls_cert.py"):
+            self.assertIn(name, stack, name)
+            self.assertIn(name, image, name)
+        self.assertNotIn("recovery-seed.py", stack)
+        self.assertNotIn("recovery-seed.py", image)
 
 
 class BuildMirrorTests(unittest.TestCase):
@@ -5697,16 +5584,41 @@ class LoopClaimTests(unittest.TestCase):
                 # trap ran, and the mapper the build had just made held the
                 # loop; the same leak the MAPPER-before-luksOpen fix removes
                 # from the builder was still reachable from the test's own
-                # cleanup.
-                child.send_signal(signal.SIGTERM)
+                # cleanup. The signal goes to the builder's whole session
+                # (`_signal_group`): a SIGTERM to the script alone leaves its
+                # mkfs/debootstrap children holding the loop.
+                self._signal_group(child, signal.SIGTERM)
+                # A stopped builder does not act on SIGTERM until it runs
+                # again: `test_a_sigterm_while_luks_open_holds_its_mapping…`
+                # freezes its build on purpose, and a SIGCONT here is a no-op
+                # for every other call.
+                child.send_signal(signal.SIGCONT)
                 try:
                     child.wait(timeout=300)
                 except subprocess.TimeoutExpired:
-                    child.kill()
+                    self._signal_group(child, signal.SIGKILL)
                     child.wait(timeout=120)
             for stream in (child.stdout, child.stderr):
                 if stream is not None:
                     stream.close()
+
+    @staticmethod
+    def _signal_group(child: subprocess.Popen, sig: int) -> None:
+        """Signal the builder's whole session, not just the script.
+
+        `_spawn` starts the child in its own session, so the script (which
+        re-execs itself through `unshare -m`) and every mkfs/udev/debootstrap
+        process it started share the child's process group. Measured
+        2026-12-11T12:15Z: a full gate run failed
+        `.../right/odile-tenant-sealed.raw survived the builder's exit` because
+        a SIGTERM to the script alone left a grandchild holding the device's
+        partitions, so `losetup -d` could not release it inside the test's
+        wait. The group is the process tree a unit's SIGTERM reaches.
+        """
+        try:
+            os.killpg(child.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
 
     @staticmethod
     def _backing(device: str) -> str:
@@ -5751,15 +5663,16 @@ class LoopClaimTests(unittest.TestCase):
         snp.chmod(0o755)
         return out
 
-    def _spawn(self, name: str,
-               env_extra: dict | None = None) -> tuple[subprocess.Popen, pathlib.Path]:
+    def _spawn(self, name: str, env_extra: dict | None = None,
+               args: tuple = ()) -> tuple[subprocess.Popen, pathlib.Path]:
         out = self._out(name)
         env = dict(os.environ, ODILE_LOOP_LOCK_DIR=str(self.locks),
                    **(env_extra or {}))
         child = subprocess.Popen(
             ["bash", str(IMAGE / "sealed-image.sh"), "--out", str(out),
-             "--rootfs", str(self.base / f"rootfs-{name}")],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+                 "--rootfs", str(self.base / f"rootfs-{name}"), *args],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+                start_new_session=True)
         self.children.append(child)
         return child, out / "odile-tenant-sealed.raw"
 
@@ -5782,18 +5695,20 @@ class LoopClaimTests(unittest.TestCase):
                 return line, printed
         # SIGTERM lets the builder's EXIT trap release the device it may have
         # claimed before this line; SIGKILL here would leak the mapping and the
-        # loop and poison the next run (see tearDown).
-        child.send_signal(signal.SIGTERM)
+        # loop and poison the next run (see tearDown). The group is signalled
+        # for the same reason as in tearDown.
+        self._signal_group(child, signal.SIGTERM)
         try:
             out_err = child.communicate(timeout=300)[1]
         except subprocess.TimeoutExpired:
-            child.kill()
+            self._signal_group(child, signal.SIGKILL)
             out_err = child.communicate(timeout=120)[1]
         self.fail("the builder never printed %r:\n%s\n%s"
                   % (pattern, "".join(printed), out_err))
 
-    def _start(self, name: str) -> tuple[subprocess.Popen, str, pathlib.Path]:
-        child, raw = self._spawn(name)
+    def _start(self, name: str,
+               args: tuple = ()) -> tuple[subprocess.Popen, str, pathlib.Path]:
+        child, raw = self._spawn(name, args=args)
         line, _printed = self._read_until(
             child, r"^(?:loop\s+/dev/loop\d+|wait\s+no free loop device)")
         if line.startswith("wait"):
@@ -5806,7 +5721,7 @@ class LoopClaimTests(unittest.TestCase):
             self.skipTest("every loop device is bound or held: " + line.strip())
         return child, re.match(r"^loop\s+(/dev/loop\d+)", line).group(1), raw
 
-    def _stop(self, child: subprocess.Popen) -> None:
+    def _stop(self, child: subprocess.Popen, signal_first: bool = True) -> None:
         """SIGTERM the build and require it to release its own mapping.
 
         Measured 2026-12-10 (t_a7a1bac5): the build assigned `MAPPER` only
@@ -5817,12 +5732,28 @@ class LoopClaimTests(unittest.TestCase):
         (LO_FLAGS_AUTOCLEAR) and leaves the loop bound. The mapping is named
         after the build's own pid, so a survivor is a leak this test can name
         without knowing which device the build had.
+
+        The signal goes to the builder's whole session (`_signal_group`): the
+        script re-execs through `unshare -m` and its children share the group,
+        and a SIGTERM to the script alone leaves a grandchild holding the
+        device (measured 2026-12-11T12:15Z, this card's gate run).
+
+        The assertion below is only a pin when the signal lands *inside* the
+        `luksOpen` window: a `_stop` called at the build's `loop` line (the
+        other three tests) signals before `luksOpen` has ever run, so there is
+        no mapping to survive and the assertion passes whatever the assignment
+        order is. Measured 2026-12-12 (t_c34241cb): with `MAPPER=…` moved back
+        below the `luksOpen` line, this class was 3/3 OK against the reverted
+        script. `test_a_sigterm_while_luks_open_holds_its_mapping_closes_it`
+        is the caller that puts the signal in that window; it passes
+        `signal_first=False` because it has already sent its own.
         """
-        child.send_signal(signal.SIGTERM)
+        if signal_first:
+            self._signal_group(child, signal.SIGTERM)
         try:
             _out, err = child.communicate(timeout=300)
         except subprocess.TimeoutExpired:
-            child.kill()
+            self._signal_group(child, signal.SIGKILL)
             _out, err = child.communicate(timeout=120)
         mapper = f"/dev/mapper/odile-sealed-{child.pid}"
         deadline = time.monotonic() + 60
@@ -5830,6 +5761,77 @@ class LoopClaimTests(unittest.TestCase):
             time.sleep(0.1)
         self.assertFalse(os.path.lexists(mapper),
                          f"{mapper} survived the build's exit:\n{err}")
+
+    @staticmethod
+    def _unmap(mapper: str) -> None:
+        """Close a mapping a red run left behind, so the host stays clean."""
+        subprocess.run(["cryptsetup", "close", pathlib.Path(mapper).name],
+                       capture_output=True, text=True)
+
+    @staticmethod
+    def _luks_open_children(child: subprocess.Popen) -> list[str]:
+        """Pids of the build's own `cryptsetup … luksOpen` children.
+
+        The build sets `PATH=/usr/sbin:/usr/bin:/sbin:/bin` before it runs, so
+        a wrapper script on `PATH` cannot intercept the call, and a marker line
+        would mean running a copy of the script instead of the shipped bytes.
+        The kernel's process table is enough: the build shell forks
+        `cryptsetup` directly, and `luksOpen` is one of its argv words.
+        """
+        found: list[str] = []
+        for entry in pathlib.Path("/proc").iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                stat = (entry / "stat").read_text()
+                ppid = int(stat.rsplit(")", 1)[1].split()[1])
+            except (OSError, IndexError, ValueError):
+                continue
+            if ppid != child.pid:
+                continue
+            try:
+                argv = (entry / "cmdline").read_bytes().split(b"\0")
+            except OSError:
+                continue
+            if b"luksOpen" in argv and any(
+                    word == b"cryptsetup" or word.endswith(b"/cryptsetup")
+                    for word in argv):
+                found.append(entry.name)
+        return found
+
+    def _wait_for_luks_open(self, child: subprocess.Popen,
+                            seconds: float = 300) -> None:
+        """Return once the build's `cryptsetup luksOpen` child is running."""
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if self._luks_open_children(child):
+                return
+            if child.poll() is not None:
+                _out, err = child.communicate()
+                self.fail(f"the builder exited (rc={child.returncode}) before "
+                          f"`luksOpen` ran:\n{err}")
+            time.sleep(0.002)
+        self.fail(f"the builder never ran `cryptsetup luksOpen` in {seconds}s")
+
+    def _wait_for_mapper(self, child: subprocess.Popen, mapper: str,
+                         seconds: float = 300) -> None:
+        """Return once the build's own mapping exists, i.e. inside `luksOpen`.
+
+        `luksOpen` creates the dm device and only then returns, so the moment
+        the mapping exists is the last instant before the call ends: the
+        mapping is there to be closed, and the `MAPPER=` assignment that a
+        reverted script puts after the call has not run yet.
+        """
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if os.path.lexists(mapper):
+                return
+            if child.poll() is not None:
+                _out, err = child.communicate()
+                self.fail(f"the builder exited (rc={child.returncode}) without "
+                          f"mapping {mapper}:\n{err}")
+            time.sleep(0.001)
+        self.fail(f"{mapper} never appeared in {seconds}s")
 
     def _detached(self, device: str, raw: pathlib.Path, seconds: float = 60.0) -> bool:
         """True when `device` no longer carries this build's raw file.
@@ -5935,6 +5937,60 @@ class LoopClaimTests(unittest.TestCase):
             descriptor = self._lock(device)
             self.assertIsNotNone(descriptor)
             self._drop(descriptor)
+
+    def test_a_sigterm_while_luks_open_holds_its_mapping_closes_it(self) -> None:
+        """The ordering pin: a SIGTERM in the `luksOpen` window leaves no mapping.
+
+        The script names `MAPPER` *before* `cryptsetup luksOpen` (t_a7a1bac5)
+        because a SIGTERM is handled where it arrives, not after the call
+        returns: bash runs the EXIT trap at once and leaves the foreground
+        `cryptsetup` to finish on its own (measured 2026-12-12, t_c34241cb: the
+        trap's first line ran ~15 ms after the signal while `luksOpen` still
+        had ~2 s to go). A script that assigned `MAPPER` after the call
+        therefore never reaches the assignment: cleanup finds it empty, the
+        mapping the orphaned `luksOpen` makes survives, and the dm device holds
+        `${LOOP}p3` open for good — the loop cannot be detached and says
+        "it releases with this process", which is false.
+
+        The other three tests stop the build at its `loop` line, before
+        `luksOpen` has run, so they pass on a reverted script: there is no
+        mapping to survive. This test lands the signal inside the call, and it
+        does so without racing the call: it SIGSTOPs the build as soon as the
+        kernel shows its own `cryptsetup … luksOpen` child, waits for the
+        mapping that child makes (`/dev/mapper/odile-sealed-<pid>`, named after
+        the build's pid), and only then sends SIGTERM. Freezing the shell is
+        what makes it deterministic — bash cannot reach the next command while
+        it is stopped, so a reverted script's `MAPPER=` assignment is still
+        ahead of it when the signal arrives, whether `luksOpen` has 2.4 s or
+        7 ms left. (Chasing the mapping with a bare SIGTERM is not enough:
+        measured, the mapping appears only ~7 ms before the call returns, and a
+        loaded host schedules the test's poll past it.)
+
+        Signalling *before* the mapping exists is not a pin either: cleanup's
+        one-shot `cryptsetup status` then misses the mapping the still-running
+        `luksOpen` creates afterwards, so the shipped script leaks in that
+        window too.
+        """
+        # 1G keeps `luksFormat` at seconds and still carries the three
+        # partitions; nothing here reads the root filesystem.
+        child, device, raw = self._start("mapped", args=("--size", "1G"))
+        self.addCleanup(self._leak, device)
+        mapper = f"/dev/mapper/odile-sealed-{child.pid}"
+        self.addCleanup(self._unmap, mapper)
+        self._wait_for_luks_open(child)
+        child.send_signal(signal.SIGSTOP)
+        # If the freeze landed after the mapping appeared, the poll missed the
+        # call and the signal below would prove nothing; say that instead of
+        # passing quietly.
+        self.assertFalse(os.path.lexists(mapper),
+                         "the freeze landed after `luksOpen` made the mapping; "
+                         "the poll missed the window")
+        self._wait_for_mapper(child, mapper)
+        child.send_signal(signal.SIGTERM)
+        child.send_signal(signal.SIGCONT)
+        self._stop(child, signal_first=False)
+        self.assertTrue(self._detached(device, raw),
+                        f"{device} survived the builder's exit")
 
 
 if __name__ == "__main__":

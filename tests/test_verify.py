@@ -2978,8 +2978,8 @@ print(json.dumps({"checks": checks}))
                       "yours.", body)
         self.assertIn("We can stop or delete the machine (availability, not "
                       "confidentiality); we control DNS for your slug (pin the "
-                      "certificate fingerprint in your recovery file — the one your "
-                      "machine first served; a renewal changes it) and we can set a "
+                      "certificate fingerprint on your account page — the machine "
+                      "reports it, and a renewal changes it) and we can set a "
                       "different boot image from the panel (detectable via the "
                       "measurement — compare it to the Measurement line in the "
                       "recovery kit attached to your ready email before you sign "

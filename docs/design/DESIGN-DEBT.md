@@ -58,7 +58,7 @@ its values are in §4.
 | Page | Served at | Button | Field | `.err` | Password | Reveal | Busy | Rows failing today | Card |
 |---|---|---|---|---|---|---|---|---|---|
 | `web/register.html` | `/register` | no | no | no | yes | no | no | 2 (exception §5); 1, 3, 5, 8 closed by ODL-1049 (§2.1, measured at 390 and 1440); 6, 7, 12 closed at the landing tree (ODL-1047, commit `dc09cef6`) | ODL-1050 re-measures rows 1, 2, 3, 5, 8; rows 6, 7, 12: ODL-1047, commit `dc09cef6` |
-| `web/first-visit.html` | tenant `/first-visit` | no | no | yes (every state is the sheet's) | yes | no | yes (the restoring state) | none at the reviewed head: rows 1, 3, 5, 6, 7, 8, 9, 10, 11 and 12 measured pass in all nineteen rendered states (the inventory's twenty; ODL-1051, §2.2); row 2 is the documented exception (§5) | ODL-1051 landed (§2.2) |
+| `web/first-visit.html` | tenant `/first-visit` | no | no | yes (every state is the sheet's) | yes | no | yes (the restoring state) | none at the reviewed head: rows 1, 3, 5, 6, 7, 8, 9, 10, 11 and 12 measured pass in all seventeen rendered states (the inventory's eighteen; ODL-1051, §2.2); row 2 is the documented exception (§5) | ODL-1051 landed (§2.2) |
 | `web/forgot.html` | `/forgot` | no | no | no | yes | no | no | 2 (exception §5); 1, 3, 6, 8 closed by ODL-1049 (§2.1) | ODL-1049 landed |
 | `web/account.html` | `/account` | no | no | no | yes | no | no | 2 (exception §5); 1, 3, 5, 6, 8 closed by ODL-1049 (§2.1) | ODL-1049 landed |
 | `web/claim.html` | `/claim` | no | no | no | no | — | no | none rendered; 1, 5, 8 closed by ODL-1049 (§2.1), because the row and the field are the sheet's | ODL-1049 landed |
@@ -131,15 +131,17 @@ ODL-1051 measured the tenant's first-visit page in every state the service can
 render, at 390×844 and 1440×900, with the page, the sheet and the verify
 template served by their own programs from the shipped bytes. The probe, the
 frames and every number are `docs/evidence/design-quality-first-visit.md` and
-its `probe.py`; the twenty states are named there with their route, and the
+its `probe.py`; the eighteen states are named there with their route, and the
 setup state's reachability condition (an install with no `signin_set_at`) is
-recorded rather than deleted.
+recorded rather than deleted. Seventeen render; `signed-in` is retained with no
+route (the POST is a 303 to the Webapp) and `GET /first-visit/recovery` is the
+retired file's 410, which is the state a kept bookmark meets.
 
 | Row | Verdict after the cut | Measured |
 |---|---|---|
 | 1 field boundary | pass | every rendered field (input and textarea) has four 1 px borders in `--edge`; the border composites to rgb(121,114,98) on the field's `--paper` fill rgb(234,223,196) = **3.62:1** (the same pixel §2.1 measures at 3.61 on `/register`; the third decimal is the compositing step), box 354 × 45.52 at 390 and 560 × 45.52 at 1440 |
-| 2 password reveal | fail — exception (§5) | 0 reveal controls in all nineteen rendered states; 1 or 2 password fields per state; the exception's reason, owner and trigger are §5's row and `COMPONENTS-SPEC.md` §3 |
-| 3 error in place | pass | the wrong-password line is the field's own: it sits **+8.00 px** under the input (it was +16.00 at the reviewed head, the field's 16 px margin over the error's own), `role="alert"`, `aria-invalid="true"`, `aria-describedby="notice"`; the reset and recovery refusals sit +8.00 px under the code field, and the rate-limit line is the `id=notice` form-level slot |
+| 2 password reveal | fail — exception (§5) | 0 reveal controls in all seventeen rendered states; 1 or 2 password fields per state; the exception's reason, owner and trigger are §5's row and `COMPONENTS-SPEC.md` §3 |
+| 3 error in place | pass | the wrong-password line is the field's own: it sits **+8.00 px** under the input (it was +16.00 at the reviewed head, the field's 16 px margin over the error's own), `role="alert"`, `aria-invalid="true"`, `aria-describedby="notice"`; the reset refusal sits +8.00 px under the code field, and the rate-limit line is the `id=notice` form-level slot (the `recovery-retired` 410's sentence is a form-level notice above the button, which row 3 does not govern) |
 | 4 one primary action | pass | exactly one visible filled control in every state (the `done` and `replaced-done` gates render one disabled and one enabled button, one visible at a time) |
 | 5 targets ≥ 44 px | pass | fields 45.52, buttons 44, the consent row 64 at 390, the quiet links 44, the wordmark 45.1, the skip link 44 when focused; the one inline prose link (`refused-unknown`) is the sheet's documented exception at 21 px |
 | 6 confirm label | pass | `Confirm password` in the setup and reset states, in the rendered label; no `Repeat it` / `Repeat the password` / `Repeat the new password` in any state |
@@ -150,7 +152,8 @@ recorded rather than deleted.
 | 11 nothing hover-only | pass | every keyboard stop paints the sheet's 2 px `--ink` ring at 3 px offset — 1 to 5 stops per state and width, including the skip link and the consent row, which paints its ring on `label.check`; 0 unringed |
 | 12 no "click" in copy | pass | 0 hits for `click`, `tap`, `hit`, `press the button` |
 
-The recovery-code field gained one hint in both states that carry it —
+The recovery-code moments gained one hint on both surfaces that carry it — the
+reset form's field and the done page's code block —
 `The recovery code you saved at your first visit. Upper and lower case both
 work.` — a named node (`id="code-hint"`) the field points at with
 `aria-describedby`, as the password fields point at theirs. The deck's noun is

@@ -123,10 +123,10 @@ A9_DECIDED = (
 # D-6 (docs/CLAIMS.md v3.11), the row that replaces A9's tail: the first-visit
 # pages carry it verbatim (ODL-925/ODL-926).
 D6_DECIDED = (
-    "A recovery code and a recovery file are the way back: the code resets your "
-    "sign-in, the file opens your backup. Your first visit gives you both; keep "
-    "them off the machine. While the machine is still running, the agent can "
-    "replace the code and show you the new one."
+    "One recovery code is the way back: it resets your sign-in and opens your "
+    "backup. Your first visit shows it once; keep it off the machine. While the "
+    "machine is still running, the agent can replace the code and show you the "
+    "new one."
 )
 # D-20 (ODL-926): the stability rule; the reset page carries it verbatim and
 # the done pages carry the allowed subset.
@@ -143,7 +143,7 @@ D4_DECIDED = (
 )
 D5_DECIDED = (
     "If you lose your recovery code there is no other way back: you start a new "
-    "account, and a backup is the only way to bring the files."
+    "account, and the backup is lost with it."
 )
 # The retiring wordings (ODL-579's single-use/rotation). No rendered page and
 # no kit may carry them (ODL-926).
@@ -172,7 +172,7 @@ RESET_LINK = "Forgot it? Use your recovery code."
 # `recovery code`; the words are the page's, not a claim.
 CODE_HINT = ("The recovery code you saved at your first visit. "
              "Upper and lower case both work.")
-RECOVERY_HEADING = "Save these two things"
+RECOVERY_HEADING = "Save your recovery code"
 SIGNED_IN_LEDE = ("The workspace is open; the recovery code and the file come "
                   "first.")
 
@@ -296,6 +296,7 @@ class FirstVisitHarness:
         self.env.chmod(0o600)
         self.state = self.root / "etc" / "first-visit.json"
         self.recovery = self.root / "etc" / "recovery.txt"
+        self.key_file = self.root / "etc" / "repo-key"
         self.token = secrets.token_hex(32)
         state = fv.initialise_state(self.state, self.token)
         if seeded:
@@ -320,11 +321,42 @@ class FirstVisitHarness:
         self.reload_log = self.root / "reload.log"
         self.push_log = self.root / "push.log"
         self.port = free_port()
+        self.backup = self.root / "backup-stub.py"
+        stub_source = "\n".join([
+            "#!/usr/bin/python3",
+            "# A stand-in for scripts/backup.py: it derives P exactly as the real",
+            "# rekey does (the pinned module) and promotes the key file, so the page",
+            "# is tested against the real derivation without a restic repository.",
+            "import sys",
+            "from pathlib import Path",
+            "sys.path.insert(0, %r)" % str(ROOT / "scripts"),
+            "import recovery_key, repo_key",
+            "args = sys.argv[1:]",
+            'if args[:1] == ["rekey"]:',
+            "    opts = dict(zip(args[1::2], args[2::2]))",
+            "    try:",
+            '        rc = int(Path(opts["--key-file"] + ".test-rc").read_text().strip())',
+            "    except OSError:",
+            "        rc = 0",
+            "    if rc:",
+            '        print("Fatal: wrong password or no key found", file=sys.stderr)',
+            "        sys.exit(rc)",
+            '    code = Path(opts["--code-file"]).read_text().strip()',
+            "    key = recovery_key.derive_repo_password(code)",
+            '    repo_key.write(opts["--key-file"], key, pending=None)',
+            '    Path(opts["--recovery"]).unlink(missing_ok=True)',
+            '    print("rekey " + str(len(key)) + " characters")',
+            "sys.exit(0)",
+            "",
+        ])
+        self.backup.write_text(stub_source, encoding="utf-8")
+        self.backup.chmod(0o755)
         command = [
             sys.executable, str(SERVICE),
             "--bind", "127.0.0.1", "--port", str(self.port),
             "--state", str(self.state), "--env-file", str(self.env),
             "--page", str(PAGE), "--recovery-file", str(self.recovery),
+            "--key-file", str(self.key_file), "--backup", str(self.backup),
             "--icons", str(self.icons),
             "--css", str(self.css),
         ]
@@ -378,9 +410,12 @@ class FirstVisitHarness:
     def set_signin(self, password: str = PASSWORD,
                    headers: dict[str, str] | None = None) -> tuple[int, dict, str]:
         """The classic setup POST: choose a sign-in. No token travels."""
-        return self.call("POST", "/first-visit",
-                         {"password": password, "password2": password},
-                         headers=headers)
+        result = self.call("POST", "/first-visit",
+                           {"password": password, "password2": password},
+                           headers=headers)
+        if result[0] == 200:
+            self.wait_idle()
+        return result
 
     def signin(self, password: str = PASSWORD,
                headers: dict[str, str] | None = None) -> tuple[int, dict, str]:
@@ -415,7 +450,9 @@ class FirstVisitHarness:
 
     def use_code(self, code: str, headers: dict[str, str] | None = None):
         """Present the code at the recovery page; the code is not spent."""
-        return self.call("POST", "/first-visit/recovery", {"code": code},
+        return self.call("POST", "/first-visit/reset",
+                         {"code": code, "password": NEW_PASSWORD,
+                          "password2": NEW_PASSWORD},
                          headers=headers)
 
     def replace(self, password: str = PASSWORD,
@@ -448,6 +485,14 @@ class FirstVisitHarness:
             return 0
 
     # -- state -----------------------------------------------------------
+
+    def wait_idle(self) -> None:
+        """Wait for the page's post-response state write (the pending flag's clear)."""
+        for _ in range(200):
+            if not self.load_state().get("recovery_pending"):
+                return
+            time.sleep(0.01)
+        raise AssertionError("the page did not clear recovery_pending")
 
     def load_state(self) -> dict:
         return json.loads(self.state.read_text(encoding="utf-8"))
@@ -632,8 +677,16 @@ class FirstVisitEnvTests(unittest.TestCase):
         self.assertEqual(self.env.read_text(encoding="utf-8"), before)
 
 
+sys.path.insert(0, str(ROOT / "scripts"))
+import tls_cert  # noqa: E402
+
+
 class LeafDerTests(unittest.TestCase):
-    """The store file's first block is the pinned value; nothing after it."""
+    """The store file's first block is the pinned value; nothing after it.
+
+    v3.13 moved the digest out of the page and into `scripts/tls_cert.py`,
+    which both heartbeat producers import. The tests moved with it.
+    """
 
     def test_a_chain_returns_the_first_blocks_der_not_the_concatenation(self):
         with tempfile.TemporaryDirectory(prefix="odl471-der-") as tmp:
@@ -641,7 +694,7 @@ class LeafDerTests(unittest.TestCase):
             bundle = (store / "local" / "odl-test.example" /
                       "odl-test.example.crt").read_text(encoding="utf-8")
             self.assertEqual(leaf, "sha256:" + hashlib.sha256(
-                fv.leaf_der(bundle)).hexdigest())
+                tls_cert.leaf_der(bundle)).hexdigest())
             self.assertNotEqual(leaf, chained)
 
     def test_prose_and_crlf_around_the_blocks_do_not_change_the_leaf(self):
@@ -651,12 +704,12 @@ class LeafDerTests(unittest.TestCase):
                       "odl-test.example.crt").read_text(encoding="utf-8")
             hand_edited = "Bench store, do not ship.\r\n" + bundle.replace("\n", "\r\n")
             self.assertEqual(leaf, "sha256:" + hashlib.sha256(
-                fv.leaf_der(hand_edited)).hexdigest())
+                tls_cert.leaf_der(hand_edited)).hexdigest())
 
     def test_no_certificate_block_returns_none(self):
         for pem in ("", "garbage\n",
                     "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n"):
-            self.assertIsNone(fv.leaf_der(pem), pem)
+            self.assertIsNone(tls_cert.leaf_der(pem), pem)
 
 
 class HermesBasicAuthTests(unittest.TestCase):
@@ -920,7 +973,7 @@ class SignInLoginTests(unittest.TestCase):
         self.assertIsNotNone(match, "the done page does not show a recovery code")
         code = match.group(1)
         self.assertEqual(len(code.replace("-", "")), 20, "the code is from the 20-character alphabet")
-        self.assertIn("I have saved the code and the file", page)
+        self.assertIn("I have saved the code", page)
         self.assertIn("Open your workspace", page)
         self.assertIn(D6_DECIDED, page)
         state = self.harness.load_state()
@@ -1342,14 +1395,97 @@ class ResetTests(unittest.TestCase):
         self.assertTrue(fv.verify_password(NEW_PASSWORD, self.harness.stored_hash()))
 
 
+    def test_a_failed_reset_rekey_does_not_block_the_sign_in_and_retries(self):
+        """ADR §7.2: the reset's migration rekey is best-effort.
+
+        The sign-in is written whether or not restic proves the new key; the
+        legacy file and the unproved key file survive (a machine that has not
+        migrated has no key file, and a failed attempt must not leave one), and
+        the next reset, with the box answering, migrates.
+        """
+        legacy = pasted_file()
+        harness = FirstVisitHarness(seeded=True, recovery=legacy)
+        self.addCleanup(harness.close)
+        # The shape of a machine that signed in before v3.13: the state holds
+        # the code's verifier (so the login rekeys nothing), the repository is
+        # still keyed by the legacy file's install password, and no key file
+        # exists yet. The reset is the next migration moment.
+        code = "K7QM-4RTW-9XPD-2HNB-6VZC"
+        state = harness.load_state()
+        state["recovery_hash"] = fv.hash_password(fv.normalise_code(code))
+        fv.save_state(harness.state, state)
+        status, headers, _ = harness.signin()
+        self.assertEqual((status, headers.get("Location")), (303, "/"))
+        self.assertFalse(harness.key_file.exists())
+        self.assertTrue(harness.recovery.exists())
+        # Force the stub's "wrong password or no key found" (exit 12), as an
+        # unreachable or unproved repository would answer.
+        control = Path(str(harness.key_file) + ".test-rc")
+        control.parent.mkdir(parents=True, exist_ok=True)
+        control.write_text("12", encoding="utf-8")
+        status, _, page = harness.call(
+            "POST", "/first-visit/reset",
+            {"code": code, "password": NEW_PASSWORD, "password2": NEW_PASSWORD})
+        self.assertEqual(status, 200)
+        self.assertIn("Your sign-in is changed.", page)
+        self.assertNotIn("The backup was not keyed.", page)
+        self.assertTrue(fv.verify_password(NEW_PASSWORD, harness.stored_hash()),
+                        "the new sign-in did not land")
+        self.assertFalse(fv.verify_password(PASSWORD, harness.stored_hash()),
+                         "the old sign-in still signs in")
+        self.assertTrue(harness.recovery.exists(),
+                        "a failed rekey must keep the legacy file")
+        self.assertFalse(harness.key_file.exists(),
+                         "a failed rekey must not leave an unproved key file")
+        self.assertTrue(fv.verify_password(fv.normalise_code(code),
+                                           harness.load_state()["recovery_hash"]),
+                        "the reset rotated the code")
+        # The next reset, with the box answering, migrates exactly once.
+        control.unlink()
+        status, _, page = harness.call(
+            "POST", "/first-visit/reset",
+            {"code": code, "password": NEW_PASSWORD + "-again",
+             "password2": NEW_PASSWORD + "-again"})
+        self.assertEqual(status, 200)
+        self.assertIn("Your sign-in is changed.", page)
+        self.assertFalse(harness.recovery.exists(), "the retry did not migrate")
+        import recovery_key, repo_key
+        self.assertEqual(repo_key.current_key(harness.key_file),
+                         recovery_key.derive_repo_password(fv.normalise_code(code)))
+
+    def test_a_v313_reset_never_calls_the_rekey(self):
+        """ADR §7.2: the reset's rekey is "none on a v3.13 machine".
+
+        The key file already carries `P` and the legacy file is gone, so a
+        reset must not depend on the storage box: a forced exit 12 stub is
+        never consulted, the key file is not rewritten, and the sign-in still
+        changes.
+        """
+        code = self.sign_in_and_read_code()
+        control = Path(str(self.harness.key_file) + ".test-rc")
+        control.parent.mkdir(parents=True, exist_ok=True)
+        control.write_text("12", encoding="utf-8")
+        before = self.harness.key_file.read_bytes()
+        status, _, page = self.harness.call(
+            "POST", "/first-visit/reset",
+            {"code": code, "password": NEW_PASSWORD, "password2": NEW_PASSWORD})
+        self.assertEqual(status, 200)
+        self.assertIn("Your sign-in is changed.", page)
+        self.assertTrue(fv.verify_password(NEW_PASSWORD, self.harness.stored_hash()))
+        self.assertEqual(self.harness.key_file.read_bytes(), before,
+                         "a v3.13 reset rewrote the key file")
+
+
 class DonePageHeadingTests(unittest.TestCase):
     """The done page's h1 is one sentence, whatever opened the visit.
 
     ODL-947 named the action the visit completed (`You are signed in.` on a
     seeded first boot, `Your sign-in is set.` on a classic setup). D5-A
-    (ODL-1018) replaces both with the thing the reader must do — the heading
-    is `Save these two things` on either path; only the <title> still names
+    (ODL-1018) replaced both with the thing the reader must do — the heading
+    is `Save your recovery code` on either path; only the <title> still names
     how the visit arrived, because the browser tab is not the page's voice.
+    v3.13 removed the file from that page, so the heading no longer counts
+    two things.
     """
 
     def page(self, *, seeded: bool) -> str:
@@ -1359,7 +1495,7 @@ class DonePageHeadingTests(unittest.TestCase):
         self.assertEqual(status, 200)
         return page
 
-    def test_the_done_page_heading_is_save_these_two_things(self):
+    def test_the_done_page_heading_is_save_your_recovery_code(self):
         for seeded in (True, False):
             with self.subTest(seeded=seeded):
                 page = self.page(seeded=seeded)
@@ -1386,407 +1522,145 @@ class DonePageHeadingTests(unittest.TestCase):
                          "the two done pages differ outside the title")
 
 
-class RecoveryDownloadTests(unittest.TestCase):
-    """The recovery file is a download beside the code (ODL-471)."""
+class NoRecoveryFileTests(unittest.TestCase):
+    """v3.13: the done page shows a code and nothing else; the file retires."""
 
-    def harness(self, **kwargs) -> FirstVisitHarness:
-        harness = FirstVisitHarness(**kwargs)
-        self.addCleanup(harness.close)
-        return harness
+    def setUp(self):
+        self.harness = FirstVisitHarness(seeded=True)
+        self.addCleanup(self.harness.close)
 
-    def signed_in(self, harness: FirstVisitHarness,
-                  headers: dict[str, str] | None = None) -> tuple[str, str]:
-        status, _, page = harness.set_signin(headers=headers)
+    def sign_in(self):
+        status, _, page = self.harness.signin()
         self.assertEqual(status, 200)
         match = CODE_RE.search(page)
-        assert match is not None, "the done page has no recovery code"
-        return match.group(1), page
+        self.assertIsNotNone(match, page)
+        self.harness.wait_idle()
+        return match.group(1).replace(" ", "").replace("-", ""), page
 
-    def test_a_missing_recovery_file_leaves_the_download_off_and_names_it(self):
-        harness = self.harness()
-        code, page = self.signed_in(harness)
+    def test_the_first_visit_serves_no_download(self):
+        code, page = self.sign_in()
+        self.assertEqual(len(code), 20)
         self.assertNotIn("/first-visit/recovery", page)
-        self.assertIn("The recovery file is not available on this machine.", page)
-        status, headers, body = harness.download("0" * 64)
-        self.assertEqual(status, 404)
-        self.assertIn("text/plain", headers.get("Content-Type", ""))
-        self.assertTrue(body.strip(), "a 404 must still carry a body")
+        self.assertNotIn("RECOVERY_FILE", page)
+        self.assertNotIn("Download", page)
+        self.assertNotIn("recovery file", page.lower())
+        self.assertNotIn("recovery-file", page)
+        self.assertEqual(self.harness.call("GET", "/first-visit/recovery")[0], 410)
+        self.assertFalse(self.harness.recovery.exists())
+        state = self.harness.load_state()
+        self.assertNotIn("download_sha256", state)
+        self.assertRegex(state["recovery_hash"], r"^scrypt\$")
+        self.assertNotIn(code, json.dumps(state))
+        self.assertFalse(state["recovery_pending"])
+        import recovery_key, repo_key
+        keys = repo_key.read(self.harness.key_file)
+        self.assertEqual(keys.current, recovery_key.derive_repo_password(code))
+        self.assertIsNone(keys.pending)
+        self.assertEqual(stat.S_IMODE(self.harness.key_file.stat().st_mode), 0o600)
 
-    def test_an_empty_recovery_file_is_unavailable_never_an_empty_download(self):
-        harness = self.harness(recovery="")
-        code, page = self.signed_in(harness)
-        self.assertNotIn('class="download"', page)
-        self.assertIn("The recovery file is not available on this machine.", page)
-        status, _, body = harness.download("0" * 64)
-        self.assertEqual(status, 404)
-        self.assertTrue(body.strip())
+    def test_the_retired_recovery_route_renders_the_signin_state(self):
+        """A kept bookmark gets the page's own sign-in at 410, not a bare line.
 
-    def test_the_done_page_offers_the_file_beside_the_recovery_code(self):
-        harness = self.harness(recovery=recovery_text())
-        code, page = self.signed_in(harness)
-        token = harness.download_token(page)
-        self.assertIn('class="download"', page)
-        self.assertIn('href="/first-visit/recovery?d=%s"' % token, page)
-        self.assertNotIn(code, page.split('class="download"')[1].split(">")[0],
-                         "the code is never a bearer in the download URL")
-        self.assertIn('download="odile-recovery-odl-test.txt"', page)
-        self.assertLess(page.index('id="code"'), page.index('class="download"'))
-        self.assertIn(D6_DECIDED, page)
-
-    def test_the_done_page_offers_the_file_and_the_gated_exit(self):
-        # ODL-471 kept the download from skipping: it is the filled control in
-        # the section. ODL-1018 (D6-A) adds the exit as a primary button that
-        # is disabled until the saved tick; once the tick is set the exit takes
-        # the fill and the download yields it (one dark control per frame), so
-        # only one is ever the filled, actionable control.
-        harness = self.harness(recovery=recovery_text())
-        code, done = self.signed_in(harness)
-        status, _, reset_done = harness.call(
-            "POST", "/first-visit/reset",
-            {"code": code, "password": NEW_PASSWORD, "password2": NEW_PASSWORD})
-        self.assertEqual(status, 200)
-        replaced = harness.replace(NEW_PASSWORD)[2]
-        for number, page in enumerate((done, replaced)):
-            with self.subTest(state=number):
-                self.assertIn('class="download"', page)
-                self.assertIn('class="primary gate-wait" type="submit" disabled '
-                              'aria-disabled="true"', page)
-                self.assertIn('class="primary gate-go" type="submit"', page)
-                self.assertNotIn('class="quiet" href="/">Open your workspace', page)
-                self.assertLess(page.index('id="code"'), page.index('class="download"'))
-                # D6-A: the download keeps its box and yields the ink fill
-                # once the saved tick is set; the exit is the only dark
-                # control after the tick. CSS only, as §18 requires.
-                # The gate's fill swap is the page's state, scoped to
-                # `a.download` so the button scope stays the sheet's.
-                self.assertIn("body:has(#saved:checked) a.download{background:"
-                              "transparent;color:var(--ink);border-color:var(--edge)}",
-                              page)
-                self.assertIn("body:has(#saved:checked) a.download::selection{"
-                              "background:var(--ink);color:var(--paper)}", page)
-                self.assertNotIn("visibility:hidden", page)
-        # The reset's file-only page keeps the download and shows no code; it
-        # carries no save-it checkbox, so it keeps the ungated quiet link.
-        self.assertIn('class="download"', reset_done)
-        self.assertEqual(CODE_RE.search(reset_done), None)
-        self.assertNotIn('class="primary gate-wait"', reset_done)
-        refused = harness.call("GET", "/first-visit?t=" + "a" * 64)[2]
-        self.assertEqual(refused.count('class="primary"'), 1,
-                         "the refused state keeps its one filled link")
-
-    def test_the_recovery_page_names_two_things_and_explains_them_once(self):
-        """D5-A: `Save these two things`, two labels, D-6 and nothing else.
-
-        The lede ("The workspace is open; the recovery code and the file come
-        first.") and the per-artefact warning ("This is the only time the code
-        is shown.") leave; the deck's §4.2 row is the page's one explanation,
-        carried verbatim and not reduced.
+        Brand review t_6b4d8cc5 Must 5: an older kit's link and a kept
+        bookmark both land on `/first-visit/recovery`; the answer is paper, the
+        one field, the code link and the retirement sentence as #notice.
         """
-        harness = self.harness(recovery=recovery_text())
-        _, done = self.signed_in(harness)
-        self.assertIn("<h1>%s</h1>" % RECOVERY_HEADING, done)
-        self.assertIn('<p class="label" id="recovery">Your recovery code</p>', done)
-        self.assertIn('<p class="label" id="recovery-file">Your recovery file</p>', done)
-        self.assertLess(done.index("Your recovery code</p>"),
-                        done.index("Your recovery file</p>"))
-        # The region is named after both artefacts it holds (Designer, round 1).
-        self.assertIn('<section aria-labelledby="recovery recovery-file">', done)
-        self.assertIn(D6_DECIDED, done)
-        self.assertEqual(done.count(D6_DECIDED), 1,
-                         "the deck's one explanation is printed twice")
-        self.assertNotIn(SIGNED_IN_LEDE, done)
-        self.assertNotIn("This is the only time the code is shown.", done)
-        # The block's own prose is the deck row and the service's file note;
-        # no third sentence was coined for the re-cut.
-        section = done[done.index('<section aria-labelledby="recovery recovery-file">'):
-                       done.index("</section>")]
-        self.assertEqual(section.count('<p class="note"'), 2,
-                         "the block carries a sentence the card did not name")
-        self.assertIn("A recovery code and a recovery file are the way back", section)
+        status, headers, page = self.harness.call("GET", "/first-visit/recovery")
+        self.assertEqual(status, 410)
+        self.assertIn("text/html", headers.get("Content-Type", ""))
+        self.assertIn('name="password"', page)
+        self.assertIn('id="notice"', page)
+        self.assertIn('role="alert"', page)
+        self.assertIn("The recovery file is retired; use your recovery code.", page)
+        self.assertIn('href="/first-visit/reset"', page)
+        self.assertNotIn("RECOVERY_FILE", page)
 
-    def test_the_download_is_the_recovery_file_text_plain_with_a_filename(self):
-        harness = self.harness(recovery=recovery_text())
-        code, page = self.signed_in(harness)
-        token = harness.download_token(page)
-        before = harness.recovery.stat()
-        status, headers, body = harness.download(token)
+    def test_the_rekey_precedes_the_code_and_the_state_commits_it(self):
+        code, _ = self.sign_in()
+        import recovery_key, repo_key
+        self.assertEqual(repo_key.current_key(self.harness.key_file),
+                         recovery_key.derive_repo_password(code))
+        # The state stores only the verifier, never the code.
+        self.assertNotIn("K7QM", json.dumps(self.harness.load_state()))
+
+    def test_a_crash_after_the_promote_re_shows_the_same_code(self):
+        first, _ = self.sign_in()
+        self.harness.wait_idle()
+        state = self.harness.load_state()
+        kept_hash = state["recovery_hash"]
+        # The process died before the response was written: the flag and the
+        # sibling file are exactly what the next visit finds.
+        state["recovery_pending"] = True
+        fv.save_state(self.harness.state, state)
+        fv.remember_pending_code(self.harness.key_file, first)
+        second, page = self.sign_in()
+        self.assertEqual(second, first, page)
+        state = self.harness.load_state()
+        self.assertEqual(state["recovery_hash"], kept_hash)
+        self.assertFalse(state["recovery_pending"])
+        self.assertFalse(Path(str(self.harness.key_file) + ".pending-code").exists())
+
+    def test_a_replace_rekeys_and_shows_only_the_new_code(self):
+        old_code, _ = self.sign_in()
+        import recovery_key, repo_key
+        old_key = repo_key.current_key(self.harness.key_file)
+        status, _, page = self.harness.replace()
         self.assertEqual(status, 200)
-        self.assertEqual(headers.get("Content-Type"), "text/plain; charset=utf-8")
-        self.assertEqual(headers.get("Content-Disposition"),
-                         'attachment; filename="odile-recovery-odl-test.txt"')
-        self.assertEqual(headers.get("Cache-Control"), "no-store")
-        self.assertIn(BACKUP_PASSWORD, body)
-        self.assertEqual(body, harness.recovery.read_text(encoding="utf-8"))
-        after = harness.recovery.stat()
-        self.assertEqual(stat.S_IMODE(after.st_mode), 0o600)
-        self.assertEqual((after.st_uid, after.st_gid), (before.st_uid, before.st_gid))
+        match = CODE_RE.search(page)
+        self.assertIsNotNone(match)
+        new_code = match.group(1).replace(" ", "").replace("-", "")
+        self.assertNotEqual(new_code, old_code)
+        new_key = repo_key.current_key(self.harness.key_file)
+        self.assertEqual(new_key, recovery_key.derive_repo_password(new_code))
+        self.assertNotEqual(new_key, old_key)
+        self.assertNotIn("recovery file", page.lower())
+        # The replace page has no file block either.
+        self.assertNotIn("Download", page)
 
-    def test_a_served_certificate_fills_the_fingerprint_and_writes_it_back(self):
-        with tempfile.TemporaryDirectory(prefix="odl471-store-") as tmp:
-            store = Path(tmp)
-            store, expected = certificate_fixture(store, "odl-test.example")
-            # The same digest as the certificate the TLS socket would serve.
-            pem = (store / "acme" / "odl-test.example" / "odl-test.example.crt").read_text(
-                encoding="utf-8")
-            self.assertEqual(expected, "sha256:" + hashlib.sha256(
-                fv.leaf_der(pem)).hexdigest())
-
-            harness = self.harness(recovery=recovery_text(), caddy_stores=[store])
-            headers = {"Host": "odl-test.example", "X-Forwarded-Proto": "https"}
-            code, page = self.signed_in(harness, headers=headers)
-            token = harness.download_token(page)
-            self.assertNotIn("pending on this machine", page)
-            on_disk = harness.recovery.read_text(encoding="utf-8")
-            self.assertIn("Certificate SHA-256: " + expected, on_disk)
-            self.assertNotIn(PLACEHOLDER, on_disk)
-            written = harness.recovery.stat().st_mtime_ns
-
-            status, _, body = harness.download(token, headers=headers)
-            self.assertEqual(status, 200)
-            self.assertIn(expected, body)
-            self.assertEqual(body, on_disk)
-            self.assertEqual(harness.recovery.stat().st_mtime_ns, written,
-                             "a filled file is not rewritten on every download")
-
-    def test_a_bench_without_a_certificate_keeps_the_placeholder_and_says_so(self):
-        with tempfile.TemporaryDirectory(prefix="odl471-empty-") as tmp:
-            harness = self.harness(recovery=recovery_text(), caddy_stores=[Path(tmp)])
-            headers = {"Host": "odl-test.example", "X-Forwarded-Proto": "https"}
-            code, page = self.signed_in(harness, headers=headers)
-            token = harness.download_token(page)
-            self.assertIn("certificate fingerprint is pending on this machine", page)
-            self.assertIn(PLACEHOLDER, harness.recovery.read_text(encoding="utf-8"))
-            status, _, body = harness.download(token, headers=headers)
-            self.assertEqual(status, 200)
-            self.assertIn(PLACEHOLDER, body)
-
-    def test_a_chain_file_hashes_the_leaf_the_browser_shows(self):
-        """certmagic writes leaf + issuer into one .crt; only the leaf is pinned."""
-        with tempfile.TemporaryDirectory(prefix="odl471-chain-") as tmp:
-            store = Path(tmp)
-            store, leaf, chained = certificate_chain_fixture(store, "odl-test.example")
-            self.assertNotEqual(leaf, chained, "the fixture must reproduce the bug")
-            bundle = (store / "local" / "odl-test.example" /
-                      "odl-test.example.crt").read_text(encoding="utf-8")
-            self.assertEqual(bundle.count("-----BEGIN CERTIFICATE-----"), 2,
-                             "the store file must carry the leaf and its issuer")
-            self.assertEqual(leaf, "sha256:" + hashlib.sha256(
-                fv.leaf_der(bundle)).hexdigest())
-
-            harness = self.harness(recovery=recovery_text(), caddy_stores=[store])
-            headers = {"Host": "odl-test.example", "X-Forwarded-Proto": "https"}
-            code, page = self.signed_in(harness, headers=headers)
-            token = harness.download_token(page)
-            self.assertNotIn("pending on this machine", page,
-                             "a chain file is a certificate; the page says so")
-            on_disk = harness.recovery.read_text(encoding="utf-8")
-            self.assertIn("Certificate SHA-256: " + leaf, on_disk)
-            self.assertNotIn(chained, on_disk)
-            status, _, body = harness.download(token, headers=headers)
-            self.assertEqual(status, 200)
-            self.assertIn(leaf, body)
-            self.assertNotIn(chained, body)
-
-    def test_a_malformed_store_file_is_skipped_for_a_valid_one(self):
-        with tempfile.TemporaryDirectory(prefix="odl471-junk-") as tmp:
-            store = Path(tmp)
-            store, leaf, _chained = certificate_chain_fixture(store, "odl-test.example")
-            junk = store / "acme" / "odl-test.example"
-            junk.mkdir(parents=True)
-            broken = junk / "odl-test.example.crt"
-            broken.write_text(
-                "-----BEGIN CERTIFICATE-----\nnot base64 at all\n"
-                "-----END CERTIFICATE-----\n", encoding="utf-8")
-            # Newest wins only among parseable files; junk must not shadow one.
-            os.utime(broken, None)
-            harness = self.harness(recovery=recovery_text(), caddy_stores=[store])
-            headers = {"Host": "odl-test.example", "X-Forwarded-Proto": "https"}
-            _code, page = self.signed_in(harness, headers=headers)
-            self.assertNotIn("pending on this machine", page)
-            self.assertIn("Certificate SHA-256: " + leaf,
-                          harness.recovery.read_text(encoding="utf-8"))
-
-    def test_a_store_with_only_a_malformed_file_keeps_the_placeholder(self):
-        with tempfile.TemporaryDirectory(prefix="odl471-onlyjunk-") as tmp:
-            store = Path(tmp)
-            junk = store / "acme" / "odl-test.example"
-            junk.mkdir(parents=True)
-            (junk / "odl-test.example.crt").write_text("not a certificate\n",
-                                                        encoding="utf-8")
-            harness = self.harness(recovery=recovery_text(), caddy_stores=[store])
-            headers = {"Host": "odl-test.example", "X-Forwarded-Proto": "https"}
-            _code, page = self.signed_in(harness, headers=headers)
-            self.assertIn("certificate fingerprint is pending on this machine", page)
-            self.assertIn(PLACEHOLDER, harness.recovery.read_text(encoding="utf-8"))
-
-    def test_a_plain_http_request_keeps_the_placeholder_even_with_a_certificate(self):
-        with tempfile.TemporaryDirectory(prefix="odl471-http-") as tmp:
-            store = Path(tmp)
-            store, expected = certificate_fixture(store, "odl-test.example")
-            harness = self.harness(recovery=recovery_text(), caddy_stores=[store])
-            code, page = self.signed_in(harness, headers={"Host": "odl-test.example"})
-            self.assertNotIn(expected, page)
-            self.assertIn(PLACEHOLDER, harness.recovery.read_text(encoding="utf-8"))
-
-    def test_the_download_requires_a_live_one_time_token(self):
-        harness = self.harness(recovery=recovery_text())
-        code, page = self.signed_in(harness)
-        token = harness.download_token(page)
-        for wrong in ("0" * 64, "", "short", code):
-            with self.subTest(wrong=wrong):
-                status, _, body = harness.download(wrong)
-                self.assertEqual(status, 404)
-                self.assertNotIn(BACKUP_PASSWORD, body)
-        status, _, body = harness.download(token)
+    def test_the_reset_migrates_a_legacy_file_once(self):
+        legacy = pasted_file()
+        harness = FirstVisitHarness(seeded=True, recovery=legacy)
+        self.addCleanup(harness.close)
+        status, _, page = harness.signin()
         self.assertEqual(status, 200)
-        self.assertIn(BACKUP_PASSWORD, body)
-
-    def test_the_first_visits_download_does_not_spend_the_code(self):
-        """The done page's button is a download token; the code stays live."""
-        harness = self.harness(recovery=recovery_text())
-        code, page = self.signed_in(harness)
-        self.assertEqual(harness.download(harness.download_token(page))[0], 200)
-        state = harness.load_state()
-        self.assertIsNone(state["recovery_used_at"],
-                          "the first visit's download spent the recovery code")
-        self.assertTrue(fv.verify_password(PASSWORD, harness.stored_hash()))
+        code = CODE_RE.search(page).group(1)
         status, _, page = harness.call(
             "POST", "/first-visit/reset",
             {"code": code, "password": NEW_PASSWORD, "password2": NEW_PASSWORD})
-        self.assertEqual(status, 200)
-        self.assertTrue(fv.verify_password(NEW_PASSWORD, harness.stored_hash()))
-
-    def test_a_download_token_is_single_use_and_ten_minutes(self):
-        harness = self.harness(recovery=recovery_text())
-        _code, page = self.signed_in(harness)
-        token = harness.download_token(page)
-        state = harness.load_state()
-        self.assertEqual(len(token), 64)
-        self.assertEqual(state["download_sha256"], fv.hash_token(token))
-        self.assertNotIn(token, json.dumps(state))
-        self.assertEqual(len(state["download_expires_at"]), 20)
-        self.assertEqual(harness.download(token)[0], 200)
-        status, _, body = harness.download(token)
-        self.assertEqual(status, 410)
-        self.assertNotIn(BACKUP_PASSWORD, body, "a spent token served the file twice")
-        # A refresh of the done page mints no second token: the page is closed.
-        self.assertEqual(harness.call(
-            "GET", "/first-visit?t=" + harness.token)[0], 410)
-
-    def test_a_head_on_the_download_does_not_spend_the_token(self):
-        """A link previewer's HEAD must not burn the one use (ODL-579)."""
-        harness = self.harness(recovery=recovery_text())
-        _code, page = self.signed_in(harness)
-        token = harness.download_token(page)
-        connection = http.client.HTTPConnection("127.0.0.1", harness.port, timeout=20)
-        try:
-            connection.request("HEAD", "/first-visit/recovery?d=" + token)
-            response = connection.getresponse()
-            self.assertEqual(response.status, 200)
-            self.assertEqual(response.read(), b"")
-        finally:
-            connection.close()
-        self.assertIsNone(harness.load_state()["download_used_at"],
-                          "HEAD spent the one-time download token")
-        status, _, body = harness.download(token)
-        self.assertEqual(status, 200)
-        self.assertIn(BACKUP_PASSWORD, body)
-
-    def test_an_expired_download_token_mints_nothing_and_serves_nothing(self):
-        harness = self.harness(recovery=recovery_text())
-        _code, page = self.signed_in(harness)
-        token = harness.download_token(page)
-        state = harness.load_state()
-        state["download_expires_at"] = "2026-01-01T00:00:00Z"
-        harness.state.write_text(json.dumps(state), encoding="utf-8")
-        status, _, body = harness.download(token)
-        self.assertEqual(status, 410)
-        self.assertNotIn(BACKUP_PASSWORD, body)
-
-    def test_the_reset_done_page_offers_the_recovery_file_and_no_code(self):
-        harness = self.harness(recovery=recovery_text())
-        code, first = self.signed_in(harness)
-        first_token = harness.download_token(first)
-        status, _, page = harness.call(
-            "POST", "/first-visit/reset",
-            {"code": code, "password": NEW_PASSWORD, "password2": NEW_PASSWORD})
-        self.assertEqual(status, 200)
-        self.assertEqual(CODE_RE.search(page), None,
-                         "the reset done page showed a recovery code")
-        self.assertIn(D20_SUBSET, page)
-        self.assertNotIn("I have saved the code and the file", page)
-        token = harness.download_token(page)
-        self.assertNotEqual(token, first_token, "the reset reused the first visit's token")
-        self.assertEqual(harness.download(first_token)[0], 404,
-                         "the reset kills the first visit's download token")
-        status, _, body = harness.download(token)
-        self.assertEqual(status, 200)
-        self.assertIn(BACKUP_PASSWORD, body)
-
-    def test_the_recovery_page_use_neither_spends_nor_rotates_the_code(self):
-        harness = self.harness(recovery=recovery_text())
-        code, _page = self.signed_in(harness)
-        before = harness.load_state()["recovery_hash"]
-        status, headers, page = harness.use_code(code)
-        self.assertEqual(status, 200)
-        self.assertEqual(headers.get("Cache-Control"), "no-store")
-        self.assertEqual(CODE_RE.search(page), None,
-                         "a recovery-page use showed a new recovery code")
-        self.assertIn(D20_SUBSET, page)
-        token = harness.download_token(page)
-        status, _, body = harness.download(token)
-        self.assertEqual(status, 200)
-        self.assertIn(BACKUP_PASSWORD, body)
-        state = harness.load_state()
-        self.assertEqual(state["recovery_hash"], before,
-                         "the recovery page rotated the code")
-        # The same code still opens both sites, repeatedly (ODL-926).
-        for _ in range(2):
-            status, _, again = harness.use_code(code)
-            self.assertEqual(status, 200)
-            self.assertNotIn("That recovery code does not match.", again)
-        status, _, page = harness.call(
-            "POST", "/first-visit/reset",
-            {"code": code, "password": "third-long-password-0003",
-             "password2": "third-long-password-0003"})
         self.assertEqual(status, 200)
         self.assertIn("Your sign-in is changed.", page)
-        self.assertTrue(fv.verify_password("third-long-password-0003",
-                                           harness.stored_hash()))
-
-    def test_the_recovery_page_renders_a_form_and_no_code_bearer(self):
-        harness = self.harness(recovery=recovery_text())
-        _code, _page = self.signed_in(harness)
-        status, headers, page = harness.call("GET", "/first-visit/recovery")
-        self.assertEqual(status, 200)
-        self.assertEqual(headers.get("Cache-Control"), "no-store")
-        self.assertIn('action="/first-visit/recovery"', page)
-        self.assertIn('name="code"', page)
-        self.assertNotIn("?c=", page)
-        self.assertNotIn("?d=", page)
-
-    def test_the_legacy_spent_marker_no_longer_refuses_the_code(self):
-        """ODL-926: ``recovery_used_at`` is a retired marker, not a gate.
-
-        An older state that carries one (ODL-579 wrote it) still accepts its
-        code at both sites; a state whose marker is set by hand proves the
-        marker is never read.
-        """
-        harness = self.harness(recovery=recovery_text())
-        code, _page = self.signed_in(harness)
-        state = harness.load_state()
-        state["recovery_used_at"] = state["recovery_issued_at"]
-        harness.state.write_text(json.dumps(state), encoding="utf-8")
-        self.assertTrue(fv.verify_password(fv.normalise_code(code), state["recovery_hash"]))
-        status, _, page = harness.use_code(code)
-        self.assertEqual(status, 200)
-        self.assertNotIn("That recovery code does not match.", page)
+        self.assertNotIn("recovery file", page.lower())
+        self.assertFalse(harness.recovery.exists(), "the legacy file survived the migration")
+        import recovery_key, repo_key
+        self.assertEqual(repo_key.current_key(harness.key_file),
+                         recovery_key.derive_repo_password(fv.normalise_code(code)))
+        before = harness.key_file.read_bytes()
+        # A second reset is a no-op on the key file and the state's code.
         status, _, page = harness.call(
             "POST", "/first-visit/reset",
-            {"code": code, "password": NEW_PASSWORD, "password2": NEW_PASSWORD})
+            {"code": code, "password": NEW_PASSWORD + "-again",
+             "password2": NEW_PASSWORD + "-again"})
         self.assertEqual(status, 200)
-        self.assertNotIn("That recovery code does not match.", page)
-        self.assertIn("Your sign-in is changed.", page)
+        after = harness.key_file.read_bytes()
+        self.assertEqual(json.loads(before)["current"], json.loads(after)["current"])
+
+    def test_a_wrong_code_is_one_sentence_and_leaves_the_key_file_alone(self):
+        self.sign_in()
+        before = self.harness.key_file.read_bytes()
+        status, _, page = self.harness.call(
+            "POST", "/first-visit/reset",
+            {"code": "AAAA-BBBB-CCCC-DDDD-EEEE", "password": NEW_PASSWORD,
+             "password2": NEW_PASSWORD})
+        self.assertEqual(status, 200)
+        self.assertIn("That recovery code does not match.", page)
+        self.assertNotIn("This file does not open", page)
+        self.assertEqual(self.harness.key_file.read_bytes(), before)
+
+    def test_the_second_sign_in_shows_no_code(self):
+        self.sign_in()
+        status, headers, _ = self.harness.signin()
+        self.assertEqual(status, 303)
+        self.assertEqual(headers.get("Location"), "/")
 
 
 class ConnectionTests(unittest.TestCase):
@@ -1871,8 +1745,7 @@ class PageTests(unittest.TestCase):
         code = CODE_RE.search(done).group(1)
         pages.append(self.harness.call("GET", "/first-visit/replace")[2])
         pages.append(self.harness.replace()[2])
-        pages.append(self.harness.call("POST", "/first-visit/recovery",
-                                       {"code": code})[2])
+
         status, _, reset = self.harness.call(
             "POST", "/first-visit/reset",
             {"code": code, "password": NEW_PASSWORD, "password2": NEW_PASSWORD})
@@ -1935,26 +1808,33 @@ class PageTests(unittest.TestCase):
         self.assertNotIn("Repeat it", done)
 
     def test_the_recovery_code_field_names_where_the_code_came_from_and_its_case(self):
-        """The one hint both code forms carry (ODL-1051).
+        """The one hint the page's code moments carry (ODL-1051).
 
         `The recovery code you saved at your first visit. Upper and lower case
         both work.` — the deck's noun (recovery code) and the two facts
         `normalise_code` makes true: the code is the first visit's, and a code
-        typed in any case is the same code. It is a named hint, so the field
-        points at it with `aria-describedby` exactly as the password fields
-        point at theirs.
+        typed in any case is the same code. On the reset form it is a named
+        hint, so the field points at it with `aria-describedby` exactly as the
+        password fields point at theirs; on the done page it sits under the
+        code the visit issued. `GET /first-visit/recovery` is the retired
+        file's 410 (v3.13): the page's sign-in state, no code field.
         """
         page = self.harness.call("GET", "/first-visit")[2]          # setup
         self.assertIn("At least 16 characters.", page)
-        status, _, _done = self.harness.set_signin()
+        status, _, done = self.harness.set_signin()
         self.assertEqual(status, 200)
-        for path in ("/first-visit/reset", "/first-visit/recovery"):
-            with self.subTest(route=path):
-                status, _, page = self.harness.call("GET", path)
-                self.assertEqual(status, 200)
-                self.assertIn('<p class="hint" id="code-hint">%s</p>' % CODE_HINT, page)
-                self.assertIn('id="code" name="code"', page)
-                self.assertIn('aria-describedby="code-hint"', page)
+        self.assertIn('<p class="hint" id="code-hint">%s</p>' % CODE_HINT, done)
+        self.assertGreater(done.index('id="code-hint"'), done.index('id="code"'),
+                           "the hint is not under the done page's code")
+        status, _, reset = self.harness.call("GET", "/first-visit/reset")
+        self.assertEqual(status, 200)
+        self.assertIn('<p class="hint" id="code-hint">%s</p>' % CODE_HINT, reset)
+        self.assertIn('id="code" name="code"', reset)
+        self.assertIn('aria-describedby="code-hint"', reset)
+        status, _, retired = self.harness.call("GET", "/first-visit/recovery")
+        self.assertEqual(status, 410)
+        self.assertIn("The recovery file is retired; use your recovery code.", retired)
+        self.assertNotIn('name="code"', retired)
 
     def test_the_recovery_explanation_is_the_deck_row_verbatim(self):
         """The page's one recovery sentence is the deck's, not the page's.
@@ -2014,7 +1894,7 @@ class PageTests(unittest.TestCase):
         replaced = self.harness.replace()[2]
         self.assertNotIn("Your account follows", replaced)
         self.assertGreaterEqual(
-            replaced.count('class="note"'), 2,
+            replaced.count('class="note"'), 1,
             "the replaced page no longer prints D-20 after a note")
 
     def test_the_reset_page_carries_the_decided_copy_and_the_stability_row(self):
@@ -2083,7 +1963,7 @@ class PageTests(unittest.TestCase):
         self.assertNotEqual(new_code, old_code)
         self.assertRegex(new_code, r"^[A-HJ-NP-Z2-9]{4}(?:-[A-HJ-NP-Z2-9]{4}){4}$")
         self.assertIn('input type="checkbox" id="saved"', page)
-        self.assertIn("I have saved the code and the file", page)
+        self.assertIn("I have saved the code", page)
         self.assertIn(D6_DECIDED, page)
         self.assertIn(D20_DECIDED, page)
         self.assertTrue(fv.verify_password(fv.normalise_code(new_code),
@@ -2168,7 +2048,7 @@ class PageTests(unittest.TestCase):
                 self.assertIn('aria-describedby="saved-label"', body,
                               "the disabled exit does not name its reason")
                 self.assertIn('<span class="check-text" id="saved-label">'
-                              'I have saved the code and the file</span>', body)
+                              'I have saved the code</span>', body)
                 self.assertIn('method="get" action="/"', body,
                               "the enabled exit is not a submit to the workspace")
         # A page that shows no code carries no save-it checkbox and no gate.
@@ -2205,24 +2085,6 @@ class PageTests(unittest.TestCase):
         self.assertNotIn("accent-color", text, "the platform widget is back")
         self.assertNotIn(".consent{display:flex;", text,
                          "the page kept its private copy of the checkbox")
-
-    def test_the_recovery_done_page_says_each_thing_once(self):
-        """One lede sentence; the ten-minute constraint lives under the button."""
-        harness = FirstVisitHarness(recovery=recovery_text())
-        self.addCleanup(harness.close)
-        status, _, done = harness.set_signin()
-        self.assertEqual(status, 200)
-        code = CODE_RE.search(done).group(1)
-        status, _, page = harness.call(
-            "POST", "/first-visit/recovery", {"code": code})
-        self.assertEqual(status, 200)
-        self.assertIn("Download it now, before you close this page.", page)
-        self.assertNotIn("the button below works once", page)
-        self.assertIn("This link works once, for ten minutes.", page,
-                      "the constraint left the note under the button")
-        self.assertEqual(CODE_RE.search(page), None,
-                         "the recovery page showed a code")
-        self.assertIn(D20_SUBSET, page)
 
     def test_the_wordmark_is_plain_until_the_sign_in_exists(self):
         form = self.harness.call("GET", "/first-visit?t=" + self.harness.token)[2]
@@ -2385,7 +2247,6 @@ class KeyboardContractTests(unittest.TestCase):
         pages["refused"] = self.harness.call(
             "GET", "/first-visit?t=" + self.harness.token)[2]
         pages["reset-form"] = self.harness.call("GET", "/first-visit/reset")[2]
-        pages["recover-form"] = self.harness.call("GET", "/first-visit/recovery")[2]
         pages["replace-form"] = self.harness.call("GET", "/first-visit/replace")[2]
         code_match = CODE_RE.search(done)
         assert code_match is not None, "the done page has no recovery code"
@@ -2395,10 +2256,6 @@ class KeyboardContractTests(unittest.TestCase):
             {"code": code, "password": NEW_PASSWORD, "password2": NEW_PASSWORD})
         self.assertEqual(status, 200)
         pages["reset-done"] = reset_done
-        status, _, recovery_done = self.harness.call(
-            "POST", "/first-visit/recovery", {"code": code})
-        self.assertEqual(status, 200)
-        pages["recovery-done"] = recovery_done
         status, _, replaced_done = self.harness.replace(NEW_PASSWORD)
         self.assertEqual(status, 200)
         pages["replaced-done"] = replaced_done
@@ -2433,10 +2290,10 @@ class KeyboardContractTests(unittest.TestCase):
         browser's role mapping does with it.
         """
         expected = {
-            "form": [], "signin": [], "refused": [], "reset-form": [], "recover-form": [],
+            "form": [], "signin": [], "refused": [], "reset-form": [],
             "replace-form": [],
-            "done": ["recovery recovery-file"], "reset-done": ["recovery"],
-            "recovery-done": ["recovery"], "replaced-done": ["recovery recovery-file"],
+            "done": ["recovery"], "reset-done": [],
+            "replaced-done": ["recovery"],
             "refused-unknown": ["what-next"],
         }
         for name, body in self.states().items():
@@ -2600,13 +2457,16 @@ class InstallerIntegrationTests(unittest.TestCase):
         self.assertEqual(self.installer.FIRST_VISIT_PAGE_SHA256,
                          hashlib.sha256(PAGE.read_bytes()).hexdigest())
 
-    def test_the_recovery_file_copy_is_browser_only(self):
-        text = self.installer.render_recovery(
-            "odl-test", "srv-1", "B" * 32, None, "odl-test.odile.fyi")
-        self.assertIsNone(re.search(r"(?i)scp|shred|root@", text))
-        self.assertIn("ask your agent to show it again", text.lower())
-        self.assertIn("first-visit page", text)
-        self.assertIn("Certificate SHA-256: (pending", text)
+    def test_the_installer_pins_the_three_modules_beside_the_page(self):
+        for name, pin in (("RECOVERY_KEY", "recovery_key.py"),
+                          ("REPO_KEY", "repo_key.py"),
+                          ("TLS_CERT", "tls_cert.py")):
+            source = getattr(self.installer, name + "_SOURCE").encode("utf-8")
+            self.assertEqual(self.installer.__dict__[name + "_SHA256"],
+                             hashlib.sha256(source).hexdigest(), pin)
+            self.assertEqual(source, (ROOT / "scripts" / pin).read_bytes(), pin)
+        self.assertFalse(hasattr(self.installer, "render_recovery"))
+        self.assertFalse(hasattr(self.installer, "confirm_recovery"))
 
     def test_the_embedded_service_still_boots(self):
         # The installer's copy must be the program that runs, not a stale one:
@@ -2685,6 +2545,8 @@ class InstallerIntegrationTests(unittest.TestCase):
             report=Path("/var/lib/odile/access-report.txt"),
             attest=Path("/var/lib/odile/attestation.json"),
             recovery=Path("/etc/odile/recovery.txt"),
+            key_file=Path("/etc/odile/repo-key"),
+            backup=Path("/usr/local/lib/odile/backup.py"),
             port=8091, unit="odile-agent",
             webapp_host="127.0.0.1", webapp_port=9120,
             hermes_home=Path("/home/odile/.hermes"), etc=Path("/etc/odile"))
@@ -3056,15 +2918,12 @@ class RecoveryPushTests(unittest.TestCase):
             fv.normalise_code("ABCD-EFGH-JKLM-NPQR-STUV"), state["recovery_hash"]),
             "the retired code verifies again")
 
-    def test_the_recovery_file_names_the_instance_when_no_flag_does(self):
+    def test_the_instance_id_comes_from_the_flag_and_the_file_reader_is_gone(self):
         self.start_receiver()
-        recovery = self.root / "recovery.txt"
-        recovery.write_text("Odile recovery file\nTenant:              odl-926\n"
-                            "Instance:            srv-from-file\n", encoding="utf-8")
         command = [
             sys.executable, str(ROOT / "scripts" / "heartbeat.py"), "recovery",
             "--state", str(self.state), "--slug", "odl-926",
-            "--recovery-file", str(recovery),
+            "--instance-id", "srv-from-seed",
             "--url", f"http://127.0.0.1:{self.port}/tenant/recovery",
             "--heartbeat-url", f"http://127.0.0.1:{self.port}/heartbeat",
             "--key", str(self.key), "--public-key", str(self.key.with_suffix(".pub")),
@@ -3072,7 +2931,11 @@ class RecoveryPushTests(unittest.TestCase):
         result = subprocess.run(command, capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         push = [item for item in self.received if item["path"] == "/tenant/recovery"][0]
-        self.assertEqual(json.loads(push["body"])["instance_id"], "srv-from-file")
+        self.assertEqual(json.loads(push["body"])["instance_id"], "srv-from-seed")
+        # No flag is a usage error now: the legacy file's Instance: line is gone.
+        bare = [item for item in command if item not in ("--instance-id", "srv-from-seed")]
+        result = subprocess.run(bare, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
 
     def test_with_no_minted_code_the_client_is_a_no_op(self):
         self.start_receiver()
@@ -3126,11 +2989,21 @@ def rebuild_block(**overrides: str) -> dict:
 def pasted_file(slug: str = REBUILD_SLUG, repo: str = REBUILD_REPO,
                 password: str = REBUILD_PASSWORD, instance: str = REBUILD_OLD_INSTANCE,
                 fingerprint: str = "sha256:" + "d" * 64) -> str:
-    """The user's file, as the old machine wrote it (the thing they paste)."""
-    return fv.compose_recovery(
-        slug, instance, password, fingerprint, "%s.odile.fyi" % slug,
-        written="2026-11-10T00:00:00Z", repo=repo, host_key_line=REBUILD_HOST_LINE,
-        readonly_key=REBUILD_RO_KEY)
+    """A **legacy** recovery file (pre-v3.13), as the old machine wrote it.
+
+    v3.13 retires the file from the flow, but the reader stays for the
+    migration; these fixtures keep the grammar tests honest.
+    """
+    return (
+        "Odile recovery file\n===================\n"
+        "Tenant:              %s\nInstance:            %s\n"
+        "Written:             2026-11-10T00:00:00Z\n\n"
+        "Backup password:     %s\nCertificate SHA-256: %s\n"
+        "Repository:          %s\nHost key line:       %s\n"
+        "Read-only key:\n%s\n\n"
+        "Lose it and the encrypted backup cannot be opened.\n"
+        % (slug, instance, password, fingerprint, repo, REBUILD_HOST_LINE,
+           REBUILD_RO_KEY))
 
 
 FAKE_BACKUP = '''#!/usr/bin/python3
@@ -3143,6 +3016,22 @@ config = json.load(open(os.path.join(root, "backup.conf"), encoding="utf-8"))
 with open(log_path, "a", encoding="utf-8") as log:
     log.write(json.dumps(sys.argv[1:]) + "\\n")
 command = sys.argv[1]
+if command == "rekey":
+    opts = dict(zip(sys.argv[2::2], sys.argv[3::2]))
+    key_file = opts["--key-file"]
+    try:
+        rc = int(open(key_file + ".test-rc", encoding="utf-8").read().strip())
+    except OSError:
+        rc = 0
+    if rc:
+        print("Fatal: wrong password or no key found", file=sys.stderr)
+        sys.exit(rc)
+    import sys as _sys
+    _sys.path.insert(0, config["scripts"])
+    import recovery_key, repo_key
+    code = open(opts["--code-file"], encoding="utf-8").read().strip()
+    repo_key.write(key_file, recovery_key.derive_repo_password(code), pending=None)
+    sys.exit(0)
 if command == "snapshot-info":
     if config.get("snapshot_rc"):
         print("Fatal: wrong password or no key found", file=sys.stderr)
@@ -3170,51 +3059,25 @@ sys.exit(2)
 '''
 
 
-class ComposeAndParseTests(unittest.TestCase):
-    """The two writers of the recovery file, and the grammar it is read by."""
+class LegacyReaderTests(unittest.TestCase):
+    """The reader stays for the migration; the writers are gone."""
 
     @classmethod
     def setUpClass(cls):
-        spec = importlib.util.spec_from_file_location("odile_install_937", INSTALLER)
+        spec = importlib.util.spec_from_file_location("odile_install_937b", INSTALLER)
         assert spec is not None and spec.loader is not None
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module
         spec.loader.exec_module(module)
         cls.installer = module
 
-    def test_the_installer_and_the_service_render_the_same_bytes(self):
-        self.assertEqual(self.installer.RECOVERY_TEXT, fv.RECOVERY_TEXT)
-        kwargs = dict(
-            slug=REBUILD_SLUG, instance_id=REBUILD_NEW_INSTANCE,
-            backup_password=REBUILD_PASSWORD, fingerprint="sha256:" + "e" * 64,
-            fqdn="odl-test.odile.fyi", written="2026-11-27T00:00:00Z",
-            repo=REBUILD_REPO, host_key_line=REBUILD_HOST_LINE, readonly_key=REBUILD_RO_KEY)
-        self.assertEqual(self.installer.render_recovery(**kwargs),
-                         fv.compose_recovery(**kwargs))
-
-    def test_the_file_carries_the_password_the_repository_the_host_key_and_the_key(self):
-        text = pasted_file()
-        parsed = self.installer.parse_recovery(text)
+    def test_the_installer_still_reads_a_legacy_file(self):
+        parsed = self.installer.parse_recovery(pasted_file())
         self.assertEqual(parsed["backup_password"], REBUILD_PASSWORD)
         self.assertEqual(parsed["repository"], REBUILD_REPO)
         self.assertEqual(parsed["host_key_line"], REBUILD_HOST_LINE)
         self.assertEqual(parsed["readonly_key"], REBUILD_RO_KEY)
-        self.assertTrue(parsed["host_key"].startswith("SHA256:"))
-        commands = [line for line in text.splitlines() if line.strip().startswith("restic ")]
-        self.assertEqual(len(commands), 2)
-        for command in commands:
-            self.assertIn("--no-lock", command)
-
-    def test_the_host_key_fingerprint_is_the_one_ssh_keygen_prints(self):
-        with tempfile.TemporaryDirectory() as directory:
-            key = Path(directory) / "hostkey"
-            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
-                           check=True, capture_output=True)
-            pub = (Path(directory) / "hostkey.pub").read_text(encoding="utf-8").strip()
-            printed = subprocess.run(["ssh-keygen", "-lf", str(Path(directory) / "hostkey.pub")],
-                                     check=True, capture_output=True, text=True).stdout
-            expected = printed.split()[1]
-            self.assertEqual(fv.host_key_fingerprint(pub), expected)
+        self.assertEqual(parsed["tenant"], "odl-test") if "tenant" in parsed else None
 
     def test_a_file_written_before_these_lines_still_parses(self):
         legacy = (
@@ -3229,6 +3092,21 @@ class ComposeAndParseTests(unittest.TestCase):
         self.assertNotIn("repository", parsed)
         fields, refusal = fv.parse_paste(legacy, REBUILD_SLUG, REBUILD_REPO)
         self.assertEqual((fields["backup_password"], refusal), (REBUILD_PASSWORD, ""))
+
+    def test_the_installer_no_longer_renders_a_file(self):
+        for name in ("render_recovery", "RECOVERY_TEXT", "confirm_recovery"):
+            self.assertFalse(hasattr(self.installer, name), name)
+
+    def test_the_host_key_fingerprint_is_the_one_ssh_keygen_prints(self):
+        with tempfile.TemporaryDirectory() as directory:
+            key = Path(directory) / "hostkey"
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
+                           check=True, capture_output=True)
+            pub = (Path(directory) / "hostkey.pub").read_text(encoding="utf-8").strip()
+            printed = subprocess.run(["ssh-keygen", "-lf", str(Path(directory) / "hostkey.pub")],
+                                     check=True, capture_output=True, text=True).stdout
+            expected = printed.split()[1]
+            self.assertEqual(self.installer.host_key_fingerprint(pub), expected)
 
 
 class PasteTests(unittest.TestCase):
@@ -3264,25 +3142,30 @@ class PasteTests(unittest.TestCase):
                          fv.RESTORE_WRONG_COPY)
 
 
+REBUILD_CODE = "K7QM-3XPA-9RWD-2FHN-5TCB"
+
+
 class RebuildPageTests(unittest.TestCase):
-    """A rebuilt machine's first visit: paste, restore, snapshot, then sign in."""
+    """A rebuilt machine's first visit: one code, the restore, then the sign-in."""
 
     def setUp(self):
         self.harness = FirstVisitHarness(seeded=True, restore=rebuild_block())
         self.addCleanup(self.harness.close)
 
-    def test_the_paste_comes_before_the_sign_in(self):
+    def test_the_code_comes_before_the_sign_in_and_no_file_is_asked_for(self):
         status, _, page = self.harness.call("GET", "/first-visit")
         self.assertEqual(status, 200)
         self.assertIn("Your machine is back.", page)
-        self.assertIn("Paste the recovery file you saved at your first sign-in. "
+        self.assertIn("Type the recovery code you saved at your first sign-in. "
                       "It opens your backup.", page)
-        self.assertIn('<label for="recovery">Recovery file</label>', page)
+        self.assertIn('<label for="recovery">Recovery code</label>', page)
+        self.assertIn('name="recovery"', page)
+        self.assertNotIn("<textarea", page)
         self.assertIn(">Restore</button>", page)
         self.assertNotIn('id="password"', page)
         self.assertNotIn("{{", page)
 
-    def test_the_paste_page_is_no_js_and_names_no_upgrade(self):
+    def test_the_page_is_no_js_and_names_no_upgrade(self):
         page = self.harness.call("GET", "/first-visit")[2]
         self.assertNotIn("<script", page.lower())
         self.assertNotIn("onclick", page.lower())
@@ -3291,53 +3174,72 @@ class RebuildPageTests(unittest.TestCase):
         self.assertNotIn("Installing upgrades", page)
         self.assertNotIn("Upgrading", page)
 
-    def test_a_truncated_paste_fails_at_the_page_and_starts_nothing(self):
-        status, _, page = self.harness.paste(
-            pasted_file().split("Backup password:")[0])
+    def test_the_rebuilt_machine_restores_with_the_code_and_no_paste(self):
+        """The ADR's page-level drill: one code, no file anywhere on the path."""
+        status, _, page = self.harness.call("GET", "/first-visit")
+        self.assertEqual(status, 200)
+        self.assertIn('name="recovery"', page)
+        self.assertNotIn("<textarea", page)
+        self.assertEqual(self.harness.call("GET", "/first-visit/recovery")[0], 410)
+        status, headers, _ = self.harness.paste(REBUILD_CODE)
+        self.assertEqual((status, headers.get("Location")),
+                         (303, "/first-visit/restoring"))
+        self.assertEqual(self.harness.restore_starts(), 1)
+        state = self.harness.load_state()
+        state["restore"].update(status="ok", snapshot_id=REBUILD_SNAPSHOT,
+                                snapshot_time=REBUILD_TIME)
+        fv.save_state(self.harness.state, state)
+        page = self.harness.call("GET", "/first-visit/restoring")[2]
+        self.assertIn("Your data is back.", page)
+        self.assertIn("Snapshot %s" % REBUILD_SNAPSHOT[:12], page)
+        self.assertIn('id="password"', self.harness.call("GET", "/first-visit")[2])
+        self.assertFalse(self.harness.recovery.exists())
+
+    def test_a_pasted_file_is_refused_by_the_code_grammar_and_starts_nothing(self):
+        status, _, page = self.harness.paste(pasted_file())
         self.assertEqual(status, 200)
         self.assertIn("This file does not open this backup.", page)
         self.assertIn('aria-invalid="true"', page)
+        self.assertFalse(self.harness.key_file.exists())
         self.assertFalse(self.harness.recovery.exists())
         self.assertEqual(self.harness.restore_state()["status"], "waiting")
         self.assertEqual(self.harness.restore_starts(), 0)
 
-    def test_another_machines_file_is_refused_before_anything_is_started(self):
-        status, _, page = self.harness.paste(pasted_file(slug="odl-other"))
+    def test_a_wrong_code_is_one_sentence_and_starts_nothing(self):
+        (self.harness.key_file.parent).mkdir(parents=True, exist_ok=True)
+        control = Path(str(self.harness.key_file) + ".test-rc")
+        control.write_text("12", encoding="utf-8")
+        status, _, page = self.harness.paste("AAAA-BBBB-CCCC-DDDD-EEEE")
         self.assertEqual(status, 200)
-        self.assertIn("This file is for a different machine.", page)
-        self.assertFalse(self.harness.recovery.exists())
+        self.assertIn("This file does not open this backup.", page)
+        self.assertEqual(self.harness.restore_state()["status"], "wrong_password")
         self.assertEqual(self.harness.restore_starts(), 0)
 
-    def test_a_good_paste_writes_this_machines_file_and_starts_the_restore(self):
-        status, headers, _body = self.harness.paste(pasted_file())
+    def test_a_good_code_writes_the_key_file_and_starts_the_restore(self):
+        status, headers, _body = self.harness.paste(REBUILD_CODE)
         self.assertEqual(status, 303)
         self.assertEqual(headers.get("Location"), "/first-visit/restoring")
         self.assertEqual(self.harness.restore_starts(), 1)
         self.assertEqual(self.harness.restore_state()["status"], "restoring")
-        text = self.harness.recovery.read_text(encoding="utf-8")
-        self.assertIn("Backup password:     " + REBUILD_PASSWORD, text)
-        # The new machine's own identity, never the pasted file's.
-        self.assertIn("Instance:            " + REBUILD_NEW_INSTANCE, text)
-        self.assertNotIn(REBUILD_OLD_INSTANCE, text)
-        self.assertIn("Repository:          " + REBUILD_REPO, text)
-        self.assertIn("Host key line:       " + REBUILD_HOST_LINE, text)
-        self.assertIn(REBUILD_RO_KEY, text)
-        self.assertEqual(stat.S_IMODE(self.harness.recovery.stat().st_mode), 0o600)
+        self.assertTrue(self.harness.key_file.exists())
+        self.assertFalse(self.harness.recovery.exists())
+        import recovery_key, repo_key
+        self.assertEqual(repo_key.current_key(self.harness.key_file),
+                         recovery_key.derive_repo_password(REBUILD_CODE))
+        self.assertEqual(stat.S_IMODE(self.harness.key_file.stat().st_mode), 0o600)
 
     def test_the_restoring_page_polls_without_javascript(self):
-        self.harness.paste(pasted_file())
+        self.harness.paste(REBUILD_CODE)
         page = self.harness.call("GET", "/first-visit/restoring")[2]
         self.assertIn("Restoring your data…", page)
         self.assertIn('http-equiv="refresh" content="5;url=/first-visit/restoring"', page)
-        # Metadata belongs in the head, not inside <main>.
         self.assertLess(page.index('http-equiv="refresh"'), page.index("</head>"))
         self.assertIn("This page refreshes every five seconds.", page)
-        # The sheet's 2 px progress rule, and nothing scripted.
         self.assertIn('<div class="progress" aria-hidden="true"><span></span></div>', page)
         self.assertNotIn("<script", page.lower())
 
     def test_a_reload_during_the_restore_serves_the_status_page(self):
-        self.harness.paste(pasted_file())
+        self.harness.paste(REBUILD_CODE)
         for path in ("/first-visit", "/first-visit/restore"):
             status, _, page = self.harness.call("GET", path)
             self.assertEqual(status, 200, path)
@@ -3345,21 +3247,18 @@ class RebuildPageTests(unittest.TestCase):
             self.assertNotIn('id="recovery"', page, path)
 
     def test_the_restored_page_shows_the_snapshot_then_offers_the_sign_in(self):
-        self.harness.paste(pasted_file())
+        self.harness.paste(REBUILD_CODE)
         state = self.harness.load_state()
         state["restore"].update(status="ok", snapshot_id=REBUILD_SNAPSHOT,
                                 snapshot_time=REBUILD_TIME)
         fv.save_state(self.harness.state, state)
         page = self.harness.call("GET", "/first-visit/restoring")[2]
         self.assertIn("Your data is back.", page)
-        # The machine values are the mono stamp under the sentence, not a
-        # run of 40 px Cormorant (BRAND §Typography).
         self.assertIn('<span class="stamp"> Snapshot %s of %s.</span>'
                       % (REBUILD_SNAPSHOT[:12], REBUILD_TIME), page)
         self.assertIn("Your files, your agent's memory and its settings come back. "
                       "The system and its apps were rebuilt.", page)
         self.assertNotIn('id="password"', page)
-        # Only then the sign-in.
         page = self.harness.call("GET", "/first-visit")[2]
         self.assertIn('id="password"', page)
         self.assertNotIn("Your machine is back.", page)
@@ -3393,8 +3292,12 @@ class RestoreRunTests(unittest.TestCase):
         state["signin_set_at"] = state["created_at"]
         state["restore"] = rebuild_block()
         fv.save_state(self.state, state)
-        self.recovery.write_text(pasted_file(), encoding="utf-8")
-        self.recovery.chmod(0o600)
+        self.key_file = self.root / "etc" / "repo-key"
+        self.key_file.parent.mkdir(parents=True, exist_ok=True)
+        self.key_file.write_text(json.dumps({
+            "version": 1, "current": REBUILD_PASSWORD, "pending": None,
+            "written": "2026-11-17T00:00:00Z"}), encoding="utf-8")
+        self.key_file.chmod(0o600)
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.backup = self.bin / "backup.py"
@@ -3420,6 +3323,7 @@ class RestoreRunTests(unittest.TestCase):
             "restore_rc": restore_rc,
             "run_rc": run_rc,
             "env": str(self.env),
+            "scripts": str(ROOT / "scripts"),
             "backup_hash": "scrypt$16384$8$1$" + "A" * 22 + "==$" + "B" * 43 + "=",
         }), encoding="utf-8")
         for name in ("backup-calls.log", "systemctl.log"):
@@ -3429,7 +3333,7 @@ class RestoreRunTests(unittest.TestCase):
         return subprocess.run(
             [sys.executable, str(SERVICE), "--restore",
              "--state", str(self.state), "--env-file", str(self.env),
-             "--recovery-file", str(self.recovery), "--home", str(self.home),
+             "--key-file", str(self.key_file), "--home", str(self.home),
              "--repo-file", str(self.root / "etc" / "backup-repo.txt"),
              "--backup", str(self.backup), "--key", str(self.root / "etc" / "key"),
              "--known-hosts", str(self.root / "etc" / "known_hosts"),

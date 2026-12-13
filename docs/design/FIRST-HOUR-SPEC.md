@@ -146,7 +146,7 @@ records.
 | Forgot, done | `forgot-done` | Your account password is changed. | Go to your account (quiet) | — / 542 | — / 589 | Linear · Vercel |
 | First visit, sign in | `first-visit-signin` | Sign in | Sign in (filled) | 346 / 450 | 356 / 476 | Vercel · Linear |
 | First visit, wrong password | `first-visit-wrong` | Sign in | Sign in (filled) | 407 / 511 | 394 / 514 | Vercel · Linear |
-| First visit, recovery code + file | `first-visit-recovery` | Save these two things | Download (filled), then Open your workspace (primary, gated on the saved tick) | 628 / 676 | 592 / 656 | Resend · Vercel |
+| First visit, recovery code only | `first-visit-recovery` | Save your recovery code | Open your workspace (primary, gated on the saved tick) | 573 / 621 | 589 / 653 | Resend · Vercel |
 | `/verify` PASS | `verify-pass` | Verify | Open the first-visit page (quiet) | — / 2551 | — / 1785 | Vercel · Basecamp |
 | `/verify` FAIL | `verify-fail` | Verify | Write to help@odile.fyi (quiet) | — / 2464 | — / 1756 | Vercel · Basecamp |
 | Invitation email | `email-invite` | Your Odile machine | the register URL (link) | — / 1330 | — / 1143 | Vercel · Linear |
@@ -155,14 +155,15 @@ records.
 
 No state overflows at 320, 390 or 1440 (`probe.json` `summary.overflow: []`),
 no standalone control is under 44×44 (`targets_under_44: []`), and no state
-paints more than one **actionable** ink-filled control. `filled_control_over_one`
-names one state at all three widths — `first-visit-recovery`, 2 — because the
-probe reads the disabled exit's background as ink even at `opacity:.38`, and it
-renders only the unticked frame. The shipped page paints one dark control per
-frame: before the tick the download holds the fill and the exit is greyed; on
-the tick the exit takes the fill and the download yields it
-(`body:has(#saved:checked) .download`). The filled control is the next action,
-and it switches at the tick (D6-A).
+paints more than one **actionable** ink-filled control: `filled_control_over_one`
+is empty since v3.13 deleted the download the recovery page painted beside its
+gated exit. The one `contrast_below_4_5` entry is that page's disabled exit —
+the label sampled as paper on the `.38` composite (`#9B9280`, 2.33:1) because
+the unticked frame has no enabled primary to sample; WCAG 1.4.3 exempts
+inactive controls, and the ticked frame paints the same label on ink at 13.33:1.
+The recovery page paints one control: **Open your workspace**, greyed at `.38`
+until the saved tick and filled once it is set. The filled control is the next
+action (D6-A).
 
 ## 5. The shell
 
@@ -396,16 +397,15 @@ It must be worth landing on:
 - **Wrong password:** “That password does not match this machine's sign-in.” as
   a form-level line above the button (`role=alert`, `id=notice`), the button at
   407 px at 390 — still above the fold.
-- **The recovery code and file page:** h1 `Save these two things`; no lede; the
-  two artefacts labelled `Your recovery code` and `Your recovery file` in the
-  10 px caps oxblood label role; the code in the mono code role
+- **The recovery code page (v3.13: no file):** h1 `Save your recovery code`; no
+  lede; one artefact labelled `Your recovery code` in the 10 px caps oxblood
+  label role; the code in the mono code role
   (`clamp(1.05rem,4.2vw,1.35rem)`/1.5/.06em on `--panel`, 11.52:1,
-  `user-select:all`, wraps anywhere); the **Download your recovery file** —
-  filled, full width, ending at 329 px at 390; then D-6's row (“A recovery code
-  and a recovery file are the way back…”) verbatim, and it is the page's one
-  explanation — “This is the only time the code is shown.” is deleted with the
-  lede. The region is named after both artefacts
-  (`aria-labelledby="recovery recovery-file"`).
+  `user-select:all`, wraps anywhere); then D-6's row (“One recovery code is the
+  way back…”) verbatim, and it is the page's one explanation — “This is the only
+  time the code is shown.” is deleted with the lede. There is no download and no
+  file label; the region is named after the code alone
+  (`aria-labelledby="recovery"`).
 - **The saved tick gates the exit (D6-A).** The control is one primary button,
   visible and disabled, enabled on the tick. There is no JavaScript on the page
   (`§18`), so the attribute cannot be flipped at run time: the one form to `/`
@@ -418,10 +418,8 @@ It must be worth landing on:
   button is the same box at opacity 1, `disabled=false`, and a click is a GET to
   `/`. `visibility:hidden` is gone; the quiet link is gone. `.actions-gate`
   puts the control 8 px under the saved row, so the reason is within 8 px.
-  Once the tick is set the download yields its fill
-  (`body:has(#saved:checked) .download`: transparent background, ink text,
-  `--edge` border; hover `rgba(28,24,19,.05)` with an ink border), so the exit
-  is the one dark control in that frame.
+  It is the only control on the page, so it is the one dark control in either
+  frame; there is no download to take or yield the fill.
 - The checkbox is drawn, not native: an 18×18 `--paper` box with a 1 px
   `--edge` border, a 10×10 ink mark when checked, and a 2 px ink ring on the
   label at 3 px offset when the input is focused. Its text span carries

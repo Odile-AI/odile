@@ -37,30 +37,27 @@ machine`; a root shell can change the machine rows, the CPU's signature is the
 half it cannot fake. The three deeper checks a laptop can run are in
 [`verify/README.md`](../verify/README.md) §1–§2.
 
-## The recovery kit, and the recovery file
+## The recovery kit, and the code
 
-Two different files, and the difference matters:
+The kit is the machine's facts; the code is the only secret (v3.13,
+`docs/architecture/ADR-backup.md` §5):
 
-| | the kit (`recovery-kit.md`) | the recovery file (`/etc/odile/recovery.txt`) |
+| | the kit (`recovery-kit.md`) | the recovery code |
 |---|---|---|
 | when | before the install, by the operator | at the first visit, on the machine |
 | rendered by | `scripts/recovery_kit.py render` | `installer/first_visit.py` |
-| carries | the setup token, the machine id, the measurement, the signing key | the backup password and the certificate SHA-256 |
-| where it lives | in the operator's hands | `0600 root` on the machine, downloaded from the first-visit page behind the recovery code |
+| carries | the setup token, the machine id, the measurement, the signing key | a scrypt hash in the first-visit state; nothing else |
+| where it lives | in the operator's hands | the user keeps it; the machine holds only `hash(code)` |
 
-The file is the only copy of the backup password. One recovery code resets
-both: your account password at the account page and your machine's sign-in on
-the machine. There is no emailed reset. While the machine is still running, the
-agent can replace the code and show you the new one. While the machine is
-running the agent can show you the file:
+The machine keeps the backup key in `/etc/odile/repo-key` (0600, root only),
+derived from the code at the first visit, a replace, a reset or a rebuild
+(`scripts/repo_key.py`). There is no recovery file and no second copy of the
+key. One recovery code resets both: your account password at the account page
+and your machine's sign-in on the machine. There is no emailed reset. If you
+lose the code, the sign-in and the backup are lost with it.
 
-```sh
-sudo cat /etc/odile/recovery.txt
-```
-
-`backup.py verify` reads that file and proves the password opens the backup
-repository — see [`scripts/README.md`](../scripts/README.md). If the machine is
-gone, the copy the user kept is the one that opens the backup.
+`backup.py verify` reads the key file and proves it opens the backup
+repository — see [`scripts/README.md`](../scripts/README.md).
 
 The kit's own sentences and the first-visit page are `docs/CLAIMS.md` rows; do
 not strengthen them here.

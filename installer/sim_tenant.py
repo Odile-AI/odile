@@ -14,8 +14,9 @@ that user twice and asserts the card's simulation DoD:
   * the gateway's process environment holds the per-user key from
     /etc/odile/key.env (0600), and the profile .env carries no inference key;
   * a replayed setup token is 410 used and a backdated one is 410 expired;
-  * the recovery file carries the backup password and the fingerprint
-    placeholder, and the copy-off/shred commands are printed.
+  * the machine keeps its key in /etc/odile/repo-key (0600, the install-time
+    32-character password as `current`), and no recovery file is written: the
+    first visit's code derives the key and the page shows the code once.
 
 Nothing outside the scratch root, the scratch seed database and the scratch
 user is written. The shell is not the simulation: the installer itself runs as
@@ -349,7 +350,7 @@ def installer_command(root: Path, user: str, port: int,
         "--recovery-kit", str(kit),
         "--signin-password", SIGNIN,
         "--backup-password", BACKUP,
-        "--i-have-copied-it", "--no-tmux", "--json",
+        "--no-tmux", "--json",
     ]
 
 
@@ -467,15 +468,21 @@ def assert_smoke(root: Path, user: str) -> None:
     profile_env = home / ".hermes/.env"
     profile_text = profile_env.read_text(encoding="utf-8") if profile_env.is_file() else ""
     expect("the profile .env carries no inference key", key_name not in profile_text)
-    recovery = root / "etc/odile/recovery.txt"
-    text = recovery.read_text(encoding="utf-8") if recovery.is_file() else ""
-    expect("the recovery file carries the backup password", f"Backup password:     {BACKUP}" in text)
-    expect("the recovery file carries the fingerprint placeholder",
-           "Certificate SHA-256: (pending" in text)
-    expect("the recovery file is browser-only (no scp, shred or root@)",
-           re.search(r"(?i)scp|shred|root@", text) is None)
-    expect("the recovery file names the agent as the way to see it again",
-           "ask your agent to show it again" in text.lower())
+    key_file = root / "etc/odile/repo-key"
+    key_text = key_file.read_text(encoding="utf-8") if key_file.is_file() else ""
+    try:
+        key_json = json.loads(key_text) if key_text else {}
+    except ValueError:
+        key_json = {}
+    expect("the machine's key is at /etc/odile/repo-key, 0600",
+           key_file.is_file() and (key_file.stat().st_mode & 0o777) == 0o600,
+           f"{key_file} mode {oct(key_file.stat().st_mode & 0o777) if key_file.is_file() else 'missing'}")
+    expect("the key file carries the install-time password as `current`, no pending",
+           key_json.get("version") == 1 and key_json.get("current") == BACKUP
+           and key_json.get("pending") is None,
+           f"{sorted(key_json)} current={'match' if key_json.get('current') == BACKUP else 'mismatch'}")
+    expect("no recovery file is written anywhere on the machine",
+           not (root / "etc/odile/recovery.txt").is_file())
 
 
 

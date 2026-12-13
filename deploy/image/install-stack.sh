@@ -1181,8 +1181,8 @@ state_path, token, mode, seed_path, out_path = sys.argv[1:6]
 seeded = mode == "seeded"
 created = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 # The rebuild's block (ODL-937): the seed names the machine this one replaces,
-# so the first visit asks for the recovery file before the sign-in and the
-# paste comes before any data is offered. No plaintext password travels here.
+# so the first visit asks for the recovery code before the sign-in and the
+# typed code comes before any data is offered. No plaintext password travels here.
 # odile-firstboot.py builds the same dict for the state it writes first.
 try:
     seed = json.load(open(seed_path, encoding="utf-8"))
@@ -1253,10 +1253,13 @@ PY
     else
     install_file "$HERE/first_visit.py" /usr/local/lib/odile/first_visit.py 0755
     install_file "$HERE/first-visit.html" /usr/local/lib/odile/first-visit.html 0644
-    # ODL-332 round 7: the done page offers the recovery file, and the file
-    # must exist before the page can be answered; the release installer writes
-    # it only near the end of its run. The unit's ExecStartPre writes it first.
-    install_file "$HERE/recovery-seed.py" /usr/local/lib/odile/recovery-seed.py 0755
+    # v3.13: the page derives P and writes /etc/odile/repo-key, the nightly
+    # backup reads it, and both heartbeat producers read the certificate from
+    # Caddy's store. The three modules ship in this same seed-gated block, so
+    # there is no install where the page can derive and its imports are absent.
+    install_file "$HERE/recovery_key.py" /usr/local/lib/odile/recovery_key.py 0755
+    install_file "$HERE/repo_key.py" /usr/local/lib/odile/repo_key.py 0755
+    install_file "$HERE/tls_cert.py" /usr/local/lib/odile/tls_cert.py 0755
     # The backup program the restore runs (ODL-937): the same file the nightly
     # unit runs on a release installer, so the restore's `restore <id>` and
     # `snapshot-info` verbs exist on the image path too.
@@ -1284,7 +1287,7 @@ PY
     systemctl enable odile-first-visit.service >/dev/null
     say same "odile-first-visit.service enabled at boot"
     # The rebuild's restore oneshot (ODL-937): the page starts it by name after
-    # the paste writes the recovery file. Installed, never enabled at boot.
+    # the typed code writes the machine's key file. Installed, never enabled at boot.
     unit_tmp=$(mktemp)
     sed -e "s|__TENANT_HOME__|$TENANT_HOME|g" \
         -e "s|__UNIT__|$SERVICE_NAME|g" \

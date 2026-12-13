@@ -50,7 +50,7 @@ PLANNED_ITEMS = (
     "The backup status file",
     "The support log",
     "The service journal",
-    "The recovery file",
+    "The backup key file",
     "The LUKS keyslot",
     "Support and abuse mail",
     # ODL-995: the four HQ stores outside the five schema modules. The table
