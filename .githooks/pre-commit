@@ -5,8 +5,8 @@
 # the lock is host-wide, so a busy board made every commit queue behind whole
 # suites (ODL-346: a commit waited 29 minutes and its caller was killed; the
 # orphaned hook then ran 897 s of tests at 03:30). The full suite still runs at
-# `make acceptance` and at the merge gate — the two points where a tree lands on
-# `main` — and the trade is recorded in docs/ops/WORKFLOW-CHANGES.md.
+# `make acceptance FULL=1` and at the merge gate — the two points where a tree
+# lands on `main` — and the trade is recorded in docs/ops/WORKFLOW-CHANGES.md.
 #
 # Git does not version hook installation, so enable it once per clone:
 #
@@ -23,7 +23,7 @@ cd "$(git rev-parse --show-toplevel)"
 # the hook (and the suite it started) would otherwise keep running; passing the
 # caller's pid lets tools/check_lock.py leave the queue and stop the child when
 # that caller is gone. The fast gate takes no lock, so this matters for any
-# nested full gate (`make acceptance`) a commit may run; that gate now takes a
+# nested gate (`make acceptance`) a commit may run; that gate now takes a
 # fair ticket and gives up at its queue cap (900 s, exit 69) rather than
 # waiting out a caller's terminal cap.
 ODILE_GATE_PARENT_PID="${PPID:-0}"
