@@ -377,6 +377,11 @@ class RegistrationTests(FlowBase):
         status, _headers, body = self.register(email)
         self.assertEqual(status, 200, body[:400])
         self.assertIn(b"Check your email", body)
+        # The confirmation is the sheet's Success row: the form is removed (the
+        # render drops the block) and the state's message is a status region,
+        # as `/claim`, `/forgot` and `/` carry it (BRAND.md §Component states,
+        # ODL-1050).
+        self.assertIn(b'<div role="status">', body)
         account = self.account(email)
         self.assertIsNotNone(account)
         self.assertIsNone(account["email_verified_at"])
@@ -697,7 +702,22 @@ class InvitationGateTests(FlowBase):
         text = body.decode("utf-8")
         self.assertLess(text.index('name="code"'), text.index('name="email"'))
         self.assertIn('<label for="code">Invitation code</label>', text)
-        self.assertIn("The code from your invitation.", text)
+        # The help says where the code comes from and that it is spent once
+        # (ODL-1050). It never names the code's length: the mint owns that
+        # number, and a hint that types it drifts from `new_invitation_code`.
+        hint = re.search(
+            r'<p class="hint" id="code-help">(.*?)</p>', text).group(1)
+        self.assertEqual(
+            hint,
+            "The code from your invitation email. "
+            "It works once; case does not matter.")
+        self.assertNotRegex(hint, r"\d")
+        # The hint is the field's own, 8 px above it (`COMPONENTS-SPEC` §6.3
+        # and `BRAND.md` §Component states, *Text input*): it sits between the
+        # label and the control. Under the field it read as the next field's
+        # — 0 px from the code field, 8 px from the Email label (ODL-1050).
+        self.assertLess(text.index('id="code-help"'),
+                        text.index('<input id="code"'))
         # The help is the control's own description in the ordinary form, not
         # a paragraph that merely sits under it: an id nothing references is
         # silent to a screen reader (Brand gate round 2, must 1).
