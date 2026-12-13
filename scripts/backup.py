@@ -149,7 +149,7 @@ class Missing(BackupError):
 
 
 class WrongPassword(BackupError):
-    """The recovery file's password does not open the repository (restic's exit 12)."""
+    """The key the machine holds does not open the repository (restic's exit 12)."""
 
     exit_code = 12
 
@@ -588,13 +588,13 @@ def command_init(args) -> int:
         print("same         the repository already answers; init is a no-op")
     else:
         output = (existing.stderr + existing.stdout).lower()
-        # A repository that exists and refuses the password must not be
+        # A repository that exists and refuses the key must not be
         # re-initialised: `restic init` would fail anyway, with a sentence
-        # about a config file rather than about the recovery file.
+        # about a config file rather than about the key.
         if "wrong password" in output:
             raise BackupError(
-                "the recovery file's password does not open the existing repository; "
-                "restore the recovery file instead of re-initialising"
+                "the key the machine holds does not open the existing repository; "
+                "restore the backup instead of re-initialising"
             )
         done = restic.run(["init"])
         if done.returncode != 0:
@@ -836,14 +836,14 @@ def command_restore(args) -> int:
     done = restic.run(arguments)
     if done.returncode != 0:
         detail = _last_output_line(done)
-        # restic exits 12 for a password that does not open the repository.
-        # A rebuilt machine's first visit shows that pasted recovery file and
-        # needs to tell "wrong password" from every other failure; the same
+        # restic exits 12 for a key that does not open the repository.
+        # A rebuilt machine types its recovery code and derives the key, and
+        # needs to tell "wrong key" from every other failure; the same
         # sentence is also matched, because a transport wrapper can lose the code.
         if done.returncode == 12 or "wrong password" in (done.stderr + done.stdout).lower():
             raise WrongPassword(
                 f"restic restore failed (exit {done.returncode}): {detail}; "
-                "the recovery file's password does not open the repository"
+                "the key the machine holds does not open the repository"
             )
         raise BackupError(f"restic restore failed (exit {done.returncode}): {detail}")
     lines = [line for line in done.stdout.strip().splitlines() if line.strip()]
@@ -1046,7 +1046,7 @@ def command_drill(args) -> int:
 
 
 def command_verify(args) -> int:
-    """The password opens the repository; a wrong one is refused (HQ cannot read it)."""
+    """The machine's key opens the repository; a wrong one is refused (HQ cannot read it)."""
     repo = resolve_repo(args.repo, args.repo_file)
     key = Path(args.key).expanduser()
     known_hosts = Path(args.known_hosts).expanduser()
@@ -1071,13 +1071,13 @@ def command_verify(args) -> int:
     if good.returncode != 0:
         detail = (good.stderr or good.stdout).strip().splitlines()
         raise BackupError(
-            f"the recovery password did not open the repository: "
+            f"the key did not open the repository: "
             f"{detail[-1] if detail else 'no output'}"
         )
     count = len(json.loads(good.stdout or "[]"))
     refused = wrong.returncode != 0 and "wrong password" in (wrong.stderr + wrong.stdout).lower()
     print(f"repo         {repo}")
-    print(f"password     opens the repository ({count} snapshot(s))")
+    print(f"key          opens the repository ({count} snapshot(s))")
     print(f"wrong one    {'refused' if refused else 'NOT refused'}")
     if args.json:
         print(json.dumps({"repo": repo, "snapshots": count, "password_opens": True,
@@ -1432,7 +1432,7 @@ def command_install(args) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="backup.py",
-        description="Odile tenant backup: restic, the recovery-file password, and the drill.",
+        description="Odile tenant backup: restic, the machine's key file, and the drill.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__,
     )

@@ -93,7 +93,8 @@ It never reads:
 
 - `/etc/odile/seed.json` as a whole (only `slug`, `hermes_version` and
   `backup_repo_url` are printed; the NEAR key is not);
-- `/etc/odile/key.env`, `/etc/odile/recovery.txt`, `/etc/odile/seed.sig`;
+- `/etc/odile/key.env`, `/etc/odile/repo-key`, `/etc/odile/recovery.txt` (a
+  legacy machine's), `/etc/odile/seed.sig`;
 - any private key, any `.env`, any file under a home directory;
 - the agent's sessions, memory or prompt history;
 - any user file. There is no `cat` of a workspace file anywhere in the program.
@@ -232,9 +233,9 @@ grant live
 
   This is a handover, not a peek.
   On this unlocked machine the key can read the mounted disk, every file, the
-  agent's memory and past prompts, the sign-in hash, and the backup password if
-  the recovery file is still on the machine. It can add a LUKS keyslot or copy
-  the volume key, so it can keep disk access after the grant.
+  agent's memory and past prompts, the sign-in hash, and the backup key the
+  machine holds, derived from your recovery code. It can add a LUKS keyslot or
+  copy the volume key, so it can keep disk access after the grant.
   Expiry and revoke block new logins; an open session keeps running until it
   exits. To end one: run `w` to find its pts/N, then `pkill -t pts/N`.
   A reboot does not close the grant: this image's release installer rewrites
@@ -252,9 +253,9 @@ grant live
 
 **The handover.** A grant is root on a running, unlocked machine. It can read
 the mounted disk, every file, the agent's memory and past prompts, the sign-in
-hash, and the backup password if the recovery file is still there. It can add a
-LUKS keyslot or copy the volume key, so it can keep disk access after the
-grant. It cannot read a passphrase the user never set, and it cannot reach the
+hash, and the backup key the machine holds, derived from your recovery code. It
+can add a LUKS keyslot or copy the volume key, so it can keep disk access after
+the grant. It cannot read a passphrase the user never set, and it cannot reach the
 initramfs: the disk is unlocked before the OS (and any key in
 `authorized_keys`) exists.
 
