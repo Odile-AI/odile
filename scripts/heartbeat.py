@@ -228,8 +228,8 @@ def _status_epoch(path: str | Path | None, *names: str) -> int | None:
 
 # The backup record HQ is allowed to hold: the repository URL, its size, the
 # last status and the latest snapshot id. `scripts/backup.py` writes exactly
-# these to /var/lib/odile/backup.json; the password that opens the repository
-# is not among them (the user's recovery file is its only copy), and this tuple
+# these to /var/lib/odile/backup.json; the key that opens the repository is
+# not among them (the machine's key file is its only store), and this tuple
 # is what keeps a later field from leaking by accident.
 BACKUP_FACT_KEYS = (
     "repo",

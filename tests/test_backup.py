@@ -515,6 +515,9 @@ class RestoreTest(BackupFixture):
         self.assertNotIn("Traceback", done.stdout)
         self.assertIn("wrong password", done.stderr)
         self.assertIn("does not open the repository", done.stderr)
+        # v3.13: the store is the machine's key, not a recovery file.
+        self.assertIn("the key the machine holds", done.stderr)
+        self.assertNotIn("recovery file", done.stderr)
 
     def test_the_wrong_password_sentence_alone_is_exit_12(self):
         # A transport wrapper can lose restic's code; the sentence still decides.
@@ -642,6 +645,8 @@ class InitTest(BackupFixture):
         code, out, err = self.call("init", *self.common())
         self.assertEqual(code, 1)
         self.assertIn("does not open the existing repository", err)
+        self.assertIn("the key the machine holds", err)
+        self.assertNotIn("recovery file", err)
 
 
 class RekeyTest(BackupFixture):

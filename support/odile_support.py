@@ -583,9 +583,9 @@ def grant_card(paths: Paths, state: dict, expires: datetime, now: datetime, refr
 
   This is a handover, not a peek.
   On this unlocked machine the key can read the mounted disk, every file, the
-  agent's memory and past prompts, the sign-in hash, and the backup password if
-  the recovery file is still on the machine. It can add a LUKS keyslot or copy
-  the volume key, so it can keep disk access after the grant.
+  agent's memory and past prompts, the sign-in hash, and the backup key the
+  machine holds, derived from your recovery code. It can add a LUKS keyslot or
+  copy the volume key, so it can keep disk access after the grant.
   Expiry and revoke block new logins; an open session keeps running until it
   exits. To end one: run `w` to find its pts/N, then `pkill -t pts/N`.
   A reboot does not close the grant: this image's release installer rewrites
