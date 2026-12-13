@@ -96,6 +96,7 @@ VERDICT_MD = ROOT / "docs" / "security" / "CLAIMS-VERDICT-strict.md"
 # so it is bound to the bundle like the three homes above: a pin change that
 # moves the tested three must move the deck's hash line in the same commit.
 CLAIMS_MD = ROOT / "docs" / "CLAIMS.md"
+SHEET_CSS = (ROOT / "web" / "odile.css").read_text(encoding="utf-8")
 
 NOT_LIVENESS = "the boot report, not a liveness proof"
 RELEASE = "2026.11.1"
@@ -1365,7 +1366,9 @@ class AccessReportTests(unittest.TestCase):
                     continue
 
                 def colour(token: str) -> str:
-                    found = re.search(r"--%s:(#[0-9a-f]{6})" % re.escape(token), style)
+                    # ODL-1049: the token block is the one component sheet's.
+                    found = re.search(r"--%s:(#[0-9a-fA-F]{6})" % re.escape(token),
+                                      SHEET_CSS)
                     self.assertIsNotNone(found, "no --%s token" % token)
                     return found.group(1)
 
@@ -1393,16 +1396,16 @@ class AccessReportTests(unittest.TestCase):
         for name in ("verify.html", "verify-public.html"):
             with self.subTest(page=name):
                 text = (ROOT / "web" / name).read_text(encoding="utf-8")
-                self.assertIn('--display:"Cormorant Garamond",', text)
+                self.assertIn('--display:"Cormorant Garamond",', SHEET_CSS)
                 self.assertIn('--text:"Iowan Old Style","Palatino Linotype",Palatino,'
-                              'Georgia,"DejaVu Serif",serif;', text)
+                              'Georgia,"DejaVu Serif",serif;', SHEET_CSS)
                 self.assertIn("font:400 18px/1.6 var(--text);", text)
                 self.assertIn(".lede{color:var(--soft);max-width:60ch}", text)
                 self.assertIn(".note{margin:0 0 12px;font-size:16px;line-height:1.6;", text)
                 self.assertIn("font-family:var(--display)", text)
                 self.assertNotIn("font:400 18px/1.55", text,
                                  "the prose is back on the display face at display leading")
-                self.assertEqual(text.count('"Cormorant Garamond"'), 3,
+                self.assertEqual(text.count('"Cormorant Garamond"'), 2,
                                  "the display face is set on a prose selector")
                 self.assertIn("max-width:66ch", text, "the reading measure moved")
 
@@ -2915,9 +2918,10 @@ print(json.dumps({"checks": checks}))
 
     def test_the_page_reads_in_the_text_face_and_keeps_the_display_roles(self) -> None:
         text = TEMPLATE.read_text(encoding="utf-8")
-        self.assertIn('--display:"Cormorant Garamond",', text)
+        # ODL-1049: the token block is the one component sheet's.
+        self.assertIn('--display:"Cormorant Garamond",', SHEET_CSS)
         self.assertIn('--text:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,'
-                      '"DejaVu Serif",serif;', text)
+                      '"DejaVu Serif",serif;', SHEET_CSS)
         self.assertIn("font:400 18px/1.6 var(--text);", text)
         self.assertIn(".lede{color:var(--soft)", text)
         self.assertIn(".note{margin:0 0 12px;font-size:16px;line-height:1.6;", text)
@@ -2926,7 +2930,7 @@ print(json.dumps({"checks": checks}))
                          "the prose is back on the display face at display leading")
         # The display face is named by the two @font-face blocks and the one
         # --display token; a fourth occurrence is a prose selector setting it.
-        self.assertEqual(text.count('"Cormorant Garamond"'), 3,
+        self.assertEqual(text.count('"Cormorant Garamond"'), 2,
                          "the display face is set on a prose selector")
 
     def test_the_machine_values_are_set_in_the_mono_role(self) -> None:

@@ -670,11 +670,13 @@ class ForgotPageTests(ResetBase):
             self.assertFalse([d for d in rule if d.startswith("letter-spacing")],
                              "%s carries letter-spacing" % selector)
         # Selecting the filled button's label paints the sheet's inverted pair
-        # (Brand gate round 2, should 5).
-        self.assertIn("background:var(--paper)",
-                      css_declarations(text, "button::selection"))
-        self.assertIn("color:var(--ink)",
-                      css_declarations(text, "button::selection"))
+        # (Brand gate round 2, should 5); the pair is the one component
+        # sheet's now (ODL-1049), so it is read there.
+        sheet = re.sub(r"\s+", "", (ROOT / "web" / "odile.css").read_text(
+            encoding="utf-8"))
+        self.assertIn("button::selection,.button::selection,.primary::selection,"
+                      ".download::selection{background:var(--paper);"
+                      "color:var(--ink)}", sheet)
 
     def test_the_sign_in_page_links_to_the_reset(self):
         status, _headers, body = request(self.port, "GET", "/signin")
@@ -1168,9 +1170,18 @@ class AccountPageTests(ResetBase):
         self.assertIn("min-height:44px", link_rule)
         self.assertIn("display:inline-flex",
                       css_declarations(text, ".note a"))
-        # The label-to-field step is the sheet's 8 px, and a field is a value:
-        # no `letter-spacing` anywhere on an input.
-        self.assertIn("margin:0 0 8px", css_declarations(text, "label"))
+        # The label-to-field step is the sheet's 8 px (ODL-1049 moved the
+        # label rule there), and a field is a value: no `letter-spacing`
+        # anywhere on an input, in the page or in the sheet.
+        sheet_text = (ROOT / "web" / "odile.css").read_text(encoding="utf-8")
+        self.assertIn("margin:0 0 8px",
+                      css_declarations(flat(sheet_text), "label"))
+        sheet_rule = css_declarations(
+            flat(sheet_text),
+            "input[type=email],input[type=password],input[type=text],"
+            "input[type=search], input[type=number],select")
+        self.assertFalse([d for d in sheet_rule if d.startswith("letter-spacing")],
+                         "the sheet's field rule carries letter-spacing")
         rule = css_declarations(text, "input[type=email],input[type=password],"
                                      "input[type=text]")
         self.assertFalse([d for d in rule if d.startswith("letter-spacing")],

@@ -255,10 +255,14 @@ class KeyboardContractTests(unittest.TestCase):
                 # The inset lives in the narrow block that carries the skip
                 # link: the console has two narrow at-rules now (the page
                 # title's hold at 560, the shell's own stack at 700), and the
-                # shell's block is the one that moves the link.
+                # shell's block is the one that moves the link. The landing's
+                # own narrow layout is 820 (a full-bleed art hero), so its
+                # block is read on the same terms (ODL-1049 round 2, the
+                # skip link it added to `/`).
                 narrow = ""
                 for opener in ("@media (max-width:560px)",
-                               "@media (max-width:700px)"):
+                               "@media (max-width:700px)",
+                               "@media (max-width:820px)"):
                     if opener in document:
                         block = css_block(document, opener)
                         if ".skip:focus-visible" in block:

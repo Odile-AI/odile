@@ -1,0 +1,193 @@
+/* Odile — the component sheet.
+
+   One declaration of the eight components the brand sheet names — button,
+   field, label and hint, error, checkbox, link, table, empty state — and the
+   tokens they read. Every public and account page links this file and keeps
+   only its own layout; a page that declares one of these rules again fails
+   `tools/brand_lint.py`. The values are `docs/design/COMPONENTS-SPEC.md` §1
+   and §6 transcribed; `BRAND.md` remains the sheet of record.
+
+   Served same-origin at /odile.css by app.py (the account site) and by
+   installer/first_visit.py (the tenant pages), from this one file. */
+
+:root{
+  --paper:#EADFC4;
+  --ink:#1C1813;
+  --soft:#4A4136;
+  --card:#F2E9D4;
+  --panel:#DDD0AE;
+  --line:rgba(28,24,19,.18);
+  --line-soft:rgba(28,24,19,.10);
+  --edge:rgba(28,24,19,.55);
+  --error:#6E2A2A;
+  --ink-hover:#2A241C;
+  --placeholder:#5D5244;
+  --placeholder-on-paper:#5D5244;
+  --display:"Cormorant Garamond","Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  --serif:"Cormorant Garamond","Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  --text:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"DejaVu Serif",serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --rail:1240px;
+  --cap:1440px;
+  --inset:clamp(20px,4vw,56px);
+  --page-inset:calc(var(--inset) + max(0px,(min(100vw,var(--cap)) - var(--rail))/2));
+  --mast:64px;
+  --mat:16px;
+  --frame:4px;
+  --backdrop-base:#0B0806;
+  --oxblood:#6E2A2A;
+}
+
+/* 1. Button — one filled control per screen, 44 px, the label names the
+   action. Secondary and quiet are the other two roles. */
+button,.button,.primary,.download{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-height:44px;padding:0 24px;border:1px solid var(--ink);border-radius:0;
+  background:var(--ink);color:var(--paper);width:340px;
+  font:600 10px/1 var(--text);text-transform:uppercase;letter-spacing:.28em;
+  text-decoration:none;cursor:pointer;
+  transition:background 180ms cubic-bezier(.2,0,0,1),
+             border-color 180ms cubic-bezier(.2,0,0,1)}
+button:not(:disabled):hover,.button:hover,.primary:hover,.download:hover,
+button:not(:disabled):active,.button:active{
+  background:var(--ink-hover);border-color:var(--ink-hover);color:var(--paper)}
+button:focus-visible,.button:focus-visible,.primary:focus-visible,
+.download:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+button::selection,.button::selection,.primary::selection,.download::selection{
+  background:var(--paper);color:var(--ink)}
+.secondary{border:1px solid var(--edge);background:transparent;color:var(--ink);
+  width:auto}
+.secondary:hover{background:rgba(28,24,19,.05);border-color:var(--ink);
+  color:var(--ink)}
+@media (max-width:560px){button,.button,.primary,.download{width:100%}}
+
+/* The landing variant: a page class, so the product page's 340 px block is
+   not widened by a marketing rule. `.ghost` is its outlined pair. */
+.btn{display:inline-flex;align-items:center;justify-content:center;
+  min-height:52px;padding:0 32px;border:1px solid var(--ink);border-radius:0;
+  background:var(--ink);color:var(--paper);
+  font:600 12px/1 var(--text);text-transform:uppercase;letter-spacing:.28em;
+  text-decoration:none;
+  transition:background 180ms cubic-bezier(.2,0,0,1),
+             border-color 180ms cubic-bezier(.2,0,0,1)}
+.btn:hover{background:var(--ink-hover);border-color:var(--ink-hover)}
+.btn:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.ghost{display:inline-flex;align-items:center;gap:10px;min-height:52px;
+  padding:0 28px;border:1px solid var(--ink);border-radius:0;
+  background:transparent;color:var(--ink);
+  font:600 12px/1 var(--text);text-transform:uppercase;letter-spacing:.28em;
+  text-decoration:none;
+  transition:background 180ms cubic-bezier(.2,0,0,1),color 180ms cubic-bezier(.2,0,0,1)}
+.ghost:hover{background:var(--ink);color:var(--paper)}
+.ghost:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+@media (max-width:560px){.btn{width:100%}}
+
+/* 2. Input — the field family. A visible boundary on all four sides, the
+   --paper fill, 44 px; focus is the 2 px ring plus the ink border. */
+input[type=email],input[type=password],input[type=text],input[type=search],
+input[type=number],select{
+  display:block;width:100%;min-width:0;min-height:44px;padding:9px 2px 11px;
+  background:var(--paper);color:var(--ink);
+  border:1px solid var(--edge);border-radius:0;
+  font:400 16.8px/1.4 var(--text)}
+textarea{
+  display:block;width:100%;min-width:0;min-height:84px;padding:12px 14px;
+  background:var(--card);color:var(--ink);
+  border:1px solid var(--edge);border-radius:0;resize:vertical;
+  font:400 12.5px/1.55 var(--mono);overflow-wrap:anywhere}
+input::placeholder,textarea::placeholder{
+  color:var(--placeholder-on-paper);font-style:italic;opacity:1}
+input:focus,textarea:focus,select:focus{
+  outline:2px solid var(--ink);outline-offset:3px;border-color:var(--ink)}
+input[readonly]{color:var(--ink)}
+input[aria-invalid=true],input:user-invalid,
+textarea[aria-invalid=true],textarea:user-invalid{border-color:var(--error)}
+input:user-valid,textarea:user-valid{border-color:var(--ink)}
+
+/* 3. Label and hint — the label is above the field, 8 px away, and real.
+   §5's confirmation field reads its label here too: `Confirm password` in the
+   label, in the hint that names it and in the error — a copy rule, so the
+   words stay on the page, and this is the one rule that paints them. */
+label{display:block;margin:0 0 8px;font-weight:600;line-height:1.3;
+  color:var(--ink)}
+.hint{margin:0 0 8px;font-size:16px;line-height:1.5;color:var(--soft);
+  max-width:60ch}
+.label--caps{font:600 10px/1 var(--text);letter-spacing:.24em;
+  text-transform:uppercase;color:var(--soft)}
+
+/* 4. Error — in place, 8 px under the field, the sentence is the signal. */
+.err{margin:8px 0 0;font:italic 400 .94rem/1.5 var(--text);
+  color:var(--error);max-width:56ch;overflow-wrap:anywhere}
+
+/* 5. Checkbox — the row is the target; the box is drawn. */
+.check{display:flex;align-items:flex-start;gap:12px;min-height:44px;
+  padding:8px 0;margin:8px 0;font-size:16px;line-height:1.5;font-weight:400;
+  color:var(--soft);max-width:54ch;position:relative;cursor:pointer}
+.check input{position:absolute;opacity:0;width:18px;height:18px;margin:0;
+  cursor:pointer}
+.check .box{flex:0 0 18px;width:18px;height:18px;margin-top:2px;
+  border:1px solid var(--edge);background:var(--paper)}
+.check input:checked + .box{border-color:var(--ink)}
+.check input:checked + .box::after{content:"";display:block;width:10px;
+  height:10px;margin:3px;background:var(--ink)}
+.check:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:3px}
+.check-text{min-width:0}
+.check-text .err{margin:8px 0 0}
+@media (forced-colors:active){.check .box{border-color:ButtonText}
+  .check input:checked + .box::after{background:ButtonText}}
+
+/* 6. Link — the inline prose link; a standalone link's 44 px target is the
+   page's, and the quiet control is the third button role. */
+a{color:var(--ink);text-decoration:underline;text-decoration-color:var(--soft);
+  text-decoration-thickness:1px;text-underline-offset:2px}
+a:hover{text-decoration-thickness:2px}
+a:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.quiet{display:inline-flex;align-items:center;gap:9px;min-height:44px;padding:0;
+  border:0;background:transparent;color:var(--ink);
+  font:600 10px/1 var(--text);letter-spacing:.20em;text-transform:uppercase;
+  text-decoration:underline;text-decoration-thickness:1px;
+  text-decoration-color:var(--edge);text-underline-offset:.22em;cursor:pointer}
+.quiet:hover{text-decoration-color:var(--ink)}
+.quiet:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+
+/* 7. Table — type, hairlines and the stack; the page owns its columns. */
+.table-wrap{container:tablecol / inline-size}
+.table{width:100%;border-collapse:collapse;margin:0 0 16px;font-size:16px;
+  line-height:1.5}
+.table caption{margin:0 0 8px;text-align:left;font-size:16px;line-height:1.6;
+  color:var(--soft);max-width:60ch}
+.table th{text-align:left;vertical-align:bottom;font-weight:600;
+  font-size:.76rem;line-height:1.5;letter-spacing:.05em;text-transform:uppercase;
+  color:var(--soft);padding:0 14px 7px 0;border-bottom:1px solid var(--line)}
+.table td{vertical-align:top;padding:10px 14px 10px 0;
+  border-bottom:1px solid var(--line-soft)}
+.table td a:first-child{display:inline-flex;align-items:center;min-height:44px}
+.table tr:last-child td{border-bottom:0}
+@container tablecol (max-width:calc(35rem - 1px)){
+  .table thead{position:absolute;width:1px;height:1px;padding:0;margin:-1px;
+    overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+  .table tr{display:block;padding:13px 0;
+    border-bottom:1px solid var(--line-soft)}
+  .table tr:last-child{border-bottom:0}
+  .table td{display:block;width:auto;padding:0 0 3px;border:0}
+}
+
+/* 8. Empty state — one sentence, one action. */
+.empty{margin:0;font-size:17px;line-height:1.6;color:var(--ink);max-width:60ch}
+
+/* Busy and disabled (§4). The bar is the page-level state; the reason is a
+   real element 8 px under the control. */
+.progress{position:relative;height:2px;margin:0 0 16px;max-width:60ch;
+  background:var(--line);overflow:hidden}
+.progress span{position:absolute;top:0;bottom:0;left:0;width:100%;
+  background:var(--ink);transform-origin:left center;
+  animation:progress 1200ms linear 1 forwards}
+@keyframes progress{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+button[disabled],button[aria-disabled=true]{opacity:.38;cursor:not-allowed}
+.disabled-reason{margin:8px 0 0;font-size:.94rem;font-style:italic;
+  line-height:1.4;color:var(--soft)}
+
+@media (prefers-reduced-motion:reduce){
+  button,.button,.primary,.download,.btn,.ghost{transition:none}
+  .progress span{animation:none;transform:scaleX(.5)}
+}
