@@ -84,6 +84,27 @@ SYSTEMD_RUN = shutil.which("systemd-run") or ""
 RESTIC = shutil.which("restic") or ""
 
 
+def loop_claim_host_problem(mounts: str) -> str | None:
+    """The skip reason `LoopClaimTests` owes on this host, or None to run it.
+
+    `deploy/image/sealed-image.sh:427-430` refuses a host whose `/sys/fs/cgroup`
+    is not a cgroup2 mount: it prints `HOST DAMAGE: /sys/fs/cgroup is not a
+    cgroup2 mount` and exits 3 before the builder reaches its `loop` line, so a
+    class that runs there fails in `_wait_for_luks_open` instead of skipping
+    (measured in GitHub run 49083957026, 2026-12-13). The predicate is the
+    script's own: `grep -q '^cgroup2 /sys/fs/cgroup ' /proc/mounts`.
+    """
+    for line in mounts.splitlines():
+        if line.startswith("cgroup2 /sys/fs/cgroup "):
+            return None
+    return (
+        "sealed-image.sh exits 3 on a host without this mount "
+        "(deploy/image/sealed-image.sh:427-430: `grep -q '^cgroup2 "
+        "/sys/fs/cgroup ' /proc/mounts` — HOST DAMAGE: /sys/fs/cgroup is not a "
+        "cgroup2 mount)"
+    )
+
+
 def console_lines(output: str) -> list[str]:
     """The console transcript's lines (ODL-523).
 
@@ -5653,6 +5674,44 @@ class UkiPinTests(unittest.TestCase):
         self.assertIn("leave the pin outside the disk", result.stdout)
 
 
+class LoopClaimHostGuardTests(unittest.TestCase):
+    """`LoopClaimTests` skips exactly the host `sealed-image.sh` calls damaged."""
+
+    # A container's mount table: cgroup v1 at /sys/fs/cgroup — the line set the
+    # script's `grep -q '^cgroup2 /sys/fs/cgroup '` rejects (run 49083957026).
+    CGROUP_V1 = """\
+proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0
+cgroup /sys/fs/cgroup cgroup rw,nosuid,nodev,noexec,relatime 0 0
+tmpfs /run tmpfs rw,nosuid,nodev 0 0
+"""
+
+    # This host's shape: cgroup2 at /sys/fs/cgroup, which the script accepts.
+    CGROUP_V2 = """\
+proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0
+cgroup2 /sys/fs/cgroup cgroup2 rw,nosuid,nodev,noexec,relatime,nsdelegate 0 0
+tmpfs /run tmpfs rw,nosuid,nodev 0 0
+"""
+
+    def test_a_cgroup_v1_container_skips(self) -> None:
+        reason = loop_claim_host_problem(self.CGROUP_V1)
+        self.assertIsInstance(reason, str, "a cgroup-v1 host must skip, not run")
+        assert isinstance(reason, str)
+        self.assertIn("deploy/image/sealed-image.sh:427-430", reason)
+        self.assertIn("not a cgroup2 mount", reason)
+
+    def test_a_cgroup2_host_runs(self) -> None:
+        self.assertIsNone(loop_claim_host_problem(self.CGROUP_V2))
+
+    def test_the_class_consults_the_guard_before_it_touches_the_host(self) -> None:
+        # A pin on the wiring, not only the predicate: without this the guard
+        # could be deleted from `setUpClass` and every test above stay green.
+        with mock.patch.object(sys.modules[__name__], "loop_claim_host_problem",
+                               return_value="cgroup v1 at /sys/fs/cgroup"):
+            with self.assertRaises(unittest.SkipTest) as caught:
+                LoopClaimTests.setUpClass()
+        self.assertIn("cgroup v1 at /sys/fs/cgroup", str(caught.exception))
+
+
 class LoopClaimTests(unittest.TestCase):
     """The builder claims one loop device under the suite's own host lock.
 
@@ -5671,6 +5730,14 @@ class LoopClaimTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
+        # `sealed-image.sh` calls a host without this mount damaged and exits 3
+        # at its host check, before the builder prints its `loop` line — the CI
+        # container's exact shape (run 49083957026). Ask the script's own
+        # predicate first, so the class skips there instead of failing in
+        # `_wait_for_luks_open`.
+        problem = loop_claim_host_problem(pathlib.Path("/proc/mounts").read_text())
+        if problem is not None:
+            raise unittest.SkipTest(problem)
         if os.geteuid() != 0:
             raise unittest.SkipTest("sealed-image.sh claims a loop as root")
         if not shutil.which("unshare"):
