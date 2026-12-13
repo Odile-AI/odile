@@ -10,21 +10,33 @@ this branch: `odilectl/state.py`, `odilectl/provision.py`,
 `docs/runbooks/offboard.md` §5 and `docs/runbooks/provision.md` §9. Follow-up
 `t_11150272` added the live-row refusal (§4.5, §5): the same order/record
 promise, for a `ready`/`suspended` row whose machine is gone.
+**Revision — 13 December 2026 (v3.13).** The recovery file retires
+(`ADR-backup.md` v3.13, §8.1): no writer, no download, no paste; the one secret
+is the recovery code, which is per account, and the machine holds the derived
+repository key in `/etc/odile/repo-key` (0600, `scripts/repo_key.py`). This
+ADR's sentences that named the file are re-cut to the URL, the repository path
+and the code; `docs/CLAIMS.md` §1 is now *"Your slug is yours for the life of
+the tenant, so the URL stays the same."* and the v3.12 wording quoted below is
+recorded retired in §1a (*Retired by v3.13*). No decision changes: the slug,
+the URL and the backup repository path still survive a rebuild.
 **Answers:** ODL-218 follow-up — "which way does a tenant come back after a
 destroy, and what happens to its URL?"
 **Short answer:** an edge back. `destroyed -> claimed` is in `TRANSITIONS`, and
 the named move `StateStore.reopen(reason)` takes it: it keeps every earlier
 event, appends one `claimed` event whose detail carries the reason, and clears
 the dead machine's columns. The slug survives, and with it
-`https://<slug>.odile.fyi`, the recovery file's name and the backup repository
-path. A new slug per machine is rejected: it would change all three on every
-rebuild and make an approved public sentence false. The way back is only real
+`https://<slug>.odile.fyi` and the backup repository path. A new slug per
+machine is rejected: it would change both on every rebuild and make an approved
+public sentence false; the recovery code is per account, so it survives either
+way (v3.13 retired the slug-named file that once carried it — `ADR-backup.md`
+§8.1). The way back is only real
 when the order is recorded in **both** schemas — the state row to `first_boot`
 and the web row pointed at the new machine — because the first boot's measured
 line is written against the web row.
-**Related:** `docs/CLAIMS.md` §1 ("Your slug is yours for the life of the
-tenant, so the URL and the recovery file's name stay the same."; the
-machine-record and append-only-log rows), §4.9, §5; `docs/MVP-V0.1.md` §6.2
+**Related:** `docs/CLAIMS.md` §1 (the v3.12 wording, *"Your slug is yours for
+the life of the tenant, so the URL and the recovery file's name stay the same."*
+— re-cut by v3.13 to *"…so the URL stays the same."* and recorded retired in
+§1a; the machine-record and append-only-log rows), §4.9, §5; `docs/MVP-V0.1.md` §6.2
 (provisioning), §6.7 (backups), §12 D11 (random subdomains), D14 (the access
 model, untouched); `docs/runbooks/backup.md` §5.2 and §9;
 `docs/runbooks/offboard.md` §5 ("The mechanics — the same slug comes back
@@ -40,11 +52,15 @@ escalated.
 ## 1. The invariant at risk
 
 **The published sentence.** `docs/CLAIMS.md` §1: *"Your slug is yours for the
-life of the tenant, so the URL and the recovery file's name stay the same."*
-The slug is a random, semi-private public identifier (D11); it is the URL, the
-recovery file's name (`odile-recovery-<slug>.txt`), the DNS record, the ready
+life of the tenant, so the URL stays the same."* The wording this ADR decided
+under, *"…the URL and the recovery file's name stay the same."*, is kept in the
+quotations above and recorded retired in §1a (*Retired by v3.13*); the file
+itself retires with the cut (`ADR-backup.md` §8.1). The slug is a random,
+semi-private public identifier (D11); it is the URL, the DNS record, the ready
 email and the backup repository path (`tenants/<slug>`). A rebuild that changes
-it changes every one of those.
+it changes every one of those. The slug also gave the retired recovery file
+its name, `odile-recovery-<slug>.txt`; since v3.13 the one secret is the
+recovery code, which is per account and survives a rebuild (`ADR-backup.md` §5).
 
 **The state machine's promise.** `StateStore.transition()` writes the row and
 one append-only event in the same transaction, "so a state that changed without
@@ -91,8 +107,9 @@ The path is not only offboard:
   first boot could never be recorded. That is the refusal of §4.5 and §5
   (follow-up `t_11150272`).
 - The offboard drill rebuilt under a **new slug**, so the URL changed, the
-  recovery file's name changed and `backup-repo.txt` named a new repository.
-  The drill's own runbook records that compromise.
+  recovery file's name changed (the file then existed; v3.13 retires it —
+  `ADR-backup.md` §8.1) and `backup-repo.txt` named a new repository. The
+  drill's own runbook records that compromise.
 
 The state machine had one answer, and it was the expensive one.
 
@@ -102,12 +119,16 @@ The state machine had one answer, and it was the expensive one.
 |---|---|---|
 | `destroyed` | Not terminal; one outgoing edge to `claimed` | Stays terminal |
 | Slug / URL | Survive | Change on every rebuild |
-| Recovery file name | Survives | Changes |
+| Recovery artifact | The recovery code is per account, so it survives; the machine's key file is `/etc/odile/repo-key` (0600) | The same code; the key file is written on the new machine too (`ADR-backup.md` §8.1) |
 | Backup repository | `tenants/<same-slug>` survives; the old password is sealed under the new token | New repository; old data must be restored by hand or the old repo URL carried as a special case |
 | DNS | Same name; the A record is deleted at destroy and re-created for the same slug | New record, new name |
 | Public sentence | True | False unless CLAIMS §1 is weakened |
 | Cost | One edge (18 → 19), one named move, one `claimed`-clears-machine rule, the both-schema order write, tests, three runbooks | A precheck, a slug-allocation rule for rebuilds, new DNS/recovery/repo plumbing, and a claim cut |
 | Failure mode | A rebuild is a new machine under an old name — the old machine must really be gone | Every rebuild is a new identity; the person's bookmark, certificate fingerprint and repository move |
+
+The `Recovery file name` row was a third cost of B in this ADR's cut; v3.13
+retires the file (`ADR-backup.md` §8.1), so the row now reads the code and the
+key file, and B's remaining identity costs are the URL and the repository path.
 
 A third shape — a new state or a `reprovision` event kind — was rejected as
 schema cost for a word: the event-kind `CHECK` would need a v4 table rebuild,
@@ -137,8 +158,10 @@ the fact.
    moves the row to `claimed` before `provider.list`/`provider.create`, so the
    order lands on a row that can record it; a failed create leaves a retryable
    claim, not a paid orphan. The dry run lists `state.reopen` as its first
-   action (read through SQLite's read-only URI mode) and says the URL and the
-   recovery file keep their names. The report carries `reopened: true`. The
+   action (read through SQLite's read-only URI mode) and says the URL is
+   unchanged (`_reopen_line`; `t_01e0fef5`, merged at `cf655337`, re-cut its
+   printed line to "the URL keeps its name", so it no longer names the retired
+   file). The report carries `reopened: true`. The
    `--backup-password-file` flag and the `tenants/<slug>` repository are
    unchanged.
 5. **The order is recorded in both schemas.** After an order, `provision`
@@ -166,8 +189,9 @@ the fact.
    same output that applied the destroy.
 7. **The URL consequence.** The name does not change. The Cloudflare A record
    *is* deleted when the machine is destroyed (offboard §3), so a rebuild
-   re-creates the record for the same slug — the name and the recovery file are
-   stable, the address is not. `docs/runbooks/offboard.md` §5 carries the step.
+   re-creates the record for the same slug — the name, the recovery code and the
+   repository path are stable, the address is not. `docs/runbooks/offboard.md`
+   §5 carries the step.
 8. **The runbooks agree.** `docs/runbooks/backup.md` §9 no longer says the
    live rebuild takes a new slug; `docs/runbooks/offboard.md` §5 no longer
    documents the "new slug until the decision" compromise; `docs/runbooks/
