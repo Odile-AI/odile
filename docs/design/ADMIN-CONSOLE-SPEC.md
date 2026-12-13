@@ -140,13 +140,22 @@ No palette or face is invented. The values are `BRAND.md`'s tokens:
   rgba(28,24,19,.10)`, `--edge rgba(28,24,19,.55)`, `--error #6E2A2A`,
   `--ink-hover #2A241C`.
 - The 4 px scale: 4/8/12/16/24/32/48/64. Page section gap 32 (390) / 48
-  (1440); panel padding 18 (390) / 24 (1440); field gap 16; label-to-field 4.
+  (1440); panel padding 18 (390) / 24 (1440); field gap 16; label-to-field 8
+  in both label roles.
 - Type roles used: *Page title* (h1), *Section title* (h2, 21.44 px/600/1.2),
   *Product body* 18 px/1.6, *Product help* 16 px/1.6, *Empty/loading line*
-  17 px, *Table label (text caps)* 12.16 px/600/.05em, *Label (caps)* 10 px/
-  600/.24em, *Mono body* 12.5 px/1.55, *Primary/Secondary button* 10 px caps/
-  .28em, *Quiet button* 10 px caps/.20em. Body never below 14 px on the 390
-  card; the table's stacked cell labels are 13 px, a label, not prose.
+  17 px, *Table label (text caps)* 12.16 px/600/.05em, *Mono body* 12.5 px/1.55,
+  *Primary/Secondary button* 10 px caps/.28em, *Quiet button* 10 px caps/.20em.
+  Body never below 14 px on the 390 card; the table's stacked cell labels are
+  13 px, a label, not prose.
+- **Two label roles, both from `web/odile.css`; the page declares neither.**
+  The filter bar (`/admin`, `/admin/invitations`, `/admin/log`) takes the
+  sheet's `.label--caps`: 10 px/600/`.24em`, uppercase, `--soft`, 8.00 px above
+  its control, **8.27:1** on `--card` and **7.55:1** on `--paper`
+  (`BRAND.md` §Component states, *Filter bar*); its band is 97.52 px at 1440 and
+  235.52 px at 390. A form in the page column (mint, re-point, delete) takes
+  the sheet's plain label — 18 px/600/`--ink`, normal case — as
+  `COMPONENTS-SPEC.md` §6.3 gives a form in the page column.
 - Numbers are tabular and mono; the times, machine ids, key prefixes and
   money are mono. A short machine value never wraps inside its token; the
   long email wraps inside its own cell with `overflow-wrap:anywhere`.
@@ -373,8 +382,8 @@ on an input.
   in the field's own column (8 px; `invitations-error-zero` measures the same
   at both widths), `aria-invalid`, value kept; `0`, `31` and `abc` all produce
   it (`invitations-error-zero`, `-31`, `-nonnumeric`).
-- The mint form carries `novalidate`, exactly as the shipped
-  `web/admin.html:441` does, so native constraint validation never blocks `0`,
+- The mint form carries `novalidate`, exactly as the shipped form does
+  (`app.py:3135`), so native constraint validation never blocks `0`,
   `31` or `abc` before the server answers; it posts to
   `/admin/codes#invitations` with `days` as its only field. The view's own
   filter is the GET form `/admin/invitations` with `state`
