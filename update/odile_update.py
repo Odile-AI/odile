@@ -36,6 +36,13 @@ verify; 4 the release is internally inconsistent (hash, schema, artifact);
 6 the post-update check failed and the snapshot was restored; 7 nothing to roll
 back to. ``check`` also exits 10 when the machine is already at the release.
 
+A release is ordered by its id and, within one id, by ``generated_at``: a later
+id applies over an earlier one even when the later document carries the earlier
+stamp (a re-cut from a tree that branched before the other), and an earlier id,
+or an earlier cut of the same id, is a downgrade (exit 5) unless
+``apply --allow-downgrade`` says otherwise. ``docs/runbooks/update.md`` §3
+carries the rule.
+
 The runbook is ``docs/runbooks/update.md``. The release schema is documented
 there; in short, ``release.json`` carries the release id, the boot kernel it was
 built for, a digest and URLs for the signed ``manifest.json``, and one URL and
@@ -76,6 +83,12 @@ COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 RELEASE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+# The release-id grammar, byte for byte `odilectl.state.RELEASE_ID_RE` (the
+# control plane's copy, which the heartbeat, the recovery kit, the first boot and
+# the installer also compile). Every program that reads an id is compared against
+# it over a corpus in `tests/test_release_pin.py`; this copy orders by it
+# (t_5e28a4a5), so it is one rule with the others and not a second one.
+RELEASE_ID_RE = re.compile(r"^[0-9]{4}\.[0-9]{2}(?:\.[0-9]+)?(?:-[0-9]+)?$")
 
 EXIT_OK = 0
 EXIT_BAD_INPUT = 2
@@ -1284,22 +1297,75 @@ def confirm(question: str) -> bool:
     return input(question).strip().lower() in ("y", "yes")
 
 
-def check_ordering(release: Release, layout: Layout, allow_downgrade: bool) -> None:
+def release_order(value: object) -> tuple[int, int, int, int] | None:
+    """The place a release id orders by: (year, month, day, series), or ``None``.
+
+    A release id is a name, not a timestamp: `2026.12.09-1` was chosen on
+    9 December and re-cut on 9-13 December, and the branch-base pair that took
+    `2026.12.07-2` after `2026.12.08-2` moved backwards on purpose. The day and
+    series are compared as numbers — `2026.12.10-1` is later than
+    `2026.12.9-1`, and `…-10` later than `…-2`, which text order gets wrong. A
+    missing day (`2026.11`, a Servury image id) sorts before any day of its
+    month, and a missing series (`2026.11.1`) before any series of its day.
+    """
+    if not isinstance(value, str) or not RELEASE_ID_RE.match(value):
+        return None
+    stem, _, series = value.partition("-")
+    parts = [int(part) for part in stem.split(".")]
+    day = parts[2] if len(parts) > 2 else 0
+    return (parts[0], parts[1], day, int(series) if series else 0)
+
+
+def check_ordering(release_id: str, generated_at: str, layout: Layout,
+                   allow_downgrade: bool) -> None:
+    """Refuse a release older than the recorded one; a flag overrides it.
+
+    The rule (t_5e28a4a5, docs/runbooks/update.md §3): **a release id orders
+    releases; `generated_at` orders cuts of one id.** The stamp alone let
+    `main`'s record go backwards at the v3.13 merge — the release the demo
+    tenant had installed, `2026.12.07-2` at `2026-12-11T03:00:00Z`, carried a
+    *later* stamp than `2026.12.09-1` at `2026-12-09T03:07:00Z`, whose signed
+    notes say it supersedes it, so a stamp-only comparison refused the v3.13
+    release as a downgrade on every tenant at `2026.12.07-2`.
+
+    A record whose id does not parse (a machine installed before the id
+    grammar existed) can only be compared by its stamp, which is the rule this
+    function applied before the id was consulted.
+    """
     current = installed_release(layout)
     if not current:
         return
+    current_id = current.get("release")
     current_stamp = current.get("generated_at")
-    if not isinstance(current_stamp, str) or not ISO_RE.match(current_stamp):
-        return
-    if release.generated_at < current_stamp and not allow_downgrade:
-        raise UpdateError(
-            f"release {release.release_id} ({release.generated_at}) is older than the installed "
-            f"{current.get('release')} ({current_stamp}); pass --allow-downgrade to apply", EXIT_REFUSED)
+    stamp = current_stamp if isinstance(current_stamp, str) and ISO_RE.match(current_stamp) else None
+    order = release_order(release_id)
+    installed = release_order(current_id)
+    if order is not None and installed is not None:
+        if order > installed:
+            # A later id with an earlier stamp is a re-cut of a tree that
+            # branched from an older base, not a downgrade: the id is the name
+            # the signed notes and the fleet quote.
+            return
+        if order < installed:
+            if not allow_downgrade:
+                raise UpdateError(
+                    f"release {release_id} is older than the installed "
+                    f"{current_id}: a release id orders releases "
+                    f"({release_id} < {current_id}); pass --allow-downgrade to apply",
+                    EXIT_REFUSED)
+            return
+        # The same release id: a re-cut keeps the id and moves the bytes and the
+        # stamp, so the stamp is what orders two cuts of one name.
+    if stamp is not None and generated_at < stamp:
+        if not allow_downgrade:
+            raise UpdateError(
+                f"release {release_id} ({generated_at}) is older than the installed "
+                f"{current_id} ({stamp}); pass --allow-downgrade to apply", EXIT_REFUSED)
 
 
 def apply_release(release: Release, layout: Layout, *, assume_yes: bool,
                   allow_downgrade: bool, restart: bool = True, key_id: str = "") -> int:
-    check_ordering(release, layout, allow_downgrade)
+    check_ordering(release.release_id, release.generated_at, layout, allow_downgrade)
     plan = plan_changes(release, layout)
     try:
         print_plan(release, plan, layout, key_id=key_id)
@@ -1578,7 +1644,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     layout = resolve_layout(args.root, args.user)
     key = pubkey_path(args, layout)
     release = load_release(args.release_url, key, kernel=args.kernel)
-    check_ordering(release, layout, allow_downgrade=False)
+    check_ordering(release.release_id, release.generated_at, layout, allow_downgrade=False)
     plan = plan_changes(release, layout)
     try:
         print_plan(release, plan, layout, key_id=key_fingerprint(key, private=False))
@@ -1598,7 +1664,8 @@ def dry_run(release: Release, layout: Layout, *, allow_downgrade: bool, key_id: 
     It is the same first step as ``apply``: the ordering check runs before the
     plan, so a dry run tells the same truth about an older release.
     """
-    check_ordering(release, layout, allow_downgrade=allow_downgrade)
+    check_ordering(release.release_id, release.generated_at, layout,
+                   allow_downgrade=allow_downgrade)
     plan = plan_changes(release, layout)
     try:
         print_plan(release, plan, layout, key_id=key_id)
@@ -2001,6 +2068,42 @@ def self_test() -> int:
         check.expect("dry run: --allow-downgrade still prints the plan",
                      dry_run(old_release, layout, allow_downgrade=True,
                              key_id=key_fingerprint(pub, private=False)) == EXIT_OK)
+
+        # The ordering rule (t_5e28a4a5): the release the demo tenant had
+        # installed — 2026.12.07-2 at 2026-12-11T03:00:00Z — is *by id* older
+        # than the v3.13 release 2026.12.09-1 at 2026-12-09T03:07:00Z, whose
+        # signed notes say it supersedes it. A stamp-only comparison refused
+        # that pair as a downgrade; the id decides, and the stamp decides
+        # between cuts of one id.
+        record = layout.etc / "release.json"
+        applied_record = record.read_bytes() if record.is_file() else None
+        try:
+            record.write_text(json.dumps({"release": "2026.12.07-2",
+                                          "generated_at": "2026-12-11T03:00:00Z"}),
+                              encoding="utf-8")
+            try:
+                check_ordering("2026.12.09-1", "2026-12-09T03:07:00Z", layout,
+                               allow_downgrade=False)
+                measured_ok = True
+            except UpdateError:
+                measured_ok = False
+            check.expect("ordering: a later id with an earlier stamp is not a downgrade",
+                         measured_ok)
+            record.write_text(json.dumps({"release": "2026.12.09-1",
+                                          "generated_at": "2026-12-09T03:07:00Z"}),
+                              encoding="utf-8")
+            try:
+                check_ordering("2026.12.07-2", "2026-12-11T03:00:00Z", layout,
+                               allow_downgrade=False)
+                inverted = False
+            except UpdateError:
+                inverted = True
+            check.expect("ordering: an earlier id is a downgrade, whatever its stamp", inverted)
+        finally:
+            if applied_record is not None:
+                record.write_bytes(applied_record)
+            elif record.is_file():
+                record.unlink()
 
         # a rollback must leave every unit on the restored bytes; the scratch
         # root only prints the scratch line, so record the units it asks for

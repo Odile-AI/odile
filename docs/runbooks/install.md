@@ -4334,3 +4334,30 @@ included); [`docs/evidence/m1-tenant.md`](../evidence/m1-tenant.md) §9.8 and
 to the first-visit page is 17–26 s on every installed boot; the
 panel-to-restart latency is the rest. The simulation's 3m22s (warm) and 14m47s
 (cold runtime) are not a tenant measurement.
+
+**The `2026.12.13-1` re-cut at a later stamp (t_5e28a4a5: the release document goes forward
+in time, and the updater's order rule is written down).** `main`'s record went backwards at the
+v3.13 merge: the release the demo tenant's disk installed — cut from `main` at commit `1d46cab3` on 11
+December — bakes `2026.12.07-2` at `2026-12-11T03:00:00Z` (installer `0212eb2c…`, 1,859,318 bytes), so the
+v3.13 release `2026.12.09-1` at `2026-12-09T03:07:00Z` was older *by its stamp* than the release
+its own signed notes say it supersedes, and `odile_update.py check` refused it with exit 5 on
+every tenant at `2026.12.07-2`; the demo tenant was moved with `--allow-downgrade` (demo-public.md
+§12). The rule from this cut on: **a release id orders releases, and `generated_at` orders cuts of
+one id.** A later id with an earlier stamp is a re-cut of a tree that branched from an older base,
+not a downgrade; an earlier id — or an earlier cut of the same id — is still refused with exit 5
+unless `apply --allow-downgrade` (update.md §3). The rule is pinned against the measured pair by
+`tests/test_update_release.py` (`Ordering`, `OrderingCheckTests`) and by `odile_update.py
+self-test`, and the copy of the release-id grammar the updater now compiles is compared with the
+control plane's in `tests/test_release_pin.py`. `main` then cut `2026.12.13-1` for t_2c7dbd1a's
+no-browser change before this branch could merge, so the merge took `main`'s derived files and
+re-ran the cut on the merged tree: this is the fourth cut of `2026.12.13-1` after the card's own
+base, its merged-tree re-cut and its round-4 installer move. It moves no embedded byte — the
+installer `a98bf382…` (1,879,857 bytes), `release/odile_install.py`, `release/manifest.json`
+(`6ad625e0…`, 51,894 bytes) and `release/skills.tar.gz` are `main`'s — and
+`tools/recut_release.py --generated-at 2026-12-13T20:39:01Z --notes-file …` wrote the document's
+two authored fields, re-derived the chain, re-signed the four files, wrote `odile-verify.pin` and
+prints rc=0 on `--check`; `release/release.json` is `012f3a2f…` (4,638 bytes, `2026.12.13-1` at
+`2026-12-13T20:39:01Z`) and the signed notes state the rule. No public sentence and no embedded
+byte moved. Committed, not deployed: the default `https://odile.fyi/release.json` still serves
+`2026.11.28-3`, repointing it is a separate decision, and publishing `main`'s cut to
+`https://odile.fyi/releases/release-2026.12.13-1/` is the deploy.
