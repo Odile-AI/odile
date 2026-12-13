@@ -32,7 +32,7 @@ rows.** The measured reasons, in the order they decided it:
 1. **Both directions pass the same rows.** 34 states × 2 directions × 12 rows:
    11 rows pass on every state of both comps; row 2 (password reveal) is the
    only fail, on the **15** password-bearing states of each comp (10 of
-   `/register`'s 17, 5 of `/first-visit`'s 17), with the same documented
+   `/register`'s 16, 5 of `/first-visit`'s 17), with the same documented
    exception — no JavaScript on a public page,
    and Chromium's password mask survives every author `-webkit-text-security`
    declaration (measured 2026-12-12, ODL-1048). A re-cut of the language buys
@@ -176,7 +176,7 @@ art.
 | `/first-visit` recovery, one fill | download | download | download |
 | `/register` answer pages, filled controls | 0 | 0 | 0 |
 | landing, h1 | 80 / 102.24 px | 80 / 102.24 px | 32.8 / 46.4 px |
-| landing page bytes | 199,702 B | 199,797 B | 140,458 B |
+| landing page bytes | 199,702 B | 199,797 B | 140,440 B |
 | register page bytes | 73,747 B | 75,240 B | 11,198 B |
 
 A's register action sits **82 px lower** than today's (591 → 673 px) because the
