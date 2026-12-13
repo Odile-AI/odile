@@ -93,8 +93,9 @@ rewrites every request to `/attestation.json`, so the request path never
 reaches `file_server`. `/verify` and `/first-visit*` are not file routes — they
 proxy to two loopback programs: `/verify` is the machine's own page
 (`odile-verify.service`, `verify/verify.py`, port 8098 and the reviewed
-`templates/verify.html`), and `/first-visit*` covers the form, the recovery
-file and the reset form (`odile-first-visit.service`, port 8091). The verify
+`templates/verify.html`), and `/first-visit*` covers the form, the retired
+recovery route (410) and the reset form (`odile-first-visit.service`, port
+8091). The verify
 handler is spliced in only when the program and its template are installed; the
 first-visit handler only when `/etc/odile/first-visit.json` exists. A classic
 install has `/attestation` and the catch-all alone, never a proxy to a dead
