@@ -42,8 +42,10 @@ The register's seventeen rows are the sixteen `web/*.html` pages and
 `templates/verify.html`. Sixteen of them are in scope — every page except the
 console — and they carry **11 / 12 / 10**, the figures
 `docs/ops/DESIGN-QUALITY-ANALYSIS.md` and the card body quote. The seventeenth
-row is `web/admin.html`, the exempt console (ODL-1034 rebuilds it): it carries
-all three component blocks, so the seventeen rows read **12 / 13 / 11**. A
+row is `web/admin.html`, the console: at the seed head it carried all three
+component blocks, so the seventeen rows read **12 / 13 / 11**. ODL-1056 joined
+the console to the sheet (§2.3), so on the tree that card leaves the seventeen
+rows are one surface class and read **11 / 12 / 10**. A
 `templates/status.html` row is carried as an eighteenth surface for
 completeness; it carries none of the three, so it moves no count. The signature
 text is the same in every reading.
@@ -62,7 +64,7 @@ its values are in §4.
 | `web/forgot.html` | `/forgot` | no | no | no | yes | no | no | 2 (exception §5); 1, 3, 6, 8 closed by ODL-1049 (§2.1) | ODL-1049 landed |
 | `web/account.html` | `/account` | no | no | no | yes | no | no | 2 (exception §5); 1, 3, 5, 6, 8 closed by ODL-1049 (§2.1) | ODL-1049 landed |
 | `web/claim.html` | `/claim` | no | no | no | no | — | no | none rendered; 1, 5, 8 closed by ODL-1049 (§2.1), because the row and the field are the sheet's | ODL-1049 landed |
-| `web/admin.html` | `/admin` | yes | yes | yes | no | — | no | 1, 8 (9 passes: delete is a secondary) — exempt from the sixteen; ODL-1034 rebuilds the console | ODL-1049 added the link only; ODL-1034 rebuilds the console |
+| `web/admin.html` | `/admin` | no | no | no | no | — | no | none: rows 1, 3 and 8 closed by ODL-1056 (§2.3, measured at 390 and 1440); 9 passes (delete is a secondary) | ODL-1056 (§2.3) |
 | `web/home.html` | `/` (bench, `ODILE_HOME=home`) | no | no | no | no | — | no | 1, 8 closed by ODL-1049 (§2.1); 7 closed at the landing tree (ODL-1047, commit `dc09cef6`) | ODL-1049 landed; row 7: ODL-1047, commit `dc09cef6` |
 | `web/index.html` | `/` (waitlist) | no | no | no | no | — | no | 1, 3, 8 closed by ODL-1049 (§2.1); the 422's message measured **8.00 px** under the field at 320/390/1440 in round 2 (it was 24.00 at the reviewed head: the page's 16 px flex gap added to the sheet's 8 px error margin; the page now sets gap 8 px and zeroes the sheet's margins on its own children) | ODL-1049 landed |
 | `web/first-visit-preview.html` | `/first-visit-preview` | no | no | no | no | — | — | 1 closed by ODL-1049 (§2.1); 8 passes: one disabled control with its reason | ODL-1049 landed |
@@ -118,6 +120,43 @@ Row 7 closes with them: the four `Repeat` strings the seed census named are
 `Confirm password` now, and `tools/lexicon_lint.py` reports 0 findings on the
 tree. Row 2 keeps the documented exception (§5), narrowed by
 `docs/design/COMPONENTS-SPEC.md` §3 to a measured engine limit.
+
+### 2.3 Closure on the console — 2026-12-13 (ODL-1056)
+
+`web/admin.html` now links `web/odile.css` before its own `<style>` and keeps
+only its layout: the `:root` token block and the private button, field, label
+and error rules left the page, and `tools/brand_lint.py` no longer names it, so
+one rule holds the console like every other page
+(`tests/test_brand.py::RedeclarationTests::test_the_console_is_held_by_the_same_rule_as_every_other_page`).
+The page census on `'web/*.html'` moves from **1 / 1 / 1** to **0 / 0 / 0**, and
+the surface is sixteen pages in both states. No other row in §2 moves.
+
+Measured with the same probe before and after, at 1440×900 and 390×844, on
+`/admin`, `/admin/invitations`, `/admin/log` and the account detail (the probe,
+the frames and every number are
+`docs/evidence/design-quality-admin-exemption/`):
+
+| Row | Before | After |
+|---|---|---|
+| 1 field boundary | 1 px on all four sides, `--edge` over `--paper` = **3.60:1** (the sheet's rule already won over the page's dead underline) | the same pixels; the declaration is now the sheet's only |
+| 3 error in place | the message sat **24.00 px** below its field — the page's `-8px` margin was dead behind the sheet's `+8px`; `role="alert"`, `aria-invalid="true"`, focus returned | **8.00 px** below the field, same italic `--error` type and the same ARIA pair |
+| 5 targets ≥ 44 px | 0 targets under 44 px on the six views | 0 |
+| 8 busy and disabled | the sheet's `button[disabled]` rule is the only one the page reads | unchanged |
+
+The two label roles read separately, because the sheet paints two
+(`COMPONENTS-SPEC.md` §6.3 and §7): the filter bar's caps label (BRAND.md
+§Component states, *Filter bar*) and the plain label a form in the page column
+uses.
+
+| Role | Before | After |
+|---|---|---|
+| filter bar (`/admin`, `/admin/invitations`, `/admin/log`) | the page's own copy: 10 px caps / `.24em`, `--ink` **14.61:1** on `--card`, 12.00 px above its control; band **104.52 px** at 1440, **249.52 px** at 390 | the sheet's `.label--caps`: 10 px caps / `.24em`, `--soft` **8.27:1** on `--card` (**7.55:1** on `--paper`), **8.00 px** above its control; band **97.52 px** at 1440, **235.52 px** at 390, 235.52 px at 320 |
+| a form in the page column (mint, re-point, delete) | the same 10 px caps copy at `--ink` | the sheet's plain label role: **18 px** `--ink` at 600, normal case; the mint's `padding-top` is `calc(1.125rem * 1.3 + 8px)`, so its button sits level with its field at a 16 px root (delta 0.00) and at a 32 px root (delta 0.00, band 134.31 px) |
+
+The three views are unchanged in what they carry — the accounts list, the
+account detail and the log render the same rows, forms and actions — with 0
+horizontal overflow at 390, 1440, 320 and at a 32 px root, 0 scripts and 0
+unscoped column headers.
 
 The `Card` column names the card that re-measures the page and ships the shared
 component into it; §3 is authoritative for *row* ownership, so a page whose rows

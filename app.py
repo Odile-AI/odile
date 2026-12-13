@@ -3052,10 +3052,10 @@ def accounts_view(rows, usage: dict, query: dict, *, notice: str = "") -> str:
              if query["q"] or query["state"] != "all" else "")
     filters = (
         '<form class="filters" method="get" action="/admin" aria-label="Filter accounts">\n'
-        '<div class="field"><label for="q">Search</label>'
+        '<div class="field"><label class="label--caps" for="q">Search</label>'
         '<input id="q" name="q" type="search" value="%s" maxlength="254"'
         ' autocomplete="off" placeholder="Email or slug"></div>\n'
-        '<div class="field state"><label for="state">Status</label>'
+        '<div class="field state"><label class="label--caps" for="state">Status</label>'
         '<select id="state" name="state">%s</select></div>\n'
         '<div class="acts"><button class="secondary" type="submit">Filter</button>%s</div>\n'
         '</form>' % (html.escape(query["q"], quote=True), options, clear))
@@ -3167,7 +3167,7 @@ def invitations_view(codes, query: dict, *, confirm: str = "", notice: str = "",
     filters = (
         '<form class="filters" method="get" action="/admin/invitations"'
         ' aria-label="Filter invitation codes">\n'
-        '<div class="field state"><label for="state">State</label>'
+        '<div class="field state"><label class="label--caps" for="state">State</label>'
         '<select id="state" name="state">%s</select></div>\n'
         '<div class="acts"><button class="secondary" type="submit">Filter</button>%s</div>\n'
         '</form>' % (options, clear))
@@ -3253,9 +3253,9 @@ def log_view(entries, shown: int, total: int, query: dict, *, actions, actors) -
     filters = (
         '<form class="filters" method="get" action="/admin/log"'
         ' aria-label="Filter the log">\n'
-        '<div class="field state"><label for="action">Action</label>'
+        '<div class="field state"><label class="label--caps" for="action">Action</label>'
         '<select id="action" name="action">%s</select></div>\n'
-        '<div class="field state"><label for="actor">Actor</label>'
+        '<div class="field state"><label class="label--caps" for="actor">Actor</label>'
         '<select id="actor" name="actor">%s</select></div>\n'
         '<div class="acts"><button class="secondary" type="submit">Filter</button>%s</div>\n'
         '</form>' % (options([("all", "All actions")] + [

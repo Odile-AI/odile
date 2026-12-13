@@ -307,10 +307,6 @@ REDECLARATION_GLOBS = ("web/*.html", "templates/*.html")
 # The one declaration site. The sheet is not a `.html` page, so it is out of
 # the globs already; the name is kept so the rule's scope is explicit.
 ALLOWED_REDECLARATION = {"web/odile.css"}
-# ODL-1034 rebuilds the A6 console from ODL-1033's comp; it keeps its private
-# copy until that build lands. A name, not a pattern: no second page may join
-# it without a sheet change.
-EXEMPT_REDECLARATION = {"web/admin.html"}
 # ODL-1049's DoD keeps the status page out of the rule by name: it is a
 # self-contained report with its own CSP and an inlined font, and it declares
 # no component rule (0 `[.]28em`, 0 `--edge` underline). Its `:root` is the
@@ -374,13 +370,12 @@ def page_redeclarations(path: Path, name: str | None = None) -> list[str]:
 
 
 def check_redeclaration(root: Path) -> list[str]:
-    """Every page outside the one declaration site and its named exemption."""
+    """Every page outside the one declaration site and the surfaces named out."""
     findings: list[str] = []
     for pattern in REDECLARATION_GLOBS:
         for path in sorted(root.glob(pattern)):
             name = path.relative_to(root).as_posix()
-            if (name in EXEMPT_REDECLARATION or name in ALLOWED_REDECLARATION
-                    or name in OUT_OF_RULE):
+            if name in ALLOWED_REDECLARATION or name in OUT_OF_RULE:
                 continue
             findings.extend(page_redeclarations(path, name))
     return findings
