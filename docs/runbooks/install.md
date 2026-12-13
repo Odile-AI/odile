@@ -961,9 +961,15 @@ bytes; `installer/embed_backup.py` re-pinned `scripts/backup.py` at
 `tools/recut_release.py` re-signed the pair), and t_2c7dbd1a's cut as
 `2026.12.13-1`, re-cut on the merged tree and re-cut in place when the
 installer's own step-5 summary still named a best-effort Chromium, over the
-`2026.12.09-1` line that `main` re-cut as `b3a70f9b…` (installer 1,879,857
+`2026.12.09-1` line that `main` re-cut as `b3a70f9b…` (installer 1,876,890
 bytes; `OS_OPTIONAL_PINS` is `{}`, so no Debian browser is installed, and the
-PM Chromium's 21 library pins are required instead, above), and
+PM Chromium's 21 library pins are required instead, above), and ODL-1051's
+first-visit convention pass as the second cut of `2026.12.13-1` on the tree
+that merges `main` `98202dcd` (installer 1,881,267 bytes;
+`installer/embed_first_visit.py` and `installer/embed_verify.py` re-pinned
+`installer/first_visit.py`, `web/first-visit.html`, `templates/verify.html` and
+`verify/verify.py`, and `tools/recut_release.py` re-derived and re-signed the
+chain; §12.6), and
 must be re-cut whenever
 `installer/odile_install.py` is re-signed.
 `backup_sha256` is the pin embedded for `scripts/backup.py`; at this head the
@@ -971,10 +977,10 @@ two agree:
 
 ```sh
 $ sha256sum installer/odile_install.py scripts/backup.py
-a98bf382f2474496e5cb9dc67e91df8c374b861f7ed0a2b56c36874b543b10d4  installer/odile_install.py
+d981024db484e9b8118de177a36ed16f0198efc3c32fa2e7aa19ff4eaec83da3  installer/odile_install.py
 4a37a5c3b53501070bef8d1201a896c2127a56ea31e3cf2014d469fbe4d68f11  scripts/backup.py
 $ ./installer/odile_install.py --manifest
-  "installer_sha256": "a98bf382f2474496e5cb9dc67e91df8c374b861f7ed0a2b56c36874b543b10d4",
+  "installer_sha256": "d981024db484e9b8118de177a36ed16f0198efc3c32fa2e7aa19ff4eaec83da3",
   "backup_sha256": "4a37a5c3b53501070bef8d1201a896c2127a56ea31e3cf2014d469fbe4d68f11",
   "os_snapshot": "20261108T144109Z",
   "os_snapshot_url": "https://snapshot.debian.org/archive/debian/20261108T144109Z",

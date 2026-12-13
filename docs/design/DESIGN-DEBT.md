@@ -60,7 +60,7 @@ its values are in §4.
 | Page | Served at | Button | Field | `.err` | Password | Reveal | Busy | Rows failing today | Card |
 |---|---|---|---|---|---|---|---|---|---|
 | `web/register.html` | `/register` | no | no | no | yes | no | no | none rendered; 2 (exception §5); 1, 3, 5, 8 closed by ODL-1049 (§2.1, measured at 390 and 1440); 6, 7, 12 closed at the landing tree (ODL-1047, commit `dc09cef6`); all twelve measured on this surface by ODL-1050 at commit `a5e69a30` (§2.2) | ODL-1050 measured the twelve rows at commit `a5e69a30` (§2.2) |
-| `web/first-visit.html` | tenant `/first-visit` | no | no | yes (every state is the sheet's) | yes | no | yes (the restoring state) | none at the reviewed head: rows 1, 3, 4, 5, 6, 7, 8, 9, 10, 11 and 12 measured pass in all seventeen rendered states (the inventory's eighteen; ODL-1051, §2.4); row 2 is the documented exception (§5) | ODL-1051 landed (§2.4) |
+| `web/first-visit.html` | tenant `/first-visit` | no | no | no (every state is the sheet's) | yes | no | yes (the restoring state) | none at the reviewed head: rows 1, 3, 4, 5, 6, 7, 8, 9, 10, 11 and 12 measured pass in all seventeen rendered states (the inventory's eighteen; ODL-1051, §2.4); row 2 is the documented exception (§5) | ODL-1051 landed (§2.4) |
 | `web/forgot.html` | `/forgot` | no | no | no | yes | no | no | 2 (exception §5); 1, 3, 6, 8 closed by ODL-1049 (§2.1) | ODL-1049 landed |
 | `web/account.html` | `/account` | no | no | no | yes | no | no | 2 (exception §5); 1, 3, 5, 6, 8 closed by ODL-1049 (§2.1) | ODL-1049 landed |
 | `web/claim.html` | `/claim` | no | no | no | no | — | no | none rendered; 1, 5, 8 closed by ODL-1049 (§2.1), because the row and the field are the sheet's | ODL-1049 landed |
