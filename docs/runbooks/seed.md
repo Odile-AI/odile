@@ -1042,10 +1042,11 @@ What the reset does and does not move:
   That seed carries the mail relay secret, the config's shared NEAR key, and a
   tenant provisioned as a rebuild also gets the seed's rebuild marker —
   `backup.previous_instance`, the dead machine's id, which makes the first
-  visit the recovery-file paste rather than a fresh install
-  (`docs/runbooks/backup.md` §2.2; the `/var/lib/odile/seed-rebuilds.json`
-  password block ODL-937 retired): the reset re-arms a machine's credentials,
-  not just its install, and whoever holds that image holds the token. A tenant
+  visit ask for the typed recovery code rather than start a fresh install
+  (`docs/runbooks/backup.md` §2.2 — no file field and no paste; the
+  `/var/lib/odile/seed-rebuilds.json` password block ODL-937 retired): the
+  reset re-arms a machine's credentials, not just its install, and whoever
+  holds that image holds the token. A tenant
   that owns its own key is the exception: its exchange refuses
   `503 no_inference_key` (above) and hands over nothing at all until
   `provision` has minted a replacement key.

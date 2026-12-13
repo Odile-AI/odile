@@ -600,8 +600,9 @@ appended to the backup box's `authorized_keys`; a second `init` is `same`.
 first sight.
 
 The repository is created **once**. A second `init` answers
-`the repository already answers; init is a no-op`. A wrong recovery-file
-password against an existing repository is refused by name, never re-initialised.
+`the repository already answers; init is a no-op`. A wrong key — or, on a
+machine that has not migrated, a wrong legacy recovery-file password — against
+an existing repository is refused by name, never re-initialised.
 
 ### 3.1 The interim destination — Cloudflare R2, 19 November 2026
 
