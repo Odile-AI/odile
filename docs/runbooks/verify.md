@@ -354,7 +354,7 @@ attached to the ready email (`templates/recovery-kit.md`). The commands are:
 
 ```sh
 curl -fsSLO https://odile.fyi/odile-verify.tar.gz
-echo 'ab4aea4e6a797760c051ba80a916d0a101fd1aebf3319f46c431a14f493a7569  odile-verify.tar.gz' | sha256sum -c -
+echo '4bcf21d32a663ed91ba43ff04883a6b73f4bdb08806191941e823e17b8a5210c  odile-verify.tar.gz' | sha256sum -c -
 tar xzf odile-verify.tar.gz
 cd odile-verify && ./odile-verify --expect <measurement from your recovery kit> https://<slug>.odile.fyi
 ```

@@ -9690,7 +9690,7 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     sys.exit(main())
 '''
-VERIFY_TEMPLATE_SHA256 = "b577b78ef7c329983749443756a5bfb802f3dd1757b1fcffde7eb16cfb22c72e"
+VERIFY_TEMPLATE_SHA256 = "1a88445825be393b315d670f55f432ba6749c4f3dc87b3ade226097e81ef37aa"
 VERIFY_TEMPLATE = r'''<!doctype html>
 <html lang="en">
 <head>
@@ -9805,13 +9805,10 @@ pre:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 section{margin:48px 0 0;min-width:0}
 section > h2{max-width:48ch}
 
-/* first-visit: recovery code and file */
+/* the recovery code */
 .code{margin:0 0 12px;padding:16px;background:var(--panel);border:1px solid var(--line);
   font:400 clamp(1.05rem,4.2vw,1.35rem)/1.5 var(--mono);letter-spacing:.06em;
   overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
-.download{
-  margin:0 0 8px;
-}
 .fixed{margin:0 0 16px;font:400 1rem/1.5 var(--mono);overflow-wrap:anywhere}
 .fixed .label{display:block;margin:0 0 8px;font:600 10px/1 var(--text);text-transform:uppercase;
   letter-spacing:.24em;color:var(--error)}
