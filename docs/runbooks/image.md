@@ -607,8 +607,9 @@ provision time:
    `odile.public_url=` is what a bench tenant needs instead of a systemd
    drop-in, a second Caddy block and a `public_url` patch: the release setup
    passes it to the installer as `--public-url`, and the installer serves that
-   one name for Caddy, the DNS and ACME waits and the certificate the recovery
-   file pins (ODL-340 follow-up, §12.4 of `install.md`).
+   one name for Caddy, the DNS and ACME waits, and the certificate's SHA-256
+   reaches the account page over the machine's signed heartbeat (ODL-340
+   follow-up; §12.4 of `install.md`).
    Measured on the bench, 2026-11-19: a `--production` disk built from the
    `release/` of the `2026.11.19-3` cut (installer `00a84542…`, manifest
    `49850448…`; the tree now cuts `2026.11.25-4`, §12.6 of `install.md`) with
