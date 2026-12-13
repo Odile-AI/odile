@@ -3201,6 +3201,25 @@ changes are `BRAND.md`, `docs/design/COMPONENTS-SPEC.md`, `docs/CLAIMS.md`,
 `tests/`, `tools/` and the demo-host checker pair
 (`deploy/demo-host/check_demo_host.sh`, `deploy/demo-host/deploy_demo_icons.py`).
 
+**The tenth cut of `2026.12.09-1` (v3.13 on the tree that merges `main` `8a00b759`).** `main`
+landed ODL-1049's one component source (`web/odile.css`, linked from fifteen pages, with a
+`brand_lint` rule that no page re-declares a component rule), ODL-1052's direction comp,
+ODL-1059's v1.5 word and the `LoopClaimTests` regression pin while this branch was in the
+merge queue, so the merge conflicted on sixteen paths. The merged pages keep v3.13's no-file
+structure on the sheet-linked markup — the `/odile.css` link and the shared `consent check`
+class, and no `download` or `recovery-file` rule on any of the three surfaces that carried
+one — and `installer/embed_first_visit.py` now embeds the sheet beside the service, the page
+and the heartbeat: `web/odile.css` (`531d4939…`, 9,894 bytes), `web/first-visit.html`
+(`d973ee06…`, 81,155 bytes), `installer/first_visit.py` (`d40cee4b…`, 131,231 bytes) and
+`templates/verify.html` (`1a884458…`, 76,732 bytes) after the dead `.download` rule left it,
+with `scripts/backup.py` (`a9640860…`) and `scripts/heartbeat.py` (`ee5d1230…`) unchanged.
+The installer is `56d5aabd…` (1,876,931 bytes), the manifest `7ced4207…` (51,894 bytes,
+`main`'s fresh-root build re-derived) and `release/release.json` `c3cb7098…` (5,062 bytes),
+which names `2026.12.09-1` at `2026-12-09T03:07:00Z`. `--self-test` prints `self-test: PASS`
+and `tools/recut_release.py --check` is rc=0 with four signatures. The change-log keeps
+`main`'s `v3.13k`/`v3.13l` rows and renumbers this branch's six to `v3.13m`–`v3.13r`.
+Committed, not deployed.
+
 **The `2026.12.04-1` cut (ODL-1003: the first visit's sign-in and recovery
 code, the machine's `/verify`, and the three first-hour emails, over
 `2026.11.28-3`).** The reviewed pages are re-embedded, not edited here:
