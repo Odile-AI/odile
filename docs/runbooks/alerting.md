@@ -316,17 +316,17 @@ The HQ half then finishes what only HQ can:
    is the line `HQ holds a signed heartbeat for odl-fake01 at <epoch>`.
 
 If the backup fails with `wrong password or no key found`, the machine's
-`/etc/odile/recovery.txt` and the repository disagree: the file's password does
+`/etc/odile/repo-key` and the repository disagree: the file's `current` key does
 not open `tenants/<slug>`. Two live causes — a password rotated on the
 repository (`restic key add` / `key remove`, `docs/runbooks/backup.md` §7)
-without the machine's file re-rendered, and a machine installed as a **fresh**
+without the machine's key file updated, and a machine installed as a **fresh**
 install onto a slug whose repository already exists (its seed names no
-`previous_instance`, so the installer mints a new password into the file). A
-rebuild's paste is the third: the file is written before restic reads it, so a
-well-formed file whose password does not open this repository leaves the
-password in place, `wrong_password` in the restore state and the backup timer
+`previous_instance`, so the installer mints a new key into the file). A
+rebuild's typed code is the third: the key is written and proved before restic
+reads it, so a well-formed key that does not open this repository leaves the
+key in place, `wrong_password` in the restore state and the backup timer
 stopped (`docs/runbooks/backup.md` §2.2) — the timer is enabled, so the next
-boot runs the unit against the same wrong file. Measured on the demo,
+boot runs the unit against the same wrong key. Measured on the demo,
 2026-11-15, on the sealed rebuild path ODL-937 retired (the rebuilt machine
 minted its own password): the machine's recovery file
 (`2026-11-13T10:29:12Z`) did not open the repository created
@@ -345,15 +345,15 @@ install -d -m 0700 -o odile-backup -g odile-backup \
 # on the demo machine, as root (serial console or the tenant console)
 /usr/bin/python3 /usr/local/lib/odile/backup.py init \
     --repo 'sftp://odile-backup@odile.fyi:2222/tenants/odl-fake01' \
-    --recovery /etc/odile/recovery.txt \
+    --key-file /etc/odile/repo-key \
     --key /etc/odile/backup-ssh/id_ed25519 \
     --known-hosts /etc/odile/backup-ssh/known_hosts
 ```
 
 Then re-run the check's HQ half (a second `--tenant` run) and the fresh
-repository is backed up against the recovery file the machine actually holds.
-The root cause is a file and a repository that were not written together; a
-rebuild keeps them together with the first-visit paste
+repository is backed up against the key the machine actually holds.
+The root cause is a key file and a repository that were not written together; a
+rebuild keeps them together with the typed code
 (`docs/runbooks/backup.md` §2.2), which replaced ODL-215's sealed path, and
 this check only reports the mismatch.
 

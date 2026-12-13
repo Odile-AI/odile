@@ -60,7 +60,7 @@ is a password or a private key.
 
 | Command | What it does | Changes anything? |
 |---|---|---|
-| `./installer/odile_install.py --self-test` | tests the pure functions: scrypt format, `.env` allowlist, config merge, the embedded tenant bundle's pins, Caddy splice, gate shape, recovery rendering, seed validation, signature, signing-key fingerprint, the boot decision and its record, heap sizing, readiness | no |
+| `./installer/odile_install.py --self-test` | tests the pure functions: scrypt format, `.env` allowlist, config merge, the embedded tenant bundle's pins, Caddy splice, gate shape, the key file's contract, seed validation, signature, signing-key fingerprint, the boot decision and its record, heap sizing, readiness | no |
 | `--verify-signature --pubkey <pem>` | prints the key's file SHA-256 and `SHA256:` fingerprint, then checks this file against a detached signature | no |
 | `--print-source` / `--manifest` | prints the whole program or the static manifest (JSON) for audit | no |
 | `--dry-run --recovery-kit <json>` | prints the plan; verifies nothing, writes nothing, starts nothing | no |
@@ -150,27 +150,28 @@ curl -s https://odile.fyi/odile-signing-key.pub | sha256sum
 7. **DNS and ACME.** It waits for `<slug>.odile.fyi` to resolve and retries
    ACME until a certificate is issued (15 minutes each), then prints the
    certificate's SHA-256 fingerprint.
-8. **Recovery file.** `/etc/odile/recovery.txt` (0600) holds the backup
-   password and a certificate-fingerprint placeholder, and — since ODL-937 —
-   the repository URL, the pinned host-key line (with its `SHA256:` fingerprint)
-   and the **read-only** key, so the user needs nothing from Odile to open their
-   own backup on another machine. The read-only key's two commands in the file
-   carry `--no-lock`: a read-only sub-account refuses the lock restic writes by
-   default (ADR-backup §5). The first-visit page downloads the completed file
-   beside the recovery code, and the service fills the fingerprint from the
-   certificate the browser is using and writes it back to this file; the file
-   stays on the machine as the agent fallback. The installer prints the file's
-   path and refuses to exit without the exact phrase
-   `I have copied it off the machine` (or `--i-have-copied-it` when driven
-   non-interactively).
+8. **The machine's key file.** `/etc/odile/repo-key` (0600 root) is the
+   machine's one key store: one JSON object, `current` is the password restic
+   opens today, written atomically by `scripts/repo_key.py`. A fresh tenant gets
+   the install-time random 32-character key here (`ensure_repo_key`), so its
+   first nightly run is not suppressed; the user's first code-bearing moment
+   re-keys it to `P`, derived on the machine from the recovery code (ADR-backup
+   §5, §7.2). Nothing is downloaded and nothing is copied off the machine: the
+   first-visit page shows the **code** once, with the `I have saved the code`
+   checkbox, and the certificate fingerprint is reported over the signed
+   heartbeat to the account page (`facts.tls`), never into a file. The installer
+   prints the key-file line (`write /etc/odile/repo-key (the machine's key,
+   0600)`, or `same`) and exits normally: there is no confirmation phrase, no
+   exit 4 and no `--i-have-copied-it` flag — all three retired with the file in
+   v3.13.
 
-   **On a rebuild the user's paste writes this file, not the installer.** A seed
+   **On a rebuild the user's code writes this file, not the installer.** A seed
    that carries the previous instance id (`backup.previous_instance`) is a
-   rebuilt machine: `ensure_recovery` writes nothing (a freshly minted password
-   would not open the old repository), `/first-visit` asks for the recovery file
-   **before** the sign-in, and the paste writes this machine's file — the same
-   password, the new `Instance:` and certificate, the seed's repository, host
-   key and read-only key — then starts `odile-restore.service`. That unit stops
+   rebuilt machine: `ensure_repo_key` writes nothing (a freshly minted key
+   would not open the old repository), `/first-visit` asks for the recovery code
+   **before** the sign-in, and the typed code derives `P`, proves it with
+   `restic snapshots` and writes this machine's key file — then starts
+   `odile-restore.service`. That unit stops
    the nightly timer and the agent, restores the seed's `backup_snapshot` (or
    `latest` when the seed names none) through `backup.py restore <id>
    --target / --include <home>`, writes the seed's `sign_in_hash` back over the
@@ -288,10 +289,10 @@ prints `same` and restarts nothing (the smoke turn is not repeated unless
 | `/etc/odile/boot-record.json` | 0644 | root | the boot the app layer was installed on: release, measurement, cmdline hash, vCPUs, the checked `expected` number, installer sha256 and source (§3a) |
 | `/etc/odile/apt-pins.list` | 0644 | root | the only apt source the package step reads: `snapshot.debian.org/archive/debian/<stamp> trixie main` (§6.1) |
 | `/etc/odile/key.env` | 0600 | root | the machine's own NEAR AI key, one line `HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY=<key>`; `odile-agent.service` carries `EnvironmentFile=` for it |
-| `/etc/odile/recovery.txt` | 0600 | root | backup password + certificate fingerprint |
+| `/etc/odile/repo-key` | 0600 | root | the machine's one key store: `{"version", "current", "pending", "written"}`, written atomically by `scripts/repo_key.py`; `current` is the install-time random key until the user's first code-bearing moment re-keys it to `P`, derived from the recovery code (ADR-backup §5) |
 | `/etc/odile/{support-key.pub,backup-repo.txt}` | 0644 | root | the seed's public material |
 | `/etc/odile/backup-ssh/{id_ed25519,known_hosts}` | 0600 | root | the seed's SFTP transport key (the read-write sub-account) and the box's pinned host-key lines, both from the seed; the machine generates no key of its own (ODL-924/933). The directory is 0700 |
-| `/usr/local/lib/odile/backup.py` | 0755 | root | the reviewed tenant backup (ODL-215), pinned by SHA-256; reads `/etc/odile/backup-repo.txt` and `/etc/odile/recovery.txt` at run time (ODL-215 follow-up) |
+| `/usr/local/lib/odile/backup.py` | 0755 | root | the reviewed tenant backup (ODL-215), pinned by SHA-256; reads `/etc/odile/backup-repo.txt` and the key through `/etc/odile/repo-key` at run time (the legacy recovery file only while a machine has not migrated) |
 | `/etc/systemd/system/odile-backup-tenant.service` | 0644 | root | the nightly oneshot: one restic snapshot, retention, the status record, and the signed heartbeat |
 | `/etc/systemd/system/odile-backup-tenant.timer` | 0644 | root | daily in the 02:00–06:00 UTC window at the slug's own minute (`OnCalendar=*-*-* <HH:MM>:00`, `HH:MM = 02:00 + int(sha256(slug)[:2], 16) % 240`), `RandomizedDelaySec=0`, `Persistent=true`; enabled and started by the tenant install |
 | `/usr/local/bin/odile-install.sh` | 0755 | root | this program's exact bytes, placed right after the signature check and before the boot record, so `--manifest`, `scripts/manifest.py` and CLAIMS §4.6 hash a file that exists (ODL-332 follow-up) |
@@ -688,9 +689,11 @@ own smoke output:
   environment holds it, and the profile `.env` carries no inference key;
 - the setup token is refused with `410 used` on replay, and a backdated token
   with `410 expired`;
-- the recovery file carries the backup password, the fingerprint placeholder,
-  and browser-only instructions that name the agent (no `scp`, `shred` or
-  `root@`).
+- the machine's key file is `/etc/odile/repo-key` (0600): `current` holds the
+  install key, `pending` is `null`, the JSON carries no `Backup password:` and
+  no `Tenant:` line, and a second `ensure_repo_key` is `same`;
+- a rebuild's seed (`previous_instance` and no key file) mints nothing, and once
+  the code has written the file a later installer run keeps it.
 
 The boot check is on the same code path: a scratch run with no report prints
 `skip boot check (simulation)` and continues (so the harness above still runs);
@@ -745,11 +748,16 @@ ok   the second run changes nothing: 0 write line(s)
 simulation: PASS (29 passed, 0 failed)
 ```
 
-ODL-471 re-cut the recovery-file copy, so the four recovery lines read
-`ok the recovery file carries the backup password`,
+ODL-471 re-cut the recovery-file copy, so the four recovery lines in that
+record read `ok the recovery file carries the backup password`,
 `ok the recovery file carries the fingerprint placeholder`,
 `ok the recovery file is browser-only (no scp, shred or root@)` and
-`ok the recovery file names the agent as the way to see it again`. The run above
+`ok the recovery file names the agent as the way to see it again`. **v3.13
+replaces those four rows with two:** `sim_tenant.py` now asserts `ok the
+machine's key is at /etc/odile/repo-key, 0600` (`current` holds the install
+key, `pending` is `null`) and `ok no recovery file is written anywhere on the
+machine` (`/etc/odile/recovery.txt` absent), so the count moves with them and
+the block above is the 2026-11-23 record, not this head's output. The run above
 is 29 checks: the meter is out of the installer (t_e237e261), the guest export
 program has its own leg (ODL-218 follow-up), and the gate row names the file
 that asserts the table, `deploy/demo-host/check_demo_host.sh`, not the
@@ -1533,8 +1541,10 @@ returns a stock machine, and the strict run starts again from §12.2.
    runs the release installer; the machine's `/usr/local/bin/odile-install.sh`
    and its `/manifest` pair are the release's own bytes (ODL-472);
 3. the first-visit page answers on loopback; Caddy serves
-   `https://<slug>.odile.fyi` with a certificate whose SHA-256 fingerprint the
-   done page writes into the recovery file;
+   `https://<slug>.odile.fyi` with a certificate whose SHA-256 the machine
+   reports over its signed heartbeat (`facts.tls`) for the account page, and
+   the done page shows the recovery code and the saved-code checkbox — no file,
+   no download;
 4. a second boot prints `same`, spends nothing and touches no token.
 
 The one console line is the contract: `odile-firstboot: installed … ·
@@ -1560,12 +1570,12 @@ What the tree does now, and what `--self-test` asserts:
    the gateway reads at start changed (the config's public URLs, the `.env`, the
    unit, the skin), not only when a unit file did. A rewritten
    `webapp.public_url` reaches the running process only by a restart.
-2. The boot half passes `--i-have-copied-it` (the first-visit page and `/verify`
-   are where the user downloads `/etc/odile/recovery.txt`) and the name the
-   machine was built for: the command line's `odile.public_url=`
-   (`ODILE_RELEASE_PUBLIC_URL` overrides it on an operator re-run; production
-   falls back to `https://<slug>.odile.fyi`), so a converged install ends
-   `=== rc=0` and a machine whose owner moved its public name keeps it. It also
+2. The boot half passes the name the machine was built for: the command line's
+   `odile.public_url=` (`ODILE_RELEASE_PUBLIC_URL` overrides it on an operator
+   re-run; production falls back to `https://<slug>.odile.fyi`), so a converged
+   install ends `=== rc=0` and a machine whose owner moved its public name keeps
+   it. It no longer passes `--i-have-copied-it`: v3.13 retired the recovery
+   file, its confirmation phrase and the exit-4 gate with it. It also
    passes `odile.seed_url=` through, so the installer's heartbeat receiver and
    default site name come from the environment that issued the seed (ODL-340
    follow-up).
