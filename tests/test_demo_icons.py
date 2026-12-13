@@ -415,6 +415,12 @@ class IconMachine:
         self.written: dict[str, str] = {}
         self.commands: list[str] = []
         self.apply_error: Exception | None = None
+        #: Simulate the machine-side apply's own convergence: after the apply
+        #: runs, `/usr/local/lib/odile/verify.html` is the page the deploy
+        #: compares against. The apply is driven for real in
+        #: `DemoIconsKeepsVerifyCommandTests`; here it is one opaque
+        #: `sudo /usr/bin/python3 …` command on the fake console.
+        self.apply_converges = False
         #: The serial root transport `main` opens: every command it hands the
         #: root, and how many times it was closed. The fake console answers
         #: `run` itself, so these stay empty unless a test routes through it.
@@ -489,6 +495,9 @@ class IconMachine:
         if command.startswith("sudo /usr/bin/python3"):
             if self.apply_error is not None:
                 raise self.apply_error
+            if self.apply_converges:
+                self.written[f"{deploy.LIB}/verify.html"] = hashlib.sha256(
+                    deploy.template_bytes()).hexdigest()
             return {"stdout": "converged\n", "code": 0}
         if command.startswith("sudo sha256sum"):
             remote = command.split()[-1]
@@ -524,17 +533,13 @@ class IconMachine:
                 if row.get("first_prompt") == "Reply with exactly: ok"]
 
 
-class IconDeploySessionTests(unittest.TestCase):
-    """The icons deploy leaves no console session behind (ODL-1042 follow-up).
+class IconDeployHarness(unittest.TestCase):
+    """One fake tenant and the console `deploy_demo_icons.main` writes through.
 
-    The deploy used to open a session before its writes and a second one on
-    the reconnect the Caddy restart forces, deleting neither — so every run
-    left one or two rows in the judge's sidebar, which
-    `docs/ops/OPERATING.md` § *Demo host — a test leaves no session* forbids.
-    The subject is `deploy_demo_icons.main` driven against `IconMachine`: no
-    socket, no live tenant. On the success path, the raise path and the
-    reconnect, every id the run minted is deleted with the row's own fence and
-    the row's `GET` answers 404.
+    No socket, no live tenant: the Webapp console, its `fetch` and the serial
+    root transport are all the fake, and the judge's password is a scratch
+    file. `verify()` is patched to 0 because the live page measurements have
+    their own tests; this harness is about what the deploy writes.
     """
 
     def setUp(self) -> None:
@@ -563,6 +568,20 @@ class IconDeploySessionTests(unittest.TestCase):
 
     def deploy_icons(self) -> int:
         return deploy.main(["--password-file", str(self.password)])
+
+
+class IconDeploySessionTests(IconDeployHarness):
+    """The icons deploy leaves no console session behind (ODL-1042 follow-up).
+
+    The deploy used to open a session before its writes and a second one on
+    the reconnect the Caddy restart forces, deleting neither — so every run
+    left one or two rows in the judge's sidebar, which
+    `docs/ops/OPERATING.md` § *Demo host — a test leaves no session* forbids.
+    The subject is `deploy_demo_icons.main` driven against `IconMachine`: no
+    socket, no live tenant. On the success path, the raise path and the
+    reconnect, every id the run minted is deleted with the row's own fence and
+    the row's `GET` answers 404.
+    """
 
     def test_a_converged_run_deletes_the_session_it_opened(self) -> None:
         self.assertEqual(self.deploy_icons(), 0)
@@ -621,6 +640,64 @@ class IconDeploySessionTests(unittest.TestCase):
         self.machine.delete_codes = [503] * 8
         self.assertEqual(self.deploy_icons(), 3)
         self.assertIn("local-probe-1", self.machine.rows)
+
+
+class DemoIconsSecondRunWritesNothingTests(IconDeployHarness):
+    """A converged machine is quiet: no upload, no restart, every line `same`.
+
+    The deploy carried `templates/verify.html` in `PUTS` while the machine's
+    copy is the *converged* page (release page + demo lede + one command
+    section), so the raw release page's sha could never match: every run
+    uploaded the release page in the loop, `converge_verify_template()` then
+    uploaded it again before comparing, and the apply injected both paragraphs
+    after that. The final bytes were right — which is why a state-level test
+    stayed green — and the machine was rewritten four times a run
+    (t_a884d699). `converge_verify_template()` owns the path now; these tests
+    drive `main` twice against the fake console and count the machine's
+    uploads, not the deploy's opinion of itself.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        # The apply's own convergence, simulated: after
+        # `apply_demo_icons.py` runs, the machine's template is the converged
+        # page. `DemoIconsKeepsVerifyCommandTests` drives the real apply.
+        self.machine.apply_converges = True
+
+    def run_deploy(self) -> str:
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(self.deploy_icons(), 0)
+        return output.getvalue()
+
+    def test_a_fresh_machine_takes_the_verify_page_once(self) -> None:
+        output = self.run_deploy()
+        remote = f"{deploy.LIB}/verify.html"
+        uploads = [put for put in self.machine.puts if put[1] == remote]
+        self.assertEqual(len(uploads), 1, uploads)
+        self.assertEqual(uploads[0][0], str(deploy.VERIFY_TEMPLATE),
+                         "the upload is the release page the apply injects into")
+        self.assertIn(f"{'write':<12} {remote} (", output)
+
+    def test_a_second_run_puts_nothing_and_says_same_for_every_put(self) -> None:
+        self.run_deploy()
+        uploads = len(self.machine.puts)
+        commands = len(self.machine.commands)
+        output = self.run_deploy()
+        self.assertEqual(len(self.machine.puts), uploads,
+                         "a converged run uploaded again")
+        for _source, remote, _mode in deploy.PUTS:
+            self.assertIn(f"{'same':<12} {remote} (", output)
+        self.assertIn(f"{'same':<12} {deploy.LIB}/verify.html (", output,
+                      "the converged page is compared, not rewritten")
+        self.assertEqual([line for line in output.splitlines()
+                          if line.startswith(("write", "would write"))], [],
+                         "a converged run wrote to the machine")
+        second = self.machine.commands[commands:]
+        apply = f"sudo /usr/bin/python3 {deploy.DEMO_LIB}/apply_demo_icons.py"
+        self.assertIn(apply, second)
+        self.assertNotIn(apply + " --restart", second,
+                         "a converged run restarted the page server")
 
 
 if __name__ == "__main__":

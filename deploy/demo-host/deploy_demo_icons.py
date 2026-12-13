@@ -47,7 +47,9 @@ socket (``tenant_console.run()`` makes the split). See
 
 Idempotent: every put is content-compared by the installer on the machine's
 side (``install`` rewrites only the bytes given), the helper prints ``same``
-on a converged bundle, and the Caddy splice is content-compared.
+on a converged bundle, and the Caddy splice is content-compared. The /verify
+page is compared against its *converged* bytes before any upload, so a second
+run over a converged machine prints ``same`` for it and writes nothing.
 
     ./deploy/demo-host/deploy_demo_icons.py --dry-run
     ./deploy/demo-host/deploy_demo_icons.py
@@ -100,10 +102,14 @@ ICONS = (
 TAB_ICONS = ("favicon.ico", "icon-32.png", "apple-touch-icon.png")
 
 #: (local source, remote path, mode) — the machine's own copies.
+#: ``templates/verify.html`` is deliberately absent: the machine's copy is the
+#: *converged* page (release page + demo lede + one ``<!--demo-check-->``
+#: section), so the raw release page's sha in this loop can never match and
+#: every run rewrote it here before ``converge_verify_template()`` compared the
+#: bytes it actually wants. That function owns the path and its upload.
 PUTS = (
     (REPO / "installer" / "first_visit.py", f"{LIB}/first_visit.py", "0755"),
     (REPO / "verify" / "verify.py", f"{LIB}/verify.py", "0755"),
-    (REPO / "templates" / "verify.html", f"{LIB}/verify.html", "0644"),
     (REPO / "web" / "first-visit.html", f"{LIB}/first-visit.html", "0644"),
     *[(REPO / "web" / name, f"{ICON_ROOT}/{name}", "0644")
       for name, _sha, _type in ICONS],
@@ -464,6 +470,11 @@ def main(argv: list[str] | None = None) -> int:
     local_checks()
     for source, remote, mode in PUTS:
         say("plan", f"{source.relative_to(REPO)} -> {remote} ({mode})")
+    # `converge_verify_template()` uploads the /verify page only when the
+    # converged bytes differ, but the plan still names it: a dry run must cover
+    # every file a real run can put (t_a884d699).
+    say("plan", f"templates/verify.html -> {LIB}/verify.html "
+                "(0644, the converged page)")
     if args.dry_run:
         say("dry run", "nothing uploaded, no service restarted")
         return 0

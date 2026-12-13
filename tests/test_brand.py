@@ -235,5 +235,103 @@ class ShellPairingTests(unittest.TestCase):
         self.assertEqual(findings, [])
 
 
+class RedeclarationTests(unittest.TestCase):
+    """ODL-1049: the eight components live in `web/odile.css` and nowhere else.
+
+    The rule is `docs/design/COMPONENTS-SPEC.md` §7: a page outside the one
+    declaration site that declares an owned property (or a block head, or its
+    own `:root{`) fails, and one named page — the A6 console, ODL-1034 — is
+    exempt until its own build lands.
+    """
+
+    @staticmethod
+    def page(directory: str, name: str, css: str, link: bool = True) -> Path:
+        body = ("<!doctype html>\n<html lang=\"en\"><head>\n"
+                + ("<link rel='stylesheet' href='/odile.css'>\n" if link else "")
+                + f"<style>{css}</style>\n</head><body><p>x</p></body></html>\n")
+        return surface(directory, name, body)
+
+    def test_a_page_that_redeclares_the_button_rule_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            page = self.page(directory, "web/claim.html",
+                             "button{letter-spacing:.28em;min-height:44px}\n")
+            findings = brand_lint.check_redeclaration(Path(directory))
+        self.assertEqual(len(findings), 1, findings)
+        self.assertIn("web/claim.html:4", findings[0])
+        self.assertIn("letter-spacing", findings[0])
+        self.assertIn("web/odile.css", findings[0])
+
+    def test_a_migrated_page_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            self.page(directory, "web/claim.html",
+                      "/* the page's own layout only */\n"
+                      ".top{margin:0 0 32px}\n"
+                      ".top button{width:auto}\n"
+                      ".foot a{display:inline-flex;min-height:44px}\n"
+                      ".actions{gap:8px 24px}\n")
+            findings = brand_lint.check_redeclaration(Path(directory))
+        self.assertEqual(findings, [])
+
+    def test_a_page_block_head_fails_whatever_its_body_says(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            self.page(directory, "web/register.html",
+                      ".err{margin:0}\n.check-text{min-width:0}\n")
+            findings = brand_lint.check_redeclaration(Path(directory))
+        self.assertEqual(len(findings), 2, findings)
+        self.assertIn(".err", findings[0])
+        self.assertIn(".check-text", findings[1])
+
+    def test_a_page_token_block_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            self.page(directory, "web/faq.html",
+                      ":root{--paper:#EADFC4;--ink:#1C1813}\n")
+            findings = brand_lint.check_redeclaration(Path(directory))
+        self.assertEqual(len(findings), 1, findings)
+        self.assertIn(":root{", findings[0])
+
+    def test_the_named_console_exemption_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            self.page(directory, "web/admin.html",
+                      ":root{--paper:#EADFC4}\n"
+                      "button{letter-spacing:.28em;background:var(--ink)}\n"
+                      ".err{margin:8px 0 0}\n")
+            findings = brand_lint.check_redeclaration(Path(directory))
+        self.assertEqual(findings, [])
+        self.assertEqual(brand_lint.EXEMPT_REDECLARATION, {"web/admin.html"})
+        self.assertEqual(brand_lint.OUT_OF_RULE, {"templates/status.html"})
+
+    def test_the_declaration_site_is_not_a_finding(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            surface(directory, "web/odile.css",
+                    "button{letter-spacing:.28em}\n:root{--paper:#EADFC4}\n")
+            findings = brand_lint.check_redeclaration(Path(directory))
+        self.assertEqual(findings, [])
+
+    def test_a_second_page_cannot_join_the_exemption(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            self.page(directory, "web/console.html",
+                      "button{letter-spacing:.28em}\n")
+            findings = brand_lint.check_redeclaration(Path(directory))
+        self.assertEqual(len(findings), 1, findings)
+        self.assertIn("web/console.html", findings[0])
+
+    def test_the_shipped_tree_passes_the_rule(self) -> None:
+        self.assertEqual(brand_lint.check_redeclaration(ROOT), [])
+
+    def test_the_gate_fails_a_tree_whose_page_redeclares_the_rule(self) -> None:
+        """The whole entry point, not the helper: a bad page reds `make brand`."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "BRAND.md").write_bytes((ROOT / "BRAND.md").read_bytes())
+            surface(directory, "web/odile.css", "button{letter-spacing:.28em}\n")
+            self.page(directory, "web/claim.html",
+                      "button{letter-spacing:.28em}\n")
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                rc = brand_lint.main(["--root", str(root)])
+        self.assertEqual(rc, 1, err.getvalue())
+        self.assertIn("web/claim.html:4", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

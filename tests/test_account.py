@@ -1270,25 +1270,32 @@ class BrandSheetTests(AccountBase):
         email = self.email()
         self.seed_account(email, "building")
         _headers, text = self.page(self.sign_in(email))
-        self.assertIn(":root{", text)
-        # The pair comes after :root, as every other surface in web/ has it.
-        self.assertLess(text.index(":root{"),
-                        text.index("::selection{background:#1c1813;color:#eadfc4}"))
+        # ODL-1049: the token block is the one sheet's; the page links it and
+        # keeps no `:root` of its own.
+        sheet = re.sub(r"\s+", " ", (ROOT / "web" / "odile.css").read_text(
+            encoding="utf-8"))
+        self.assertIn("<link rel='stylesheet' href='/odile.css'>", text)
+        self.assertNotIn(":root{", text)
+        self.assertIn("::selection{background:#1c1813;color:#eadfc4}", text)
         # The ink-filled primary needs the inverted pair: the page pair paints
         # nothing on it (the label's own background is --ink). The secondary
         # control paints paper, not ink, so it keeps the page pair — the split
         # web/admin.html carries, measured at 880 px selected (Brand gate
         # round 2, must: the old rule gave the secondary the inverted pair and
         # painted 0 of 5,852 px).
-        self.assertIn("button:not(.secondary)::selection,"
-                      ".button:not(.secondary)::selection{background:var(--paper);"
-                      "color:var(--ink)}", text)
+        compact = re.sub(r"\s+", "", (ROOT / "web" / "odile.css").read_text(
+            encoding="utf-8"))
+        self.assertIn("button::selection,.button::selection,.primary::selection,"
+                      ".download::selection{background:var(--paper);"
+                      "color:var(--ink)}", compact)
         self.assertIn("button.secondary::selection{background:var(--ink);"
                       "color:var(--paper)}", text)
-        self.assertIn("button:hover,.button:hover{background:var(--ink-hover);"
-                      "border-color:var(--ink-hover);color:var(--paper)}", text)
-        self.assertIn("button.secondary:hover{background:rgba(28,24,19,.05);"
-                      "border-color:var(--ink);color:var(--ink)}", text)
+        self.assertIn("button:not(:disabled):hover,.button:hover,.primary:hover,"
+                      ".download:hover,button:not(:disabled):active,.button:active"
+                      "{background:var(--ink-hover);border-color:var(--ink-hover);"
+                      "color:var(--paper)}", compact)
+        self.assertIn(".secondary:hover{background:rgba(28,24,19,.05);"
+                      "border-color:var(--ink); color:var(--ink)}", sheet)
         # The password note is the ready state's own line, at the sheet's
         # 16 px note size (ODL-1001 §12).
         self.assertIn(".trial{font-size:16px;line-height:1.6;color:var(--soft);",

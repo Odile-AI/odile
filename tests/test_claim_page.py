@@ -280,12 +280,18 @@ class ClaimPageTests(unittest.TestCase):
         })
         self.assertEqual(status, 422, page)
         self.assertIn("I agree to the terms", page)
-        # The mistake is the checkbox: the message sits inside the .check row,
-        # the checkbox carries the ARIA pair, the email field is untouched.
-        check = re.search(r'<div class="check">(.*?)</div>', page, re.S)
+        # The mistake is the checkbox: the row is the label (ODL-1049's one
+        # component), the message sits right after it, the checkbox carries the
+        # ARIA pair, the email field is untouched.
+        check = re.search(r'<label class="check">(.*?)</label>', page, re.S)
         assert check is not None
-        self.assertIn('id="consent-err"', check.group(1))
-        self.assertIn('role="alert"', check.group(1))
+        self.assertIn("I agree to the <a href=\"/terms\">terms</a>", check.group(1))
+        self.assertIn('class="box" aria-hidden="true"', check.group(1))
+        label_end = page.index("</label>", check.start())
+        error_at = page.index("id=\"consent-err\"")
+        self.assertGreater(error_at, label_end,
+                           "the message is not in place under its row")
+        self.assertIn('role="alert"', page[error_at:error_at + 200])
         consent = re.search(r'<input[^>]*id="consent"[^>]*>', page)
         assert consent is not None
         self.assertIn('aria-invalid="true"', consent.group(0))

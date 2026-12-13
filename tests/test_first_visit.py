@@ -45,6 +45,16 @@ from urllib.parse import urlencode
 ROOT = Path(__file__).resolve().parent.parent
 SERVICE = ROOT / "installer" / "first_visit.py"
 PAGE = ROOT / "web" / "first-visit.html"
+# The one component sheet (ODL-1049) and the one link every page carries.
+SHEET = ROOT / "web" / "odile.css"
+LINK = "<link rel='stylesheet' href='/odile.css'>"
+
+
+def compact_css(css: str) -> str:
+    """One line, one space between tokens: a declaration is compared, not its
+    line breaks. Whitespace around `; : , { }` is dropped, inside a value kept."""
+    one_line = re.sub(r"\s+", " ", css)
+    return re.sub(r"\s*([;:,{}])\s*", r"\1", one_line)
 INSTALLER = ROOT / "installer" / "odile_install.py"
 # The five files the installer pins and the page server answers (ODL-505), in
 # the order the tenant route table names them.
@@ -300,6 +310,9 @@ class FirstVisitHarness:
         self.icons.mkdir(parents=True)
         for name, _ctype in ICON_FILES:
             shutil.copyfile(ROOT / "web" / name, self.icons / name)
+        # The sheet the installer writes beside the page (ODL-1049).
+        self.css = self.root / "usr" / "local" / "lib" / "odile" / "odile.css"
+        shutil.copyfile(SHEET, self.css)
         self.reload_log = self.root / "reload.log"
         self.push_log = self.root / "push.log"
         self.port = free_port()
@@ -340,6 +353,7 @@ class FirstVisitHarness:
             "--page", str(PAGE), "--recovery-file", str(self.recovery),
             "--key-file", str(self.key_file), "--backup", str(self.backup),
             "--icons", str(self.icons),
+            "--css", str(self.css),
         ]
         for store in caddy_stores or []:
             command += ["--caddy-store", str(store)]
@@ -923,7 +937,7 @@ class SignInLoginTests(unittest.TestCase):
         self.assertTrue(headers.get("Content-Type", "").startswith("text/html"))
         self.assertIn("<title>Sign in — Odile</title>", body)
         self.assertEqual(body.count('role="alert"'), 1)
-        self.assertIn('<p class="error" id="notice" role="alert">Too many attempts. '
+        self.assertIn('<p class="err" id="notice" role="alert">Too many attempts. '
                       "Try again in ten minutes.</p>", body)
         self.assertEqual(body.count('type="password"'), 1)
         self.assertIn('action="/first-visit"', body)
@@ -1098,7 +1112,9 @@ class SignInTests(unittest.TestCase):
         status, _, page = self.harness.set_signin("short")
         self.assertEqual(status, 200)
         self.assertIn("Use at least 16 characters.", page)
-        self.assertNotIn('class="err"', page, "the message is not a card")
+        self.assertIn('<p class="err" id="error" role="alert">', page,
+                      "the message is not the sheet's in-place error")
+        self.assertNotIn('class="err card"', page, "the message is not a card")
         self.assertEqual(page.count('aria-invalid="true"'), 1)
         self.assertIn('aria-invalid="true" aria-describedby="password-hint error"', page)
         # The message sits inside the password field, above the repeat field.
@@ -1741,8 +1757,11 @@ class PageTests(unittest.TestCase):
     def test_the_failed_csp_and_the_narrow_rules_are_in_the_page(self):
         page = PAGE.read_text(encoding="utf-8")
         self.assertIn("default-src 'none'", page)
+        self.assertIn("style-src 'self' 'unsafe-inline'", page,
+                      "the same-origin sheet would be blocked")
         self.assertIn("@media (max-width:560px)", page)
-        self.assertIn("--paper:#eadfc4", page)
+        self.assertIn("--paper:#EADFC4", SHEET.read_text(encoding="utf-8"),
+                      "the token block is the sheet's")
         self.assertIn('autocomplete="new-password"', page)
         self.assertIn("minlength=\"16\"", page)
 
@@ -1937,17 +1956,20 @@ class PageTests(unittest.TestCase):
                       text, "the tick does not retire the disabled button")
         self.assertIn(".consent:has(input:checked) + .act .gate-go{display:inline-flex}",
                       text, "the tick does not reveal the enabled button")
-        self.assertIn("button.primary[disabled]{opacity:.38;cursor:not-allowed}",
-                      text, "the disabled button does not take the sheet's state")
+        self.assertIn("button[disabled],button[aria-disabled=true]{opacity:.38;"
+                      "cursor:not-allowed}", SHEET.read_text(encoding="utf-8"),
+                      "the sheet does not carry the disabled state")
+        self.assertIn('disabled aria-disabled="true"', text,
+                      "the disabled button does not take the sheet's state")
         self.assertIn(".act-gate{margin-top:8px}", text,
                       "the reason (the saved check) is not within 8 px")
         for name, body in (("done", done), ("replaced-done", replaced)):
             with self.subTest(state=name):
-                self.assertIn('class="consent"', body)
+                self.assertIn('class="consent check"', body)
                 self.assertIn('<div class="act act-gate">', body)
                 # the label with the input sits immediately before .act, which
                 # the sibling selector needs
-                consent_at = body.index('<label class="consent">')
+                consent_at = body.index('<label class="consent check">')
                 act_at = body.index('<div class="act act-gate">')
                 between = body[consent_at:act_at]
                 self.assertIn('<input type="checkbox" id="saved">', between,
@@ -1975,19 +1997,25 @@ class PageTests(unittest.TestCase):
         reuses it rather than inventing a second style.
         """
         text = PAGE.read_text(encoding="utf-8")
-        self.assertIn(".consent{display:flex;align-items:flex-start;gap:12px;", text)
-        self.assertIn("min-height:44px;padding:8px 0", text,
-                      "the consent row is under the target size")
-        self.assertIn(".consent .box{flex:0 0 18px;width:18px;height:18px;"
-                      "margin-top:2px;border:1px solid var(--edge);", text)
+        sheet = compact_css(SHEET.read_text(encoding="utf-8"))
+        self.assertIn(LINK, text, "the page does not link the one component sheet")
+        self.assertIn(compact_css(
+            ".check{display:flex;align-items:flex-start;gap:12px;"
+            "min-height:44px;padding:8px 0;"), sheet)
+        self.assertIn(compact_css(
+            ".check .box{flex:0 0 18px;width:18px;height:18px;"
+            "margin-top:2px;border:1px solid var(--edge);"
+            "background:var(--paper)}"), sheet)
         self.assertIn('class="box" aria-hidden="true"', text,
                       "the tick is drawn by the sheet's box, not the platform widget")
-        self.assertIn('input:checked + .box::after{content:"";', text)
-        self.assertIn("width:10px;height:10px;", text)
-        self.assertIn(".consent:has(input:focus-visible){outline:2px solid var(--ink);"
-                      "outline-offset:3px}", text)
+        self.assertIn(
+            compact_css('.check input:checked + .box::after{content:"";'), sheet)
+        self.assertIn(compact_css(
+            ".check:has(input:focus-visible){outline:2px solid var(--ink);"
+            "outline-offset:3px"), sheet)
         self.assertNotIn("accent-color", text, "the platform widget is back")
-        self.assertNotIn(".consent input{width:20px;height:20px;", text)
+        self.assertNotIn(".consent{display:flex;", text,
+                         "the page kept its private copy of the checkbox")
 
     def test_the_wordmark_is_plain_until_the_sign_in_exists(self):
         form = self.harness.call("GET", "/first-visit?t=" + self.harness.token)[2]
@@ -2024,13 +2052,19 @@ class PageTests(unittest.TestCase):
 
     def test_the_page_uses_the_sheet_type_and_field_rows(self):
         text = PAGE.read_text(encoding="utf-8")
+        sheet = " ".join(SHEET.read_text(encoding="utf-8").split())
         self.assertIn("font-size:clamp(2.5rem,5vw,4.1rem)", text)
         self.assertIn("main.report .brand{font-size:2rem}", text, "the 32 px wordmark")
         self.assertIn("font-size:1.5rem;font-weight:500", text)
         self.assertIn("main{max-width:720px", text)
-        self.assertIn("min-height:44px;padding:9px 2px 11px", text)
-        self.assertIn("border-bottom:1px solid var(--edge)", text)
-        self.assertIn(".error{margin:8px 0 0;font-size:.94rem;font-style:italic", text)
+        # The field boundary and the error are the sheet's one declaration
+        # (ODL-1049); the page links it and keeps neither.
+        self.assertIn("min-height:44px;padding:9px 2px 11px", sheet)
+        self.assertIn("border:1px solid var(--edge);border-radius:0", sheet)
+        self.assertIn(".err{margin:8px 0 0;font:italic 400 .94rem/1.5 var(--text);", sheet)
+        self.assertNotIn("border-bottom:1px solid var(--edge)", text,
+                         "the page kept the underline field")
+        self.assertNotIn(".error{", text, "the page kept a second error rule")
 
     def test_the_page_reads_in_the_text_face_and_keeps_the_display_roles(self):
         """The first-visit form carries the comp's shared sheet (ODL-1001).
@@ -2042,9 +2076,11 @@ class PageTests(unittest.TestCase):
         ``--display`` token (the h1 and the wordmark).
         """
         text = PAGE.read_text(encoding="utf-8")
-        self.assertIn('--display:"Cormorant Garamond"', text)
+        sheet = SHEET.read_text(encoding="utf-8")
+        self.assertIn('--display:"Cormorant Garamond"', sheet,
+                      "the display token left the one declaration")
         self.assertIn('--text:"Iowan Old Style","Palatino Linotype",Palatino,'
-                      'Georgia,"DejaVu Serif",serif;', text)
+                      'Georgia,"DejaVu Serif",serif;', sheet)
         self.assertIn("font:400 18px/1.6 var(--text);", text)
         self.assertIn(".lede{color:var(--soft);max-width:60ch}", text)
         self.assertIn(".note{margin:0 0 12px;font-size:16px;line-height:1.6;", text)
@@ -2054,10 +2090,10 @@ class PageTests(unittest.TestCase):
                          "the prose is back on the display face at display leading")
         self.assertNotIn("font-size:.92rem;line-height:1.5", text,
                          "the note is back at the pre-re-cut size")
-        self.assertEqual(text.count('"Cormorant Garamond"'), 3,
-                         "the display face is set on a prose selector")
+        self.assertEqual(text.count('"Cormorant Garamond"'), 2,
+                         "the page names the face outside its two @font-face rules")
         self.assertIn("max-width:60ch", text, "the reading measure moved")
-        self.assertIn("max-width:54ch", text, "the note measure moved")
+        self.assertIn("max-width:54ch", sheet, "the note measure moved")
 
 
 class FocusOrder(HTMLParser):
@@ -2281,6 +2317,44 @@ class IconRouteTests(unittest.TestCase):
                 self.assertIn('href="/apple-touch-icon.png"', text)
                 self.assertNotIn("data:image", text)
                 self.assertIn("Public", text)
+
+    def test_the_component_sheet_is_the_installed_file_with_its_type_and_cache(self):
+        """ODL-1049: one exact path, the installed bytes, immutable on a 200."""
+        status, headers, body = self.harness.fetch("GET", "/odile.css")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Content-Type"], "text/css")
+        self.assertEqual(headers["Cache-Control"], ICON_CACHE)
+        self.assertEqual(headers["Content-Length"], str(len(body)))
+        self.assertEqual(body, SHEET.read_bytes())
+
+    def test_head_answers_the_sheet_with_no_body(self):
+        status, headers, body = self.harness.fetch("HEAD", "/odile.css")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Content-Type"], "text/css")
+        self.assertEqual(headers["Cache-Control"], ICON_CACHE)
+        self.assertEqual(int(headers["Content-Length"]), SHEET.stat().st_size)
+        self.assertEqual(body, b"")
+
+    def test_a_missing_sheet_is_a_404_and_is_not_cached(self):
+        self.harness.css.unlink()
+        status, headers, body = self.harness.fetch("GET", "/odile.css")
+        self.assertEqual(status, 404)
+        self.assertEqual(headers["Content-Type"], "text/plain; charset=utf-8")
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertIn(b"not found", body)
+
+    def test_no_path_but_the_one_reaches_the_sheet(self):
+        for path in ("/odile.css/", "/ODILE.CSS", "/css/odile.css",
+                     "/../odile.css", "/odile.css%00"):
+            with self.subTest(path=path):
+                status, headers, _body = self.harness.fetch("GET", path)
+                self.assertEqual(status, 404)
+                self.assertEqual(headers["Cache-Control"], "no-store")
+
+    def test_the_page_links_the_sheet_once_and_declares_no_token_block(self):
+        text = PAGE.read_text(encoding="utf-8")
+        self.assertEqual(text.count(LINK), 1)
+        self.assertNotIn(":root{", text)
 
 
 class RenderTests(unittest.TestCase):
