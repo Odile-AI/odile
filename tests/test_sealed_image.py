@@ -5769,35 +5769,152 @@ class LoopClaimTests(unittest.TestCase):
                        capture_output=True, text=True)
 
     @staticmethod
-    def _luks_open_children(child: subprocess.Popen) -> list[str]:
-        """Pids of the build's own `cryptsetup … luksOpen` children.
+    def _children(child: subprocess.Popen) -> list[tuple[str, list[str]]]:
+        """The build's direct children as (pid, argv), straight from the kernel.
 
         The build sets `PATH=/usr/sbin:/usr/bin:/sbin:/bin` before it runs, so
-        a wrapper script on `PATH` cannot intercept the call, and a marker line
+        a wrapper script on `PATH` cannot intercept a call, and a marker line
         would mean running a copy of the script instead of the shipped bytes.
-        The kernel's process table is enough: the build shell forks
-        `cryptsetup` directly, and `luksOpen` is one of its argv words.
+        The kernel's process table is the record: `children` names them and
+        `cmdline` is the call each one is making. It is one small read per
+        poll, so the wait below can run often enough to see a `cryptsetup
+        status` that lives only a few milliseconds.
         """
-        found: list[str] = []
-        for entry in pathlib.Path("/proc").iterdir():
-            if not entry.name.isdigit():
-                continue
+        try:
+            pids = pathlib.Path(
+                f"/proc/{child.pid}/task/{child.pid}/children"
+            ).read_text().split()
+        except OSError:
+            pids = []
+        found: list[tuple[str, list[str]]] = []
+        for pid in pids:
             try:
-                stat = (entry / "stat").read_text()
-                ppid = int(stat.rsplit(")", 1)[1].split()[1])
-            except (OSError, IndexError, ValueError):
-                continue
-            if ppid != child.pid:
-                continue
-            try:
-                argv = (entry / "cmdline").read_bytes().split(b"\0")
+                raw = pathlib.Path(f"/proc/{pid}/cmdline").read_bytes()
             except OSError:
                 continue
-            if b"luksOpen" in argv and any(
-                    word == b"cryptsetup" or word.endswith(b"/cryptsetup")
-                    for word in argv):
-                found.append(entry.name)
+            found.append((pid, [word.decode("utf-8", "replace")
+                                for word in raw.split(b"\0") if word]))
         return found
+
+    @staticmethod
+    def _is_cryptsetup(argv: list[str]) -> bool:
+        return bool(argv) and (argv[0] == "cryptsetup"
+                              or argv[0].endswith("/cryptsetup"))
+
+    @classmethod
+    def _luks_open_children(cls, child: subprocess.Popen) -> list[str]:
+        """Pids of the build's own `cryptsetup … luksOpen` children."""
+        return [pid for pid, argv in cls._children(child)
+                if cls._is_cryptsetup(argv) and "luksOpen" in argv[1:]]
+
+    @staticmethod
+    def _kill_luks(pid: str) -> None:
+        """Kill a frozen `luksOpen`, so even a red run leaves no loop holder.
+
+        A stopped `cryptsetup` holds `${LOOP}p3` open for ever, and `losetup -d`
+        then answers 0 and leaves the device bound; SIGKILL is the one signal a
+        stopped process acts on.
+        """
+        try:
+            os.kill(int(pid), signal.SIGCONT)
+            os.kill(int(pid), signal.SIGKILL)
+        except (ProcessLookupError, ValueError):
+            pass
+
+    @staticmethod
+    def _state(pid: int) -> str:
+        try:
+            stat = pathlib.Path(f"/proc/{pid}/stat").read_text()
+            return stat.rsplit(")", 1)[1].split()[0]
+        except (OSError, IndexError):
+            return "gone"
+
+    def _wait_for_cleanup_decision(self, child: subprocess.Popen,
+                                   seconds: float = 300.0) -> str:
+        """Return once the build's cleanup has probed for its mapper.
+
+        `cryptsetup status <name>` is the first thing cleanup's mapper block
+        runs, and the answer the old one-shot `break` trusted. Watching for
+        that same command (rather than sleeping a guessed number of seconds) is
+        what lets the SIGCONT below land *after* the decision: the caller can
+        then make a mapping appear in the window the pre-fix script had already
+        declared empty. The shipped fix also says `mapper-wait` on its own
+        stdout when it starts that wait, and a piped line is the one signal no
+        scheduler can miss, so that is checked first; a `sleep 1` or a `losetup`
+        child of the shell is the same news for a build whose `status` probe the
+        poll missed.
+
+        A build that exits first is reported ("exit"), and that is what bounds
+        the wait in practice: cleanup runs `udevadm settle` and `sync` before
+        its mapper block, and on a loaded host those can take a while. The plain
+        deadline is the backstop, and its failure carries a timeline of what the
+        build was doing, so a red run explains itself instead of reading as a
+        slow host.
+        """
+        deadline = time.monotonic() + seconds
+        started = time.monotonic()
+        samples: list[str] = []
+        next_sample = started
+        while time.monotonic() < deadline:
+            for stream in (child.stdout, child.stderr):
+                if stream is None:
+                    continue
+                ready, _, _ = select.select([stream], [], [], 0)
+                if not ready:
+                    continue
+                line = stream.readline()
+                if line.startswith("mapper-wait"):
+                    # The fixed script says so itself, once, when it starts
+                    # waiting for this build's own luksOpen. A piped line cannot
+                    # be missed by a scheduler, so this is the guaranteed marker
+                    # on the shipped side; the process table below is what the
+                    # pre-fix script leaves to be seen.
+                    return "announced"
+            kids = self._children(child)
+            for _pid, argv in kids:
+                if self._is_cryptsetup(argv) and "status" in argv[1:]:
+                    return "status"
+                if argv[:2] == ["sleep", "1"]:
+                    return "sleep"
+                if argv and (argv[0] == "losetup"
+                             or argv[0].endswith("/losetup")):
+                    return "losetup"
+            now = time.monotonic()
+            if now >= next_sample:
+                samples.append("%5.1fs state=%s children=%s" % (
+                    now - started, self._state(child.pid),
+                    [" ".join(argv) for _pid, argv in kids]))
+                next_sample = now + 5.0
+            if child.poll() is not None:
+                return "exit"
+            time.sleep(0.001)
+        self.fail("cleanup never probed for its mapper in %.0fs:\n  %s"
+                  % (seconds, "\n  ".join(samples)))
+
+    def _sweep(self, mapper: str, device: str, raw: pathlib.Path) -> None:
+        """Close what a red run left, then detach the loop; require both gone.
+
+        A red pre-fix run leaves a live mapper holding `${LOOP}p3`: `losetup -d`
+        answers 0 under LO_FLAGS_AUTOCLEAR and the device stays bound, so the
+        close comes first and the detach retries. This is the test's own
+        hygiene (the card's DoD 3), and it asserts rather than assumes.
+        """
+        name = pathlib.Path(mapper).name
+        deadline = time.monotonic() + 120
+        while os.path.lexists(mapper) and time.monotonic() < deadline:
+            subprocess.run(["cryptsetup", "close", name],
+                           capture_output=True, text=True)
+            time.sleep(0.2)
+        deadline = time.monotonic() + 120
+        while not self._detached(device, raw, seconds=0.05) \
+                and time.monotonic() < deadline:
+            subprocess.run(["losetup", "-d", device],
+                           capture_output=True, text=True)
+            time.sleep(0.2)
+        self.assertFalse(os.path.lexists(mapper),
+                         f"the test left {mapper} behind")
+        self.assertTrue(self._detached(device, raw, seconds=1.0),
+                        f"the test left {device} bound")
 
     def _wait_for_luks_open(self, child: subprocess.Popen,
                             seconds: float = 300) -> None:
@@ -5966,10 +6083,11 @@ class LoopClaimTests(unittest.TestCase):
         measured, the mapping appears only ~7 ms before the call returns, and a
         loaded host schedules the test's poll past it.)
 
-        Signalling *before* the mapping exists is not a pin either: cleanup's
-        one-shot `cryptsetup status` then misses the mapping the still-running
-        `luksOpen` creates afterwards, so the shipped script leaks in that
-        window too.
+        Signalling *before* the mapping exists is a different pin — the one-shot
+        `cryptsetup status` in that window missed a mapping the still-running
+        `luksOpen` created afterwards, and
+        `test_a_sigterm_before_the_mapping_exists_waits_for_its_luks_open`
+        freezes the child there.
         """
         # 1G keeps `luksFormat` at seconds and still carries the three
         # partitions; nothing here reads the root filesystem.
@@ -5989,6 +6107,70 @@ class LoopClaimTests(unittest.TestCase):
         child.send_signal(signal.SIGTERM)
         child.send_signal(signal.SIGCONT)
         self._stop(child, signal_first=False)
+        self.assertTrue(self._detached(device, raw),
+                        f"{device} survived the builder's exit")
+
+    def test_a_sigterm_before_the_mapping_exists_waits_for_its_luks_open(self) -> None:
+        """A SIGTERM *before* the dm device exists must not leak it either.
+
+        `luksOpen` creates its dm device at the end of the call, so for most of
+        the call `${MAPPER}` names a device `cryptsetup status` has never heard
+        of, while the build's own `cryptsetup` child is running and is about to
+        create it. t_7c129987: cleanup's first `cryptsetup status` answered "no
+        device", the old mapper block took its `break`, `losetup -d` answered 0
+        under LO_FLAGS_AUTOCLEAR and left the loop bound, and the orphaned
+        `luksOpen` created `/dev/mapper/odile-sealed-<pid>` after the build had
+        exited — a mapper and a loop survived (1 of 3 trials; the review of
+        t_c34241cb reproduced it).
+
+        This test makes that window deterministic. It SIGSTOPs the build's own
+        `luksOpen` child before the mapping exists (asserted, not assumed),
+        sends the shell SIGTERM, waits for cleanup to reach its decision — the
+        shipped fix announces `mapper-wait` when it starts waiting, and the
+        pre-fix script's own `cryptsetup status` probe (or the `sleep 1` /
+        `losetup` children that follow it) is seen in the process table — and
+        only then SIGCONTs the child. The child therefore creates the mapping in
+        the window the old script had already declared empty; a fixed cleanup
+        waits for that mapping or for the child to exit and closes what appears.
+
+        The SIGTERM goes to the shell, never to its process group: a stopped
+        `cryptsetup` takes a pending SIGTERM on SIGCONT and would die before
+        creating anything, which is the leak-free answer for the wrong reason.
+        """
+        # 1G keeps `luksFormat` at seconds and still carries the three
+        # partitions; nothing here reads the root filesystem.
+        child, device, raw = self._start("early", args=("--size", "1G"))
+        mapper = f"/dev/mapper/odile-sealed-{child.pid}"
+        self.addCleanup(self._sweep, mapper, device, raw)
+        self._wait_for_luks_open(child)
+        pids = self._luks_open_children(child)
+        self.assertEqual(len(pids), 1,
+                         f"the build ran one luksOpen; saw {pids}")
+        self.addCleanup(self._kill_luks, pids[0])
+        self.assertFalse(os.path.lexists(mapper),
+                         "the mapper existed before the child was frozen; "
+                         "`luksOpen` had already finished")
+        os.kill(int(pids[0]), signal.SIGSTOP)
+        self.assertFalse(os.path.lexists(mapper),
+                         "the freeze landed after `luksOpen` made the mapping; "
+                         "the poll missed the window")
+        child.send_signal(signal.SIGTERM)
+        decision = self._wait_for_cleanup_decision(child)
+        self.assertIn(decision, ("announced", "status", "sleep", "losetup"),
+                      "the build exited before cleanup probed for its mapper")
+        print(f"\ncleanup probed for {mapper} ({decision}); releasing the frozen "
+              f"luksOpen child {pids[0]}", flush=True)
+        self.assertTrue(pathlib.Path(f"/proc/{pids[0]}").exists(),
+                        f"the luksOpen child {pids[0]} was gone before SIGCONT "
+                        f"({decision}): nothing was left to create the mapping")
+        os.kill(int(pids[0]), signal.SIGCONT)
+        # The pin is only a pin if the mapping really appears: a child that
+        # never creates it (wrong key, a SIGTERM that reached it) would let the
+        # assertions below pass for the wrong reason.
+        self._wait_for_mapper(child, mapper)
+        _out, err = child.communicate(timeout=300)
+        self.assertFalse(os.path.lexists(mapper),
+                         f"{mapper} survived the build's exit:\n{err}")
         self.assertTrue(self._detached(device, raw),
                         f"{device} survived the builder's exit")
 

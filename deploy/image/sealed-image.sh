@@ -433,6 +433,37 @@ host_nodes_ok() {
     done
 }
 
+# The build's own `cryptsetup … luksOpen` children, one pid per line.
+#
+# `luksOpen` creates its dm device at the *end* of the call, so a
+# `cryptsetup status` answering "no device" while that child is still running
+# means "not yet", not "never" (t_7c129987). The child is a direct child of
+# this shell (`/proc/<pid>/task/<pid>/children` is the record — the build sets
+# PATH=/usr/sbin:/usr/bin:/sbin:/bin, so a wrapper on PATH cannot intercept the
+# call, and a marker line would mean running a copy of the script instead of the
+# shipped bytes).
+own_luks_open_pids() {
+    local pid word cryptsetup_seen luksopen_seen
+    local -a kids
+    # `$$`, not `$BASHPID`: the caller is `$(own_luks_open_pids)`, and in a
+    # command-substitution subshell BASHPID is the subshell's own pid — the
+    # child of *this* shell is what we are looking for.
+    read -r -a kids < "/proc/$$/task/$$/children" || true
+    for pid in "${kids[@]}"; do
+        cryptsetup_seen=0
+        luksopen_seen=0
+        while IFS= read -r -d '' word; do
+            case $word in
+                cryptsetup|*/cryptsetup) cryptsetup_seen=1 ;;
+                luksOpen) luksopen_seen=1 ;;
+            esac
+        done < "/proc/$pid/cmdline" 2>/dev/null
+        if [ "$cryptsetup_seen" = 1 ] && [ "$luksopen_seen" = 1 ]; then
+            printf '%s\n' "$pid"
+        fi
+    done
+}
+
 cleanup() {
     set +e
     # Unmount everything under MNT, deepest first: /dev/pts, /dev/shm,
@@ -464,6 +495,48 @@ cleanup() {
     # A device node or a /dev/mapper symlink survives the close; ask the
     # mapper and the loop whether they are actually still attached.
     if [ -n "$MAPPER" ]; then
+        # One `cryptsetup status` failure is not "no mapping": a `luksOpen` in
+        # flight creates the dm device at the end of the call. Measured
+        # 2026-12-13 (t_7c129987), a SIGTERM that landed inside `luksOpen`
+        # before the device existed took this block's first-probe `break`,
+        # `losetup -d` answered 0 under LO_FLAGS_AUTOCLEAR and left the loop
+        # bound, and the orphaned `luksOpen` then created
+        # /dev/mapper/odile-sealed-<pid> after the build had exited: a mapper
+        # and its loop survived the build. So wait (bounded) for the mapping to
+        # exist or for this build's own `luksOpen` child to exit, which is the
+        # moment the question is decided.
+        local _mapper_child="" _mapper_until _mapper_wait _mapper_said
+        _mapper_wait=${ODILE_SEALED_MAPPER_WAIT:-30}
+        _mapper_until=$((SECONDS + _mapper_wait))
+        _mapper_said=""
+        while [ "$SECONDS" -lt "$_mapper_until" ]; do
+            cryptsetup status "${MAPPER##*/}" >/dev/null 2>&1 && break
+            _mapper_child=$(own_luks_open_pids)
+            [ -n "$_mapper_child" ] || break
+            if [ -z "$_mapper_said" ]; then
+                # Said once, and only when there is really a `luksOpen` in
+                # flight: the wait can last seconds, and a silent pause reads
+                # like a hang. `mapper-wait` is also the line the regression
+                # test waits for.
+                _mapper_said=1
+                say mapper-wait "${MAPPER##*/} has no device yet; waiting up to ${_mapper_wait}s for this build's own luksOpen to create it or exit"
+            fi
+            sleep 0.2
+        done
+        if [ -n "$_mapper_child" ] &&
+           ! cryptsetup status "${MAPPER##*/}" >/dev/null 2>&1; then
+            # The cap expired with the child still running. Nobody will reap it
+            # once this shell is gone, and the mapping it is about to create is
+            # the leak itself: stop it. SIGKILL, not SIGTERM — a stopped process
+            # does not act on SIGTERM until it is continued, and nothing here is
+            # going to continue it.
+            while IFS= read -r _pid; do
+                if [ -n "$_pid" ]; then
+                    kill -KILL "$_pid" 2>/dev/null
+                fi
+            done <<< "$_mapper_child"
+            sleep 0.2
+        fi
         # Wait for the mapper to disappear, not merely for `close` to return:
         # status can still answer for a moment after the device is gone.
         for _ in $(seq 1 60); do
