@@ -1450,6 +1450,35 @@ class FixtureFlowTest(TempConfigMixin):
         self.assertIn("same slug", reopen.detail["reason"])
         self.assertEqual(f"https://{tenant.slug}.odile.fyi", f"https://{SLUG}.odile.fyi")
 
+    def test_an_applied_reopen_note_keeps_the_url_and_not_the_retired_file(self):
+        """The applied path's own line: the URL survives, the recovery file does not.
+
+        v3.13 retired the file (ADR-004 §7.4, ADR-backup §5), so the line a
+        reopen prints must not promise that its name survives with the URL.
+        """
+        config_path = self.make_config()
+        self._destroyed_row(config_path)
+        code, out, err = run_cli(
+            [
+                "provision",
+                SLUG,
+                "--key",
+                str(self.key_file()),
+                "--pin",
+                str(self.pin_file()),
+                "--interval",
+                "0",
+                "--apply",
+            ],
+            config_path,
+            provider_factory=lambda _config: servury.ServuryProvider(
+                TEST_KEY, transport=self._flow_transport()),
+        )
+        self.assertEqual(code, 0, err)
+        self.assertIn("the URL keeps its name", out)
+        self.assertNotIn("recovery file", out)
+        self.assertNotIn("odile-recovery-", out)
+
     def test_a_rebuilt_tenant_records_its_first_boot_on_the_new_machine(self):
         """The way back end-to-end: the new machine's measured line lands.
 
@@ -1902,9 +1931,14 @@ class FixtureFlowTest(TempConfigMixin):
         self.assertEqual(payload["actions"][0]["action"], "state.reopen")
         self.assertEqual(payload["actions"][0]["from"], "destroyed")
         self.assertEqual(payload["actions"][0]["to"], "claimed")
+        notes = payload["notes"]
         self.assertTrue(
-            any("keep their names" in note for note in payload["notes"]), payload["notes"]
+            any(f"https://{SLUG}.odile.fyi keeps its name" in note for note in notes), notes
         )
+        # v3.13 retired the recovery file, so neither the note nor the plan may
+        # promise that its name survives a reopen (ADR-004 §7.4, ADR-backup §5).
+        self.assertFalse(any("recovery file" in note for note in notes), notes)
+        self.assertFalse(any("odile-recovery-" in note for note in notes), notes)
         recorded = state.StateStore.open(db)
         try:
             self.assertEqual(recorded.get(SLUG).state, "destroyed", "a dry run writes nothing")

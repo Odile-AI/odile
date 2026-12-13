@@ -1,12 +1,13 @@
 """`restore` — restore a tenant's home from the off-site restic repository.
 
-The repository password is generated on the guest and held by the user, in the
-recovery file the first visit downloads. HQ never holds it, so the default
-invocation is a **plan**: the repository URL, the snapshot, the target and the
-one command that needs the user's file. `--apply` runs that command, and then
-only when `--password-file` names the user's recovery file — the password is
-put in a 0600 file for exactly one restic call and never appears on argv or in
-the report.
+The repository key is derived on the machine from the user's recovery code and
+kept in `/etc/odile/repo-key` (0600, root only; v3.13, ADR-backup §5). HQ never
+holds it, so the default invocation is a **plan**: the repository URL, the
+snapshot, the target and the one command that needs the key. `--apply` runs that
+command and requires `--password-file`, the **legacy** reader: the retired
+recovery file's `Backup password:` line, kept for a machine that has not
+migrated. The password is put in a 0600 file for exactly one restic call and
+never appears on argv or in the report.
 
     odilectl restore odl-7f3a2c
     odilectl restore odl-7f3a2c --apply --password-file ~/recovery.txt \\
@@ -70,7 +71,7 @@ def add_arguments(parser: ArgumentParser) -> None:
     parser.add_argument(
         "--password-file",
         metavar="PATH",
-        help="the user's recovery file; required by --apply and the only copy of the password",
+        help="the legacy recovery file (`Backup password:` line); required by --apply",
     )
     parser.add_argument(
         "--ssh-key",
@@ -101,7 +102,7 @@ def _target(args) -> str:
 
 
 def _read_password(path: str | Path) -> str:
-    """The `Backup password:` line of the user's recovery file."""
+    """The `Backup password:` line of the legacy recovery file."""
     file = Path(path).expanduser()
     try:
         text = file.read_text(encoding="utf-8")
@@ -206,13 +207,14 @@ def run(ctx: Context, args) -> Report:
             "repository": repo,
             "target": target,
             "include": args.include or ["(everything)"],
-            "password_file": args.password_file or "(the user's recovery file; required with --apply)",
+            "password_file": args.password_file or
+                             "(the legacy recovery file; required with --apply)",
         }
     ]
     notes = [
-        "the repository password is generated on the guest and held by the user; "
-        "HQ holds no copy, so the default invocation changes nothing",
-        f"run: odilectl restore {args.slug} --apply --password-file <recovery.txt> "
+        "the repository key is derived on the machine from the user's recovery "
+        "code; HQ holds no copy, so the default invocation changes nothing",
+        f"run: odilectl restore {args.slug} --apply --password-file <legacy-recovery.txt> "
         f"--target {target}" + (f" --include {args.include[0]}" if args.include else ""),
     ]
 
@@ -222,8 +224,8 @@ def run(ctx: Context, args) -> Report:
 
     if not args.password_file:
         raise UsageError(
-            "restore --apply needs --password-file: the user's recovery file is the only "
-            "copy of the repository password"
+            "restore --apply needs --password-file: the legacy recovery file is "
+            "the only copy of the repository key"
         )
     password = _read_password(args.password_file)
     options = _sftp_options(repo, args.ssh_key, args.known_hosts)

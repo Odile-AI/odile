@@ -2,12 +2,12 @@
 """Tests for the recovery kit generator, re-cut for the strict bar.
 
 The kit attached to the ready email is the machine's own document: its facts,
-the tokenless first-sign-in page, and the two ways back (the recovery code and
-the recovery file). The code is stable — it does not rotate on use and does not
-expire; only a replace from the machine mints a new one (D-20, ODL-926) — and
-the kit prints that rule, not the rotation line it retired. It carries no
-terminal, no key the user handles and no passphrase — A9, A7 and A5 of
-`docs/product/CLAIMS-RECUT-STRICT.md`.
+the tokenless first-sign-in page, and the one way back (the recovery code, which
+resets the sign-in and opens the backup). The code is stable — it does not
+rotate on use and does not expire; only a replace from the machine mints a new
+one (D-20, ODL-926) — and the kit prints that rule, not the rotation line it
+retired. It carries no terminal, no key the user handles and no passphrase —
+A9, A7 and A5 of `docs/product/CLAIMS-RECUT-STRICT.md`.
 
 Hermetic. The render tests call the real CLI; the seed test starts the real
 seed service against a throwaway database and key, issues a token, renders the

@@ -29,11 +29,11 @@ appends one `claimed` event whose detail carries the reason. `claimed` is
 *before* the order, so entering it clears the dead machine's columns
 (`server_id`, `hostname`, `ipv4`, `plan_id`, `release`, `expires_at`,
 `initramfs_host_key`, `last_heartbeat`) and the row names no machine until the
-next order. The slug survives, and with it `https://<slug>.odile.fyi`, the
-recovery file's name (`odile-recovery-<slug>.txt`) and the backup repository
-path (`tenants/<slug>`) — the sentence `docs/CLAIMS.md` §1 already publishes.
-A new slug per machine was rejected: it changes the URL, the recovery file's
-name and the repository, and it would make that sentence false. The provider's
+next order. The slug survives, and with it `https://<slug>.odile.fyi` and the
+backup repository's home (`tenants/<slug>`) — the clause `docs/CLAIMS.md` §1
+already publishes ("Your slug is yours for the life of the tenant, so the URL
+stays the same."). A new slug per machine was rejected: it changes the URL and
+moves the repository, and it would make that sentence false. The provider's
 DNS record is deleted at destroy, so a rebuild still re-creates the A record for
 the same slug; the name does not change.
 
