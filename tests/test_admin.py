@@ -1566,15 +1566,21 @@ class DeleteTests(AdminBase):
         # The third is the header's sign-out control (ODL-1010): the memo's one
         # form, `<button class="secondary">Sign out</button>`, on every
         # signed-in console page including this one.
+        # The delete control is the secondary role. ODL-1056 moved that role
+        # into `web/odile.css`, so the page carries no rule of its own and the
+        # sheet's one rule is the transparent, edge-bordered pair.
         sheet = re.search(r"<style>(.*?)</style>", page, re.S)
         assert sheet is not None
-        self.assertIn(
-            "button.secondary{background:transparent;border-color:var(--edge);"
-            "color:var(--ink)}", sheet.group(1))
-        self.assertEqual(sheet.group(1).count("button.secondary{"), 1,
-                         "the merged page carries two secondary rules")
-        self.assertNotRegex(
-            sheet.group(1), r"button\.secondary\{[^}]*background:var\(--ink\)")
+        self.assertEqual(sheet.group(1).count("button.secondary{"), 0,
+                         "the page carries a private secondary rule")
+        stylesheet = (ROOT / "web" / "odile.css").read_text(encoding="utf-8")
+        secondary = re.search(r"\.secondary\{([^}]*)\}", stylesheet)
+        self.assertIsNotNone(secondary, "the sheet has no secondary rule")
+        assert secondary is not None
+        self.assertIn("background:transparent", secondary.group(1))
+        self.assertIn("border:1px solid var(--edge)", secondary.group(1))
+        self.assertIn("color:var(--ink)", secondary.group(1))
+        self.assertNotRegex(secondary.group(1), r"background:var\(--ink\)")
 
     def test_the_action_runs_the_destroy_for_the_slug_and_removes_the_row(self):
         target = self.email()
@@ -1794,12 +1800,17 @@ class DeleteTests(AdminBase):
         """BRAND §Product test: no horizontal overflow in the long-error state.
 
         The failed destroy's reason is unmoderated provider text, so the line
-        breaks at any character (Brand gate round 4)."""
+        breaks at any character (Brand gate round 4). ODL-1056 moved the `.err`
+        rule into `web/odile.css`; the page carries none.
+        """
         status, _headers, page = self.get("/admin")
         self.assertEqual(status, 200)
         sheet = re.search(r"<style>(.*?)</style>", page, re.S)
         assert sheet is not None
-        rule = re.search(r"\.err\{([^}]*)\}", sheet.group(1))
+        self.assertNotRegex(sheet.group(1), r"\.err\{",
+                            "the page carries a private error rule")
+        stylesheet = (ROOT / "web" / "odile.css").read_text(encoding="utf-8")
+        rule = re.search(r"\.err\{([^}]*)\}", stylesheet)
         assert rule is not None, "the error line has no rule"
         self.assertIn("overflow-wrap:anywhere", rule.group(1))
 
@@ -2259,13 +2270,19 @@ class ConsoleSheetTests(unittest.TestCase):
         return re.sub(r"/\*.*?\*/", "", found.group(1), flags=re.S)
 
     def test_every_custom_property_the_sheet_uses_is_defined(self):
+        """Every `var(--x)` the console paints is a token the sheet declares.
+
+        ODL-1056 moved the token block out of the page: the page uses the
+        tokens, and `web/odile.css` is where they are defined.
+        """
         css = self.sheet()
         used = set(re.findall(r"var\((--[A-Za-z0-9-]+)\)", css))
-        defined = set(re.findall(r"(--[A-Za-z0-9-]+)\s*:", css))
+        stylesheet = (ROOT / "web" / "odile.css").read_text(encoding="utf-8")
+        defined = set(re.findall(r"(--[A-Za-z0-9-]+)\s*:", stylesheet))
         self.assertGreater(len(defined), 5, "the sheet defines no tokens")
         self.assertEqual(
             sorted(used - defined), [],
-            "used but undefined in :root: %s" % sorted(used - defined))
+            "used but undefined in web/odile.css: %s" % sorted(used - defined))
 
     def test_the_accounts_table_holds_its_longest_value(self):
         """The fixed layout must hold the values it prints, and the cells wrap.
@@ -2501,17 +2518,19 @@ class CodesSheetTests(unittest.TestCase):
 
         The gate measured a second filled button beside the re-point; on this
         view the fill belongs to the mint, and the filter and the sign-out are
-        the sheet's quiet `button.secondary`.
+        the sheet's quiet `button.secondary` — one declaration, in
+        `web/odile.css` since ODL-1056.
         """
         page = self.page()
         self.assertIn('<button type="submit">Mint a code</button>', page)
         self.assertEqual(page.count('<button type="submit">'), 1,
                          "a second filled control reached the view")
-        rule = re.search(r"button\.secondary\{([^}]*)\}", self.sheet())
+        stylesheet = (ROOT / "web" / "odile.css").read_text(encoding="utf-8")
+        rule = re.search(r"\.secondary\{([^}]*)\}", stylesheet)
         self.assertIsNotNone(rule, "the secondary role has no rule")
         assert rule is not None
         self.assertIn("background:transparent", rule.group(1))
-        self.assertIn("border-color:var(--edge)", rule.group(1))
+        self.assertIn("border:1px solid var(--edge)", rule.group(1))
 
     def test_the_one_time_answer_is_the_invitation_in_one_copyable_block(self):
         rule = re.search(r"\.issued \.invitation\{([^}]*)\}", self.sheet())

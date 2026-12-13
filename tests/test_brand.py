@@ -240,8 +240,10 @@ class RedeclarationTests(unittest.TestCase):
 
     The rule is `docs/design/COMPONENTS-SPEC.md` §7: a page outside the one
     declaration site that declares an owned property (or a block head, or its
-    own `:root{`) fails, and one named page — the A6 console, ODL-1034 — is
-    exempt until its own build lands.
+    own `:root{`) fails. ODL-1049 carved one page out of the rule until its
+    rebuild landed. ODL-1056 retires that carve-out, so the console in
+    `web/admin.html` is held by the same rule as every other page and the only
+    named surface outside it is the status report.
     """
 
     @staticmethod
@@ -289,15 +291,29 @@ class RedeclarationTests(unittest.TestCase):
         self.assertEqual(len(findings), 1, findings)
         self.assertIn(":root{", findings[0])
 
-    def test_the_named_console_exemption_passes(self) -> None:
+    def test_the_console_is_held_by_the_same_rule_as_every_other_page(self) -> None:
+        """ODL-1056: the console's build landed, so its private copy is a finding.
+
+        The same three redeclarations that `test_a_page_that_redeclares_the_rule_fails`,
+        `test_a_page_block_head_fails_whatever_its_body_says` and
+        `test_a_page_token_block_fails` prove on a claim page are findings on
+        `web/admin.html`: no page name buys a pass any more.
+        """
         with tempfile.TemporaryDirectory() as directory:
             self.page(directory, "web/admin.html",
                       ":root{--paper:#EADFC4}\n"
                       "button{letter-spacing:.28em;background:var(--ink)}\n"
                       ".err{margin:8px 0 0}\n")
             findings = brand_lint.check_redeclaration(Path(directory))
-        self.assertEqual(findings, [])
-        self.assertEqual(brand_lint.EXEMPT_REDECLARATION, {"web/admin.html"})
+        self.assertEqual(len(findings), 3, findings)
+        self.assertIn("web/admin.html:4", findings[0])
+        self.assertIn(":root{", findings[0])
+        self.assertIn("web/admin.html:5", findings[1])
+        self.assertIn("letter-spacing", findings[1])
+        self.assertIn("web/admin.html:6", findings[2])
+        self.assertIn(".err", findings[2])
+        # The status report is the one surface still named out of the rule, by
+        # ODL-1049's own decision: a self-contained page with its own CSP.
         self.assertEqual(brand_lint.OUT_OF_RULE, {"templates/status.html"})
 
     def test_the_declaration_site_is_not_a_finding(self) -> None:
@@ -306,14 +322,6 @@ class RedeclarationTests(unittest.TestCase):
                     "button{letter-spacing:.28em}\n:root{--paper:#EADFC4}\n")
             findings = brand_lint.check_redeclaration(Path(directory))
         self.assertEqual(findings, [])
-
-    def test_a_second_page_cannot_join_the_exemption(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            self.page(directory, "web/console.html",
-                      "button{letter-spacing:.28em}\n")
-            findings = brand_lint.check_redeclaration(Path(directory))
-        self.assertEqual(len(findings), 1, findings)
-        self.assertIn("web/console.html", findings[0])
 
     def test_the_shipped_tree_passes_the_rule(self) -> None:
         self.assertEqual(brand_lint.check_redeclaration(ROOT), [])
