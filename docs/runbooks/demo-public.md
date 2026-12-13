@@ -1243,3 +1243,139 @@ Measured 2026-12-10 after the runs above: `GET /api/sessions` as `judge`
 answered two rows — the seeded session (`local-931d9e32…`) and the 2026-12-08
 incident session (`local-2dac175e…`) — and no empty row from the deploy, the
 check, `--persistence` or any probe.
+
+## 12. Moving the demo's stack to a release (t_3bfd72c0)
+
+The demo machine is not re-imaged for a release. It moves in place, because its
+`state.db` (the seeded session and every judge's own sessions) and its
+`/etc/odile/key.env` are the state a rebuild would take with it. Measured
+2026-12-13: 2026.11.2 / Hermes v0.23.0 at commit `2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19`
+→ 2026.12.07-2 / Hermes v1.0.0 at commit `3b7b27ab49e5fe24a79a0445bafbac07777e903a`.
+Transcript: `deploy/demo-host/evidence/t_3bfd72c0-stack-move-2026-12-13.txt`.
+
+**Free the disk first, or the build dies.** The root filesystem had 335 MB free
+and the Webapp build stages ~1 GB under `<checkout>/.build`; the first run ended
+`Error: ENOSPC … copyfile '…/atomic-text-write.ts' -> '…/.build/webapp-workspace/…'`.
+The trees that are safe to remove are the uv cache (`~/.hermes/cache/uv`, 309 MB),
+`<checkout>/.build` and `~/.npm` (179 MB); the old dependency environment
+(`~/.hermes/installs/<id>/environments/*`, ~430 MB) goes once the gateway is
+stopped, because `pm install` builds a new one. Do not drop `tools/ffmpeg` or
+`tools/chromium-*`: pm owns the first and the second is the browser tool.
+
+**The two halves of the move.**
+
+1. **Hermes, its dependency environment and the Webapp bundle** — Odile's pinned
+   Hermes install script, at the release's own sha256 and commit, run as the
+   tenant under a transient unit (a console disconnect must not kill it). Both
+   shipped installers short-circuit on an existing checkout (`same`), so this is
+   the only in-place path:
+
+   ```sh
+   sudo systemd-run --unit=odl-stackmove --description="demo stack move" \
+       bash /home/tenant/odl-stackmove/move.sh
+   # inside: systemctl stop odile-agent; prune the old env; then, as the tenant,
+   # env HOME=… HERMES_HOME=… HERMES_REPO_URL=https://github.com/Odile-AI/hermes-agent.git \
+   # bash install.sh --branch odile/v1.0.0 --commit 3b7b27ab49e5fe24a79a0445bafbac07777e903a \
+   #      --non-interactive --skip-browser --skip-computer-use
+   ```
+
+   It starts nothing: read `install.log`, confirm `hermes --version` names the
+   pin and `apps/desktop/dist-webapp/hermes-build.json`'s `sourceHash`/`outputHash`
+   equal the manifest's `hermes.webapp` rows, then `systemctl start odile-agent`.
+   A `hermes --version` that names the pin while `~/hermes-agent/.git` is still
+   detached at the old commit means the run failed late — check `install.log`, do
+   not start the gateway on half a move.
+
+2. **The rest of the release** — the pull-based updater on the machine, which
+   writes the installer, the skills bundle and `/etc/odile/{manifest,release}.json`,
+   verifies each against the signed manifest and snapshots the tree it replaces:
+
+   ```sh
+   sudo python3 /home/tenant/odl-stackmove/odile_update.py check --user tenant \
+       --release-url https://odile.fyi/releases/release-2026.12.07-2/release.json
+   sudo python3 /home/tenant/odl-stackmove/odile_update.py apply --yes --user tenant \
+       --release-url https://odile.fyi/releases/release-2026.12.07-2/release.json
+   ```
+
+   The plan must show `installer`, `skills` and `records`, and **no** `hermes`
+   or `webapp` row: those two moving is the sign that half one was skipped. The
+   tool never rewrites the backup program — it warns and names the drift; place
+   this checkout's `scripts/backup.py` (the manifest's own `backup_sha256`) at
+   `/usr/local/lib/odile/backup.py` and the next `check` prints
+   `plan same: this machine already matches the release` with exit 10.
+
+   **`--release-url` is not optional yet.** HQ's `https://odile.fyi/release.json`
+   is a copy in the deployed tree and was still serving 2026.11.28-3 on
+   2026-12-13, while the tree's `release/` was 2026.12.07-2. The release
+   document and its artifacts were staged byte-identically under
+   `https://odile.fyi/releases/release-2026.12.07-2/` (each fetched back and
+   hashed); repointing `/release.json` is a separate decision. `/release.json`
+   and `/srv/odile-releases/` carry no secret — the whole release is public by
+   design.
+
+**The demo is then re-asserted and checked, not repaired.** The stack move
+changes none of the demo's own pieces (config blocks, the three-key `.env`, the
+demo Caddy block, the `/verify` lede, the login page, the tab icons, the seeded
+session): the deploy's tenant dry run prints `same` for all of them. Run the
+deploy anyway, then the two gates, from HQ:
+
+```sh
+./deploy/demo-host/deploy_demo_public.py --target "$(dig +short demo.odile.fyi)" \
+    --judge-password-file … --root-transport webapp
+./deploy/demo-host/check_demo_public.py --target "$(dig +short demo.odile.fyi)" \
+    --password-file … --root-transport webapp
+DEMO_PASSWORD_FILE=… ./deploy/demo-host/check_demo_host.sh --tenant
+```
+
+`--root-transport webapp` works on this machine because its unit allows
+escalation; the serial transport is the one that works either way (§11).
+
+**What the move buys in the judge's shell, and what it does not.** After it,
+`env | grep -c '^HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY='` answers `0` in the
+judge's `shell.exec`, while `/proc/<gateway>/environ` and
+`sudo cat /etc/odile/key.env` still carry it and the dashboard username and
+scrypt verifier still appear in `env` (the pin's blocklist names
+`…_SECRET`/`…_PASSWORD`, not those). The judge is still root and the key is
+still in the gateway's exec environment — t_b981bed1's named revisit.
+
+### The measured move, 2026-12-13
+
+`deploy/demo-host/evidence/` is local-only (`*evidence/*` in
+`tests/test_public_tree_shape.py`), so the full transcript stays there as
+`t_3bfd72c0-stack-move-2026-12-13.txt` and this is the part that belongs to
+the tree.
+
+| Fact | Before (2026.11.2) | After (2026.12.07-2) |
+|---|---|---|
+| `hermes --version` | `Hermes Agent v0.23.0 (2026.9.24) · stable · local 2bd378ed1b8d` | `Hermes Agent v1.0.0+21.g3b7b27a (2026.9.24) · upstream 4162ecf1 · local 3b7b27ab` |
+| `~/.hermes/hermes-agent` HEAD | commit `2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19` | commit `3b7b27ab49e5fe24a79a0445bafbac07777e903a` |
+| judge `shell.exec`: `env \| grep -c '^HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY='` | `1` | `0` |
+| judge `shell.exec`: `…BASIC_AUTH_` names | `2` (USERNAME, PASSWORD_HASH) | `2` (unchanged — the pin does not void them) |
+| `/proc/<gateway>/environ` | `1` | `1` (the unit's `EnvironmentFile=` is unchanged) |
+| `/etc/odile/key.env` | `1`, sha256 `1526d366…` | `1`, sha256 `1526d366…` (not rotated) |
+| `/etc/odile/release.json` | absent | release `2026.12.07-2`, `generated_at 2026-12-11T03:00:00Z` |
+| `/etc/odile/manifest.json` | `92d3f747…`, commit `2bd378ed1b8d` | `3ac63a17…` (= the tree's `release/manifest.json`), commit `3b7b27ab49e5` |
+
+The Webapp bundle is the release's by the release's own hashes: the machine's
+`apps/desktop/dist-webapp/hermes-build.json` carries
+`sourceHash 676a6912f90d59eb…` / `outputHash f1d1a2fc99466dbb…` / node
+`26.12.1`, which are `hermes.webapp.{source_sha256,output_sha256,node}` in the
+manifest. `odile-update check` against the release document printed
+`signature OK`, `boot kernel … matches this machine`, and a plan of
+`installer replace`, `skills replace (8 changed, 0 added, 4 left in place)` and
+`records write` — with **no** `hermes` or `webapp` row, i.e. half one was
+already done. `apply --yes` printed `applied release 2026.12.07-2`; the next
+`check` printed `plan same: this machine already matches the release` (exit 10).
+
+The state the move had to keep, kept: the seeded session
+`local-931d9e32…` (82 messages), the judge's own rows (5 session rows in all,
+including the 2026-12-08 incident row), and `/etc/odile/key.env`'s bytes. Both
+live gates ran after the deploy and before handoff: `check_demo_public.py`
+PASS 74/74 with real turns answered, `check_demo_host.sh --tenant` PASS
+(116 passed, 0 failed, restart leg 349896 → 352178 with the same cookie).
+
+Two failures on the way, both disk, both re-run rather than worked around: the
+first `install.sh` run ended `ENOSPC … copyfile '…/atomic-text-write.ts' ->
+'…/.build/webapp-workspace/…'` (335 MB free against a ~1 GB staging tree), the
+second `~/.npm`/`.build` prune let the same script finish. Nothing in either
+failure was worked around by editing the script, the pin or the release.
