@@ -64,7 +64,7 @@ its values are in §4.
 | `web/claim.html` | `/claim` | no | no | no | no | — | no | none rendered; 1, 5, 8 closed by ODL-1049 (§2.1), because the row and the field are the sheet's | ODL-1049 landed |
 | `web/admin.html` | `/admin` | yes | yes | yes | no | — | no | 1, 8 (9 passes: delete is a secondary) — exempt from the sixteen; ODL-1034 rebuilds the console | ODL-1049 added the link only; ODL-1034 rebuilds the console |
 | `web/home.html` | `/` (bench, `ODILE_HOME=home`) | no | no | no | no | — | no | 1, 8 closed by ODL-1049 (§2.1); 7 closed at the landing tree (ODL-1047, commit `dc09cef6`) | ODL-1049 landed; row 7: ODL-1047, commit `dc09cef6` |
-| `web/index.html` | `/` (waitlist) | no | no | no | no | — | no | 1, 3, 8 closed by ODL-1049 (§2.1) | ODL-1049 landed |
+| `web/index.html` | `/` (waitlist) | no | no | no | no | — | no | 1, 3, 8 closed by ODL-1049 (§2.1); the 422's message measured **8.00 px** under the field at 320/390/1440 in round 2 (it was 24.00 at the reviewed head: the page's 16 px flex gap added to the sheet's 8 px error margin; the page now sets gap 8 px and zeroes the sheet's margins on its own children) | ODL-1049 landed |
 | `web/first-visit-preview.html` | `/first-visit-preview` | no | no | no | no | — | — | 1 closed by ODL-1049 (§2.1); 8 passes: one disabled control with its reason | ODL-1049 landed |
 | `web/ceremony.html` | `/ceremony` | no | no | no | no | — | — | none: the page's own button, field and `.err` copies left its source (ODL-1049) | ODL-1049 landed |
 | `web/verify.html` | `/verify` | no | no | no | no | — | — | none rendered (report shell: no field, no form); the copies are the sheet's | ODL-1049 landed |
@@ -92,11 +92,27 @@ frames and every number are `docs/evidence/design-quality-component-source.md`.
 | Row | Verdict after the cut | Measured | Pages it covers |
 |---|---|---|---|
 | 1 field boundary | closed | the field's four borders are `1px` each side; the rendered top-border pixel is rgb(121,114,98) against the field's own fill rgb(234,223,196) = **3.61:1** at 390 and at 1440; box 354 × 45.52 at 390, 560 × 45.52 at 1440; the underline build measured `0/0/1/0` and the same colour on one side only | the fifteen migrated `web/*.html` pages and `templates/verify.html`; the console keeps its own until ODL-1034 |
-| 3 error in place | closed | `.err` sits **+8.0 px** below the field's bottom border (the shipped rule put it at −8.0), 15.04 px italic `--error`, `role="alert"`, with `aria-invalid="true"` and `aria-describedby="password2-err"` on the field | every page that renders a field error: register, forgot, account, claim, first-visit, index |
+| 3 error in place | closed | `.err` sits **+8.0 px** below the field's bottom border (the shipped rule put it at −8.0), 15.04 px italic `--error`, `role="alert"`, with `aria-invalid="true"` and `aria-describedby="password2-err"` on the field; `/claim`'s email slot, its consent slot and `/`'s 422 also measure **8.00 px** at 320/390/1440 (`docs/evidence/design-quality-component-source.md` §Round 2) | every page that renders a field error: register, forgot, account, claim, first-visit, index |
 | 5 targets ≥ 44 px | closed | the consent row is a `<label class="check">` — 354 × 64 at 390 (two lines, so ≥ 44), the drawn box 18 × 18, and a click on the row toggles the input (`togglesOnRowClick: true`); the row was a `<div>` whose label measured 385.2 × 20.8 at 1440 | register, claim, first-visit (the pages that carry the row); ceremony declares no checkbox |
 | 6 confirm label | closed | `web/account.html`, `web/forgot.html` and `web/first-visit.html` (twice) read **`Confirm password`**; register already did; the retired `Repeat it` / `Repeat the new password` strings are gone from every page and the lexicon lint is 0 findings | the four password pages |
 | 8 busy and disabled | closed | the sheet carries `.progress` (2 px, `--line` track, `--ink` fill, 1200 ms, never a loop), `button[disabled]` at `.38` and `.disabled-reason` 8 px under the control; `web/first-visit.html`'s restoring `<main>` now carries `aria-busy="true"` from the renderer (every other state carries none) | first-visit (busy and disabled), first-visit-preview (disabled), and the one rule every submitting page reads |
-| 11 nothing hover-only | closed | a keyboard walk at 390: the consent row paints `solid 2px rgb(28,24,19) 3px` on `:focus-visible` and the submit paints the same ring; every sheet `:hover` has its `:focus-visible` pair | every page that links the sheet |
+| 11 nothing hover-only | closed | a keyboard walk at 390: the consent row paints `solid 2px rgb(28,24,19) 3px` on `:focus-visible` and the submit paints the same ring; every sheet `:hover` has its `:focus-visible` pair; `/` (two landmarks: `main` and a named `nav`) now opens with a skip link — first Tab stop, `href="#main"`, painted at left 18 px on focus (`docs/evidence/design-quality-component-source.md` §Round 2) | every page that links the sheet |
+
+Round 2 (the designer's `Brand: fail` at commit `8a6fb2cc`) closed two gaps the first
+cut left. The three pages that lay their form out as a flex column with a 16 px
+`gap` (`web/claim.html`, `web/index.html`, `web/ceremony.html`) were adding that
+gap to the sheet's 8 px `label`/`.err` margins, so `/claim`'s messages sat at
+24.00 px and 32.00 px and `/`'s 422 at 24.00 px. Each page now sets `gap:8px`
+and zeroes the sheet's margins on its own form children through the form's ID
+(`#claim > *`, `#join > *` — the ID outweighs the sheet's class rules without a
+page naming `.err` or `.check`, the lint's block heads). Measured at 320, 390
+and 1440: label→field, field→error, error→row, row→button all **8.00 px**,
+overflow 0. The stylesheet link also moved above each page's `<style>` (the
+sheet is the base layer; the page's own unowned rules win), which restores the
+landing's `a{color:inherit}` — "Check the machine" paints rgb(74,65,54) at 390
+and 1440, as the page wrote it, where the reviewed head painted rgb(28,24,19).
+A whole-tree paint diff at both widths leaves every other page byte-identical;
+the only frame that moves is `/`'s form (the intended 8 px rhythm).
 
 Row 7 closes with them: the four `Repeat` strings the seed census named are
 `Confirm password` now, and `tools/lexicon_lint.py` reports 0 findings on the
@@ -193,7 +209,7 @@ re-opens it.
 |---|---|---|---|---|
 | 2 | register, first-visit, forgot, account | `web/` is no-JS by §Interaction, and Chromium applies the password mask in a way no author declaration can lift; the only CSS reveal needs `type="text"`, which drops the field's password role (measured, `docs/design/COMPONENTS-SPEC.md` §3) | Designer | a baseline engine honours an author `-webkit-text-security` on `input[type=password]`, or a granted script on a password page (which changes §Interaction and is escalated to Savio) |
 | 6 | — (closed) | ODL-1049 carried `Confirm password` into forgot, account and first-visit; see §2.1 | Designer | re-opens only if a page writes a second label for the confirmation field |
-| 3, 5 | — (closed on the pages that link the sheet) | ODL-1049 measured `/register` after the cut (§2.1) and the sheet's one rule is what every migrated page renders; ODL-1050 and ODL-1051 re-measure the two pages they own | Designer | ODL-1050's or ODL-1051's verdict names a page that still fails |
+| 3, 5 | — (closed on the pages that link the sheet) | ODL-1049 measured `/register` after the cut (§2.1); round 2 measured `/claim`'s two error slots and `/`'s 422 at 8.00 px at 320/390/1440, and the sheet's one rule is what every migrated page renders; ODL-1050 and ODL-1051 re-measure the two pages they own | Designer | ODL-1050's or ODL-1051's verdict names a page that still fails |
 | 8 | — (closed) | the busy state is the page the server answers with, and `first-visit`'s restoring state carries `aria-busy`; the disabled rule is the sheet's (ODL-1049, §2.1) | Designer | a submitting page ships a state with no designed busy or disabled half |
 
 ## 6. How an entry changes
