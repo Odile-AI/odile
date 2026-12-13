@@ -1370,7 +1370,7 @@ stopped, because `pm install` builds a new one. Do not drop `tools/ffmpeg` or
    `recovery_key.py` and `tls_cert.py` (the heartbeat's `facts.tls`). The
    installer writes them (`ensure_modules_source`,
    `installer/odile_install.py`); a warm move does not re-run the installer, so
-   a   machine moved this way has a `backup.py` that dies
+   a machine moved this way has a `backup.py` that dies
    `ModuleNotFoundError: repo_key` on every `run`/`verify`. A `--tenant` run of
    `check_demo_host.sh` uploads all three beside the program and installs the
    absent ones at `/usr/local/lib/odile/` 0755 root (the transcript says

@@ -2098,11 +2098,25 @@ class BackupModulePlacementTests(unittest.TestCase):
                          "ODILE_LIB=${ODILE_LIB:-/usr/local/lib/odile}")
 
     def test_the_names_are_the_modules_the_shipped_programs_import(self) -> None:
-        """A sibling added to the programs has to reach the check's list."""
+        """A sibling added to the programs has to reach the check's list.
+
+        Both forms count: `backup.py` loads its siblings with
+        `sibling_module("…")`, while `heartbeat.py` reaches `tls_cert` with a
+        plain `import` inside the function that reads it. A census that reads
+        only the first form cannot see a module the shipped programs really
+        import.
+        """
+        scripts = ROOT / "scripts"
+        siblings = {path.stem for path in scripts.glob("*.py")}
         imported = set()
-        for path in sorted((ROOT / "scripts").glob("*.py")):
-            imported.update(re.findall(r'sibling_module\(\s*"([a-z_]+)"\s*\)',
-                                       path.read_text(encoding="utf-8")))
+        for path in sorted(scripts.glob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            imported.update(re.findall(r'sibling_module\(\s*"([a-z_]+)"\s*\)', text))
+            for name in re.findall(r"^\s*(?:from|import)\s+([A-Za-z_][A-Za-z0-9_]*)",
+                                   text, re.MULTILINE):
+                if name in siblings and name != path.stem:
+                    imported.add(name)
+        self.assertIn("tls_cert", imported)
         self.assertEqual(imported, set(self.NAMES))
 
 
