@@ -871,7 +871,8 @@ def build_seed(tenant: sqlite3.Row, instance_id: str, config: dict,
     }
     # ODL-924: the rest of the pair travels beside `backup_repo_url`: the two
     # private keys (the read-write one opens the tenant's own ciphertext
-    # directory; the read-only one is for the recovery file), the pinned
+    # directory; the read-only one opens the same directory read-only and v3.13
+    # keeps it only because the pair is the provisioning unit), the pinned
     # host-key lines (one per hostname, so both URLs open under strict
     # checking), and the provider's logins as non-secret provenance. The
     # installer writes `/etc/odile/backup-repo.txt` and

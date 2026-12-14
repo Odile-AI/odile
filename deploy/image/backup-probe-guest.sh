@@ -17,7 +17,8 @@
 # One substitution, and it is the repository only: the bench seed's URL names
 # sftp:bench@backup.odile.test:/srv/odl-bench, and no such box exists yet
 # (t_8eb17a54). The probe points the unit at a local restic repository created
-# with the password in the guest's own recovery file, runs the unit, and puts
+# with the password the installer writes into the guest's own
+# /etc/odile/repo-key, runs the unit, and puts
 # the seed's URL back. Everything else — the program, the units, the paths, the
 # heartbeat URL — is the installer's.
 #
