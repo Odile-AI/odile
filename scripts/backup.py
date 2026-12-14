@@ -1274,6 +1274,18 @@ def command_heartbeat(args) -> int:
         if fingerprint:
             facts["tls"] = {"host": args.host, "sha256": fingerprint,
                             "at": int(time.time())}
+    # The activation facts (ODL-1064). The guest's first sign-in, its first
+    # user-requested file and its latest user turn ride this beat, because the
+    # nightly backup is the only signed heartbeat a tenant sends. A reader that
+    # cannot see one of those records omits the fact — the backup itself is
+    # never failed for the metric's sake.
+    try:
+        extra = sibling_module("heartbeat").activation_facts(home=args.home)
+    except Exception as error:  # noqa: BLE001 - a beat must outlive a bad fact
+        print(f"warning      activation facts omitted: {error}", file=sys.stderr)
+    else:
+        for key, value in extra.items():
+            facts.setdefault(key, value)
     body = {
         "slug": args.slug or status.get("slug") or socket.gethostname(),
         "at": int(time.time()),
@@ -1524,6 +1536,9 @@ def build_parser() -> argparse.ArgumentParser:
     beat = subparsers.add_parser("heartbeat", help="post the status to HQ, signed")
     beat.add_argument("--status", default=DEFAULT_STATUS)
     beat.add_argument("--slug")
+    beat.add_argument("--home", default="/home/odile",
+                      help="the tenant's home, holding briefs/ and workspace/ "
+                           "(default: /home/odile)")
     beat.add_argument("--host", help="this machine's own FQDN; adds facts.tls from Caddy's store")
     beat.add_argument("--certificate-store", action="append", default=None,
                       help="a Caddy certificate store root; repeatable "

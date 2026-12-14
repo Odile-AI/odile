@@ -1978,7 +1978,7 @@ class BackupModulePlacementTests(unittest.TestCase):
     own module is never rewritten, and a missing one is named.
     """
 
-    NAMES = ("recovery_key", "repo_key", "tls_cert")
+    NAMES = ("recovery_key", "repo_key", "tls_cert", "heartbeat")
 
     def root(self) -> tuple[Path, Path]:
         """A fixture `$ODILE_LIB` and `$ODILE_RUN`, both empty."""

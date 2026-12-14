@@ -392,6 +392,10 @@ BEGIN
     SELECT RAISE(ABORT, 'claim already used');
 END;
 
+-- `activated` is written once by `record_activation` from the guest's own
+-- first sign-in and first user-requested file, carried on a signed heartbeat
+-- (ODL-1064). `manage.py funnel` and `manage.py retention` read that row and
+-- never infer activation from a tenant's state.
 CREATE TABLE IF NOT EXISTS events (
     id          INTEGER PRIMARY KEY,
     tenant_id   INTEGER REFERENCES tenants(id),
@@ -3774,6 +3778,33 @@ def verifier_bundle() -> bytes:
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def record_activation(con, *, slug: str, detail: dict, created_at: str | None = None) -> bool:
+    """Write the one `activated` event for a guest's first user-requested file.
+
+    The producer is the guest's own record, carried by a signed heartbeat and
+    handed to this function by the receiver (`scripts/heartbeat.py`). The
+    ordering that makes the event true is checked here, against the records HQ
+    already holds: the tenant exists and is installed, and the event log holds
+    no earlier `activated` line for it. A second file, a second heartbeat and
+    a replayed body therefore all land on the existing row.
+
+    One statement, so two receiver threads cannot both see "absent" and both
+    insert: SQLite serialises the write, and the `NOT EXISTS` is evaluated
+    under the same lock as the insert.
+    """
+    stamp = created_at or now_iso()
+    cur = con.execute(
+        "INSERT INTO events (tenant_id, kind, detail, created_at)"
+        " SELECT t.id, 'activated', ?, ? FROM tenants AS t"
+        " WHERE t.slug = ? AND t.installed_at IS NOT NULL"
+        "   AND NOT EXISTS (SELECT 1 FROM events AS e"
+        "                   WHERE e.tenant_id = t.id AND e.kind = 'activated')",
+        (json.dumps(detail, sort_keys=True), stamp, slug),
+    )
+    con.commit()
+    return cur.rowcount == 1
 
 
 # ---------------------------------------------------------------------- server

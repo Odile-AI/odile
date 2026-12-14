@@ -8,6 +8,7 @@ Standard library only, like the app.
 """
 import hashlib
 import http.client
+import importlib.util
 import io
 import json
 import os
@@ -22,6 +23,7 @@ import time
 import unittest
 import urllib.parse
 import urllib.request
+import contextlib
 from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -31,7 +33,21 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 import app  # noqa: E402
-from odilectl import dns  # noqa: E402
+from odilectl import dns, health  # noqa: E402
+
+
+def load_heartbeat():
+    """Load `scripts/heartbeat.py` as a module; it is a script, not a package."""
+    path = os.path.join(ROOT, "scripts", "heartbeat.py")
+    spec = importlib.util.spec_from_file_location("odile_heartbeat_flow", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["odile_heartbeat_flow"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+heartbeat = load_heartbeat()
 
 # A plausible cached report. The measurement is 48 bytes of hex; the timestamp
 # has the one shape attest.py writes.
@@ -1466,6 +1482,262 @@ class Funnel(unittest.TestCase):
         for label in ("signups", "invited", "claimed", "installed", "activated",
                       "active in last 7 days"):
             self.assertEqual(self.stage(result.stdout, label), 0)
+
+
+class ActivationProducer(unittest.TestCase):
+    """ODL-1064: the guest's first sign-in and first file earn one event."""
+
+    SLUG = "odl-act001"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        self.db = os.path.join(self.root, "waitlist.db")
+        self.home = os.path.join(self.root, "home")
+        os.makedirs(os.path.join(self.home, "briefs"))
+        os.makedirs(os.path.join(self.home, "workspace"))
+        self.state = os.path.join(self.root, "first-visit.json")
+        self.hermes = os.path.join(self.root, "state.db")
+        self.keys = os.path.join(self.root, "keys")
+        self.private, self.public = heartbeat.keygen(self.keys)
+        self.attest = os.path.join(self.root, "no-attest.json")
+        result = run_manage(self.db, "migrate")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        con = sqlite3.connect(self.db)
+        try:
+            con.execute(
+                "INSERT INTO tenants (slug, email, ssh_public_key, state, claimed_at,"
+                " installed_at, created_at) VALUES (?, ?, ?, 'active', ?, ?, ?)",
+                (self.SLUG, "act@example.com", "ssh-ed25519 AAAA act",
+                 iso(1), iso(1), iso(2)))
+            con.commit()
+        finally:
+            con.close()
+        self.make_hermes(int(datetime.now(timezone.utc).timestamp()) - 120)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def make_hermes(self, turn_at: float) -> None:
+        """A minimal Hermes session store: one user turn on the Webapp surface."""
+        con = sqlite3.connect(self.hermes)
+        try:
+            con.execute(
+                "CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT NOT NULL,"
+                " parent_session_id TEXT)")
+            con.execute(
+                "CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT NOT NULL,"
+                " role TEXT NOT NULL, content TEXT, timestamp REAL NOT NULL)")
+            con.execute("INSERT INTO sessions VALUES ('s1', 'gui', NULL)")
+            con.execute(
+                "INSERT INTO messages (session_id, role, content, timestamp)"
+                " VALUES ('s1', 'user', 'turn a page of notes into a brief', ?)",
+                (turn_at,))
+            # The machine talking to itself must not read as a user return.
+            con.execute("INSERT INTO sessions VALUES ('cron-1', 'cron', NULL)")
+            con.execute(
+                "INSERT INTO messages (session_id, role, content, timestamp)"
+                " VALUES ('cron-1', 'user', 'write the morning brief', ?)",
+                (turn_at + 86400,))
+            con.commit()
+        finally:
+            con.close()
+
+    def signin(self, when: str | None) -> None:
+        with open(self.state, "w", encoding="utf-8") as handle:
+            json.dump({"version": 4, "token_sha256": "a" * 64,
+                       "first_login_at": when}, handle)
+
+    def first_file(self, name: str, mtime: float) -> str:
+        path = os.path.join(self.home, "briefs", name)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("# today\n")
+        os.utime(path, (mtime, mtime))
+        return path
+
+    def collect(self, at: int) -> dict:
+        args = heartbeat.build_parser().parse_args([
+            "collect", "--slug", self.SLUG, "--at", str(at),
+            "--disk", self.root, "--attest", self.attest,
+            "--first-visit-state", self.state, "--home", self.home,
+            "--hermes-state", self.hermes,
+            "--public-key", str(self.public),
+        ])
+        return heartbeat.collect(args)
+
+    def send(self, payload: dict, at: int) -> int:
+        body = os.path.join(self.root, "body-%d.json" % at)
+        with open(body, "wb") as handle:
+            handle.write(json.dumps(payload, sort_keys=True).encode("utf-8"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            return heartbeat.main([
+                "record", "--db", self.db, "--body", body,
+                "--key", str(self.private), "--now", str(at),
+            ])
+
+    def activated_rows(self):
+        con = sqlite3.connect(self.db)
+        con.row_factory = sqlite3.Row
+        try:
+            return con.execute(
+                "SELECT kind, detail, created_at FROM events WHERE kind = 'activated'"
+            ).fetchall()
+        finally:
+            con.close()
+
+    def test_a_completed_first_run_writes_exactly_one_event(self):
+        now = int(datetime.now(timezone.utc).timestamp())
+        self.signin(iso(0.1))  # two hours before the file below
+        self.first_file("2026-12-14.md", now - 30)
+        payload = self.collect(now)
+        self.assertEqual(payload["facts"]["activation"]["first_file"]["path"],
+                         "briefs/2026-12-14.md")
+        self.assertEqual(payload["facts"]["user"]["last_turn_at"], now - 120)
+        self.assertEqual(self.activated_rows(), [])
+        self.assertEqual(self.send(payload, now), 0)
+        rows = self.activated_rows()
+        self.assertEqual(len(rows), 1)
+        detail = json.loads(rows[0]["detail"])
+        self.assertEqual(detail["first_file"]["path"], "briefs/2026-12-14.md")
+        # A second file, on a later beat, is still the same activation.
+        self.first_file("2026-12-15.md", now + 10)
+        self.assertEqual(self.send(self.collect(now + 60), now + 60), 0)
+        self.assertEqual(len(self.activated_rows()), 1)
+
+    def test_a_signin_with_no_file_earns_no_event(self):
+        now = int(datetime.now(timezone.utc).timestamp())
+        self.signin(iso(0))
+        payload = self.collect(now)
+        self.assertNotIn("activation", payload["facts"])
+        self.assertEqual(self.send(payload, now), 0)
+        self.assertEqual(self.activated_rows(), [])
+
+    def test_a_file_without_a_first_signin_earns_no_event(self):
+        now = int(datetime.now(timezone.utc).timestamp())
+        self.signin(None)
+        self.first_file("2026-12-14.md", now - 30)
+        payload = self.collect(now)
+        self.assertNotIn("activation", payload["facts"])
+        self.assertEqual(self.send(payload, now), 0)
+        self.assertEqual(self.activated_rows(), [])
+
+    def test_a_file_that_predates_the_signin_earns_no_event(self):
+        now = int(datetime.now(timezone.utc).timestamp())
+        self.signin(iso(0))
+        self.first_file("2026-12-14.md", now - 3600)
+        payload = self.collect(now)
+        self.assertNotIn("activation", payload["facts"])
+        self.assertEqual(self.activated_rows(), [])
+
+
+class Retention(unittest.TestCase):
+    """ODL-1064: week-4 retention from the event log, never a running VM."""
+
+    DAY = 24 * 60 * 60
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = os.path.join(self.tmp.name, "waitlist.db")
+        result = run_manage(self.db, "migrate")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.now = datetime.now(timezone.utc).replace(microsecond=0)
+        self.now_iso = self.now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        con = sqlite3.connect(self.db)
+        try:
+            con.executescript(health.HEARTBEAT_SCHEMA)
+            con.commit()
+        finally:
+            con.close()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def tenant(self, slug: str, weeks: float) -> None:
+        activated = (self.now - timedelta(days=weeks * 7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        con = sqlite3.connect(self.db)
+        try:
+            con.execute(
+                "INSERT INTO tenants (slug, email, ssh_public_key, state, claimed_at,"
+                " installed_at, last_heartbeat, created_at)"
+                " VALUES (?, ?, ?, 'active', ?, ?, ?, ?)",
+                (slug, slug + "@example.com", "ssh-ed25519 AAAA " + slug,
+                 activated, activated, self.now_iso, activated))
+            tenant_id = con.execute(
+                "SELECT id FROM tenants WHERE slug = ?", (slug,)).fetchone()[0]
+            con.execute(
+                "INSERT INTO events (tenant_id, kind, detail, created_at)"
+                " VALUES (?, 'activated', '{}', ?)", (tenant_id, activated))
+            con.commit()
+        finally:
+            con.close()
+
+    def beat(self, slug: str, turn_at: float | None = None,
+             at: float | None = None) -> None:
+        if at is not None:
+            moment = int(at)
+        elif turn_at is not None:
+            moment = int(turn_at)
+        else:
+            raise AssertionError("a heartbeat fixture needs an at or a turn_at")
+        facts = {} if turn_at is None else {"user": {"last_turn_at": int(turn_at)}}
+        body = json.dumps({"slug": slug, "at": moment, "facts": facts}, sort_keys=True)
+        con = sqlite3.connect(self.db)
+        try:
+            con.execute(
+                "INSERT INTO heartbeats (slug, at, received_at, body, signature)"
+                " VALUES (?, ?, ?, ?, 'fixture')",
+                (slug, moment, self.now_iso, body))
+            con.commit()
+        finally:
+            con.close()
+
+    def seed_boundary(self) -> None:
+        now = self.now.timestamp()
+        # Every tenant is "live" in tenants.last_heartbeat; only the user-turn
+        # fact distinguishes a return, so a query that read the machine's
+        # heartbeat would count all six and fail the assertions below.
+        self.tenant("odl-w0", 0)
+        self.tenant("odl-w1", 1)
+        self.tenant("odl-w4", 4)
+        self.tenant("odl-w5", 5)
+        self.tenant("odl-w5b", 5)
+        self.tenant("odl-hb", 30 / 7)
+        # 0 and 1 weeks: a user turn now, but week 4 has not opened.
+        self.beat("odl-w0", now)
+        self.beat("odl-w1", now)
+        # 4 weeks: the turn is exactly at the first second of week 4.
+        self.beat("odl-w4", now)
+        # 5 weeks: a turn now is the first second of week 5 — outside week 4.
+        self.beat("odl-w5", now)
+        # 5 weeks: a turn at week 4's start (now - 7 days) is inside it.
+        self.beat("odl-w5b", now - 7 * self.DAY)
+        # A machine that beats in week 4 with no user turn is not retained.
+        self.beat("odl-hb", None, at=int(now))
+
+    def test_the_four_week_boundary_is_the_window_and_a_heartbeat_is_not_a_return(self):
+        self.seed_boundary()
+        result = run_manage(self.db, "retention", "--now", self.now_iso)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("activated            6", result.stdout)
+        self.assertIn("week-4 cohort        4", result.stdout)
+        self.assertIn("week-4 retained      2", result.stdout)
+        self.assertIn("week-4 retention     50.0%   (2 of 4)", result.stdout)
+
+    def test_json_emits_the_same_numbers(self):
+        self.seed_boundary()
+        result = run_manage(self.db, "retention", "--json", "--now", self.now_iso)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {
+            "activated": 6, "week4_cohort": 4, "week4_retained": 2,
+            "week4_ratio": 0.5,
+        })
+
+    def test_zero_cohort_prints_na(self):
+        result = run_manage(self.db, "retention", "--now", self.now_iso)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("week-4 retention     n/a", result.stdout)
+        result = run_manage(self.db, "retention", "--json", "--now", self.now_iso)
+        self.assertEqual(json.loads(result.stdout)["week4_ratio"], None)
 
 
 class AttestRefresh(unittest.TestCase):

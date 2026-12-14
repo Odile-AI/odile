@@ -978,11 +978,11 @@ two agree:
 
 ```sh
 $ sha256sum installer/odile_install.py scripts/backup.py
-dddb64dbb108480b9155019e6d98dc427ee94db988d9ed09c46aff819caee5ac  installer/odile_install.py
-4a37a5c3b53501070bef8d1201a896c2127a56ea31e3cf2014d469fbe4d68f11  scripts/backup.py
+5a7478da498e86d8f781dffb9eae6a1d3bba294c32e1be5c97600a7873320b72  installer/odile_install.py
+8cf2af766ec16ef3ec315688c7ad846d7b1c39389034854505ec28fba49ff4cc  scripts/backup.py
 $ ./installer/odile_install.py --manifest
-  "installer_sha256": "dddb64dbb108480b9155019e6d98dc427ee94db988d9ed09c46aff819caee5ac",
-  "backup_sha256": "4a37a5c3b53501070bef8d1201a896c2127a56ea31e3cf2014d469fbe4d68f11",
+  "installer_sha256": "5a7478da498e86d8f781dffb9eae6a1d3bba294c32e1be5c97600a7873320b72",
+  "backup_sha256": "8cf2af766ec16ef3ec315688c7ad846d7b1c39389034854505ec28fba49ff4cc",
   "os_snapshot": "20261108T144109Z",
   "os_snapshot_url": "https://snapshot.debian.org/archive/debian/20261108T144109Z",
   "os_suite": "trixie",
@@ -1256,7 +1256,7 @@ restore block — over t_d8979175's pin move, `2026.11.28-1`):
 `--verify-signature` prints `signature: OK (sha256 c5b824e1…)`; a one-byte
 edit reads `cf443e82…` (1,723,935 bytes) and `signature: BAD`, exit 3.
 Re-measured on 2026-12-14 at the sixth cut of `2026.12.13-1` (ODL-1055):
-`--verify-signature` prints `signature: OK (sha256 dddb64db…)`; a one-byte
+`--verify-signature` prints `signature: OK (sha256 5a7478da…)`; a one-byte
 edit reads `a969c546…` (1,881,260 bytes) and `signature: BAD`, exit 3.
 
 Recorded on 2026-11-14 and re-measured on 2026-11-26 from the installer at this
