@@ -44,6 +44,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+from service_harness import start_on_a_free_port  # noqa: E402
 VERIFY = ROOT / "odile-verify"
 ACCESS = ROOT / "scripts" / "verify_and_unlock.sh"
 ATTEST = ROOT / "attest.py"
@@ -146,13 +148,6 @@ def document_with(**fields: object) -> str:
 
 def measurement() -> str:
     return json.loads(FIXTURE_BYTES)["measurement"]
-
-
-def free_port() -> int:
-    """A loopback port nobody is listening on (the kernel picks it)."""
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
 
 
 def load_page():
@@ -2696,12 +2691,13 @@ print(json.dumps({"checks": checks}))
 
 
     def serve_page(self, root: Path, dump: Path, *extra: str) -> int:
-        port = free_port()
-        command = [sys.executable, str(PAGE), "--root", str(root),
-                   "--luks-dump", str(dump), "--serve", "--bind", "127.0.0.1",
-                   "--port", str(port), "--template", str(TEMPLATE), *extra]
-        process = subprocess.Popen(command, stdout=subprocess.PIPE,
-                                   stderr=subprocess.STDOUT, text=True)
+        process, port = start_on_a_free_port(
+            lambda port: [sys.executable, str(PAGE), "--root", str(root),
+                          "--luks-dump", str(dump), "--serve", "--bind", "127.0.0.1",
+                          "--port", str(port), "--template", str(TEMPLATE), *extra],
+            probe=lambda port: self.http_get(port, "/health")[0] == 200,
+            label="the page server", timeout=10.0,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
         def stop() -> None:
             if process.poll() is None:
@@ -2714,17 +2710,7 @@ print(json.dumps({"checks": checks}))
                 process.stdout.close()
 
         self.addCleanup(stop)
-        for _ in range(200):
-            if process.poll() is not None:
-                break
-            try:
-                if self.http_get(port, "/health")[0] == 200:
-                    return port
-            except OSError:
-                pass
-            time.sleep(0.05)
-        raise AssertionError("the page server did not start: %s"
-                             % (process.stdout.read() if process.stdout else ""))
+        return port
 
 
     def http_get(self, port: int, path: str) -> tuple[int, str]:

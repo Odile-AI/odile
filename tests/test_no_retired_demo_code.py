@@ -63,6 +63,8 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+from service_harness import start_on_a_free_port  # noqa: E402
 FENCE = Path(__file__).resolve()
 
 #: History, not code. `docs/` carries the dated transcripts and the
@@ -561,29 +563,14 @@ class DemoEgressTests(unittest.TestCase):
         self.assertNotIn("fails if a packet filter appears", text)
 
 
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
 def start_app(db: Path) -> tuple[subprocess.Popen, int]:
     """The real waitlist server on a free port, against a throwaway database."""
-    port = free_port()
-    env = dict(os.environ, ODILE_BIND="127.0.0.1", ODILE_PORT=str(port),
-               ODILE_RATE_LIMIT="1000", ODILE_DB=str(db))
-    proc = subprocess.Popen([sys.executable, str(ROOT / "app.py")], env=env,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    deadline = time.time() + 15
-    while time.time() < deadline:
-        try:
-            if urllib.request.urlopen(
-                    f"http://127.0.0.1:{port}/health", timeout=1).status == 200:
-                return proc, port
-        except OSError:
-            time.sleep(0.05)
-    out = proc.communicate(timeout=5)[0].decode("utf-8", "replace")
-    raise RuntimeError("the server did not start:\n" + out)
+    return start_on_a_free_port(
+        lambda port: [sys.executable, str(ROOT / "app.py")],
+        env=lambda port: dict(os.environ, ODILE_BIND="127.0.0.1", ODILE_PORT=str(port),
+                              ODILE_RATE_LIMIT="1000", ODILE_DB=str(db)),
+        label="app.py", timeout=15.0, text=False,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
 
 def stop_app(proc: subprocess.Popen) -> None:

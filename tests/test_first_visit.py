@@ -69,6 +69,8 @@ ICON_CACHE = "public, max-age=31536000, immutable"
 
 sys.path.insert(0, str(ROOT / "installer"))
 import first_visit as fv  # noqa: E402
+sys.path.insert(0, str(ROOT / "tests"))
+from service_harness import free_port, start_on_a_free_port, stop_service  # noqa: E402
 
 PASSWORD = "correct-horse-battery-staple"
 NEW_PASSWORD = "a-different-long-password-0002"
@@ -76,12 +78,6 @@ CODE_RE = re.compile(r'<p class="code" id="code">([^<]+)</p>')
 # The one-time download token the done pages carry (ODL-579): 32 bytes, hex,
 # hashed in the state, single use, ten minutes.
 DOWNLOAD_RE = re.compile(r'href="/first-visit/recovery\?d=([0-9a-f]{64})"')
-
-
-def free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
 
 
 def hermes_agent_root() -> Path | None:
@@ -320,7 +316,11 @@ class FirstVisitHarness:
         shutil.copyfile(SHEET, self.css)
         self.reload_log = self.root / "reload.log"
         self.push_log = self.root / "push.log"
-        self.port = free_port()
+        self.restore_log = self.root / "restore.log"
+        self.caddy_stores = [Path(store) for store in caddy_stores or []]
+        self.reload_command = reload_command
+        self.push_command = push_command
+        self.restore_command = restore_command
         self.backup = self.root / "backup-stub.py"
         stub_source = "\n".join([
             "#!/usr/bin/python3",
@@ -351,43 +351,43 @@ class FirstVisitHarness:
         ])
         self.backup.write_text(stub_source, encoding="utf-8")
         self.backup.chmod(0o755)
+        self.process = None
+        self.port = None
+        self.start()
+
+    def command(self, port: int) -> list[str]:
+        """The argv for one start attempt; `start` chooses the port."""
         command = [
             sys.executable, str(SERVICE),
-            "--bind", "127.0.0.1", "--port", str(self.port),
+            "--bind", "127.0.0.1", "--port", str(port),
             "--state", str(self.state), "--env-file", str(self.env),
             "--page", str(PAGE), "--recovery-file", str(self.recovery),
             "--key-file", str(self.key_file), "--backup", str(self.backup),
             "--icons", str(self.icons),
             "--css", str(self.css),
         ]
-        for store in caddy_stores or []:
+        for store in self.caddy_stores:
             command += ["--caddy-store", str(store)]
-        if reload_command:
-            command += ["--reload-command", reload_command]
-        else:
-            command += ["--reload-command", f"sh -c 'date >> {self.reload_log}'"]
-        if push_command:
-            command += ["--push-command", push_command]
-        else:
-            command += ["--push-command", f"sh -c 'date >> {self.push_log}'"]
-        self.restore_log = self.root / "restore.log"
-        if restore_command:
-            command += ["--restore-command", restore_command]
-        else:
-            command += ["--restore-command", f"sh -c 'date >> {self.restore_log}'"]
-        self.process = subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
-        )
-        for _ in range(100):
-            try:
-                status, _, _ = self.call("GET", "/health")
-                if status == 200:
-                    return
-            except OSError:
-                pass
-            time.sleep(0.05)
-        self.close()
-        raise AssertionError("the first-visit service did not start")
+        command += ["--reload-command",
+                    self.reload_command or f"sh -c 'date >> {self.reload_log}'"]
+        command += ["--push-command",
+                    self.push_command or f"sh -c 'date >> {self.push_log}'"]
+        command += ["--restore-command",
+                    self.restore_command or f"sh -c 'date >> {self.restore_log}'"]
+        return command
+
+    def start(self) -> None:
+        """Start on a port this child owns — never a stranger's `200`.
+
+        `service_harness` takes a fresh port when another lane claims the one
+        `free_port()` returned (the child dies on EADDRINUSE), and it proves the
+        listening socket is the child's before a `200` counts as readiness, so
+        a foreign first-visit service on the same port is never adopted.
+        """
+        if self.process is not None:
+            raise AssertionError("the harness is already started")
+        self.process, self.port = start_on_a_free_port(
+            self.command, label="the first-visit service")
 
     # -- HTTP ------------------------------------------------------------
 
@@ -2479,32 +2479,12 @@ class InstallerIntegrationTests(unittest.TestCase):
             env.write_text(tenant_env(), encoding="utf-8")
             state = root / "state.json"
             fv.initialise_state(state, secrets.token_hex(32))
-            port = free_port()
-            process = subprocess.Popen(
-                [sys.executable, str(service), "--port", str(port), "--state", str(state),
-                 "--env-file", str(env), "--page", str(PAGE), "--reload-command", ""],
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            try:
-                for _ in range(100):
-                    connection = None
-                    try:
-                        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-                        connection.request("GET", "/health")
-                        if connection.getresponse().status == 200:
-                            break
-                    except OSError:
-                        pass
-                    finally:
-                        if connection is not None:
-                            connection.close()
-                    time.sleep(0.05)
-                else:
-                    self.fail("the embedded service did not answer /health")
-            finally:
-                process.terminate()
-                process.wait(timeout=10)
-                if process.stdout is not None:
-                    process.stdout.close()
+            process, _port = start_on_a_free_port(
+                lambda number: [sys.executable, str(service), "--port", str(number),
+                                "--state", str(state), "--env-file", str(env),
+                                "--page", str(PAGE), "--reload-command", ""],
+                label="the embedded first-visit service")
+            self.addCleanup(stop_service, process)
 
     def test_the_caddy_block_routes_first_visit_before_the_webapp(self):
         block = self.installer.CADDY_SITE_TEMPLATE.format(

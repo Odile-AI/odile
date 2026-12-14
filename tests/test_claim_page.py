@@ -37,6 +37,8 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+from service_harness import start_on_a_free_port  # noqa: E402
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -99,41 +101,21 @@ def visible(page: str) -> str:
     return BASE64_RE.sub("base64,", page)
 
 
-def free_port() -> int:
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    port = sock.getsockname()[1]
-    sock.close()
-    return port
-
-
 def start_app(db_path: Path, attest: Path) -> tuple[subprocess.Popen, int]:
-    port = free_port()
-    env = dict(
-        os.environ,
-        ODILE_DB=str(db_path),
-        ODILE_ATTEST=str(attest),
-        ODILE_BIND="127.0.0.1",
-        ODILE_PORT=str(port),
-        ODILE_RATE_LIMIT="1000",
-    )
-    proc = subprocess.Popen(
-        [sys.executable, str(ROOT / "app.py")],
-        env=env,
+    return start_on_a_free_port(
+        lambda port: [sys.executable, str(ROOT / "app.py")],
+        env=lambda port: dict(
+            os.environ,
+            ODILE_DB=str(db_path),
+            ODILE_ATTEST=str(attest),
+            ODILE_BIND="127.0.0.1",
+            ODILE_PORT=str(port),
+            ODILE_RATE_LIMIT="1000",
+        ),
+        label="app.py", timeout=10.0, text=False,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     )
-    deadline = time.time() + 10
-    while time.time() < deadline:
-        try:
-            if urllib.request.urlopen(
-                f"http://127.0.0.1:{port}/health", timeout=1
-            ).status == 200:
-                return proc, port
-        except OSError:
-            time.sleep(0.05)
-    output = proc.communicate(timeout=5)[0].decode("utf-8", "replace")
-    raise RuntimeError("the app did not start:\n" + output)
 
 
 def stop_app(proc: subprocess.Popen) -> None:

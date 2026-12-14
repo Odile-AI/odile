@@ -61,6 +61,9 @@ PAGE = ROOT / "web" / "first-visit.html"
 ICON_FILES = ("favicon.ico", "icon-32.png", "icon-192.png", "icon-512.png",
               "apple-touch-icon.png")
 
+sys.path.insert(0, str(ROOT / "tests"))
+from service_harness import start_on_a_free_port  # noqa: E402
+
 #: The password chosen at registration: the account's scrypt verifier is what
 #: the seed carries byte for byte as ``sign_in_hash``.
 REG_PASSWORD = "reg-pass-947"
@@ -75,12 +78,6 @@ def load_module(path: Path, name: str):
     sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
-
-
-def free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
 
 
 def image_env(username: str, password_hash: str, secret: str) -> str:
@@ -249,27 +246,18 @@ class SeededFirstBootTests(unittest.TestCase):
             "Path(opts['--recovery']).unlink(missing_ok=True)\n"
             % str(ROOT / "scripts"), encoding="utf-8")
         backup.chmod(0o755)
-        port = free_port()
-        process = subprocess.Popen(
-            [sys.executable, str(SERVICE), "--bind", "127.0.0.1", "--port", str(port),
-             "--state", str(self.state_path), "--env-file", str(self.env_path),
-             "--page", str(PAGE), "--recovery-file", str(self.layout.recovery),
-             "--key-file", str(key_file), "--backup", str(backup),
-             "--icons", str(icons), "--reload-command", "", "--report-command", "",
-             "--report-file", str(self.root / "report.txt"),
-             "--attest-file", str(self.root / "attest.json")],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        self.addCleanup(self._stop, process)
-        for _ in range(100):
-            try:
-                status, _ = self._call(port, "GET", "/health")
-                if status == 200:
-                    self.port = port
-                    return port
-            except OSError:
-                pass
-            time.sleep(0.05)
-        raise AssertionError("the first-visit service did not start")
+        self.process, self.port = start_on_a_free_port(
+            lambda port: [
+                sys.executable, str(SERVICE), "--bind", "127.0.0.1", "--port", str(port),
+                "--state", str(self.state_path), "--env-file", str(self.env_path),
+                "--page", str(PAGE), "--recovery-file", str(self.layout.recovery),
+                "--key-file", str(key_file), "--backup", str(backup),
+                "--icons", str(icons), "--reload-command", "", "--report-command", "",
+                "--report-file", str(self.root / "report.txt"),
+                "--attest-file", str(self.root / "attest.json")],
+            label="the first-visit service")
+        self.addCleanup(self._stop, self.process)
+        return self.port
 
     @staticmethod
     def _stop(process: subprocess.Popen) -> None:
@@ -610,25 +598,17 @@ class OneSignInHarness:
             "Path(opts['--recovery']).unlink(missing_ok=True)\n"
             % str(ROOT / "scripts"), encoding="utf-8")
         self.backup.chmod(0o755)
-        self.port = free_port()
-        self.process = subprocess.Popen(
-            [sys.executable, str(SERVICE), "--bind", "127.0.0.1", "--port", str(self.port),
-             "--webapp-host", "127.0.0.1", "--webapp-port", str(self.gateway.port),
-             "--state", str(self.state), "--env-file", str(self.env),
-             "--page", str(PAGE), "--recovery-file", str(self.recovery),
-             "--key-file", str(self.key_file), "--backup", str(self.backup),
-             "--icons", str(icons), "--reload-command", "", "--report-command", "",
-             "--push-command", "", "--restore-command", ""],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.process, self.port = start_on_a_free_port(
+            lambda port: [
+                sys.executable, str(SERVICE), "--bind", "127.0.0.1", "--port", str(port),
+                "--webapp-host", "127.0.0.1", "--webapp-port", str(self.gateway.port),
+                "--state", str(self.state), "--env-file", str(self.env),
+                "--page", str(PAGE), "--recovery-file", str(self.recovery),
+                "--key-file", str(self.key_file), "--backup", str(self.backup),
+                "--icons", str(icons), "--reload-command", "", "--report-command", "",
+                "--push-command", "", "--restore-command", ""],
+            label="the first-visit service")
         test.addCleanup(self._stop)
-        for _ in range(200):
-            try:
-                if self.call("GET", "/health")[0] == 200:
-                    return
-            except OSError:
-                pass
-            time.sleep(0.05)
-        raise AssertionError("the first-visit service did not start")
 
     def _stop(self) -> None:
         if self.process.poll() is None:

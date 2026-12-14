@@ -75,6 +75,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+from service_harness import start_on_a_free_port  # noqa: E402
 
 import app  # noqa: E402
 
@@ -89,12 +91,6 @@ CONFIRM_HEAD = "Confirm your new email."
 CONFIRM_LINE = "Your account stays as it is until you open it"
 CHANGED = "The email is changed."
 FORBIDDEN_HEAD = "Not here."
-
-
-def free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
 
 
 # The console runs `odilectl destroy` as root through one sudoers rule
@@ -161,22 +157,6 @@ def form(**fields) -> str:
     return urllib.parse.urlencode(fields)
 
 
-def wait_health(port: int, proc: subprocess.Popen, seconds: float = 20.0) -> None:
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            raise RuntimeError("app.py exited: %s" % proc.stdout.read().decode())
-        try:
-            status, _headers, _body = request(port, "GET", "/health")
-        except OSError:
-            time.sleep(0.1)
-            continue
-        if status == 200:
-            return
-        time.sleep(0.1)
-    raise RuntimeError("app.py did not answer /health")
-
-
 class AdminBase(unittest.TestCase):
     """One real service per class, a throwaway database, outbox and admin file."""
 
@@ -194,36 +174,34 @@ class AdminBase(unittest.TestCase):
         cls.destroy_cmd = cls.dir / "fake-destroy.py"
         cls.destroy_cmd.write_text(FAKE_DESTROY, encoding="utf-8")
         cls.destroy_cmd.chmod(0o755)
-        cls.port = free_port()
-        env = dict(
-            os.environ,
-            ODILE_BIND="127.0.0.1",
-            ODILE_PORT=str(cls.port),
-            ODILE_RATE_LIMIT="1000",
-            ODILE_DB=str(cls.db),
-            ODILE_OUTBOX=str(cls.outbox),
-            ODILE_SESSION_KEY_FILE=str(cls.dir / "session.key"),
-            ODILE_ATTEST=str(cls.dir / "attestation.json"),
-            ODILE_ROADMAP=str(cls.dir / "roadmap.html"),
-            ODILE_ACCOUNT_HOST="https://test.odile.fyi",
-            ODILE_TENANT_DOMAIN="test.odile.fyi",
-            # The three settings this card adds: the admin is a configured
-            # address, never a column, and the log is the schema's own table.
-            ODILE_ADMIN_EMAIL=ADMIN,
-            # ODL-963: the provider's credit snapshot. The service reads this
-            # path; a test writes a fixture there.
-            ODILE_KEYS_USAGE=str(cls.dir / "keys-usage.json"),
-            # ODL-964: the one root verb, replaced by the recorded fixture.
-            ODILE_DESTROY_CMD=" ".join(
-                shlex.quote(part) for part in (sys.executable, str(cls.destroy_cmd))),
-            ODILE_DESTROY_LOG=str(cls.destroy_log),
-            ODILE_DESTROY_MODE=str(cls.destroy_mode_file),
-        )
-        cls.proc = subprocess.Popen(
-            [sys.executable, str(ROOT / "app.py")], env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        )
-        wait_health(cls.port, cls.proc)
+        cls.proc, cls.port = start_on_a_free_port(
+            lambda port: [sys.executable, str(ROOT / "app.py")],
+            env=lambda port: dict(
+                os.environ,
+                ODILE_BIND="127.0.0.1",
+                ODILE_PORT=str(port),
+                ODILE_RATE_LIMIT="1000",
+                ODILE_DB=str(cls.db),
+                ODILE_OUTBOX=str(cls.outbox),
+                ODILE_SESSION_KEY_FILE=str(cls.dir / "session.key"),
+                ODILE_ATTEST=str(cls.dir / "attestation.json"),
+                ODILE_ROADMAP=str(cls.dir / "roadmap.html"),
+                ODILE_ACCOUNT_HOST="https://test.odile.fyi",
+                ODILE_TENANT_DOMAIN="test.odile.fyi",
+                # The three settings this card adds: the admin is a configured
+                # address, never a column, and the log is the schema's own table.
+                ODILE_ADMIN_EMAIL=ADMIN,
+                # ODL-963: the provider's credit snapshot. The service reads this
+                # path; a test writes a fixture there.
+                ODILE_KEYS_USAGE=str(cls.dir / "keys-usage.json"),
+                # ODL-964: the one root verb, replaced by the recorded fixture.
+                ODILE_DESTROY_CMD=" ".join(
+                    shlex.quote(part) for part in (sys.executable, str(cls.destroy_cmd))),
+                ODILE_DESTROY_LOG=str(cls.destroy_log),
+                ODILE_DESTROY_MODE=str(cls.destroy_mode_file),
+            ),
+            label="app.py", timeout=20.0,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=False)
         cls._counter = 0
         cls.seed_admin_static()
         cls.admin_cookie = cls.sign_in_static(ADMIN)

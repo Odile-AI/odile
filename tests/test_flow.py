@@ -27,6 +27,8 @@ import contextlib
 from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+from service_harness import start_on_a_free_port  # noqa: E402
 WRAPPER = os.path.join(ROOT, "deploy", "attest-refresh", "refresh.sh")
 
 if ROOT not in sys.path:
@@ -81,14 +83,6 @@ CORE_RELEASE_FILES = (
 )
 
 
-def free_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
-
-
 def start_app(**env_extra):
     """Start the real server on a free loopback port; return (process, port).
 
@@ -99,30 +93,19 @@ def start_app(**env_extra):
     if "ODILE_DB" not in env_extra:
         raise AssertionError(
             "start_app needs an explicit ODILE_DB; app.py would open the live waitlist.db")
-    port = free_port()
-    env = dict(
-        os.environ,
-        ODILE_BIND="127.0.0.1",
-        ODILE_PORT=str(port),
-        ODILE_RATE_LIMIT="1000",
-        **env_extra,
-    )
-    proc = subprocess.Popen(
-        [sys.executable, os.path.join(ROOT, "app.py")],
-        env=env,
+    return start_on_a_free_port(
+        lambda port: [sys.executable, os.path.join(ROOT, "app.py")],
+        env=lambda port: dict(
+            os.environ,
+            ODILE_BIND="127.0.0.1",
+            ODILE_PORT=str(port),
+            ODILE_RATE_LIMIT="1000",
+            **env_extra,
+        ),
+        label="app.py", timeout=10.0, text=False,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     )
-    deadline = time.time() + 10
-    while time.time() < deadline:
-        try:
-            if urllib.request.urlopen(
-                    "http://127.0.0.1:%d/health" % port, timeout=1).status == 200:
-                return proc, port
-        except OSError:
-            time.sleep(0.05)
-    out = proc.communicate(timeout=5)[0].decode("utf-8", "replace")
-    raise RuntimeError("server did not start:\n" + out)
 
 
 def stop_app(proc) -> None:

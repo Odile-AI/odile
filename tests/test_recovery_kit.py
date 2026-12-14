@@ -39,6 +39,8 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+from service_harness import start_on_a_free_port  # noqa: E402
 SCRIPT = ROOT / "scripts" / "recovery_kit.py"
 TEMPLATE = ROOT / "templates" / "recovery-kit.md"
 SEED = ROOT / "seed" / "seed.py"
@@ -601,28 +603,6 @@ class RenderTests(unittest.TestCase):
             visit_url(text)
 
 
-def free_port() -> int:
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    port = sock.getsockname()[1]
-    sock.close()
-    return port
-
-
-def wait_health(port: int, proc: subprocess.Popen, seconds: float = 10.0) -> None:
-    deadline = time.time() + seconds
-    while time.time() < deadline:
-        try:
-            if urllib.request.urlopen("http://127.0.0.1:%d/health" % port, timeout=1).status == 200:
-                return
-        except OSError:
-            time.sleep(0.05)
-    output = b""
-    if proc.poll() is not None:
-        output = proc.communicate(timeout=5)[0] or b""
-    raise RuntimeError("seed service did not start:\n" + output.decode("utf-8", "replace"))
-
-
 class SeedOnceTests(unittest.TestCase):
     """The token in a rendered kit is the seed service's token, and it works once."""
 
@@ -671,13 +651,13 @@ class SeedOnceTests(unittest.TestCase):
         )
         con.commit()
         con.close()
-        cls.port = free_port()
-        cls.proc = subprocess.Popen(
-            [sys.executable, str(SEED), "serve"],
-            env=dict(cls.env, ODILE_SEED_PORT=str(cls.port), ODILE_SEED_BIND="127.0.0.1"),
+        cls.proc, cls.port = start_on_a_free_port(
+            lambda port: [sys.executable, str(SEED), "serve"],
+            env=lambda port: dict(cls.env, ODILE_SEED_PORT=str(port),
+                                  ODILE_SEED_BIND="127.0.0.1"),
+            label="seed.py", timeout=10.0, text=False,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         )
-        wait_health(cls.port, cls.proc)
 
     @classmethod
     def tearDownClass(cls) -> None:
