@@ -37,6 +37,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+from service_harness import start_on_a_free_port  # noqa: E402
 
 import app  # noqa: E402
 
@@ -261,14 +263,6 @@ class UnitFlagTests(unittest.TestCase):
 # --------------------------------------------------------------- a real server
 
 
-def free_port() -> int:
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    port = sock.getsockname()[1]
-    sock.close()
-    return port
-
-
 def request(port: int, path: str):
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
     connection.request("GET", path, headers={"Connection": "close"})
@@ -279,23 +273,6 @@ def request(port: int, path: str):
     return response.status, headers, data
 
 
-def wait_health(port: int, proc: subprocess.Popen, seconds: float = 20.0) -> None:
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            output = proc.stdout.read().decode() if proc.stdout else ""
-            raise RuntimeError("app.py exited: %s" % output)
-        try:
-            status, _headers, _body = request(port, "/health")
-        except OSError:
-            time.sleep(0.1)
-            continue
-        if status == 200:
-            return
-        time.sleep(0.1)
-    raise RuntimeError("app.py did not answer /health")
-
-
 class ServerBase(unittest.TestCase):
     HOME_ENV: dict = {}
 
@@ -304,25 +281,27 @@ class ServerBase(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory(prefix="odile-home-")
         cls.dir = Path(cls.tmp.name)
         cls.db = cls.dir / "waitlist.db"
-        cls.port = free_port()
-        env = dict(
-            os.environ,
-            ODILE_BIND="127.0.0.1",
-            ODILE_PORT=str(cls.port),
-            ODILE_RATE_LIMIT="1000",
-            ODILE_DB=str(cls.db),
-            ODILE_ATTEST=str(cls.dir / "attestation.json"),
-            ODILE_ROADMAP=str(cls.dir / "roadmap.html"),
-            ODILE_TENANT_DOMAIN="test.odile.fyi",
-        )
-        env.pop("ODILE_HOME", None)
-        env.pop("ODILE_REGISTER", None)
-        env.update(cls.HOME_ENV)
-        cls.proc = subprocess.Popen(
-            [sys.executable, str(ROOT / "app.py")], env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        )
-        wait_health(cls.port, cls.proc)
+
+        def environment(port: int) -> dict:
+            env = dict(
+                os.environ,
+                ODILE_BIND="127.0.0.1",
+                ODILE_PORT=str(port),
+                ODILE_RATE_LIMIT="1000",
+                ODILE_DB=str(cls.db),
+                ODILE_ATTEST=str(cls.dir / "attestation.json"),
+                ODILE_ROADMAP=str(cls.dir / "roadmap.html"),
+                ODILE_TENANT_DOMAIN="test.odile.fyi",
+            )
+            env.pop("ODILE_HOME", None)
+            env.pop("ODILE_REGISTER", None)
+            env.update(cls.HOME_ENV)
+            return env
+
+        cls.proc, cls.port = start_on_a_free_port(
+            lambda port: [sys.executable, str(ROOT / "app.py")],
+            env=environment, label="app.py",
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
     @classmethod
     def tearDownClass(cls) -> None:

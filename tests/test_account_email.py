@@ -58,6 +58,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+from service_harness import start_on_a_free_port  # noqa: E402
 
 import app  # noqa: E402
 
@@ -84,14 +86,6 @@ def old_line(new_address: str) -> str:
             "for this, ignore this message; nothing changes." % new_address)
 
 
-def free_port() -> int:
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    port = sock.getsockname()[1]
-    sock.close()
-    return port
-
-
 def request(port: int, method: str, path: str, body: str | None = None,
             cookie: str | None = None, origin: str | None = None):
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
@@ -113,22 +107,6 @@ def form(**fields) -> str:
     return urllib.parse.urlencode(fields)
 
 
-def wait_health(port: int, proc: subprocess.Popen, seconds: float = 20.0) -> None:
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            raise RuntimeError("app.py exited: %s" % proc.stdout.read().decode())
-        try:
-            status, _headers, _body = request(port, "GET", "/health")
-        except OSError:
-            time.sleep(0.1)
-            continue
-        if status == 200:
-            return
-        time.sleep(0.1)
-    raise RuntimeError("app.py did not answer /health")
-
-
 class ServiceCase(unittest.TestCase):
     """One real service per class, a throwaway database, outbox and key."""
 
@@ -140,25 +118,23 @@ class ServiceCase(unittest.TestCase):
         cls.dir = Path(cls.tmp.name)
         cls.db = cls.dir / "waitlist.db"
         cls.outbox = cls.dir / "outbox"
-        cls.port = free_port()
-        env = dict(
-            os.environ,
-            ODILE_BIND="127.0.0.1",
-            ODILE_PORT=str(cls.port),
-            ODILE_RATE_LIMIT=cls.RATE_LIMIT,
-            ODILE_DB=str(cls.db),
-            ODILE_OUTBOX=str(cls.outbox),
-            ODILE_SESSION_KEY_FILE=str(cls.dir / "session.key"),
-            ODILE_ATTEST=str(cls.dir / "attestation.json"),
-            ODILE_ROADMAP=str(cls.dir / "roadmap.html"),
-            ODILE_ACCOUNT_HOST="https://test.odile.fyi",
-            ODILE_TENANT_DOMAIN="test.odile.fyi",
-        )
-        cls.proc = subprocess.Popen(
-            [sys.executable, str(ROOT / "app.py")], env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        )
-        wait_health(cls.port, cls.proc)
+        cls.proc, cls.port = start_on_a_free_port(
+            lambda port: [sys.executable, str(ROOT / "app.py")],
+            env=lambda port: dict(
+                os.environ,
+                ODILE_BIND="127.0.0.1",
+                ODILE_PORT=str(port),
+                ODILE_RATE_LIMIT=cls.RATE_LIMIT,
+                ODILE_DB=str(cls.db),
+                ODILE_OUTBOX=str(cls.outbox),
+                ODILE_SESSION_KEY_FILE=str(cls.dir / "session.key"),
+                ODILE_ATTEST=str(cls.dir / "attestation.json"),
+                ODILE_ROADMAP=str(cls.dir / "roadmap.html"),
+                ODILE_ACCOUNT_HOST="https://test.odile.fyi",
+                ODILE_TENANT_DOMAIN="test.odile.fyi",
+            ),
+            label="app.py", timeout=20.0,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=False)
         cls._counter = 0
         cls._address_counter = 0
 

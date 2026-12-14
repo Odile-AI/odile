@@ -49,6 +49,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+from service_harness import start_on_a_free_port  # noqa: E402
 
 import app  # noqa: E402
 from odilectl import health  # noqa: E402
@@ -75,12 +77,6 @@ HELP = "Your code is shown once, at your first sign-in."
 DONE_CHANGED = "Your account password is changed."
 DONE_MACHINE = ("Your machine's sign-in did not change; reset it on the machine "
                 "with the same code.")
-
-
-def free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
 
 
 def request(port: int, method: str, path: str, body: str | None = None,
@@ -119,22 +115,6 @@ def css_declarations(text: str, selector: str) -> set[str]:
     if match is None:
         return set()
     return {part.strip() for part in match.group(1).split(";") if part.strip()}
-
-
-def wait_health(port: int, proc: subprocess.Popen, seconds: float = 30.0) -> None:
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            raise RuntimeError("app.py exited: %s" % proc.stdout.read().decode())
-        try:
-            status, _headers, _body = request(port, "GET", "/health")
-        except OSError:
-            time.sleep(0.1)
-            continue
-        if status == 200:
-            return
-        time.sleep(0.1)
-    raise RuntimeError("app.py did not answer /health")
 
 
 def tree_digest(directory: Path) -> str:
@@ -194,25 +174,23 @@ class ResetBase(unittest.TestCase):
         cls.dir = Path(cls.tmp.name)
         cls.db = cls.dir / "waitlist.db"
         cls.outbox = cls.dir / "outbox"
-        cls.port = free_port()
-        env = dict(
-            os.environ,
-            ODILE_BIND="127.0.0.1",
-            ODILE_PORT=str(cls.port),
-            ODILE_RATE_LIMIT=cls.RATE_LIMIT,
-            ODILE_DB=str(cls.db),
-            ODILE_OUTBOX=str(cls.outbox),
-            ODILE_SESSION_KEY_FILE=str(cls.dir / "session.key"),
-            ODILE_ATTEST=str(cls.dir / "attestation.json"),
-            ODILE_ROADMAP=str(cls.dir / "roadmap.html"),
-            ODILE_ACCOUNT_HOST="https://test.odile.fyi",
-            ODILE_TENANT_DOMAIN="test.odile.fyi",
-        )
-        cls.proc = subprocess.Popen(
-            [sys.executable, str(ROOT / "app.py")], env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        )
-        wait_health(cls.port, cls.proc)
+        cls.proc, cls.port = start_on_a_free_port(
+            lambda port: [sys.executable, str(ROOT / "app.py")],
+            env=lambda port: dict(
+                os.environ,
+                ODILE_BIND="127.0.0.1",
+                ODILE_PORT=str(port),
+                ODILE_RATE_LIMIT=cls.RATE_LIMIT,
+                ODILE_DB=str(cls.db),
+                ODILE_OUTBOX=str(cls.outbox),
+                ODILE_SESSION_KEY_FILE=str(cls.dir / "session.key"),
+                ODILE_ATTEST=str(cls.dir / "attestation.json"),
+                ODILE_ROADMAP=str(cls.dir / "roadmap.html"),
+                ODILE_ACCOUNT_HOST="https://test.odile.fyi",
+                ODILE_TENANT_DOMAIN="test.odile.fyi",
+            ),
+            label="app.py", timeout=30.0,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=False)
         # The receiver's own schema, in the same file app.py owns: on a live
         # box `scripts/heartbeat.py serve` writes it, so the fixture writes the
         # same bytes rather than a table of its own invention.
@@ -588,20 +566,20 @@ class NoLoggingTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         directory = Path(tmp.name)
         db = directory / "waitlist.db"
-        port = free_port()
-        env = dict(
-            os.environ, ODILE_BIND="127.0.0.1", ODILE_PORT=str(port),
-            ODILE_RATE_LIMIT="1000", ODILE_DB=str(db),
-            ODILE_OUTBOX=str(directory / "outbox"),
-            ODILE_SESSION_KEY_FILE=str(directory / "session.key"),
-            ODILE_ATTEST=str(directory / "attestation.json"),
-            ODILE_ROADMAP=str(directory / "roadmap.html"),
-            ODILE_TENANT_DOMAIN="test.odile.fyi",
-        )
-        proc = subprocess.Popen([sys.executable, str(ROOT / "app.py")], env=env,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        proc, port = start_on_a_free_port(
+            lambda port: [sys.executable, str(ROOT / "app.py")],
+            env=lambda port: dict(
+                os.environ, ODILE_BIND="127.0.0.1", ODILE_PORT=str(port),
+                ODILE_RATE_LIMIT="1000", ODILE_DB=str(db),
+                ODILE_OUTBOX=str(directory / "outbox"),
+                ODILE_SESSION_KEY_FILE=str(directory / "session.key"),
+                ODILE_ATTEST=str(directory / "attestation.json"),
+                ODILE_ROADMAP=str(directory / "roadmap.html"),
+                ODILE_TENANT_DOMAIN="test.odile.fyi",
+            ),
+            label="app.py", timeout=30.0,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=False)
         self.addCleanup(lambda: (proc.terminate(), proc.communicate()))
-        wait_health(port, proc)
         email = "log@example.com"
         slug = "odl-" + hashlib.sha256(email.encode()).hexdigest()[:6]
         key = KeyPair(directory, "key")

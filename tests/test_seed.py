@@ -49,6 +49,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEED = os.path.join(ROOT, "seed", "seed.py")
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+from service_harness import start_on_a_free_port  # noqa: E402
 
 from odilectl import claim as claim_module  # noqa: E402
 from odilectl import cli as odilectl_cli  # noqa: E402
@@ -154,20 +156,6 @@ def now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def wait_health(port: int, proc, seconds: float = 10.0) -> None:
-    deadline = time.time() + seconds
-    while time.time() < deadline:
-        try:
-            if urllib.request.urlopen("http://127.0.0.1:%d/health" % port, timeout=1).status == 200:
-                return
-        except OSError:
-            time.sleep(0.05)
-    out = b""
-    if proc.poll() is not None:
-        out = proc.communicate(timeout=5)[0] or b""
-    raise RuntimeError("seed service did not start:\n" + out.decode("utf-8", "replace"))
-
-
 class TokenVerbSurface(unittest.TestCase):
     """The `token` verb set, pinned because a record named a verb that is not one.
 
@@ -264,13 +252,13 @@ class SeedService(unittest.TestCase):
         con.commit()
         con.close()
 
-        cls.port = free_port()
-        cls.proc = subprocess.Popen(
-            [sys.executable, SEED, "serve"],
-            env=dict(cls.env, ODILE_SEED_PORT=str(cls.port), ODILE_SEED_BIND="127.0.0.1"),
+        cls.proc, cls.port = start_on_a_free_port(
+            lambda port: [sys.executable, SEED, "serve"],
+            env=lambda port: dict(cls.env, ODILE_SEED_PORT=str(port),
+                                  ODILE_SEED_BIND="127.0.0.1"),
+            label="seed.py", timeout=10.0, text=False,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         )
-        wait_health(cls.port, cls.proc)
 
     @classmethod
     def tearDownClass(cls):
@@ -763,15 +751,15 @@ class SeedService(unittest.TestCase):
 
     def test_a_fresh_database_is_created_on_boot(self):
         with tempfile.TemporaryDirectory() as d:
-            port = free_port()
-            proc = subprocess.Popen(
-                [sys.executable, SEED, "serve"],
-                env=dict(self.env, ODILE_DB=os.path.join(d, "fresh.db"),
-                         ODILE_SEED_PORT=str(port), ODILE_SEED_BIND="127.0.0.1"),
+            proc, port = start_on_a_free_port(
+                lambda port: [sys.executable, SEED, "serve"],
+                env=lambda port: dict(self.env, ODILE_DB=os.path.join(d, "fresh.db"),
+                                      ODILE_SEED_PORT=str(port),
+                                      ODILE_SEED_BIND="127.0.0.1"),
+                label="seed.py", timeout=10.0, text=False,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             )
             try:
-                wait_health(port, proc)
                 con = sqlite3.connect(os.path.join(d, "fresh.db"))
                 try:
                     tables = {row[0] for row in con.execute(
@@ -1511,13 +1499,13 @@ class ProvisionBinding(unittest.TestCase):
                               capture_output=True, text=True, timeout=30)
         if init.returncode != 0:
             raise RuntimeError(init.stderr)
-        cls.port = free_port()
-        cls.proc = subprocess.Popen(
-            [sys.executable, SEED, "serve"],
-            env=dict(cls.env, ODILE_SEED_PORT=str(cls.port), ODILE_SEED_BIND="127.0.0.1"),
+        cls.proc, cls.port = start_on_a_free_port(
+            lambda port: [sys.executable, SEED, "serve"],
+            env=lambda port: dict(cls.env, ODILE_SEED_PORT=str(port),
+                                  ODILE_SEED_BIND="127.0.0.1"),
+            label="seed.py", timeout=10.0, text=False,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         )
-        wait_health(cls.port, cls.proc)
 
     @classmethod
     def tearDownClass(cls):
@@ -2127,13 +2115,13 @@ def transcript() -> None:
         with open(seed_config, "w", encoding="utf-8") as f:
             json.dump(CONFIG, f)
         os.chmod(seed_config, 0o600)
-        port = free_port()
-        proc = subprocess.Popen(
-            [sys.executable, SEED, "serve"],
-            env=dict(env, ODILE_SEED_PORT=str(port), ODILE_SEED_BIND="127.0.0.1"),
+        proc, port = start_on_a_free_port(
+            lambda port: [sys.executable, SEED, "serve"],
+            env=lambda port: dict(env, ODILE_SEED_PORT=str(port),
+                                  ODILE_SEED_BIND="127.0.0.1"),
+            label="seed.py", timeout=10.0, text=False,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         )
-        wait_health(port, proc)
 
         con = sqlite3.connect(db)
         con.row_factory = sqlite3.Row

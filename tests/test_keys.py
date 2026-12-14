@@ -49,6 +49,8 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+from service_harness import start_on_a_free_port  # noqa: E402
 SEED = ROOT / "seed" / "seed.py"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -87,12 +89,6 @@ def seed_module():
     return module
 
 
-def free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
 #: One id sequence for every fake surface, so two mints in one test (or in two
 #: fixtures) never share an id — the store refuses a reused id outright.
 _KEY_SERIAL = [0]
@@ -109,20 +105,6 @@ def shared_key(slug: str) -> str:
     fixture for a minted key; `SeedFixture.shared_fallback` writes the same one.
     """
     return "sk-shared-" + slug
-
-
-def wait_health(port: int, proc, seconds: float = 10.0) -> None:
-    deadline = time.time() + seconds
-    while time.time() < deadline:
-        try:
-            if urllib.request.urlopen("http://127.0.0.1:%d/health" % port, timeout=1).status == 200:
-                return
-        except OSError:
-            time.sleep(0.05)
-    output = b""
-    if proc.poll() is not None:
-        output = proc.communicate(timeout=5)[0] or b""
-    raise RuntimeError("the seed service did not start:\n" + output.decode("utf-8", "replace"))
 
 
 # --------------------------------------------------------------- the provider
@@ -364,13 +346,12 @@ class SeedFixture(unittest.TestCase):
         # ODL-924: a provision mints the tenant's pair; the box API and the
         # three host-side edges are seams in this class too.
         cls.box_patchers = box_fixture.start_patchers()
-        cls.port = free_port()
-        cls.proc = subprocess.Popen(
-            [sys.executable, str(SEED), "serve"],
-            env=dict(cls.env(), ODILE_SEED_PORT=str(cls.port), ODILE_SEED_BIND="127.0.0.1"),
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        )
-        wait_health(cls.port, cls.proc)
+        cls.proc, cls.port = start_on_a_free_port(
+            lambda port: [sys.executable, str(SEED), "serve"],
+            env=lambda port: dict(cls.env(), ODILE_SEED_PORT=str(port),
+                                  ODILE_SEED_BIND="127.0.0.1"),
+            label="the seed service", timeout=10.0,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=False)
 
     @classmethod
     def tearDownClass(cls):

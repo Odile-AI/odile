@@ -54,6 +54,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+from service_harness import start_on_a_free_port  # noqa: E402
 
 import app  # noqa: E402
 from odilectl import claim  # noqa: E402
@@ -127,14 +129,6 @@ print(json.dumps({"ok": True, "command": "destroy", "dry_run": False,
 '''
 
 
-def free_port() -> int:
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    port = sock.getsockname()[1]
-    sock.close()
-    return port
-
-
 def css_media_block(document: str, opener: str) -> str:
     """The body of the first at-rule whose prelude is `opener`."""
     start = document.index(opener)
@@ -170,22 +164,6 @@ def form(**fields) -> str:
     return urllib.parse.urlencode(fields)
 
 
-def wait_health(port: int, proc: subprocess.Popen, seconds: float = 20.0) -> None:
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            raise RuntimeError("app.py exited: %s" % proc.stdout.read().decode())
-        try:
-            status, _headers, _body = request(port, "GET", "/health")
-        except OSError:
-            time.sleep(0.1)
-            continue
-        if status == 200:
-            return
-        time.sleep(0.1)
-    raise RuntimeError("app.py did not answer /health")
-
-
 class AccountBase(unittest.TestCase):
     """One real service per class, a throwaway database, outbox and key."""
 
@@ -201,29 +179,29 @@ class AccountBase(unittest.TestCase):
         cls.destroy_cmd = cls.dir / "fake-destroy.py"
         cls.destroy_cmd.write_text(FAKE_DESTROY, encoding="utf-8")
         cls.destroy_cmd.chmod(0o755)
-        cls.port = free_port()
-        env = dict(
-            os.environ,
-            ODILE_BIND="127.0.0.1",
-            ODILE_PORT=str(cls.port),
-            ODILE_RATE_LIMIT="1000",
-            ODILE_DB=str(cls.db),
-            ODILE_OUTBOX=str(cls.outbox),
-            ODILE_SESSION_KEY_FILE=str(cls.dir / "session.key"),
-            ODILE_ATTEST=str(cls.dir / "attestation.json"),
-            ODILE_ROADMAP=str(cls.dir / "roadmap.html"),
-            ODILE_ACCOUNT_HOST="https://test.odile.fyi",
-            ODILE_TENANT_DOMAIN="test.odile.fyi",
-            ODILE_DESTROY_CMD=" ".join(
-                shlex.quote(part) for part in (sys.executable, str(cls.destroy_cmd))),
-            ODILE_DESTROY_LOG=str(cls.destroy_log),
-            ODILE_DESTROY_MODE=str(cls.destroy_mode_file),
-        )
-        cls.proc = subprocess.Popen(
-            [sys.executable, str(ROOT / "app.py")], env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        )
-        wait_health(cls.port, cls.proc)
+        def environment(port: int) -> dict:
+            return dict(
+                os.environ,
+                ODILE_BIND="127.0.0.1",
+                ODILE_PORT=str(port),
+                ODILE_RATE_LIMIT="1000",
+                ODILE_DB=str(cls.db),
+                ODILE_OUTBOX=str(cls.outbox),
+                ODILE_SESSION_KEY_FILE=str(cls.dir / "session.key"),
+                ODILE_ATTEST=str(cls.dir / "attestation.json"),
+                ODILE_ROADMAP=str(cls.dir / "roadmap.html"),
+                ODILE_ACCOUNT_HOST="https://test.odile.fyi",
+                ODILE_TENANT_DOMAIN="test.odile.fyi",
+                ODILE_DESTROY_CMD=" ".join(
+                    shlex.quote(part) for part in (sys.executable, str(cls.destroy_cmd))),
+                ODILE_DESTROY_LOG=str(cls.destroy_log),
+                ODILE_DESTROY_MODE=str(cls.destroy_mode_file),
+            )
+
+        cls.proc, cls.port = start_on_a_free_port(
+            lambda port: [sys.executable, str(ROOT / "app.py")],
+            env=environment, label="app.py", timeout=20.0,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=False)
         cls._counter = 0
 
     @classmethod

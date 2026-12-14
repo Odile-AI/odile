@@ -59,6 +59,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+from service_harness import start_on_a_free_port  # noqa: E402
 
 import app  # noqa: E402
 import seed.seed as seed  # noqa: E402
@@ -116,30 +118,6 @@ def ready_answer(measurement: str):
 
 
 # --------------------------------------------------------------------- helpers
-
-
-def free_port() -> int:
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    port = sock.getsockname()[1]
-    sock.close()
-    return port
-
-
-def wait_health(port: int, proc: subprocess.Popen, seconds: float = 20.0) -> None:
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            raise RuntimeError("app.py exited: %s" % proc.stdout.read().decode())
-        try:
-            status, _headers, _body = request(port, "GET", "/health")
-        except OSError:
-            time.sleep(0.1)
-            continue
-        if status == 200:
-            return
-        time.sleep(0.1)
-    raise RuntimeError("app.py did not answer /health")
 
 
 def request(port: int, method: str, path: str, body: str | None = None,
@@ -247,27 +225,28 @@ class FlowBase(unittest.TestCase):
         cls.dir = Path(cls.tmp.name)
         cls.db = cls.dir / "waitlist.db"
         cls.outbox = cls.dir / "outbox"
-        cls.port = free_port()
-        env = dict(
-            os.environ,
-            ODILE_BIND="127.0.0.1",
-            ODILE_PORT=str(cls.port),
-            ODILE_RATE_LIMIT="1000",
-            ODILE_DB=str(cls.db),
-            ODILE_OUTBOX=str(cls.outbox),
-            ODILE_SESSION_KEY_FILE=str(cls.dir / "session.key"),
-            ODILE_ATTEST=str(cls.dir / "attestation.json"),
-            ODILE_ROADMAP=str(cls.dir / "roadmap.html"),
-            ODILE_ACCOUNT_HOST="https://test.odile.fyi",
-            ODILE_TENANT_DOMAIN="test.odile.fyi",
-        )
-        env.pop("ODILE_REGISTER", None)
-        env.update(cls.REGISTER_ENV)
-        cls.proc = subprocess.Popen(
-            [sys.executable, str(ROOT / "app.py")], env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        )
-        wait_health(cls.port, cls.proc)
+        def environment(port: int) -> dict:
+            env = dict(
+                os.environ,
+                ODILE_BIND="127.0.0.1",
+                ODILE_PORT=str(port),
+                ODILE_RATE_LIMIT="1000",
+                ODILE_DB=str(cls.db),
+                ODILE_OUTBOX=str(cls.outbox),
+                ODILE_SESSION_KEY_FILE=str(cls.dir / "session.key"),
+                ODILE_ATTEST=str(cls.dir / "attestation.json"),
+                ODILE_ROADMAP=str(cls.dir / "roadmap.html"),
+                ODILE_ACCOUNT_HOST="https://test.odile.fyi",
+                ODILE_TENANT_DOMAIN="test.odile.fyi",
+            )
+            env.pop("ODILE_REGISTER", None)
+            env.update(cls.REGISTER_ENV)
+            return env
+
+        cls.proc, cls.port = start_on_a_free_port(
+            lambda port: [sys.executable, str(ROOT / "app.py")],
+            env=environment, label="app.py", timeout=20.0,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=False)
         cls._counter = 0
 
     @classmethod
@@ -1230,22 +1209,22 @@ class RateLimitTests(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory(prefix="odile-register-rate-")
         directory = Path(cls.tmp.name)
         cls.db = directory / "waitlist.db"
-        cls.port = free_port()
-        env = dict(
-            os.environ,
-            ODILE_BIND="127.0.0.1", ODILE_PORT=str(cls.port), ODILE_RATE_LIMIT="2",
-            ODILE_DB=str(cls.db),
-            ODILE_OUTBOX=str(directory / "outbox"),
-            ODILE_SESSION_KEY_FILE=str(directory / "session.key"),
-            ODILE_ATTEST=str(directory / "a.json"),
-            ODILE_ROADMAP=str(directory / "r.html"),
-            ODILE_ACCOUNT_HOST="https://test.odile.fyi",
-            # The bench's door (ODL-949): this class exercises its limiter.
-            ODILE_REGISTER="open",
-        )
-        cls.proc = subprocess.Popen([sys.executable, str(ROOT / "app.py")], env=env,
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        wait_health(cls.port, cls.proc)
+        cls.proc, cls.port = start_on_a_free_port(
+            lambda port: [sys.executable, str(ROOT / "app.py")],
+            env=lambda port: dict(
+                os.environ,
+                ODILE_BIND="127.0.0.1", ODILE_PORT=str(port), ODILE_RATE_LIMIT="2",
+                ODILE_DB=str(cls.db),
+                ODILE_OUTBOX=str(directory / "outbox"),
+                ODILE_SESSION_KEY_FILE=str(directory / "session.key"),
+                ODILE_ATTEST=str(directory / "a.json"),
+                ODILE_ROADMAP=str(directory / "r.html"),
+                ODILE_ACCOUNT_HOST="https://test.odile.fyi",
+                # The bench's door (ODL-949): this class exercises its limiter.
+                ODILE_REGISTER="open",
+            ),
+            label="app.py", timeout=20.0,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=False)
 
     @classmethod
     def tearDownClass(cls) -> None:
