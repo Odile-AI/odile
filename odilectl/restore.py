@@ -224,8 +224,9 @@ def run(ctx: Context, args) -> Report:
 
     if not args.password_file:
         raise UsageError(
-            "restore --apply needs --password-file: the legacy recovery file is "
-            "the only copy of the repository key"
+            "restore --apply needs --password-file: on a legacy machine the "
+            "legacy recovery file is the only copy of the repository key (a "
+            "v3.13 machine derives it into /etc/odile/repo-key)"
         )
     password = _read_password(args.password_file)
     options = _sftp_options(repo, args.ssh_key, args.known_hosts)

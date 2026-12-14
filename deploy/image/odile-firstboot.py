@@ -452,7 +452,7 @@ def first_visit_state(token: str, created_at: str | None = None,
     spent, and a re-run must not re-open it.
 
     ``restore`` is the rebuild's block (ODL-937, ODL-938 §9.1): the seed names
-    a previous instance, so the page asks for the recovery file before the
+    a previous instance, so the page asks for the recovery code before the
     sign-in. It has to be in this write — both later writers (install-stack.sh
     step 8 and the release installer's ``ensure_first_visit``) leave an
     existing state exactly as it is, so a block added there never reached the
@@ -491,7 +491,7 @@ def restore_block(seed: dict) -> dict | None:
     The same dict ``install-stack.sh`` step 8 builds from the seed (and the
     release installer's ``ensure_first_visit`` writes on a fresh install). The
     block says this machine replaces another one, names the snapshot the seed's
-    window armed ('' means `latest`), the read-only key the recovery file
+    window armed ('' means `latest`), the read-only key the seed's backup block
     carries, and the verifier the restore puts back into the tenant ``.env``.
     No plaintext password travels here; ``previous_instance`` is the only
     rebuild marker.

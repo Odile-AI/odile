@@ -2878,7 +2878,7 @@ class RecoveryPushTests(unittest.TestCase):
 
 
 # --------------------------------------------------------------- the rebuild
-# ODL-937 / ADR-backup §7.2: a rebuilt machine asks for the recovery file
+# ODL-937 / ADR-backup §7.2: a rebuilt machine asks for the recovery code
 # before the sign-in, restores the snapshot the seed names (or `latest`), shows
 # the id and time, and only then offers the login.
 
