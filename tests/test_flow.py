@@ -1468,11 +1468,28 @@ class Funnel(unittest.TestCase):
 
 
 class ActivationProducer(unittest.TestCase):
-    """ODL-1064: the guest's first sign-in and first file earn one event."""
+    """ODL-1064: the guest's first sign-in and first file earn one event.
+
+    The fixture reads the wall clock **once** — `self.clock()` into `self.now`
+    — and seeds the turn and every expectation from that one value, so a test
+    can never straddle a whole-second boundary with the turn it seeded. The red
+    this replaces (`1797258656 != 1797258657`, once in three whole-suite runs)
+    was two reads: `setUp` seeded the turn from one and the test asserted
+    against a second. `tearDown` pins the one-read rule, and
+    `ActivationProducerAcrossASecondBoundary` re-runs these same bodies under a
+    clock that steps a second per read, so a reintroduced second read reds on
+    every run instead of once in three.
+    """
 
     SLUG = "odl-act001"
 
+    def clock(self) -> int:
+        """The fixture's only wall-clock read; subclasses replace it to prove so."""
+        self.clock_reads += 1
+        return int(datetime.now(timezone.utc).timestamp())
+
     def setUp(self):
+        self.clock_reads = 0
         self.tmp = tempfile.TemporaryDirectory()
         self.root = self.tmp.name
         self.db = os.path.join(self.root, "waitlist.db")
@@ -1496,10 +1513,13 @@ class ActivationProducer(unittest.TestCase):
             con.commit()
         finally:
             con.close()
-        self.make_hermes(int(datetime.now(timezone.utc).timestamp()) - 120)
+        self.now = self.clock()
+        self.make_hermes(self.now - 120)
 
     def tearDown(self):
         self.tmp.cleanup()
+        self.assertEqual(self.clock_reads, 1,
+                         "the fixture reads the clock once; tests use self.now")
 
     def make_hermes(self, turn_at: float) -> None:
         """A minimal Hermes session store: one user turn on the Webapp surface."""
@@ -1569,7 +1589,7 @@ class ActivationProducer(unittest.TestCase):
             con.close()
 
     def test_a_completed_first_run_writes_exactly_one_event(self):
-        now = int(datetime.now(timezone.utc).timestamp())
+        now = self.now  # the fixture's single clock read, never a second one
         self.signin(iso(0.1))  # two hours before the file below
         self.first_file("2026-12-14.md", now - 30)
         payload = self.collect(now)
@@ -1588,7 +1608,7 @@ class ActivationProducer(unittest.TestCase):
         self.assertEqual(len(self.activated_rows()), 1)
 
     def test_a_signin_with_no_file_earns_no_event(self):
-        now = int(datetime.now(timezone.utc).timestamp())
+        now = self.now
         self.signin(iso(0))
         payload = self.collect(now)
         self.assertNotIn("activation", payload["facts"])
@@ -1596,7 +1616,7 @@ class ActivationProducer(unittest.TestCase):
         self.assertEqual(self.activated_rows(), [])
 
     def test_a_file_without_a_first_signin_earns_no_event(self):
-        now = int(datetime.now(timezone.utc).timestamp())
+        now = self.now
         self.signin(None)
         self.first_file("2026-12-14.md", now - 30)
         payload = self.collect(now)
@@ -1605,12 +1625,51 @@ class ActivationProducer(unittest.TestCase):
         self.assertEqual(self.activated_rows(), [])
 
     def test_a_file_that_predates_the_signin_earns_no_event(self):
-        now = int(datetime.now(timezone.utc).timestamp())
+        now = self.now
         self.signin(iso(0))
         self.first_file("2026-12-14.md", now - 3600)
         payload = self.collect(now)
         self.assertNotIn("activation", payload["facts"])
         self.assertEqual(self.activated_rows(), [])
+
+
+class _SteppingClock:
+    """A `datetime` stand-in whose every `now()` is one second later.
+
+    This is the boundary that red the 4-lane suite, made certain: the fixture
+    seeded a turn from one read and asserted against the next, which on a real
+    clock red `1797258656 != 1797258657` once in three whole-suite runs. Here
+    the second read is always exactly one second later, so the same two reads
+    can never agree.
+    """
+
+    def __init__(self, real, epoch: int) -> None:
+        self.real = real
+        self.epoch = epoch
+        self.reads = 0
+
+    def now(self, tz=None):
+        self.reads += 1
+        return self.real.fromtimestamp(self.epoch + self.reads - 1, tz)
+
+
+class ActivationProducerAcrossASecondBoundary(ActivationProducer):
+    """Every body above, run across a whole-second boundary on purpose.
+
+    One clock read per fixture passes; a second read is a 1 s disagreement on
+    every run, so the boundary is unrepresentable rather than rare. The module
+    clock is stepped for the length of each test and restored in cleanup.
+    """
+
+    def setUp(self):
+        self.real_datetime = globals()["datetime"]
+        self.stepping = _SteppingClock(self.real_datetime, int(time.time()))
+        globals()["datetime"] = self.stepping
+        self.addCleanup(self.restore_datetime)
+        super().setUp()
+
+    def restore_datetime(self) -> None:
+        globals()["datetime"] = self.real_datetime
 
 
 class Retention(unittest.TestCase):
