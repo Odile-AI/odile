@@ -272,12 +272,12 @@ class ClaimsDeckTests(unittest.TestCase):
                                  "%s quotes a held clause: %r" % (path.name, clause))
 
     def test_the_v310_landing_is_verbatim_on_its_surfaces(self):
-        # The deck leads the pages: the header, the change-log row and every
-        # page carry the same date and the same rows (ODL-474's fourth DoD).
-        # v3.11 (ODL-577) re-cut the three sentences this test pinned, so the
-        # version pin moves and the two passages D-6 keeps verbatim stay.
+        # The deck leads the pages: every page carries the rows the change log
+        # landed (ODL-474's fourth DoD). v3.11 (ODL-577) re-cut the three
+        # sentences this test pinned, so the version pin moves and the two
+        # passages D-6 keeps verbatim stay. The header's own binding to the
+        # change log is `HeaderTests`, below (t_4ae3d224).
         deck = (ROOT / "docs" / "CLAIMS.md").read_text(encoding="utf-8")
-        self.assertIn("v3.12", deck.splitlines()[0])
         self.assertIn("| 2026-11-14 | v3.10:", deck)
         faq = (ROOT / "web" / "faq.html").read_text(encoding="utf-8")
         terms = (ROOT / "web" / "terms.html").read_text(encoding="utf-8")
@@ -308,6 +308,82 @@ class ClaimsDeckTests(unittest.TestCase):
             first.count("One recovery code is the way back: it resets your "
                         "sign-in and opens your backup."), 2,
             "web/first-visit.html's two done pages must carry A9's sentence",
+        )
+
+
+MONTHS = (
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)
+
+HEADER_RE = re.compile(r"^# Odile — claims deck \((v[0-9]+\.[0-9]+[a-z]*),")
+CHANGE_LOG_HEAD = "| Date | Change | By |"
+CHANGE_LOG_ROW_RE = re.compile(
+    r"^\| (\d{4}-\d{2}-\d{2}) \| (v[0-9]+\.[0-9]+[a-z]*):")
+
+
+def change_log_rows(deck: str) -> list[tuple[str, str]]:
+    """The deck's §6 rows as ``(iso date, version token)``, in file order.
+
+    A row without a version token (the first, ``| 2026-11-05 | First
+    version…``) is not a revision, so it is skipped rather than ending the
+    table; the first line that is not a table row ends it.
+    """
+    lines = deck.splitlines()
+    try:
+        start = lines.index(CHANGE_LOG_HEAD)
+    except ValueError:
+        return []
+    rows: list[tuple[str, str]] = []
+    for line in lines[start + 2:]:
+        match = CHANGE_LOG_ROW_RE.match(line)
+        if match:
+            rows.append((match.group(1), match.group(2)))
+        elif not line.startswith("|"):
+            break
+    return rows
+
+
+def long_date(iso: str) -> str:
+    """``2026-12-14`` → ``14 December 2026``, the header's own date form."""
+    year, month, day = (int(part) for part in iso.split("-"))
+    return "%d %s %d" % (day, MONTHS[month - 1], year)
+
+
+class HeaderTests(unittest.TestCase):
+    """The header names the deck's current revision, and cannot go stale.
+
+    Every landing card and growth's queue says which revision a sentence was
+    checked against by quoting the header, so a header that lags the change
+    log makes every one of those citations wrong. It lagged once: the version
+    and date were typed on 2 December 2026 and twenty-five v3.13 rows landed
+    under them, because the pin was a literal. t_4ae3d224 replaced the literal
+    with this binding (`docs/product/REVIEW-2026-12-14.md` §1).
+    """
+
+    def test_the_header_names_the_decks_last_change_log_row(self):
+        deck = (ROOT / "docs" / "CLAIMS.md").read_text(encoding="utf-8")
+        lines = deck.splitlines()
+        header = HEADER_RE.match(lines[0])
+        if header is None:
+            self.fail(
+                "line 1 is not '# Odile — claims deck (v<version>, …)': %r"
+                % lines[0])
+        rows = change_log_rows(deck)
+        self.assertTrue(rows, "the deck's §6 change-log table did not parse")
+        date, version = rows[-1]
+        self.assertEqual(
+            header.group(1), version,
+            "the header names %s and the last change-log row is %s (%s): a deck "
+            "edit moves the header with its row" % (header.group(1), version, date),
+        )
+        reviewed = [line for line in lines if line.startswith("**Last reviewed:**")]
+        self.assertEqual(
+            len(reviewed), 1, "the deck must carry one 'Last reviewed' line")
+        self.assertIn(
+            "**Last reviewed:** %s ·" % long_date(date), reviewed[0],
+            "the header's review date is not the last change-log row's date (%s)"
+            % long_date(date),
         )
 
 
