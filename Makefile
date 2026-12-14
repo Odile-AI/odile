@@ -229,8 +229,17 @@ prereqs:
 # the same way; see `check-hq` below.
 test: test-unit
 
+# The suite is N lanes under the one hold (`tools/check_shard.py`): the hold is
+# the slowest lane, not the sum. 4 is the measured default (2026-12-14, tree
+# 87d6e0f1: 353.1 s of suite and 488.0 s of `make check`, against 1,298.4 s and
+# ~1,436 s single-process); 2 is the conservative shape (677.9 s / 816.3 s) when
+# a sibling suite is expected on the box. SHARD_RUNNER is a knob so a probe can
+# point at an untracked copy; the default is the tracked script.
+SHARDS ?= 4
+SHARD_RUNNER ?= tools/check_shard.py
+
 test-unit:
-	@$(CHECK_LOCK_PY) $(PYTHON) -E -m unittest discover -s tests -v
+	@$(CHECK_LOCK_PY) $(PYTHON) -E "$(SHARD_RUNNER)" --shards "$(SHARDS)" -- $(PYTHON) -E -m unittest discover -s tests -v
 
 # The installer's own suite: it verifies the shipped bytes against the
 # detached signature and, in a checkout, the embedded tenant files against
