@@ -3093,6 +3093,24 @@ class LegacyReaderTests(unittest.TestCase):
         fields, refusal = fv.parse_paste(legacy, REBUILD_SLUG, REBUILD_REPO)
         self.assertEqual((fields["backup_password"], refusal), (REBUILD_PASSWORD, ""))
 
+    def test_both_label_spellings_parse_to_the_same_fields(self):
+        """A file saved before ODL-1055 restores: the machine label is not grammar.
+
+        The label was `Instance:` before this card and is `Machine:` after it,
+        and neither spelling is read — so the reader cannot tell the two files
+        apart, which is the one-release acceptance stated as behaviour instead
+        of as a regex.
+        """
+        before = pasted_file()
+        after = before.replace("Instance:", "Machine: ")
+        self.assertIn("Instance:", before)
+        self.assertNotIn("Instance:", after)
+        self.assertIn("Machine:", after)
+        self.assertEqual(self.installer.parse_recovery(before),
+                         self.installer.parse_recovery(after))
+        fields, refusal = fv.parse_paste(after, REBUILD_SLUG, REBUILD_REPO)
+        self.assertEqual((fields["backup_password"], refusal), (REBUILD_PASSWORD, ""))
+
     def test_the_installer_no_longer_renders_a_file(self):
         for name in ("render_recovery", "RECOVERY_TEXT", "confirm_recovery"):
             self.assertFalse(hasattr(self.installer, name), name)
@@ -3368,6 +3386,16 @@ class RestoreRunTests(unittest.TestCase):
                          ("ok", REBUILD_SNAPSHOT, REBUILD_TIME))
         self.assertEqual(self.canary.read_text(encoding="utf-8"),
                          "the file that must survive a wrong paste\n")
+
+    def test_a_non_rebuild_names_the_machine_and_restores_nothing(self):
+        state = fv.load_state(self.state)
+        state["restore"] = {"previous_instance": ""}
+        fv.save_state(self.state, state)
+        result = self.run_restore()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("restore: this machine is not a rebuild "
+                      "(the seed names no previous machine)", result.stdout)
+        self.assertEqual(self.calls("backup-calls.log"), [])
 
     def test_latest_is_only_for_a_seed_that_names_no_snapshot(self):
         state = fv.load_state(self.state)

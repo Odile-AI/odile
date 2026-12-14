@@ -660,7 +660,7 @@ def _instance_id(args: argparse.Namespace) -> str:
     value = getattr(args, "instance_id", None)
     if value and value.strip():
         return value.strip()
-    raise SystemExit("heartbeat: pass --instance-id (the seed's previous instance id)")
+    raise SystemExit("heartbeat: pass --instance-id (the seed's previous machine id)")
 
 
 def _post_signed(url: str, body: bytes, key: str | Path, timeout: float) -> tuple[int, str]:
@@ -872,7 +872,7 @@ def build_parser() -> argparse.ArgumentParser:
     push.add_argument("--state", default=DEFAULT_STATE)
     push.add_argument("--slug", required=True)
     push.add_argument("--instance-id", required=True,
-                      help="the seed's previous instance id (the unit has it)")
+                      help="the seed's previous machine id (the unit has it)")
     push.add_argument("--url", default=DEFAULT_RECOVERY_URL)
     push.add_argument("--heartbeat-url", default=DEFAULT_HEARTBEAT_URL,
                       help="where the first signed heartbeat registers the key")

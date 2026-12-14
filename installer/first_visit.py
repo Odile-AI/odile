@@ -920,7 +920,7 @@ def restore_main(args: argparse.Namespace) -> int:
     state = load_state(state_path)
     block = restore_block(state)
     if not is_rebuild(state):
-        print("restore: this machine is not a rebuild (the seed names no previous instance)")
+        print("restore: this machine is not a rebuild (the seed names no previous machine)")
         return 2
     try:
         read_key_file(Path(args.key_file))

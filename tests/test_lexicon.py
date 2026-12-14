@@ -149,40 +149,35 @@ class DeckSentenceTests(unittest.TestCase):
 
 
 class AllowListTests(unittest.TestCase):
-    """The allow-list is exactly five entries: the deck's three and two protocol lines."""
+    """The allow-list is exactly the deck's three sentences; no protocol line."""
 
     EXPECTED_FILES = {
         "web/home.html", "web/terms.html", "web/faq.html", "web/verify.html",
         "web/verify-public.html", "web/privacy.html", "templates/verify.html",
-        "installer/first_visit.py",
     }
 
     @staticmethod
     def flat(text: str) -> str:
         return lexicon_lint.normalise(text)[0]
 
-    def test_the_list_is_exactly_four_entries(self) -> None:
-        # A dead entry (a sentence no site carries) or a fifth entry is a
+    def test_the_list_is_exactly_three_entries(self) -> None:
+        # A dead entry (a sentence no site carries) or a fourth entry is a
         # change to the lexicon, not a tidy-up: pin the shape and the terms.
-        # v3.13 (t_6b4d8cc5) retires the fifth: the recovery file's
-        # `Instance: {instance_id}` label left `installer/first_visit.py` with
-        # the file the page no longer writes.
-        self.assertEqual(len(lexicon_lint.ALLOWED), 4)
+        # v3.13 (t_6b4d8cc5) retired the recovery file's
+        # `Instance: {instance_id}` label with the file the page no longer
+        # writes, and ODL-1055 retires the last protocol line by renaming the
+        # restore unit's sentence to "previous machine".
+        self.assertEqual(len(lexicon_lint.ALLOWED), 3)
         self.assertEqual([entry.term for entry in lexicon_lint.ALLOWED],
-                         ["log in", "log in", "log in", "instance"])
+                         ["log in", "log in", "log in"])
         self.assertEqual([entry.source for entry in lexicon_lint.ALLOWED], [
             "docs/CLAIMS.md:53", "docs/CLAIMS.md:81", "docs/CLAIMS.md:382",
-            "installer/first_visit.py:1171",
         ])
 
     def test_every_allowed_sentence_is_a_row_of_its_source(self) -> None:
         deck = self.flat((ROOT / "docs" / "CLAIMS.md").read_text(encoding="utf-8"))
-        for entry in lexicon_lint.ALLOWED[:3]:
+        for entry in lexicon_lint.ALLOWED:
             self.assertIn(self.flat(entry.text), deck, entry.source)
-        first_visit = self.flat(
-            (ROOT / "installer" / "first_visit.py").read_text(encoding="utf-8"))
-        for entry in lexicon_lint.ALLOWED[3:]:
-            self.assertIn(self.flat(entry.text), first_visit, entry.source)
 
     def test_no_entry_is_dead(self) -> None:
         # Remove one entry at a time: the shipped tree must go red, so every
@@ -206,17 +201,15 @@ class AllowListTests(unittest.TestCase):
         self.assertEqual({entry.source for _name, _term, _line, entry in covered},
                          {entry.source for entry in lexicon_lint.ALLOWED})
 
-    def test_neither_protocol_entry_covers_a_deck_sentence(self) -> None:
-        deck = [entry for entry in lexicon_lint.ALLOWED if entry.term == "log in"]
-        protocol = [entry for entry in lexicon_lint.ALLOWED
-                    if entry.term == "instance"]
-        self.assertEqual((len(deck), len(protocol)), (3, 1))
-        for protocol_entry in protocol:
-            for deck_entry in deck:
-                self.assertNotIn(self.flat(deck_entry.text),
-                                 self.flat(protocol_entry.text))
-                self.assertNotIn(self.flat(protocol_entry.text),
-                                 self.flat(deck_entry.text))
+    def test_the_list_holds_no_protocol_line(self) -> None:
+        # The two protocol entries ODL-1047 allow-listed are both gone: the
+        # recovery file's label retired with the file (v3.13) and the restore
+        # unit's sentence is renamed by ODL-1055, so nothing in the installer
+        # needs an exemption. Every entry left is a deck row and nothing else.
+        self.assertEqual([entry.term for entry in lexicon_lint.ALLOWED],
+                         ["log in"] * len(lexicon_lint.ALLOWED))
+        for entry in lexicon_lint.ALLOWED:
+            self.assertTrue(entry.source.startswith("docs/CLAIMS.md:"), entry.source)
 
     def test_compound_identifiers_are_not_the_retired_noun(self) -> None:
         body = ("<!doctype html>\n<title>Columns</title>\n"
