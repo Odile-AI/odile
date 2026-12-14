@@ -63,7 +63,7 @@ ODILE_RUN=${ODILE_RUN:-/run}
 #: machine's key file, the code's one derivation, the certificate digest. The
 #: installer writes them (`ensure_modules_source`, installer/odile_install.py);
 #: a warm-moved tenant never re-runs it, so this check uploads them.
-MODULE_NAMES=(recovery_key repo_key tls_cert)
+MODULE_NAMES=(recovery_key repo_key tls_cert heartbeat)
 #: The account HQ's own SFTP stand-in accepts — sshd_odile_backup.conf's
 #: `AllowUsers odile-backup`. It is a stand-in, never a tenant's off-site box.
 LANDING_BACKUP_USER=${LANDING_BACKUP_USER:-odile-backup}
