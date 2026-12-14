@@ -59,7 +59,6 @@ a:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 .actions form{margin:0}
 form{margin:24px 0 0}
 .field{margin:0 0 16px}
-.form-err{margin:0 0 16px}
 .notice{margin:24px 0 0;padding-left:14px;border-left:2px solid var(--edge);font-size:16px;
   line-height:1.6;color:var(--soft);max-width:60ch}
 .notice strong{color:var(--ink)}
@@ -157,6 +156,9 @@ main.mail{max-width:640px}
 .rule{margin:24px 0 0;padding-top:16px;border-top:1px solid var(--line)}
 @media (max-width:560px){
   .act{display:block;margin-top:24px}
+  /* The gate's reason is the consent row directly above it: keep the 8 px the
+     rule above sets, at this width too (row 8, ODL-1051). */
+  .act-gate{margin-top:8px}
 }
 h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
 </style>
@@ -197,8 +199,8 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
       <p class="hint">The password you chose when you registered.</p>
       <input type="password" id="password" name="password" autocomplete="current-password"
              required{{SIGNIN_PASSWORD_ATTRS}}>
+      <!--signin-error-->
     </div>
-    <!--signin-error-->
     <!--notice-->
     <button class="primary" type="submit">Sign in</button>
   </form>
@@ -243,6 +245,7 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
   <section aria-labelledby="recovery">
     <p class="label" id="recovery">Your recovery code</p>
     <p class="code" id="code">{{RECOVERY}}</p>
+    <p class="hint" id="code-hint">The recovery code you saved at your first visit. Upper and lower case both work.</p>
     <p class="note">One recovery code is the way back: it resets your sign-in and opens your backup. Your first visit shows it once; keep it off the machine. While the machine is still running, the agent can replace the code and show you the new one.</p>
   </section>
   <label class="consent check"><input type="checkbox" id="saved"><span class="box" aria-hidden="true"></span>
@@ -260,6 +263,7 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
   <form method="post" action="/first-visit/reset">
     <div class="field">
       <label for="code">Recovery code</label>
+      <p class="hint" id="code-hint">The recovery code you saved at your first visit. Upper and lower case both work.</p>
       <input type="text" id="code" name="code" autocomplete="off" autocapitalize="characters"
              spellcheck="false" required value="{{CODE}}"{{CODE_ATTRS}}>
       <!--code-error-->

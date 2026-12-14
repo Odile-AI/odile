@@ -60,7 +60,7 @@ its values are in §4.
 | Page | Served at | Button | Field | `.err` | Password | Reveal | Busy | Rows failing today | Card |
 |---|---|---|---|---|---|---|---|---|---|
 | `web/register.html` | `/register` | no | no | no | yes | no | no | none rendered; 2 (exception §5); 1, 3, 5, 8 closed by ODL-1049 (§2.1, measured at 390 and 1440); 6, 7, 12 closed at the landing tree (ODL-1047, commit `dc09cef6`); all twelve measured on this surface by ODL-1050 at commit `a5e69a30` (§2.2) | ODL-1050 measured the twelve rows at commit `a5e69a30` (§2.2) |
-| `web/first-visit.html` | tenant `/first-visit` | no | no | no | yes | no | no | 2 (exception §5); 1, 3, 5, 6, 8 closed by ODL-1049 (§2.1); row 7's two `Repeat it` labels read `Confirm password` | ODL-1051 re-measures this page |
+| `web/first-visit.html` | tenant `/first-visit` | no | no | no (every state is the sheet's) | yes | no | yes (the restoring state) | none at the reviewed head: rows 1, 3, 4, 5, 6, 7, 8, 9, 10, 11 and 12 measured pass in all seventeen rendered states (the inventory's eighteen; ODL-1051, §2.4); row 2 is the documented exception (§5) | ODL-1051 landed (§2.4) |
 | `web/forgot.html` | `/forgot` | no | no | no | yes | no | no | 2 (exception §5); 1, 3, 6, 8 closed by ODL-1049 (§2.1) | ODL-1049 landed |
 | `web/account.html` | `/account` | no | no | no | yes | no | no | 2 (exception §5); 1, 3, 5, 6, 8 closed by ODL-1049 (§2.1) | ODL-1049 landed |
 | `web/claim.html` | `/claim` | no | no | no | no | — | no | none rendered; 1, 5, 8 closed by ODL-1049 (§2.1), because the row and the field are the sheet's | ODL-1049 landed |
@@ -71,7 +71,7 @@ its values are in §4.
 | `web/ceremony.html` | `/ceremony` | no | no | no | no | — | — | none: the page's own button, field and `.err` copies left its source (ODL-1049) | ODL-1049 landed |
 | `web/verify.html` | `/verify` | no | no | no | no | — | — | none rendered (report shell: no field, no form); the copies are the sheet's | ODL-1049 landed |
 | `web/verify-public.html` | demo `/verify` | no | no | no | no | — | — | none rendered (report shell) | ODL-1049 landed |
-| `templates/verify.html` | tenant `/verify` | no | no | no | no | — | — | none rendered (report shell) | ODL-1049 landed; re-embedded and re-signed |
+| `templates/verify.html` | tenant `/verify` | no | no | no | no | — | — | none at the reviewed head: the twelve rows measured pass on the page `verify/verify.py` serves, once its own response header permitted the sheet the page links (ODL-1051, §2.4) | ODL-1049 landed it; ODL-1051 re-measured it (§2.4) |
 | `web/faq.html` | `/faq` | no | no | no | no | — | — | none (document shell; the deck's `can log in` sentence is allowed) | later — no component rules to consolidate |
 | `web/privacy.html` | `/privacy` | no | no | no | no | — | — | none (the two `instance` hits are column names, allowed by §Lexicon) | later — document shell |
 | `web/terms.html` | `/terms` | no | no | no | no | — | — | none (document shell) | later — document shell |
@@ -230,6 +230,53 @@ last field and directly above the action. The page-local `.form-err{margin:0 0
 `verify` and `verify-public`, so the fix is a sheet rule and not one page's
 margin: owner Designer, re-open trigger the card that consolidates `.form-err`
 into `web/odile.css`. ODL-1050's verdict records it as a Nit and ships it as is.
+
+### Closure by ODL-1051 — 2026-12-13
+
+ODL-1051 measured the tenant's first-visit page in every state the service can
+render, at 390×844 and 1440×900, with the page, the sheet and the verify
+template served by their own programs from the shipped bytes. The probe, the
+frames and every number are `docs/evidence/design-quality-first-visit.md` and
+its `probe.py`; the eighteen states are named there with their route, and the
+setup state's reachability condition (an install with no `signin_set_at`) is
+recorded rather than deleted. Seventeen render; `signed-in` is retained with no
+route (the POST is a 303 to the Webapp) and `GET /first-visit/recovery` is the
+retired file's 410, which is the state a kept bookmark meets.
+
+| Row | Verdict after the cut | Measured |
+|---|---|---|
+| 1 field boundary | pass | every rendered field (input and textarea) has four 1 px borders in `--edge`; the border composites to rgb(121,114,98) on the field's `--paper` fill rgb(234,223,196) = **3.62:1** (the same pixel §2.1 measures at 3.61 on `/register`; the third decimal is the compositing step), box 354 × 45.52 at 390 and 560 × 45.52 at 1440 |
+| 2 password reveal | fail — exception (§5) | 0 reveal controls in all seventeen rendered states; 1 or 2 password fields per state; the exception's reason, owner and trigger are §5's row and `COMPONENTS-SPEC.md` §3 |
+| 3 error in place | pass | the wrong-password line is the field's own: it sits **+8.00 px** under the input (it was +16.00 at the reviewed head, the field's 16 px margin over the error's own), `role="alert"`, `aria-invalid="true"`, `aria-describedby="notice"`; the reset refusal sits +8.00 px under the code field, and the rate-limit line is the `id=notice` form-level slot (the `recovery-retired` 410's sentence is a form-level notice above the button, which row 3 does not govern) |
+| 4 one primary action | pass | exactly one visible filled control in every state (the `done` and `replaced-done` gates render one disabled and one enabled button, one visible at a time) |
+| 5 targets ≥ 44 px | pass | fields 45.52, buttons 44, the consent row 354 × 44 at 390 (549.7 × 44 at 1440), the quiet links 44, the wordmark 66.16 × 52.16, the skip link 44 when focused; the one inline prose link (`refused-unknown`) is the sheet's documented exception at 21 px |
+| 6 confirm label | pass | `Confirm password` in the setup and reset states, in the rendered label; no `Repeat it` / `Repeat the password` / `Repeat the new password` in any state |
+| 7 every noun from §Lexicon | pass | 0 retired terms in the page's voice; the one `log in` is the deck's `No one at Odile can log in unless you grant it.` on `/verify`, the boundary the row names |
+| 8 busy and disabled | pass | the `restoring` state's `<main>` carries `aria-busy="true"` beside the sheet's 2 px progress bar (track `--line`, fill `--ink`); the gate carries one disabled control whose reason is the consent row it points at, **8.00 px** above the control's top (the sentence itself 20 px up, inside that row); every other state is the page the server answers a submit with |
+| 9 destructive quiet | pass | 0 destructive controls |
+| 10 empty state names the next action | pass | no empty region; each state names one action (`Sign in`, `Set it`, `Restore`, `Open your workspace`) |
+| 11 nothing hover-only | pass | every keyboard stop paints the sheet's 2 px `--ink` ring at 3 px offset — 1 to 5 stops per state and width, including the skip link and the consent row, which paints its ring on `label.check`; 0 unringed |
+| 12 no "click" in copy | pass | 0 hits for `click`, `tap`, `hit`, `press the button` |
+
+The recovery-code moments gained one hint on both surfaces that carry it — the
+reset form's field and the done page's code block —
+`The recovery code you saved at your first visit. Upper and lower case both
+work.` — a named node (`id="code-hint"`) the field points at with
+`aria-describedby`, as the password fields point at theirs. The deck's noun is
+unchanged and the deck's recovery row still ships verbatim (§2's row 7, and
+`tests/test_first_visit.py` now asserts the sentence against
+`docs/CLAIMS.md`).
+
+**The `/verify` page's sheet was blocked by its own server.** The page links
+`/odile.css` (ODL-1049) and its meta allows `style-src 'self'`, but the
+response header `verify.py` sent named only `'unsafe-inline'`; two policies are
+both enforced, so the intersection refused the sheet and the page rendered in
+Times New Roman with 19 px links and no focus rings — rows 1 (n/a: no field),
+5 and 11 failed at 390 and 1440. The header now names `'self'` beside
+`'unsafe-inline'` and the report table's one link carries the sheet's 44 px
+target; both were measured before and after (`docs/evidence/design-quality-first-visit.md`
+§3). `verify/verify.py` and `templates/verify.html` are outside this card's
+`touches` and are declared in its handoff.
 
 ## 3. What the rows cost, per row
 

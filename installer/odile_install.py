@@ -5049,7 +5049,7 @@ def certificate_sha256(host: str, stores: Sequence[Path | str] = DEFAULT_STORES)
 # The first-visit service and its page are the reviewed files, byte for
 # byte, so the signed installer carries exactly the program and page it
 # writes to /usr/local/lib/odile/. --self-test fails on a one-byte edit.
-FIRST_VISIT_SHA256 = "d40cee4ba34b04747fed9db52495a7c9b1cd2c8ae69f670777bd55534ea763db"
+FIRST_VISIT_SHA256 = "275e8316080edf673618a79679e00c58989b28fe826357a27ad846f5b773ba0f"
 FIRST_VISIT_SOURCE = r'''#!/usr/bin/python3
 """odile first-visit service — sign in to the guest and show the recovery code.
 
@@ -6154,15 +6154,18 @@ def render(template: str, keep: str, *, title: str, error: FieldError | None = N
             body = body.replace("<!--%s-error-->" % field, error_slot(error.message))
         else:
             body = body.replace("<!--%s-error-->" % field, "")
-    # The comp's wrong-password line is form-level, above the button, and the
-    # input points at it: one `#notice`, one `role=alert`, no field error.
+    # The comp's wrong-password line is the password field's own: it renders
+    # inside the field's block, 8 px under the input (row 3, ODL-1051), and the
+    # input points at it: one `#notice`, one `role=alert`, no second alert.
     signin_error = ""
     if keep == "signin" and error is not None and error.field == "password":
         signin_error = ('<p class="err form-err" id="notice" role="alert">%s</p>'
                         % html.escape(error.message))
     body = body.replace("<!--signin-error-->", signin_error)
     body = body.replace("<!--notice-->", notice_slot(notice))
-    body = body.replace("{{CODE_ATTRS}}", field_attrs("code", error))
+    # The recovery code is the one field whose hint names where the code came
+    # from and that its case does not matter (ODL-1051, row 6's label work).
+    body = body.replace("{{CODE_ATTRS}}", field_attrs("code", error, "code-hint"))
     body = body.replace("{{RECOVERY_ATTRS}}", field_attrs("recovery", error))
     body = body.replace("{{PASSWORD_ATTRS}}", field_attrs("password", error, "password-hint"))
     # The sign-in block renders no hint, so its field points at the error only;
@@ -7725,7 +7728,7 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     sys.exit(main())
 '''
-FIRST_VISIT_PAGE_SHA256 = "d973ee06a9dfeda06488521b85d1c30a911fe45d573a2a37213cb9bc9c39010a"
+FIRST_VISIT_PAGE_SHA256 = "336de790e833bff6b938b46ac4ff6bbe02f5d00c89b83afe81ccc5f8c682f24a"
 FIRST_VISIT_PAGE = r'''<!doctype html>
 <html lang="en">
 <head>
@@ -7787,7 +7790,6 @@ a:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 .actions form{margin:0}
 form{margin:24px 0 0}
 .field{margin:0 0 16px}
-.form-err{margin:0 0 16px}
 .notice{margin:24px 0 0;padding-left:14px;border-left:2px solid var(--edge);font-size:16px;
   line-height:1.6;color:var(--soft);max-width:60ch}
 .notice strong{color:var(--ink)}
@@ -7885,6 +7887,9 @@ main.mail{max-width:640px}
 .rule{margin:24px 0 0;padding-top:16px;border-top:1px solid var(--line)}
 @media (max-width:560px){
   .act{display:block;margin-top:24px}
+  /* The gate's reason is the consent row directly above it: keep the 8 px the
+     rule above sets, at this width too (row 8, ODL-1051). */
+  .act-gate{margin-top:8px}
 }
 h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
 </style>
@@ -7925,8 +7930,8 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
       <p class="hint">The password you chose when you registered.</p>
       <input type="password" id="password" name="password" autocomplete="current-password"
              required{{SIGNIN_PASSWORD_ATTRS}}>
+      <!--signin-error-->
     </div>
-    <!--signin-error-->
     <!--notice-->
     <button class="primary" type="submit">Sign in</button>
   </form>
@@ -7971,6 +7976,7 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
   <section aria-labelledby="recovery">
     <p class="label" id="recovery">Your recovery code</p>
     <p class="code" id="code">{{RECOVERY}}</p>
+    <p class="hint" id="code-hint">The recovery code you saved at your first visit. Upper and lower case both work.</p>
     <p class="note">One recovery code is the way back: it resets your sign-in and opens your backup. Your first visit shows it once; keep it off the machine. While the machine is still running, the agent can replace the code and show you the new one.</p>
   </section>
   <label class="consent check"><input type="checkbox" id="saved"><span class="box" aria-hidden="true"></span>
@@ -7988,6 +7994,7 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
   <form method="post" action="/first-visit/reset">
     <div class="field">
       <label for="code">Recovery code</label>
+      <p class="hint" id="code-hint">The recovery code you saved at your first visit. Upper and lower case both work.</p>
       <input type="text" id="code" name="code" autocomplete="off" autocapitalize="characters"
              spellcheck="false" required value="{{CODE}}"{{CODE_ATTRS}}>
       <!--code-error-->
@@ -8303,7 +8310,7 @@ ICON_SET = (
 # audit, are the reviewed files, byte for byte, so the signed installer
 # carries exactly the surface it writes under /usr/local/. --self-test
 # fails on a one-byte edit.
-VERIFY_PROGRAM_SHA256 = "3f11e8ea5b15a3e96e849f0022e311f9f1e2f5aa169b33542cbb867f3988dcd7"
+VERIFY_PROGRAM_SHA256 = "2ff5a73034588e18eed2afb7efafac53968651a32c4f3a50250ece574bb59b4a"
 VERIFY_PROGRAM = r'''#!/usr/bin/python3
 """The machine's own /verify page: every claim, with where it was checked.
 
@@ -9601,7 +9608,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; style-src 'unsafe-inline'; font-src data:; "
+            # `style-src 'self'` beside `'unsafe-inline'`: the page links the one
+            # component sheet at /odile.css (ODL-1049), and a header that omits
+            # 'self' blocks it even though the page's own meta allows it — both
+            # policies are enforced, so the intersection is what a browser
+            # applies. Measured on this page 2026-12-13 (ODL-1051): the sheet
+            # never loaded and every field rule fell back to Times New Roman.
+            "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src data:; "
             "img-src data:; base-uri 'none'; form-action 'none'")
         self.end_headers()
         if self.command != "HEAD":
@@ -9737,7 +9750,7 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     sys.exit(main())
 '''
-VERIFY_TEMPLATE_SHA256 = "1a88445825be393b315d670f55f432ba6749c4f3dc87b3ade226097e81ef37aa"
+VERIFY_TEMPLATE_SHA256 = "5e145151ea5ad4638fa0746621df139640c9c6af8425b23972301d0499dc42f7"
 VERIFY_TEMPLATE = r'''<!doctype html>
 <html lang="en">
 <head>
@@ -9843,6 +9856,10 @@ form{margin:24px 0 0}
   font:600 .78rem/1.4 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--soft)}
 .report-table td{padding:12px 0;font:400 12.5px/1.55 var(--mono);overflow-wrap:anywhere;
   vertical-align:top}
+/* A link in the report table is a control: the sheet's 44 px target rule
+   reaches `.table` cells, not this page's own table, so the one link the
+   page renders (`/attestation`) carries its own (row 5, ODL-1051). */
+.report-table td a{display:inline-flex;align-items:center;min-height:44px}
 .caption{margin:0 0 8px;font:600 10px/1 var(--text);text-transform:uppercase;letter-spacing:.24em;
   color:var(--error)}
 pre{margin:0 0 16px;padding:16px;background:var(--panel);border:1px solid var(--line);

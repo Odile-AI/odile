@@ -1295,7 +1295,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; style-src 'unsafe-inline'; font-src data:; "
+            # `style-src 'self'` beside `'unsafe-inline'`: the page links the one
+            # component sheet at /odile.css (ODL-1049), and a header that omits
+            # 'self' blocks it even though the page's own meta allows it — both
+            # policies are enforced, so the intersection is what a browser
+            # applies. Measured on this page 2026-12-13 (ODL-1051): the sheet
+            # never loaded and every field rule fell back to Times New Roman.
+            "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src data:; "
             "img-src data:; base-uri 'none'; form-action 'none'")
         self.end_headers()
         if self.command != "HEAD":

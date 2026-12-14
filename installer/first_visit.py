@@ -1102,15 +1102,18 @@ def render(template: str, keep: str, *, title: str, error: FieldError | None = N
             body = body.replace("<!--%s-error-->" % field, error_slot(error.message))
         else:
             body = body.replace("<!--%s-error-->" % field, "")
-    # The comp's wrong-password line is form-level, above the button, and the
-    # input points at it: one `#notice`, one `role=alert`, no field error.
+    # The comp's wrong-password line is the password field's own: it renders
+    # inside the field's block, 8 px under the input (row 3, ODL-1051), and the
+    # input points at it: one `#notice`, one `role=alert`, no second alert.
     signin_error = ""
     if keep == "signin" and error is not None and error.field == "password":
         signin_error = ('<p class="err form-err" id="notice" role="alert">%s</p>'
                         % html.escape(error.message))
     body = body.replace("<!--signin-error-->", signin_error)
     body = body.replace("<!--notice-->", notice_slot(notice))
-    body = body.replace("{{CODE_ATTRS}}", field_attrs("code", error))
+    # The recovery code is the one field whose hint names where the code came
+    # from and that its case does not matter (ODL-1051, row 6's label work).
+    body = body.replace("{{CODE_ATTRS}}", field_attrs("code", error, "code-hint"))
     body = body.replace("{{RECOVERY_ATTRS}}", field_attrs("recovery", error))
     body = body.replace("{{PASSWORD_ATTRS}}", field_attrs("password", error, "password-hint"))
     # The sign-in block renders no hint, so its field points at the error only;

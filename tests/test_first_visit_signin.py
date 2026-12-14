@@ -738,8 +738,33 @@ class OneSignInTests(unittest.TestCase):
                          "a wrong password redirected")
         self.assertEqual(page.count('role="alert"'), 1)
         self.assertIn("That password does not match this machine", page)
+        # ODL-1051, row 3: the message is the field's own, so it sits in the
+        # field's block (8 px under the input, measured in the card's probe)
+        # and the input points at it — never a summary above the button.
+        field = page[page.index('<div class="field">'):]
+        field = field[:field.index("</div>")]
+        self.assertIn('role="alert"', field, "the message is not in the field's block")
+        self.assertIn('id="notice"', field)
+        self.assertIn('aria-describedby="notice"', field)
         self.assertEqual(self.gateway.logins, [],
                          "a wrong password reached the vendor's throttled route")
+
+    def test_the_seeded_reset_page_carries_the_code_hint_and_the_confirm_label(self):
+        """ODL-1051 on the seeded first boot: the label and the one hint.
+
+        The seeded machine's reset form is reached after the first sign-in mints
+        a code; it is the state a tenant actually meets, so the changed label
+        and the new hint are asserted here as well as in the classic suite.
+        """
+        status, _headers, page = self.harness.sign_in(REG_PASSWORD)
+        self.assertEqual(status, 200)
+        status, _headers, reset = self.harness.call("GET", "/first-visit/reset")
+        self.assertEqual(status, 200)
+        self.assertIn('<label for="password2">Confirm password</label>', reset)
+        self.assertNotIn("Repeat it", reset)
+        self.assertIn('<p class="hint" id="code-hint">The recovery code you saved '
+                      "at your first visit. Upper and lower case both work.</p>", reset)
+        self.assertIn('aria-describedby="code-hint"', reset)
 
     def test_the_vendor_login_page_is_the_first_visit_page_now(self):
         status, headers, _ = self.harness.call("GET", "/login")
