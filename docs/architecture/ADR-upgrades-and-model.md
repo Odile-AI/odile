@@ -545,8 +545,12 @@ The ordering on `generated_at` is the replay control: a validly signed old
 document cannot pin a tenant to an old model, and the comparison is against the
 **recorded** document, not against the guest's clock, so a machine with a wrong
 clock is still correct. Rolling back to an earlier model is therefore a **new**
-document with a newer timestamp, not a downgrade flag — the same rule
-`odile_update` already uses for releases. The one exception is the local
+document with a newer timestamp, not a downgrade flag. A model document has no
+id to order by, so the stamp is the whole order; `odile_update`'s release
+documents have both, and since t_5e28a4a5 the release id orders releases while
+the stamp orders cuts of one id (`docs/runbooks/update.md` §3 — `2026.12.09-1`
+at an earlier stamp supersedes `2026.12.07-2`, and the id says so). The one
+exception is the local
 `rollback` (§4.5): it restores the previous state and **holds** the digest it
 rolled away from, so the next tick does not re-apply it; only a newer document
 (or `--retry`) moves that tenant again.

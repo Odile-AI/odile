@@ -899,9 +899,16 @@ fail_land() {
 
 # A stage that could not even be built is the same failure class as a landing
 # that did not verify: one line to the CoS, and the exit code says it failed.
+# It resumes dispatch for the same reason fail_land does: a stage can start while
+# dispatch is held (a pause inherited from an earlier failed run, or one lifted
+# only after the board gate), and a failure must never leave the box paused — on
+# 2026-12-13 a failed v1.0.3 stage left the board held for 43 minutes and no
+# card's `make acceptance` could run. `hermes resume` on a running board is a
+# no-op, so this is safe when nothing was paused.
 fail_stage() {
     local why=$1
     say "FAILED: $why"
+    resume_board
     matrix_line "HQ upgrade FAILED: $why. HQ is on $branch at $head. Log: $LOG"
     return 4
 }

@@ -93,8 +93,9 @@ rewrites every request to `/attestation.json`, so the request path never
 reaches `file_server`. `/verify` and `/first-visit*` are not file routes — they
 proxy to two loopback programs: `/verify` is the machine's own page
 (`odile-verify.service`, `verify/verify.py`, port 8098 and the reviewed
-`templates/verify.html`), and `/first-visit*` covers the form, the recovery
-file and the reset form (`odile-first-visit.service`, port 8091). The verify
+`templates/verify.html`), and `/first-visit*` covers the form, the retired
+recovery route (410) and the reset form (`odile-first-visit.service`, port
+8091). The verify
 handler is spliced in only when the program and its template are installed; the
 first-visit handler only when `/etc/odile/first-visit.json` exists. A classic
 install has `/attestation` and the catch-all alone, never a proxy to a dead
@@ -354,7 +355,7 @@ attached to the ready email (`templates/recovery-kit.md`). The commands are:
 
 ```sh
 curl -fsSLO https://odile.fyi/odile-verify.tar.gz
-echo '9f224024b1b9cfff413e43d0e15e6ada033de3315b42fa968d803c758e22f842  odile-verify.tar.gz' | sha256sum -c -
+echo 'e4f147e7098284e1c6a03b9042ea3dd1095b104cd3f009730d6e64621d0b1c4a  odile-verify.tar.gz' | sha256sum -c -
 tar xzf odile-verify.tar.gz
 cd odile-verify && ./odile-verify --expect <measurement from your recovery kit> https://<slug>.odile.fyi
 ```

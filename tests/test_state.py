@@ -625,8 +625,7 @@ class ReprovisionTest(TempStoreMixin):
     ADR-007 / ODL-218 follow-up. `destroyed` is the end of a machine, not of
     the tenant: the reopen keeps every earlier event, writes one `claimed`
     event with the reason, clears the dead machine's columns, and leaves the
-    slug — and therefore the URL, the recovery file's name and the repository
-    path — untouched.
+    slug — and therefore the URL and the repository's home — untouched.
     """
 
     FIELDS = (

@@ -176,7 +176,8 @@ NEAR key is not.
 
 | Field | Meaning |
 |---|---|
-| `release` | an id the operator chooses; `generated_at` orders releases |
+| `release` | an id the operator chooses; **it orders releases** — a later id applies over an earlier one, whatever the stamps say (§ *The order a release moves in*) |
+| `generated_at` | the cut's ISO-8601 UTC stamp; it orders two cuts of the same id, and a stamp that contradicts the id is a re-cut of a tree branched from an older base |
 | `boot.kernel` | the kernel release the release was built for; `uname -r` on the image |
 | `manifest` | URL, sha256 and signature URL of the app-layer manifest |
 | `artifacts` | one URL and sha256 per artifact; relative URLs resolve against the release URL |
@@ -185,6 +186,49 @@ NEAR key is not.
 Artifact names are fixed and map to fixed destinations; a release cannot name
 an arbitrary path. `webapp` is an optional third artifact (needed when the
 Hermes commit or the bundle moves). Unknown artifact names are refused.
+
+### The order a release moves in
+
+**A release id orders releases; `generated_at` orders cuts of one id.** The id
+is the name the signed notes and the fleet quote ("supersedes `2026.12.07-2`"),
+and a re-cut keeps it: `2026.12.07-2` was cut three times on 7–9 December with
+different installer and manifest bytes. So the updater compares the two ids —
+as `(year, month, day, series)` numbers, never as text, because
+`2026.12.10-1` is later than `2026.12.9-1` and `…-10` later than `…-2`. A
+**later id applies over an earlier one even when the later document carries the
+earlier stamp**, which happens whenever a tree that branched before another cut
+is merged after it; the stamp then orders nothing. The comparison against the
+**recorded** document, never the guest's clock, is what makes a wrong clock
+harmless.
+
+Refused with `exit 5` unless `apply --allow-downgrade` is passed:
+
+- an **earlier id** than the recorded one, whatever its stamp — `2026.12.07-2`
+  over an installed `2026.12.09-1`, even though `2026.12.07-2`'s stamp is two
+  days later;
+- an **earlier cut of the same id** — same name, older stamp;
+- a record whose `release` does not parse as a release id: the machine was
+  installed before the grammar existed, so only the stamp can order it, and an
+  older stamp is still refused.
+
+`--allow-downgrade` is the operator's exception, and it is the only way to move
+a machine backwards: `apply` takes it (`apply --dry-run` honours it, so the plan
+a dry run prints is the plan the apply would carry out), `check` has no such
+flag and always refuses an older release, and the timer's `apply --yes` passes
+none. Use it for a document that is worse than the one installed and cannot be
+replaced yet; a fleet-wide move backwards is a new cut with the authoring fixed,
+not a flag on every machine.
+
+The rule exists because the stamp alone moved backwards on 13 December 2026: the
+release the demo tenant had installed, `2026.12.07-2` at `2026-12-11T03:00:00Z`,
+carried a *later* stamp than the v3.13 release `2026.12.09-1` at
+`2026-12-09T03:07:00Z` whose own signed notes say it supersedes it, so every
+tenant at `2026.12.07-2` was refused the v3.13 release as a downgrade
+(t_5e28a4a5; the measured pair is pinned in
+`tests/test_update_release.py` and in `odile_update.py self-test`). A cut that
+has to move the document's stamp or notes does it through
+`tools/recut_release.py --generated-at … --notes-file …`, never by editing a
+signed byte (§5).
 
 **The bundle beside the document.** The release directory is what a stranger
 downloads, and it is self-contained: the installer, its detached signature and
@@ -1942,7 +1986,10 @@ rollback restarts nothing; a dry run of an older release is refused with exit 5
 and `--allow-downgrade` still prints the plan; two post-check tampering cases; a
 changed release, a changed manifest under a re-signed release, a changed
 artifact, another kernel, a commit the checkout lacks, and two schema refusals.
-It prints `self-test: 42/42 passed` and exits 0. `make check` compiles the file
+The ordering rule is two of its legs: a later id with an earlier stamp is not a
+downgrade (the measured `2026.12.09-1` over `2026.12.07-2` pair), and an earlier
+id is a downgrade whatever its stamp. It prints `self-test: 44/44 passed` and
+exits 0. `make check` compiles the file
 but does not run this self-test; the installer's `--self-test` is a gate step
 ([`install.md`](install.md) §7), this one is not.
 

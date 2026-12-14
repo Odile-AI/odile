@@ -28,11 +28,11 @@ names it instead of inventing a tenant row.
 **A destroyed tenant is reopened, not replaced (ODL-218 follow-up, ADR-007).**
 `destroyed -> claimed` is the one edge back: `_reopen_destroyed` moves the row
 before the first provider call, so the order always lands on a row that can
-record it. The slug — and therefore `https://<slug>.odile.fyi`, the recovery
-file's name and the `tenants/<slug>` repository — does not change; the reopen
-is one `claimed` event whose detail carries the reason, and the dead machine's
-columns are cleared. Running the command on a live tenant whose machine is
-still listed does nothing extra.
+record it. The slug — and therefore `https://<slug>.odile.fyi` and the backup
+repository's home (`tenants/<slug>`) — does not change; the reopen is one
+`claimed` event whose detail carries the reason, and the dead machine's columns
+are cleared. Running the command on a live tenant whose machine is still listed
+does nothing extra.
 
 **A live row whose machine is gone is refused, not re-ordered (this card).** A
 row in `MACHINE_STATES` already names a machine, and `TRANSITIONS` has no edge
@@ -611,9 +611,12 @@ class BackupPair:
         """The store of record: one flat KEY=VALUE line per fact, keys at 0600.
 
         Both private keys are here because the store of record is what `reopen`
-        re-reads: a fresh tenant's recovery file is rendered on the guest from
-        the seed, so the read-only half has to travel there once, and a rebuild
-        must be able to re-render it without the user's paste.
+        re-reads: the seed a reopen rewrites carries them to the guest (the
+        read-write key for the nightly run, the read-only key in the restore
+        block), and the rewrite must not need the provider's API to answer
+        again. The guest's own repository key is not here — the first visit
+        derives it from the user's recovery code and writes
+        `/etc/odile/repo-key` (v3.13; ADR-backup §5).
         """
         rows = [
             ("BACKUP_SLUG", self.slug),
@@ -1529,10 +1532,10 @@ def _backup_lines(result: BackupResult) -> list[str]:
 
 
 def _reopen_line(slug: str) -> str:
-    """The one line a rebuild adds: same slug, same URL (ADR-007)."""
+    """The one line a rebuild adds: the same slug, so the same URL (ADR-007)."""
     return (
         f"  reprovision: destroyed -> claimed (same slug, {slug}); "
-        "the URL and the recovery file keep their names"
+        "the URL keeps its name"
     )
 
 
@@ -2256,8 +2259,7 @@ def run(ctx: Context, args) -> Report:
         notes.insert(
             0,
             "the destroyed tenant is reopened (destroyed -> claimed) under the same "
-            f"slug before the order: https://{spec.hostname}.odile.fyi and "
-            f"odile-recovery-{spec.hostname}.txt keep their names",
+            f"slug before the order: https://{spec.hostname}.odile.fyi keeps its name",
         )
     notes.append(
         "the tenant row is pointed at the new server_id and the state row reaches "
