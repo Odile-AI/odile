@@ -20,6 +20,12 @@ setup, or **HQ** a write path after provision. The mechanisms are specification
 until ODL-925 (the guest half), ODL-926 (the code's lifecycle) and ODL-578 (the
 account's `recovery_hash`) land; A2's provision path (ODL-341) and ODL-925 are
 `todo` at this head, so no machine is provisioned under B-once yet.
+**Status (13 December 2026, v3.13).** The recovery file retires (`ADR-backup.md`
+§8.1): `/first-visit/recovery` answers 410, the first-visit page has no download
+route and no file branch, and the machine holds the repository key in
+`/etc/odile/repo-key` (0600, `scripts/repo_key.py`). The two sentences below
+that named the file's restore and its download are re-cut to the code; no
+decision in this ADR changes, and the A-era defects §5 lists stay closed.
 **Number:** ADR-006. `main` holds ADR-001–004 (`ADR-backup.md` is ADR-004,
 ODL-570). The two contested numbers are settled: `ADR-upgrades-and-model.md`
 (ODL-571) merged as **ADR-005**, and the destroyed-slug ADR (t_ce52bb8d) took
@@ -437,9 +443,12 @@ which has no such account, and nothing is reset.
   not use the machine anyway.
 - The code rotates on success, and the response must show the new one once, like
   the first visit does.
-- If the user has lost the code: there is no operator reset (D20). The path is
-  the recovery file's restore into a rebuilt machine (A3/A6). The account page
-  must name that path before the user asks support.
+- If the user has lost the code: there is no operator reset (D20). *The A-era
+  path was the recovery file's restore into a rebuilt machine (A3/A6).* **Since
+  v3.13 the file is retired**: the code is the one secret, the machine holds the
+  derived key in `/etc/odile/repo-key` (0600), and a lost code loses the backup
+  too (`ADR-backup.md` §7.4). The account page must name the path before the
+  user asks support.
   *20 November 2026:* a lost code now costs the account, not just the sign-in:
   the A6 console deletes the account and the machine, the user registers again,
   and an A3 backup is the only way back to the files (decision §3.4, D-5). A
@@ -468,8 +477,12 @@ session-secret rotation stay.
 1. **The recovery code is not single-use.** `recovery_used_at` is written
    (`mint_code` resets it and `summary` reports it, both in `FIRST_VISIT_SOURCE`)
    and never read, so the
-   code re-downloads the recovery file (which holds the backup password)
-   indefinitely. Enforce one use, or give the code an expiry.
+   code re-downloaded the recovery file (which held the backup password)
+   indefinitely. **v3.13:** the download and the file retire — `/first-visit/recovery`
+   answers 410 and the page has no file branch (`ADR-backup.md` §8.1) — so the
+   observable half is gone; the cause — `recovery_used_at` written and never
+   read — is the hole the one-code decision re-opens in another shape (§2.2).
+   Enforce one use, or give the code an expiry.
 2. **The code travels in a URL.** `/first-visit/recovery?c=<code>`
    (`:3556`) puts a permanent bearer in browser history and sync. Either accept
    the code as a bearer with an expiry, or post it.
@@ -694,7 +707,8 @@ $ grep -n 'first-visit-token' deploy/image/odile-firstboot.py
 $ grep -n 'open(log_path' deploy/image/odile-firstboot.py
 1033:    with open(log_path, "a", encoding="utf-8") as log:
 1137:    with open(log_path, "ab") as log:
-# 54 is the module docstring; 1033 is the recovery-file writer's log (no token);
+# 54 is the module docstring; 1033 is the recovery-file writer's log (no token;
+# the writer retires with the file in v3.13, ADR-backup §8.1);
 # 1137 appends the 1133 argv, token included, to log_path.
 
 $ grep -n 'recovery_used_at' installer/odile_install.py

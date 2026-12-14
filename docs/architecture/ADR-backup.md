@@ -66,9 +66,10 @@ CLI, no operator key, and nothing HQ **stores** can decrypt the repository
 | 28 November 2026 | v3.10 | **The place row landed, and the ADR's hold on it is over.** §1 item 5, §4.4's hand-off, §8's stale row, §9's off-site row and §12's first bullet now say "Backups are off-site" was published on 28 November 2026 (`t_66fcaa02`) after ODL-938's drill, and name the measured destination: the demo tenant's own `tenants/<slug>` repository on the BX11 (id 709870, `hel1`, Helsinki, FI), restored into a rebuilt machine with `state.db` and `cron/jobs.json` equal to the T-0 dump. No decision moved — the destination, the pair and the drill are v3's | The hold this ADR wrote in v3 is over: a real tenant repository was written to the box and restored from it, and Product landed the sentence on `web/faq.html` and §4.4's destination cell on `web/privacy.html` |
 | 8 December 2026 | v3.12 | **The recovery code becomes the repository key.** Savio's product model of 8 December 2026 ("one code opens both", card `t_91c0456f`) makes the code the one secret the owner keeps: the repository password is `P = base32(HMAC-SHA256("odile-recovery-v1", normalise(code)))`, derived by the machine at the first sign-in, at a replace and at a rebuild; the first visit rekeys the repository from the install-time random password to `P`, a replace rekeys `P`→`P'`, and a rebuild derives `P` from the pasted code and needs no file. The recovery file keeps `P` and the directions as the **rescue copy**; it stops being a second key. §1 items 3 and 4, §2's password and "HQ cannot read" rows (both minter paths named: `installer/odile_install.py` and the image's `deploy/image/recovery-seed.py`), §5 (every writer of the file's grammar, not "three programs"), §7.2 steps 3–6, §7.4's wrong-password and lost-file rows, §8, §8.1's build spec (including the image's two copy programs — `install-stack.sh`'s seed block and `sealed-image.sh`'s pair list — and the page's in-tree import), §9's retention, recovery-file and `docs/MVP-V0.1.md` §6.7 rows, §10 and §11 are re-cut; the derivation is pinned (`7HLHLTO…`, §5) with an OpenSSL reproduction and drilled on the BX11 (`docs/evidence/one-recovery-code-rekey.md`) | The split was history, not design: the repository is initialised at install, before any code exists, so the password had to be minted there. Savio's 8 December decision removes the second thing a user must keep; the mechanism is this ADR's and the only new power is an operator who keeps a code seen at `/forgot` (§5, §9). The copy census is the Product Lead's card |
 | 8 December 2026 | v3.13 | **The recovery file retires; one code per account, and the certificate pin moves to the account page.** Savio, 8 December 2026, after reviewing v3.12: "Give up file and design recovery solely around one code per user account." The derived key `P`, the rekey primitive and the code-only rebuild stay; **the file itself goes**. §1 items 3–4, §2's password rows and a new fact 5, §5 (the machine's key file `/etc/odile/repo-key`, why not the first-visit state, the certificate pin's new home, the retired read-only key, the legacy grammar as a reader only), §6's rebuilt-not-restored row, §7.1, §7.2 steps 3–6 and the three key moments, §7.3, §7.4 (lost code, the dead file-only rescue, the migration, "HQ is gone", the renewed certificate, the manual beat), §8's builder and migration rows, §8.1's whole build spec (the retirement census, the file list, the tests, the migration, the drills), §9 (the pin row, the lost-code consequence and the `/forgot` caveat), §10, §11 and §12 are re-cut. `deploy/image/recovery-seed.py`'s renderer, the first-visit download routes and the installer's copy-confirmation gate retire with the artifact; the machine's only key store is the new root-only key file, and the certificate fingerprint is reported over the signed heartbeat and shown on the account page. The user-side restic path (the read-only key and `--no-lock` commands in the file) is **dropped**; the agent on a rebuilt machine is the restore path, and "HQ is gone" loses its user-side half — stated, not hidden | The file was the second thing a user had to keep and the only place the certificate pin could live without `/verify`'s own TLS channel. Removing it removes the file-only rescue (a lost code now loses the backup too) and the user's own restic route; the one code is the one secret, and the pin's home moves to the one channel a tenant-URL MITM does not control |
+| 13 December 2026 | v3.13, re-cut | **Tense only, no decision moved.** §4.1's store-of-record paragraph, §7's opening sentence and §8's opening sentence are re-cut to what survives: the read-only private half travels in the seed as a held spare (there is no file for the guest to render), a rebuild keeps the same recovery **code**, not a file, and §8's opening now says what **was** new at v3, in the paragraph that also says v3.13 retires the file. Every other hit of the class in this ADR is its own record — the change log, the before-v3.13 rows, §7.4's legacy rows, §8.1's retirement census, §9–§11 and the evidence file's name — and keeps its words | Three sentences named a live file this ADR's own §8.1 retires, so the document contradicted itself at this head |
 
 **Related:** `docs/MVP-V0.1.md` §6.1, §6.7, §8, §12 (D19); `docs/CLAIMS.md` §1
-(Access: the recovery-code and recovery-file rows; Money and place: the
+(Access: the recovery-code rows, and §1a's retired recovery-file rows; Money and place: the
 Montréal/off-site row and the 30-day row; Reliability: "Backed up nightly") and
 §1a ("Held from the public pages");
 `docs/architecture/ADR-factory-backup.md` (ADR-003, the factory's own R2 copy)
@@ -229,7 +230,7 @@ failure the builder did not test.**
    drill's own fixture (`stats` 0 bytes at 06:30Z, 1 MiB at 07:48Z), so **no
    tenant byte has left HQ yet**, and `t_8eb17a54` is now "retire the stand-in",
    not "buy a box". The R2 interim put nothing in its buckets either.
-2. **The rebuild path puts the user's recovery file on HQ's disk.**
+2. **The rebuild path put the user's recovery file on HQ's disk.**
    *(v3.12: resolved for the normal path; v3.13: the file no longer exists.)*
    The `--backup-password-file` argument is a *path*, so the password is not on
    `argv`, but the file it names
@@ -425,10 +426,10 @@ of record: `reopen` (ADR-007) rewrites it on a destroy→rebuild. The durable co
 is `/root/.odile/hetzner/odile-<slug>.env` (0600), holding the box id, the two
 sub-account ids and usernames, the repository URL and **both private keys**; the
 reopen path re-reads it and re-records the row. Both keys are in it for the same
-reason: a fresh tenant's recovery file is rendered on the guest from the seed,
-so the read-only private half has to travel there once, and a rebuild that
-re-renders the file (the "start fresh" branch, §7.4) must be able to do it
-without the user's paste.
+reason: the seed that provisions the guest carries both private halves, so the
+read-only one has to travel there once — since v3.13 as a held spare, with no
+file for the guest to render (§4.1, §5) — and a rebuild's seed (the "start
+fresh" branch, §7.4) must deliver it again.
 
 **The 2 GB fair-use cap is policy, and the program enforces it** (shipped by
 ODL-933, `t_fda54dd4`). The cap is a per-repository envelope, not a provider
@@ -920,7 +921,9 @@ hash and the machine's own state survive either way.
 ## 7. The restore path, step by step
 
 This is the answer to the card's third question. **The rebuild keeps the
-tenant's slug** — the same URL, the same recovery file: ADR-007 landed the
+tenant's slug** — the same URL, the same recovery code: the code is per account,
+so it survives a rebuild, and the machine derives `P` from it and writes
+`/etc/odile/repo-key` (0600; §5, §7.2). ADR-007 landed the
 `destroyed → reopened` edge (`t_ce52bb8d`, merged at `4dc34ca`), so
 `odilectl provision` on a destroyed row records the new machine and the URL does
 not move.
@@ -1054,7 +1057,7 @@ The ADR decides; the board builds. **The shipped program already speaks SFTP**
 `ssh -i <key> -s sftp` command with `BatchMode`, `IdentitiesOnly` and a pinned
 `known_hosts`, and the installer places it — so this cut **adds no restic
 backend**. The `s3:` branch the R2 cards planned was never shipped; it is
-cancelled, not adapted. What is new is the credential, the schedule, the
+cancelled, not adapted. What was new at v3 was the credential, the schedule, the
 recovery file and the provisioning; and since v3.12 the **derivation** that
 turns the code into the credential — one module, `scripts/recovery_key.py`,
 pinned by `tests/test_recovery_key.py` and reproduced by OpenSSL in
