@@ -23,7 +23,7 @@ account's `recovery_hash`) land; A2's provision path (ODL-341) and ODL-925 are
 **Status (13 December 2026, v3.13).** The recovery file retires (`ADR-backup.md`
 §8.1): `/first-visit/recovery` answers 410, the first-visit page has no download
 route and no file branch, and the machine holds the repository key in
-`/etc/odile/repo-key` (0600, `scripts/repo_key.py`). The two sentences below
+`/etc/odile/repo-key` (0600, `scripts/repo_key.py`). The sentences below
 that named the file's restore and its download are re-cut to the code; no
 decision in this ADR changes, and the A-era defects §5 lists stay closed.
 **Number:** ADR-006. `main` holds ADR-001–004 (`ADR-backup.md` is ADR-004,
@@ -120,6 +120,16 @@ name — is the pin a reader can actually run.
 | The seed contract | `SEED_KEYS` names nine required fields, the ninth `sign_in_hash` (B-once below); `SEED_FORBIDDEN` is `password, passphrase, private_key, ssh_private_key, luks` — **the seed may not carry a password**; a rebuild carries a ciphertext sealed under the setup token | `installer/odile_install.py` (`SEED_KEYS`, `SEED_FORBIDDEN`), `seed/seed.py:308-334` |
 | The instance username | fixed `odile`; the account's email is **not** the machine's username | `installer/odile_install.py` (`DEFAULT_USERNAME`) |
 | The image's pre-first-visit hole | closed: no usable hash ships, the session secret is per machine, no SSH host key ships | ODL-521/522/523, all done |
+
+*13 December 2026 (v3.13).* The `Today` column above is the branch point's
+record (`7e67b67`, 17 November 2026), and the recovery-code row's **in a URL**
+is the pin's statement: `GET /first-visit/recovery` answers 410 and the page has
+no download route, because the file, its one-time download token and its `?c=`
+URL retired with v3.13 (`ADR-backup.md` §8.1; `installer/first_visit.py`). The
+code is only ever POSTed — at `POST /first-visit/restore` (a rebuild) and at
+`POST /first-visit/reset` (the sign-in change) — so §5's defect 2 carries the
+re-cut sentence, and §5's 20 November 2026 note carries the lifecycle the
+one-code decision changed.
 
 Two consequences the options must live with:
 
@@ -472,7 +482,13 @@ post-first-visit path:
 of the *fixes* — single-use and the rotation on use, which ODL-579 added and
 which cannot hold when one code verifies in two places (decision §2.2). The POST
 reset, the one-time download token, the redacted first-boot log and the
-session-secret rotation stay.
+session-secret rotation stayed.
+
+*13 December 2026 (v3.13):* of those four, the one-time download token has
+retired too — it went with the file, and `GET /first-visit/recovery` answers 410
+with no `?d=` link minted (`ADR-backup.md` §8.1; `installer/first_visit.py`). The
+three that remain are `POST /first-visit/reset`, the redacted first-boot log and
+the session-secret rotation.
 
 1. **The recovery code is not single-use.** `recovery_used_at` is written
    (`mint_code` resets it and `summary` reports it, both in `FIRST_VISIT_SOURCE`)
@@ -483,9 +499,15 @@ session-secret rotation stay.
    observable half is gone; the cause — `recovery_used_at` written and never
    read — is the hole the one-code decision re-opens in another shape (§2.2).
    Enforce one use, or give the code an expiry.
-2. **The code travels in a URL.** `/first-visit/recovery?c=<code>`
-   (`:3556`) puts a permanent bearer in browser history and sync. Either accept
-   the code as a bearer with an expiry, or post it.
+2. **The code travels in a URL.** *(A-era.)* `GET
+   /first-visit/recovery?c=<code>` (`:3556`) put a permanent bearer in browser
+   history and sync. Either accept the code as a bearer with an expiry, or post
+   it. **The POST shipped (v3.13, 13 December 2026):** the route answers 410 and
+   the code is only ever POSTed — at `POST /first-visit/restore` (a rebuild) and
+   at `POST /first-visit/reset` (the sign-in change); nothing in a URL is a
+   credential (`installer/first_visit.py`; `ADR-backup.md` §8.1). The defect is
+   kept as the shape the rule §7 quotes forbids: the code is a bearer, stored as
+   a hash and never put in a URL (decision §3.1).
 3. **A sign-in change keeps every session.** `write_env_hash` keeps
    `HERMES_DASHBOARD_BASIC_AUTH_SECRET` byte for byte, deliberately
    (`:3604-3628`), so a reset does not end other machine sessions. A5's “a
