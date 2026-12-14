@@ -114,9 +114,18 @@ readlink -f /opt/odile-test/current /opt/odile-test/previous
 grep -n 'BEGIN odile-bench' /etc/caddy/Caddyfile
 ```
 
-The site is the account page, not a redirect: `curl -sS https://test.odile.fyi/`
-contains the same page `/` renders on production, with `Server: odile-bench`
-and `X-Robots-Tag: noindex, nofollow` from the bench block.
+The site is the account site, not a redirect, but `/` is not the same page on
+the two hosts. The bench unit sets `ODILE_HOME=home`, so
+`https://test.odile.fyi/` answers the homepage; production's unit sets no
+`ODILE_HOME`, so its `/` keeps the shipped waitlist page. Measured
+2026-12-14T06:17Z at commit `87d6e0f1`: `https://test.odile.fyi/` 200 at
+45,486 B (`<title>Odile — your own computer, with an agent inside it.</title>`)
+and `https://odile.fyi/` 200 at 70,253 B (`<title>Odile</title>`). The account
+site's own pages are one build: `/login` answers byte-identical bodies on both
+hosts (`sha256sum` of the two responses equal) and the bench's `/register` is
+the register form — which is why §9 probes `/register` rather than `/`. Bench
+pages carry `Server: odile-bench` and `X-Robots-Tag: noindex, nofollow` from
+the bench block.
 
 The deployer also measures production around every apply and rollback: the
 sha256 of `https://odile.fyi/`, `/roadmap` and `/attestation`, and
