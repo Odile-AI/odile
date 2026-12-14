@@ -749,6 +749,25 @@ class ReleaseMoveTests(FixtureCase):
         self.assertIn("Log:", self.fx.matrix())
         self.assert_on_branch()
 
+    def test_a_failed_stage_resumes_dispatch_so_the_box_is_never_left_paused(self) -> None:
+        # The 2026-12-13 shape: a stage fails, the pause it ran under stays
+        # engaged, and every card's `make acceptance` is blocked until a human
+        # resumes by hand. A failed stage must lift the pause itself.
+        self.fx.health_at("a" * 40)
+        blocker = self.fx.state / "blocker"
+        blocker.write_text("a file, not a directory\n", encoding="utf-8")
+        done = self.fx.run("--release", "v1.0.2",
+                           HQ_UPGRADE_STAGE_DIR=str(blocker / "stage"))
+        self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+        calls = (self.fx.state / "hermes.log").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(calls.count("-p default resume"), 1, calls)
+        self.assertNotIn("-p default pause", calls,
+                         "a stage pauses nothing; it lifts the pause it inherited")
+        sent = [line for line in calls if " send -t " in line]
+        self.assertEqual(len(sent), 1, calls)
+        self.assertLess(calls.index("-p default resume"), calls.index(sent[0]),
+                        "dispatch is resumed before the CoS is told")
+
 
 # --------------------------------------------------------------------------- landing
 
