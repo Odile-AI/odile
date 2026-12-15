@@ -26,6 +26,7 @@ import sqlite3
 import sys
 import time
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -425,6 +426,16 @@ class InvitationsQueryTests(AdminBase):
         return status, headers, body.decode("utf-8")
 
     def codes(self, count: int, *, start: int = 0) -> None:
+        """`count` outstanding codes, minted yesterday and expiring in a fortnight.
+
+        One clock read, not a date: the pair this helper shipped with
+        (`2026-12-0%d` / `2026-12-2%d`) put the expiries on 20-28 December
+        2026, and the grep that found the state fixture's bomb cannot see them
+        because the day is a `%d` format, never two literal digits.
+        """
+        now = datetime.now(timezone.utc)
+        generated = app.iso_stamp(now - timedelta(days=1))
+        expires = app.iso_stamp(now + timedelta(days=app.INVITATION_DAYS))
         connection = self.connect()
         try:
             for index in range(count):
@@ -437,8 +448,7 @@ class InvitationsQueryTests(AdminBase):
                     " generated_at, expires_at, days, created_by, detail)"
                     " VALUES (?, ?, ?, ?, 14, ?, '{}')",
                     (app.hash_invitation_code(plain), plain[:2],
-                     "2026-12-0%dT09:00:00Z" % (1 + (index % 8)),
-                     "2026-12-2%dT09:00:00Z" % (index % 8), ADMIN))
+                     generated, expires, ADMIN))
             connection.commit()
         finally:
             connection.close()
@@ -506,24 +516,43 @@ class InvitationsQueryTests(AdminBase):
         self.assertIn("redeemer@example.com", visible(row))
 
 class InvitationsStatesTests(AdminBase):
-    """One code in each state `code_state()` decides, filtered one at a time."""
+    """One code in each state `code_state()` decides, filtered one at a time.
+
+    The fixture reads the wall clock **once** (`cls.clock()` into `cls.now`) and
+    derives every expiry-sensitive row from that one instant: `AB` expires
+    `WINDOW_DAYS` after it, `GH` that long before. A dated literal here is a
+    bomb — `expires_at = 2026-12-15T09:00:00Z` (ODL-1034) red this class at
+    09:00Z that day, `outstanding` returning 0 rows and `expired` 2 — so the
+    values are the fixture's own clock, never a calendar date.
+    """
+
+    WINDOW_DAYS = 30
+
+    @classmethod
+    def clock(cls) -> datetime:
+        """The fixture's only wall-clock read; the pin counts the reads."""
+        cls.clock_reads += 1
+        return datetime.now(timezone.utc)
 
     @classmethod
     def setUpClass(cls) -> None:
         super().setUpClass()
+        cls.clock_reads = 0
+        cls.now = cls.clock()
+        live = (app.iso_stamp(cls.now - timedelta(days=cls.WINDOW_DAYS)),
+                app.iso_stamp(cls.now + timedelta(days=cls.WINDOW_DAYS)))
+        stale = (app.iso_stamp(cls.now - timedelta(days=2 * cls.WINDOW_DAYS)),
+                 app.iso_stamp(cls.now - timedelta(days=cls.WINDOW_DAYS)))
+        moment = app.iso_stamp(cls.now - timedelta(days=1))
         connection = sqlite3.connect(cls.db, timeout=10)
         try:
             for index, (prefix, columns, values) in enumerate((
-                    ("AB", "generated_at, expires_at",
-                     ("2026-12-01T09:00:00Z", "2026-12-15T09:00:00Z")),
+                    ("AB", "generated_at, expires_at", live),
                     ("CD", "generated_at, expires_at, revoked_at, revoked_by",
-                     ("2026-12-01T09:00:00Z", "2027-12-15T09:00:00Z",
-                      "2026-12-02T10:00:00Z", ADMIN)),
+                     live + (moment, ADMIN)),
                     ("EF", "generated_at, expires_at, redeemed_at",
-                     ("2026-12-01T09:00:00Z", "2027-12-15T09:00:00Z",
-                      "2026-12-02T10:00:00Z")),
-                    ("GH", "generated_at, expires_at",
-                     ("2026-10-01T09:00:00Z", "2026-11-01T09:00:00Z")))):
+                     live + (moment,)),
+                    ("GH", "generated_at, expires_at", stale))):
                 placeholders = ", ".join("?" for _ in values)
                 connection.execute(
                     "INSERT INTO invitation_codes (code_hash, code_prefix,"
@@ -541,6 +570,38 @@ class InvitationsStatesTests(AdminBase):
             cookie=self.admin_cookie)
         self.assertEqual(status, 200, body[:300])
         return body.decode("utf-8")
+
+    def seeded_rows(self) -> dict[str, dict]:
+        """The fixture's rows by prefix, read the way `code_state` sees them."""
+        connection = self.connect()
+        try:
+            return {str(row["code_prefix"]): dict(row) for row in
+                    connection.execute("SELECT * FROM invitation_codes")}
+        finally:
+            connection.close()
+
+    def test_the_state_fixture_is_its_own_clock_not_a_calendar_date(self):
+        """The pin: a dated literal in this fixture reds here.
+
+        The four states are only right while each expiry sits the right side of
+        the clock `code_state()` reads, so `AB` must expire `WINDOW_DAYS` after
+        the fixture's one read and `GH` that long before it, and that read must
+        be this run's clock. A reintroduced calendar date — the `2026-12-15`
+        literal this class shipped with — satisfies none of the three on any day
+        but one, and reds on every other.
+        """
+        self.assertEqual(self.clock_reads, 1,
+                         "the fixture reads the wall clock exactly once")
+        rows = self.seeded_rows()
+        self.assertEqual(
+            rows["AB"]["expires_at"],
+            app.iso_stamp(self.now + timedelta(days=self.WINDOW_DAYS)))
+        self.assertEqual(
+            rows["GH"]["expires_at"],
+            app.iso_stamp(self.now - timedelta(days=self.WINDOW_DAYS)))
+        self.assertLessEqual(
+            abs((datetime.now(timezone.utc) - self.now).total_seconds()), 300,
+            "the fixture's clock read is not this run's clock")
 
     def test_the_state_filter_is_the_four_states_code_state_decides(self):
         for state, prefix, tone in (("outstanding", "AB", "ok"),
@@ -600,11 +661,19 @@ class InvitationsEmptyTests(AdminBase):
 
 
 class InvitationsPagingTests(AdminBase, BulkSeed):
-    """Fifty codes to a page, newest minted first."""
+    """Fifty codes to a page, newest minted first.
+
+    The 52 rows are minted yesterday and expire `INVITATION_DAYS` later, from
+    one clock read: the dated pair this fixture shipped with (`2026-12-01` /
+    `2026-12-15`) turned every chip to `expired` at 09:00Z on 15 December 2026.
+    """
 
     @classmethod
     def setUpClass(cls) -> None:
         super().setUpClass()
+        now = datetime.now(timezone.utc)
+        generated = app.iso_stamp(now - timedelta(days=1))
+        expires = app.iso_stamp(now + timedelta(days=app.INVITATION_DAYS))
         connection = sqlite3.connect(cls.db, timeout=10)
         try:
             for index in range(52):
@@ -614,9 +683,9 @@ class InvitationsPagingTests(AdminBase, BulkSeed):
                 connection.execute(
                     "INSERT INTO invitation_codes (code_hash, code_prefix,"
                     " generated_at, expires_at, days, created_by, detail)"
-                    " VALUES (?, ?, '2026-12-01T09:00:00Z',"
-                    " '2026-12-15T09:00:00Z', 14, ?, '{}')",
-                    (app.hash_invitation_code(plain), plain[:2], ADMIN))
+                    " VALUES (?, ?, ?, ?, 14, ?, '{}')",
+                    (app.hash_invitation_code(plain), plain[:2], generated,
+                     expires, ADMIN))
             connection.commit()
         finally:
             connection.close()
