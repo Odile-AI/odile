@@ -70,6 +70,7 @@ import tempfile
 import time
 import unittest
 import urllib.parse
+from datetime import datetime, timedelta, timezone
 from email import policy as email_policy
 from pathlib import Path
 
@@ -485,13 +486,24 @@ class AdminBase(unittest.TestCase):
             connection.close()
 
     def seed_code(self, prefix: str = "AB", *,
-                  expires_at: str = "2027-01-01T00:00:00Z") -> str:
+                  expires_at: str | None = None) -> str:
         """One outstanding invitation code, as a mint leaves it; its prefix.
 
         The fixture writes the row the store holds — the same columns, the same
         hash, the same prefix a mint writes — so a revoke is exercised against
-        that row rather than a code minted through the page first.
+        that row rather than a code minted through the page first. With no
+        `expires_at` given, the row is minted yesterday and expires
+        `app.INVITATION_DAYS` later, both from one clock read: the dated default
+        it replaces (`2027-01-01T00:00:00Z`) would have made the code expired —
+        and red the revoke walk that seeds it — on New Year's Day.
         """
+        if expires_at is None:
+            minted = datetime.now(timezone.utc) - timedelta(days=1)
+            generated_at = app.iso_stamp(minted)
+            expires_at = app.iso_stamp(
+                minted + timedelta(days=app.INVITATION_DAYS))
+        else:
+            generated_at = TRIAL_START
         code = prefix + "CDEF"[: max(0, app.INVITATION_LENGTH - len(prefix))]
         connection = self.connect()
         try:
@@ -499,7 +511,7 @@ class AdminBase(unittest.TestCase):
                 "INSERT OR IGNORE INTO invitation_codes (code_hash, code_prefix,"
                 " generated_at, expires_at, days, created_by, detail)"
                 " VALUES (?, ?, ?, ?, ?, ?, '{}')",
-                (app.hash_invitation_code(code), prefix, TRIAL_START,
+                (app.hash_invitation_code(code), prefix, generated_at,
                  expires_at, app.INVITATION_DAYS, ADMIN))
             connection.commit()
         finally:
@@ -2395,10 +2407,21 @@ class CodesSheetTests(unittest.TestCase):
     """
 
     def code_row(self, prefix: str, **fields) -> dict:
-        row = {"id": 1, "code_prefix": prefix, "generated_at": TRIAL_START,
+        """A row the invitations list renders: minted yesterday, 14 days to run.
+
+        Both instants come from one clock read, not a calendar date: `days`
+        says fourteen, so `expires_at` stays inside that window however long
+        this fixture lives (the `2027-01-01T00:00:00Z` it replaces would have
+        expired the row, and red these renderings, on New Year's Day).
+        """
+        minted = datetime.now(timezone.utc) - timedelta(days=1)
+        row = {"id": 1, "code_prefix": prefix,
+               "generated_at": app.iso_stamp(minted),
                # Still inside its fourteen days, so `code_state` reads it
                # outstanding and the row paints the Revoke control.
-               "expires_at": "2027-01-01T00:00:00Z", "days": 14,
+               "expires_at": app.iso_stamp(
+                   minted + timedelta(days=app.INVITATION_DAYS)),
+               "days": 14,
                "revoked_at": None, "revoked_by": None, "redeemed_at": None,
                "redeemed_by_account_id": None, "detail": "{}",
                "account_email": None}
