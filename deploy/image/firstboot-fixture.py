@@ -141,7 +141,7 @@ def _seed_module():
 def fixture_config(slug: str) -> dict:
     return {
         "near_api_key": "bench-near-key-not-a-secret-%s" % slug,
-        "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated",
+        "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
         "support_public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBenchSupportKey bench@odile.test",
         "backup_repo_url": "sftp:bench@backup.odile.test:/srv/%s" % slug,
         "hermes_version": "Hermes Agent v1.0.0",

@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "5a7478da498e86d8f781dffb9eae6a1d3bba294c32e1be5c97600a7873320b72",
-      "size": 1892013,
+      "sha256": "3e3e3e711ebbedeaed1adfc56bc5045389cddecd2c95734a9f3cdff37a1ff42f",
+      "size": 1892419,
       "url": "odile_install.py"
     },
     "skills": {
@@ -14,14 +14,14 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-17T06:50:00Z",
+  "generated_at": "2026-12-17T07:35:00Z",
   "manifest": {
-    "sha256": "c746c418674fe0358ff75b83e90c29e1d08362d57920dd2f676da4fce160c199",
+    "sha256": "37bfd828a006ebe1664452f82beb5441feadbdd077d4390e72cb1d32bf3d0fe2",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.13-1, eighth cut: the signed document's prose now describes the artifact set its own artifacts block declares. The seventh cut (release.json sha256 8176224a68b32703b465b6ecdceaa5661592ede8bf329bef34c7619de3c0fbc6, 8,455 bytes, 2026-12-14T03:34:21Z) re-derived and re-signed the chain for ODL-1064 but left the sixth cut's prose in the document, so the served notes named installer dddb64dbb108480b9155019e6d98dc427ee94db988d9ed09c46aff819caee5ac (1,881,259 bytes) and manifest sha256 d5044ec5022b6af33ea985db5556d448792031b47d50f54a053758fe39ef5ff1 (51,894 bytes) while the same document declared installer sha256 5a7478da498e86d8f781dffb9eae6a1d3bba294c32e1be5c97600a7873320b72 (1,892,013 bytes) and manifest sha256 c746c418674fe0358ff75b83e90c29e1d08362d57920dd2f676da4fce160c199 (51,894 bytes), and they ended by describing the cut as committed but not yet live. This cut moves no installer, manifest, skill, page, template or embedded byte: the installer is sha256 5a7478da498e86d8f781dffb9eae6a1d3bba294c32e1be5c97600a7873320b72 (1,892,013 bytes), the manifest sha256 c746c418674fe0358ff75b83e90c29e1d08362d57920dd2f676da4fce160c199 (51,894 bytes) and skills.tar.gz sha256 a84a5e83b120404d69fa5f8db0e80b9a8d394fb6b440f5d0f4597650aba32631 (858,110 bytes), so the bytes this cut moves are this document's notes and stamp and the odile-verify.pin that names it, and tools/recut_release.py re-derived and re-signed the four signed files with --check rc=0. This cut supersedes the seventh cut above; its stamp is later, so a tenant on that cut takes this document without --allow-downgrade. No page, template, palette, typeface or approved sentence moved. Published under this id at the site's root and at its per-release archive, both serving these bytes.",
+  "notes": "Release 2026.12.17-1 supersedes the live 2026.12.13-1 (generated_at 2026-12-17T06:50:00Z): the tenant default model moves to deepseek-ai/DeepSeek-V4.1-Flash-1214 \u2014 the installer's two no-model fallbacks, its self-test seed and enriched config literal, the image bench config, the firstboot seed fixture, sim_tenant's seed, the demo's NEAR_MODEL and apply (which now pins model.default and the provider row's model), the near-balance probe, and the manifest's model row \u2014 while VISION_MODEL stays Qwen/Qwen3-VL-30B-A3B-Instruct, the provider stays Near AI, base_url stays https://cloud-api.near.ai/v1, and no page, claim or approved sentence moved. The installer is sha256 3e3e3e711ebbedeaed1adfc56bc5045389cddecd2c95734a9f3cdff37a1ff42f (1,892,419 bytes), the manifest sha256 37bfd828a006ebe1664452f82beb5441feadbdd077d4390e72cb1d32bf3d0fe2 (51,882 bytes) and skills.tar.gz sha256 a84a5e83b120404d69fa5f8db0e80b9a8d394fb6b440f5d0f4597650aba32631 (858,110 bytes), re-derived and re-signed by tools/recut_release.py with --check rc=0; this cut orders after and stamps later than 2026.12.13-1, so a tenant on that cut takes it without --allow-downgrade.",
   "product": "odile",
-  "release": "2026.12.13-1",
+  "release": "2026.12.17-1",
   "schema": 1
 }

@@ -117,7 +117,7 @@ class TenantConfigTrustedHostTest(TempRoot):
         self.mod = load_module(INSTALLER, "odile_install_copy_config")
         self.layout = tenant_layout_for(self.mod, self.tmp / "root")
         self.seed = {"slug": "odl-test", "instance_id": "i-test",
-                     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated"}
+                     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214"}
         self.text = self.mod.render_tenant_config(self.layout, self.seed)
         self.preamble, self.blocks = self.mod.split_blocks(self.text)
 
@@ -133,6 +133,12 @@ class TenantConfigTrustedHostTest(TempRoot):
 
     def test_dashboard_is_a_managed_block(self) -> None:
         self.assertIn("dashboard", self.mod.MANAGED_KEYS)
+
+    def test_a_seed_without_a_model_renders_the_shipped_default(self) -> None:
+        text = self.mod.render_tenant_config(
+            self.layout, {"slug": "odl-test", "instance_id": "i-test"})
+        self.assertIn('  default: "deepseek-ai/DeepSeek-V4.1-Flash-1214"\n', text)
+        self.assertIn("    model: deepseek-ai/DeepSeek-V4.1-Flash-1214\n", text)
 
     def test_a_five_block_tenant_gains_the_block_and_keeps_its_own(self) -> None:
         # The config this program wrote before this card: five managed blocks,
@@ -196,7 +202,7 @@ class TenantAuxiliaryVisionTest(TempRoot):
         self.mod = load_module(INSTALLER, "odile_install_aux_vision")
         self.layout = tenant_layout_for(self.mod, self.tmp / "root")
         self.seed = {"slug": "odl-test", "instance_id": "i-test",
-                     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated"}
+                     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214"}
         self.text = self.mod.render_tenant_config(self.layout, self.seed)
         self.preamble, self.blocks = self.mod.split_blocks(self.text)
 

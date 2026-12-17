@@ -51,7 +51,7 @@ from pathlib import Path
 
 BASE_URL = "https://cloud-api.near.ai/v1"
 # The model the agents run on, so the probe measures the same path they use.
-MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated"
+MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1214"
 KEY_ENV = "HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY"
 # The Odile HQ state and profile roots; both are service accounts, and the
 # cron runs as root. Overridable for a test or a different host.
