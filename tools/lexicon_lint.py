@@ -5,7 +5,7 @@
 (ODL-1046) adds the four retired terms this lint enforces: "log in" as a
 control label or in the product's voice, "instance", "click" and "repeat the
 password". A retired term in copy is a finding. The allow-list is the deck's
-three sentences (see `ALLOWED`): `docs/CLAIMS.md` lines 53, 81 and 382, which
+three sentences (see `ALLOWED`): `docs/CLAIMS.md` lines 53, 81 and 406, which
 stay verbatim. No installer line is exempt any more: both protocol entries
 ODL-1047 allow-listed have retired — the recovery file's
 `Instance: {instance_id}` label left with v3.13 (the file retires and the page
@@ -104,7 +104,7 @@ ALLOWED = (
     Allowance(
         "log in",
         "Can Odile log in to my machine?",
-        "docs/CLAIMS.md:382",
+        "docs/CLAIMS.md:406",
         "the deck's FAQ heading, verbatim",
     ),
 )
