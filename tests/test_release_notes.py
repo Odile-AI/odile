@@ -39,6 +39,43 @@ class ReleaseNotesTests(unittest.TestCase):
             "installer disagree about the artifact",
         )
 
+    def test_the_notes_name_the_artifact_set_the_document_declares(self) -> None:
+        """The prose names the bytes the same document's hashes name.
+
+        t_0b7dbcff: the seventh cut of `2026.12.13-1` re-derived the installer
+        and manifest digests and re-signed them, but left the sixth cut's prose
+        in the document, so the live notes named installer `dddb64db…`
+        (1,881,259 bytes) while the document itself — and the site — served
+        `5a7478da…` (1,892,013 bytes), and the notes still ended by calling the
+        cut committed and not yet live. A signed, live release document has to
+        describe the artifact set it declares, so a cut that moves a digest
+        must move the sentence that quotes it.
+
+        Every value is read from the document (and from the manifest file it
+        names), so the check follows the next cut instead of pinning one.
+        """
+        declared = (
+            ("installer", self.document["artifacts"]["installer"]),
+            ("skills", self.document["artifacts"]["skills"]),
+            ("manifest", {"sha256": self.document["manifest"]["sha256"],
+                          "size": (ROOT / "release" / "manifest.json").stat().st_size}),
+        )
+        for name, artifact in declared:
+            self.assertIn(
+                artifact["sha256"], self.notes,
+                f"the notes do not name the {name} sha256 this document declares",
+            )
+            self.assertTrue(
+                f"{artifact['size']:,}" in self.notes or str(artifact["size"]) in self.notes,
+                f"the notes do not name the {name} size this document declares "
+                f"({artifact['size']} bytes)",
+            )
+        self.assertNotIn(
+            "not deployed", self.notes,
+            "the notes still describe the cut as not deployed; the site and its "
+            "per-release archive serve this document",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

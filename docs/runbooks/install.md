@@ -1255,9 +1255,10 @@ re-cut, `2026.11.28-3` — the restore unit's sandbox and the first boot's
 restore block — over t_d8979175's pin move, `2026.11.28-1`):
 `--verify-signature` prints `signature: OK (sha256 c5b824e1…)`; a one-byte
 edit reads `cf443e82…` (1,723,935 bytes) and `signature: BAD`, exit 3.
-Re-measured on 2026-12-14 at the sixth cut of `2026.12.13-1` (ODL-1055):
-`--verify-signature` prints `signature: OK (sha256 5a7478da…)`; a one-byte
-edit reads `a969c546…` (1,881,260 bytes) and `signature: BAD`, exit 3.
+Re-measured on 2026-12-17 at the seventh cut of `2026.12.13-1` (ODL-1064;
+the installer the site serves): `--verify-signature` prints
+`signature: OK (sha256 5a7478da…)`; a one-byte edit reads `03c405b6…`
+(1,892,014 bytes) and `signature: BAD`, exit 3.
 
 Recorded on 2026-11-14 and re-measured on 2026-11-26 from the installer at this
 head (ODL-933's BX11 backup re-cut, `2026.11.26-1`, over ODL-950's re-cut,
