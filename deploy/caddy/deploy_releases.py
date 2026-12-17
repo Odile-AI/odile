@@ -48,15 +48,38 @@ another account or when the panel session is unavailable. `--self-test` drives
 publish, the free-space refusal and the prune over a fixture directory, with no
 network and no panel.
 
+t_88309d5c: a release *directory* had no verb — `/srv/odile-releases/
+release-<id>/` was copied by hand and lagged the root route after a same-id
+re-cut. Two verbs own it now:
+
+    ./deploy/caddy/deploy_releases.py --publish-release release
+        stage /srv/odile-releases/release-<id>/ in a sibling directory, cmp
+        every name of the bundle `docs/runbooks/update.md` §3 defines, verify
+        the id parses and each signature verifies **before the first write**,
+        swap it in (the replaced directory removed), then read release.json,
+        manifest.json and odile_install.py back over HTTPS and print the
+        sha256 of both routes. A second run on unchanged bytes prints `same`
+        and moves nothing; `--dry-run` prints the plan and writes nothing.
+
+    ./deploy/caddy/deploy_releases.py --check-release
+        compare https://odile.fyi/<name> and
+        https://odile.fyi/releases/release-<the id root serves>/<name> for the
+        three files of the tenant ritual; exit 1 when they differ. The deploy
+        (scripts/deploy.sh) runs it at the end, so a same-id re-cut that
+        forgets the archive fails the deploy instead of leaving two live
+        documents under one id.
+
 Exit codes: 0 success (changed, already converged, or a clean dry run), 1 a
-failed apply that was rolled back, 2 a bad input, a missing prerequisite or a
-refused write.
+failed apply that was rolled back or a route that disagrees, 2 a bad input, a
+missing prerequisite or a refused write.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
+import json
 import os
 import secrets
 import shutil
@@ -91,6 +114,28 @@ DISK_SUFFIX = ".raw"
 UKI_SUFFIX = ".efi"
 SIDECAR_SUFFIX = ".sha256"
 
+# The bundle docs/runbooks/update.md §3 defines: every name a release directory
+# must carry, plus the optional webapp tarball a cut includes only when it moves
+# the bundle. The first three keep the order the tenant ritual reads them.
+RITUAL_FILES = ("release.json", "manifest.json", "odile_install.py")
+RELEASE_BUNDLE = (
+    "release.json",
+    "release.json.sig",
+    "manifest.json",
+    "manifest.json.sig",
+    "odile_install.py",
+    "odile_install.py.sig",
+    "odile-signing-key.pub",
+    "skills.tar.gz",
+)
+RELEASE_OPTIONAL = ("webapp.tar.gz",)
+SIGNED_PAIRS = (
+    ("release.json", "release.json.sig"),
+    ("manifest.json", "manifest.json.sig"),
+    ("odile_install.py", "odile_install.py.sig"),
+)
+SIGNATURE_LEN = 64
+
 
 def splice(existing: str, block: str) -> str:
     """Return `existing` with our block replaced, or inserted before the anchor."""
@@ -123,8 +168,8 @@ def run(command: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(command, capture_output=True, text=True, timeout=120)
 
 
-def fetch(path: str) -> tuple[int, bytes]:
-    request = urllib.request.Request(BASE + path, headers={"Cache-Control": "no-cache"})
+def fetch(path: str, base: str = BASE) -> tuple[int, bytes]:
+    request = urllib.request.Request(base + path, headers={"Cache-Control": "no-cache"})
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
             return response.status, response.read()
@@ -552,6 +597,379 @@ def write_pins_file(path: Path, entries: list[dict[str, str | None]]) -> None:
     os.chmod(path, 0o644)
 
 
+# --------------------------------------------------------------------------
+# The per-release archive (t_88309d5c)
+# --------------------------------------------------------------------------
+
+
+def files_equal(left: Path, right: Path) -> bool:
+    """Byte-for-byte comparison (`cmp`), streamed."""
+    try:
+        if not left.is_file() or not right.is_file():
+            return False
+        if left.stat().st_size != right.stat().st_size:
+            return False
+        with left.open("rb") as first, right.open("rb") as second:
+            while True:
+                block = first.read(1024 * 1024)
+                if block != second.read(1024 * 1024):
+                    return False
+                if not block:
+                    return True
+    except OSError:
+        return False
+
+
+def release_id_from(document: bytes, label: str) -> str:
+    """The release id `release.json` carries, or ValueError when it does not parse."""
+    try:
+        parsed = json.loads(document)
+    except ValueError as error:
+        raise ValueError(f"{label} is not JSON: {error}") from None
+    if not isinstance(parsed, dict):
+        raise ValueError(f"{label} is not a JSON object")
+    value = parsed.get("release")
+    if str(REPO) not in sys.path:
+        sys.path.insert(0, str(REPO))
+    # One grammar with one definition (`odilectl.state`), so the publish verb
+    # cannot write a directory name the control plane refuses to order from.
+    from odilectl.state import RELEASE_ID_RE  # noqa: PLC0415
+
+    if not isinstance(value, str) or not RELEASE_ID_RE.match(value):
+        raise ValueError(f"release id {value!r} in {label} does not parse as a release id")
+    return value
+
+
+def signature_bytes(raw: bytes) -> bytes | None:
+    """A detached signature as raw 64 bytes, or base64 with whitespace."""
+    if len(raw) == SIGNATURE_LEN:
+        return raw
+    text = b"".join(raw.split())
+    try:
+        decoded = base64.b64decode(text, validate=True)
+    except ValueError:
+        return None
+    return decoded if len(decoded) == SIGNATURE_LEN else None
+
+
+def verify_signature(data: Path, signature: Path, pubkey: Path) -> str | None:
+    """None when `signature` verifies over `data` with `pubkey`, else the reason."""
+    raw = signature_bytes(signature.read_bytes())
+    if raw is None:
+        return f"{signature} is neither a raw nor a base64 Ed25519 signature"
+    openssl = shutil.which("openssl")
+    if openssl is None:
+        return "openssl is not installed"
+    proc = subprocess.run(
+        [openssl, "dgst", "-verify", str(pubkey), "-signature", "/dev/stdin", str(data)],
+        input=raw,
+        capture_output=True,
+        timeout=60,
+    )
+    if proc.returncode != 0:
+        detail = proc.stderr.decode("utf-8", "replace").strip()
+        return f"{signature.name} does not verify over {data.name}" + (f": {detail}" if detail else "")
+    return None
+
+
+def _default_fetch(base: str):
+    return lambda path: fetch(path, base)
+
+
+def _try_fetch(fetch_path, path: str, base: str) -> tuple[int, bytes] | None:
+    try:
+        return fetch_path(path)
+    except (OSError, urllib.error.URLError) as error:
+        print(f"error: cannot fetch {base}{path}: {error}", file=sys.stderr)
+        return None
+
+
+def _route_line(label: str, name: str, status: int, body: bytes | None, relation: str) -> None:
+    digest = hashlib.sha256(body).hexdigest() if body is not None else "-"
+    size = len(body) if body is not None else 0
+    print(f"{'route':<10}{label:<10}{name:<22}{status:<4}{size:<8}{digest}  {relation}")
+
+
+def read_back_published(
+    release_id: str,
+    expected: dict[str, str],
+    fetch_path,
+    base: str,
+) -> tuple[int, bool]:
+    """Print the sha256 of both routes for the three files of the tenant ritual.
+
+    The archive route must serve the published bytes; the root route is read
+    and compared but a lagging root is reported as `differs` — the deploy that
+    repoints it follows the publish (`docs/runbooks/update.md` §5). Returns
+    (archive problems, whether the root route already serves the same bytes).
+    """
+    problems = 0
+    all_match = True
+    for name in RITUAL_FILES:
+        want = expected[name]
+        root_path = "/" + name
+        archive_path = f"/releases/release-{release_id}/{name}"
+        root = _try_fetch(fetch_path, root_path, base)
+        archive = _try_fetch(fetch_path, archive_path, base)
+
+        root_ok = False
+        if root is None:
+            _route_line("root", name, 0, None, "unreachable")
+        else:
+            status, body = root
+            digest = hashlib.sha256(body).hexdigest()
+            if status != 200:
+                relation = f"HTTP {status}"
+            elif digest == want:
+                root_ok = True
+                relation = "same"
+            else:
+                relation = "differs"
+            _route_line("root", name, status, body, relation)
+
+        archive_ok = False
+        if archive is None:
+            _route_line("archive", name, 0, None, "unreachable")
+        else:
+            status, body = archive
+            digest = hashlib.sha256(body).hexdigest()
+            if status == 200 and digest == want:
+                archive_ok = True
+                relation = "same"
+            elif status != 200:
+                relation = f"HTTP {status}"
+            else:
+                relation = "DIFFERS"
+            _route_line("archive", name, status, body, relation)
+            if not archive_ok:
+                print(
+                    f"error: {base}{archive_path} does not serve the published {name} "
+                    f"(want sha256 {want})",
+                    file=sys.stderr,
+                )
+        if not archive_ok:
+            problems += 1
+        if not root_ok:
+            all_match = False
+    return problems, all_match
+
+
+def publish_release(
+    source: Path,
+    releases_root: Path,
+    *,
+    dry_run: bool = False,
+    fetch_path=None,
+    base: str = BASE,
+) -> int:
+    """Publish a release bundle directory into `<releases_root>/release-<id>/`.
+
+    Every precondition — a complete bundle, a release id that parses, all three
+    signatures verifying — runs before the first write. The staged copy is
+    compared byte for byte with the source, swapped in as a sibling, and the
+    replaced directory removed; unchanged bytes print `same` and move nothing.
+    """
+    source = Path(source)
+    releases_root = Path(releases_root)
+    if fetch_path is None:
+        fetch_path = _default_fetch(base)
+    if not source.is_dir():
+        print(f"error: no such release directory: {source}", file=sys.stderr)
+        return 2
+
+    missing = [name for name in RELEASE_BUNDLE if not (source / name).is_file()]
+    if missing:
+        print(f"error: {source} is missing bundle name(s): {', '.join(missing)}", file=sys.stderr)
+        print(f"{'refused':<10}not a complete release bundle — nothing written", file=sys.stderr)
+        return 2
+
+    try:
+        release_id = release_id_from((source / "release.json").read_bytes(), str(source / "release.json"))
+    except (OSError, ValueError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        print(f"{'refused':<10}release id does not parse — nothing written", file=sys.stderr)
+        return 2
+
+    for name, sig_name in SIGNED_PAIRS:
+        problem = verify_signature(source / name, source / sig_name, source / "odile-signing-key.pub")
+        if problem:
+            print(f"error: {problem}", file=sys.stderr)
+            print(f"{'refused':<10}signature does not verify — nothing written", file=sys.stderr)
+            return 2
+
+    names = list(RELEASE_BUNDLE)
+    for name in RELEASE_OPTIONAL:
+        if (source / name).is_file():
+            names.append(name)
+    expected = {name: sha256_of(source / name) for name in RITUAL_FILES}
+    destination = releases_root / f"release-{release_id}"
+
+    converged = (
+        destination.is_dir()
+        and {path.name for path in destination.iterdir()} == set(names)
+        and all(files_equal(destination / name, source / name) for name in names)
+    )
+    if converged:
+        print(f"{'same':<10}release {release_id} at {destination} ({len(names)} names byte-identical to {source})")
+        if dry_run:
+            return 0
+        problems, all_match = read_back_published(release_id, expected, fetch_path, base)
+        if problems:
+            return 1
+        if all_match:
+            print(f"{'match':<10}both routes serve release {release_id} over HTTPS")
+        else:
+            print(
+                f"{'next':<10}deploy from main (scripts/deploy.sh) so the root route serves "
+                "this cut; --check-release reds until both routes agree"
+            )
+        return 0
+
+    if dry_run:
+        print(f"{'plan':<10}publish release {release_id} to {destination} ({len(names)} names from {source})")
+        print(f"{'would':<10}stage {releases_root}/.{destination.name}.new (a sibling directory)")
+        print(f"{'would':<10}cmp {len(names)} names byte for byte against {source}")
+        print(f"{'would':<10}swap {destination} in and remove the replaced directory")
+        print(f"{'would':<10}read back {', '.join(RITUAL_FILES)} over HTTPS on both routes")
+        return 0
+
+    try:
+        releases_root.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        print(f"error: cannot create {releases_root}: {error}", file=sys.stderr)
+        return 2
+
+    token = secrets.token_hex(4)
+    staging = releases_root / f".{destination.name}.new-{token}"
+    replaced = releases_root / f".{destination.name}.old-{token}" if destination.exists() else None
+    try:
+        staging.mkdir(mode=0o755)
+        for name in names:
+            shutil.copy2(source / name, staging / name)
+            print(
+                f"{'copy':<10}{name} ({staging.joinpath(name).stat().st_size} bytes, "
+                f"sha256 {sha256_of(staging / name)})"
+            )
+        for name in names:
+            if not files_equal(staging / name, source / name):
+                raise OSError(f"{name} changed while it was staged")
+        print(f"{'cmp':<10}{len(names)}/{len(names)} names byte-identical to {source}")
+        if replaced is not None:
+            os.replace(destination, replaced)
+        try:
+            os.replace(staging, destination)
+        except OSError:
+            if replaced is not None and not destination.exists():
+                os.replace(replaced, destination)
+            raise
+    except OSError as error:
+        shutil.rmtree(staging, ignore_errors=True)
+        print(f"error: staging {destination} failed: {error}", file=sys.stderr)
+        return 1
+
+    if replaced is not None:
+        if replaced.is_dir() and not replaced.is_symlink():
+            shutil.rmtree(replaced)
+        else:
+            replaced.unlink(missing_ok=True)
+        print(f"{'swap':<10}{destination} (replaced directory removed)")
+    else:
+        print(f"{'swap':<10}{destination} (new directory)")
+
+    problems, all_match = read_back_published(release_id, expected, fetch_path, base)
+    if problems:
+        return 1
+    if all_match:
+        print(f"{'match':<10}both routes serve release {release_id} over HTTPS")
+    else:
+        print(
+            f"{'next':<10}deploy from main (scripts/deploy.sh) so the root route serves "
+            "this cut; --check-release reds until both routes agree"
+        )
+    print(f"{'done':<10}release {release_id} published at {destination}")
+    return 0
+
+
+def check_release_parity(*, fetch_path=None, base: str = BASE) -> int:
+    """Hash both release routes over HTTPS; exit 1 when they disagree.
+
+    The id comes from the root document, so a same-id re-cut that moved the
+    root's bytes while the archive still holds the older cut reds here.
+    """
+    if fetch_path is None:
+        fetch_path = _default_fetch(base)
+    root_result = _try_fetch(fetch_path, "/release.json", base)
+    if root_result is None:
+        return 2
+    root_status, root_body = root_result
+    if root_status != 200:
+        print(f"error: {base}/release.json answered HTTP {root_status}", file=sys.stderr)
+        return 2
+    try:
+        release_id = release_id_from(root_body, f"{base}/release.json")
+    except ValueError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+
+    root_bodies = {"release.json": root_body}
+    for name in RITUAL_FILES[1:]:
+        result = _try_fetch(fetch_path, "/" + name, base)
+        if result is None:
+            return 2
+        status, body = result
+        if status != 200:
+            print(f"error: {base}/{name} answered HTTP {status}", file=sys.stderr)
+            return 2
+        root_bodies[name] = body
+    root_hashes = {name: hashlib.sha256(body).hexdigest() for name, body in root_bodies.items()}
+    archive_root = f"/releases/release-{release_id}"
+    print(f"{'live':<10}release {release_id} (root {base}/release.json sha256 {root_hashes['release.json']})")
+
+    failures = 0
+    for name in RITUAL_FILES:
+        root_body = root_bodies[name]
+        root_digest = root_hashes[name]
+        result = _try_fetch(fetch_path, f"{archive_root}/{name}", base)
+        if result is None:
+            _route_line("root", name, 200, root_body, "DIFFERS")
+            failures += 1
+            continue
+        status, body = result
+        archive_digest = hashlib.sha256(body).hexdigest()
+        if status == 200 and archive_digest == root_digest:
+            relation = "same"
+        elif status != 200:
+            relation = f"HTTP {status}"
+        else:
+            relation = "DIFFERS"
+        _route_line("root", name, 200, root_body, "same" if relation == "same" else "DIFFERS")
+        _route_line("archive", name, status, body, relation)
+        if relation != "same":
+            failures += 1
+            if status != 200:
+                print(
+                    f"error: {base}{archive_root}/{name} answered HTTP {status} — the archive "
+                    f"does not serve release {release_id}; publish it with --publish-release",
+                    file=sys.stderr,
+                )
+            else:
+                print(
+                    f"error: {base}/{name} hashes {root_digest} but {base}{archive_root}/{name} "
+                    f"hashes {archive_digest} — the id keeps its name across re-cuts; publish "
+                    "the archive with --publish-release",
+                    file=sys.stderr,
+                )
+    if failures:
+        print(
+            f"{'refused':<10}{failures} of {len(RITUAL_FILES)} tenant-ritual file(s) disagree "
+            "between the root and the archive",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"{'match':<10}both routes serve release {release_id} ({', '.join(RITUAL_FILES)})")
+    return 0
+
+
 def self_test() -> int:
     """Drive publish, the free-space refusal and the prune over a fixture tree."""
     import contextlib
@@ -666,6 +1084,163 @@ def self_test() -> int:
         check("a publish dry run writes nothing", code == 0 and "would" in output)
         check("the dry run left no image", not (disks / f"{sha256_of(other)[:16]}.raw").exists())
 
+        # ---- the per-release archive publish verb and parity check (t_88309d5c) ----
+        key = root / "key.pem"
+        pub = root / "pub.pem"
+        generated = run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(key)])
+        check("the self-test can make a throwaway signing key", generated.returncode == 0)
+        derived = (
+            run(["openssl", "pkey", "-in", str(key), "-pubout", "-out", str(pub)])
+            if generated.returncode == 0
+            else generated
+        )
+        check("the throwaway key has a public half", derived.returncode == 0)
+        if generated.returncode == 0 and derived.returncode == 0:
+            bundle_root = root / "release"
+            bundle_root.mkdir()
+            release_doc = (
+                json.dumps(
+                    {"schema": 1, "product": "odile", "release": "2026.12.13-1", "notes": "self-test"},
+                    sort_keys=True,
+                )
+                + "\n"
+            ).encode("utf-8")
+            (bundle_root / "release.json").write_bytes(release_doc)
+            (bundle_root / "manifest.json").write_bytes(b'{"schema": 1, "skills": {}}\n')
+            (bundle_root / "odile_install.py").write_bytes(b"#!/usr/bin/python3\nprint('fixture')\n")
+            (bundle_root / "skills.tar.gz").write_bytes(b"fixture skills tarball")
+            shutil.copyfile(pub, bundle_root / "odile-signing-key.pub")
+            signed = True
+            for name in ("release.json", "manifest.json", "odile_install.py"):
+                proc = subprocess.run(
+                    ["openssl", "dgst", "-sign", str(key)],
+                    input=(bundle_root / name).read_bytes(),
+                    capture_output=True,
+                    timeout=60,
+                )
+                if proc.returncode != 0:
+                    signed = False
+                    break
+                (bundle_root / f"{name}.sig").write_text(
+                    base64.b64encode(proc.stdout).decode("ascii") + "\n", encoding="ascii"
+                )
+            check("the fixture release bundle is signed", signed)
+            if signed:
+                served = root / "served"
+                served.mkdir()
+                archive = served / "release-2026.12.13-1"
+                archive.mkdir()
+                (archive / "release.json").write_bytes(b'{"release": "old"}\n')
+                (archive / "stale.txt").write_bytes(b"stale\n")
+                route_root = root / "route-root"
+                route_root.mkdir()
+                for name in RELEASE_BUNDLE:
+                    shutil.copyfile(bundle_root / name, route_root / name)
+
+                def fake_fetch(path: str) -> tuple[int, bytes]:
+                    if path.startswith("/releases/"):
+                        target = served / path[len("/releases/") :]
+                    elif path.startswith("/"):
+                        target = route_root / path[1:]
+                    else:
+                        target = route_root / path
+                    return (200, target.read_bytes()) if target.is_file() else (404, b"not found\n")
+
+                before = {path.name: path.read_bytes() for path in archive.iterdir()}
+                code, output = quietly(
+                    lambda: publish_release(bundle_root, served, dry_run=True, fetch_path=fake_fetch)
+                )
+                check("a release publish dry run exits 0", code == 0)
+                check(
+                    "a release publish dry run prints the plan",
+                    "would" in output and "release-2026.12.13-1" in output,
+                )
+                check(
+                    "a release publish dry run writes nothing",
+                    {path.name: path.read_bytes() for path in archive.iterdir()} == before
+                    and sorted(path.name for path in served.iterdir()) == ["release-2026.12.13-1"],
+                )
+
+                code, output = quietly(
+                    lambda: publish_release(bundle_root, served, fetch_path=fake_fetch)
+                )
+                check("publishing the release exits 0", code == 0)
+                check(
+                    "the archive holds the bundle byte for byte",
+                    all(files_equal(archive / name, bundle_root / name) for name in RELEASE_BUNDLE),
+                )
+                check("the replaced directory is removed (its stale file is gone)", not (archive / "stale.txt").exists())
+                check(
+                    "the publish prints both routes' sha256",
+                    all(sha256_of(bundle_root / name) in output for name in RITUAL_FILES)
+                    and "root" in output
+                    and "archive" in output,
+                )
+                check(
+                    "no staging sibling is left behind",
+                    sorted(path.name for path in served.iterdir()) == ["release-2026.12.13-1"],
+                )
+
+                stamp = (archive.stat().st_ino, archive.stat().st_mtime_ns)
+                code, output = quietly(
+                    lambda: publish_release(bundle_root, served, fetch_path=fake_fetch)
+                )
+                check("a second publish exits 0", code == 0)
+                check("a second publish on unchanged bytes prints same", "same" in output and "swap" not in output)
+                check(
+                    "a second publish moves nothing",
+                    (archive.stat().st_ino, archive.stat().st_mtime_ns) == stamp,
+                )
+
+                missing_bundle = root / "release-missing"
+                shutil.copytree(bundle_root, missing_bundle)
+                (missing_bundle / "skills.tar.gz").unlink()
+                code, output = quietly(
+                    lambda: publish_release(missing_bundle, served, fetch_path=fake_fetch)
+                )
+                check("a missing bundle name refuses", code == 2 and "skills.tar.gz" in output)
+                check(
+                    "the missing-name refusal wrote nothing",
+                    all(files_equal(archive / name, bundle_root / name) for name in RELEASE_BUNDLE)
+                    and sorted(path.name for path in served.iterdir()) == ["release-2026.12.13-1"],
+                )
+
+                bad_sig = root / "release-badsig"
+                shutil.copytree(bundle_root, bad_sig)
+                (bad_sig / "release.json").write_bytes((bad_sig / "release.json").read_bytes() + b" ")
+                code, output = quietly(
+                    lambda: publish_release(bad_sig, served, fetch_path=fake_fetch)
+                )
+                check("a signature that does not verify refuses", code == 2 and "signature" in output)
+                check(
+                    "the bad-signature refusal wrote nothing",
+                    all(files_equal(archive / name, bundle_root / name) for name in RELEASE_BUNDLE),
+                )
+
+                bad_id = root / "release-badid"
+                shutil.copytree(bundle_root, bad_id)
+                (bad_id / "release.json").write_text('{"release": "not-an-id"}\n', encoding="utf-8")
+                code, output = quietly(
+                    lambda: publish_release(bad_id, served, fetch_path=fake_fetch)
+                )
+                check("an id that does not parse refuses", code == 2 and "not-an-id" in output)
+                check(
+                    "the bad-id refusal wrote nothing",
+                    all(files_equal(archive / name, bundle_root / name) for name in RELEASE_BUNDLE),
+                )
+
+                code, output = quietly(lambda: check_release_parity(fetch_path=fake_fetch))
+                check(
+                    "the parity check passes when both routes hash the same",
+                    code == 0 and "match" in output,
+                )
+                (route_root / "release.json").write_bytes(release_doc.replace(b"self-test", b"later cut"))
+                code, output = quietly(lambda: check_release_parity(fetch_path=fake_fetch))
+                check(
+                    "a same-id re-cut whose archive is behind reds",
+                    code == 1 and "DIFFERS" in output and "--publish-release" in output,
+                )
+
     if failures:
         print(f"self-test: FAIL ({failures} of {checks} checks)")
         return 1
@@ -677,6 +1252,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="show the splice plan (or a publish) only")
     parser.add_argument("--publish-disk", metavar="PATH", help="publish a built disk image into <dir>/disks")
+    parser.add_argument(
+        "--publish-release",
+        metavar="DIR",
+        help="publish a release bundle directory into <dir>/release-<id>",
+    )
+    parser.add_argument(
+        "--check-release",
+        action="store_true",
+        help="compare the root and per-release routes over HTTPS; exit 1 when they differ",
+    )
     parser.add_argument("--retention", action="store_true", help="plan or apply the release-directory retention rule")
     parser.add_argument("--apply", action="store_true", help="with --retention: delete (the default is a dry run)")
     parser.add_argument("--pins", metavar="FILE", help="panel facts as TSV instead of reading the panel")
@@ -699,6 +1284,14 @@ def main(argv: list[str] | None = None) -> int:
             dry_run=args.dry_run,
             verify=not args.no_verify,
         )
+    if args.publish_release:
+        return publish_release(
+            Path(args.publish_release),
+            root,
+            dry_run=args.dry_run,
+        )
+    if args.check_release:
+        return check_release_parity()
     if args.pins_out:
         try:
             entries = read_pins_file(Path(args.pins)) if args.pins else panel_pins()
