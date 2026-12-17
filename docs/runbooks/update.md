@@ -423,6 +423,32 @@ half-copied directory is refused on the machine, not trusted. The ODL-219
 evidence run served a loopback copy with `python3 -m http.server`, which
 exercises the same HTTP client path; the live route is measured in §12.
 
+**The archive beside the root — a cut is not published until both routes serve
+it.** The release directory is also served from `/srv/odile-releases/release-<id>/`
+(Caddy's `file_server` at `https://odile.fyi/releases/release-<id>/`), and
+`deploy/caddy/deploy_releases.py` publishes it:
+
+```sh
+./deploy/caddy/deploy_releases.py --dry-run --publish-release release
+./deploy/caddy/deploy_releases.py --publish-release release
+```
+
+It refuses before the first write when a name of the §3 bundle is missing, a
+signature does not verify or the id does not parse; it stages a sibling
+directory, `cmp`s every name, swaps it in and removes the replaced directory,
+then reads `release.json`, `manifest.json` and `odile_install.py` back over
+HTTPS and prints the sha256 of both routes. A second run on unchanged bytes
+prints `same` and moves nothing. **The id keeps its name across re-cuts, so the
+archive is replaced, never frozen**: a cut is not published until
+`https://odile.fyi/<name>` (`app.py` reading `<tree>/release`) and
+`https://odile.fyi/releases/release-<id>/<name>` (Caddy over
+`/srv/odile-releases`) serve the same bytes. Publish the archive before
+`scripts/deploy.sh` repoints the root; the deploy ends with
+`deploy/caddy/deploy_releases.py --check-release`, which reds when the root's
+`release.json` and the archive of the id it names do not hash the same (and
+likewise the manifest and installer), so a same-id re-cut that forgets the
+archive fails the deploy.
+
 ### The re-cut that carries `odile-recipes` (ODL-234's follow-up)
 
 ODL-234 embedded `odile-recipes` in the installer; `2026.11.09-1` predates
