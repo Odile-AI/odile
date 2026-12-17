@@ -342,3 +342,11 @@ systemctl is-active odile-roadmap.timer
 curl -s -o /dev/null -w "page %{http_code}\n" https://odile.fyi/
 curl -s -o /dev/null -w "verify %{http_code}\n" https://odile.fyi/verify
 curl -s -o /dev/null -w "roadmap %{http_code}\n" https://odile.fyi/roadmap
+
+# The cut is not published until both routes serve it (docs/runbooks/update.md
+# §5): the root route is app.py reading <tree>/release and the archive route is
+# Caddy over /srv/odile-releases/release-<id>/. Publish the archive with
+# deploy/caddy/deploy_releases.py --publish-release release before this deploy;
+# a same-id re-cut that forgot it fails here instead of leaving two live
+# documents under one id.
+/usr/bin/python3 deploy/caddy/deploy_releases.py --check-release

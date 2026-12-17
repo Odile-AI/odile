@@ -187,6 +187,29 @@ Publishing the same bytes twice is `same` and rewrites only the sidecar, so the
 command is safe to rerun. The UKI is published by `tools/publish_uki.py`, which
 names it the same way in `uki/`; the retention rule covers both directories.
 
+**The release bundle has its own publish step — and a cut is not published until
+both routes serve it.** `/srv/odile-releases/release-<id>/` is the archive of
+`docs/runbooks/update.md` §3, served at
+`https://odile.fyi/releases/release-<id>/` beside the root route
+`https://odile.fyi/<name>` (`app.py` reading `<tree>/release`). Publish it
+before the deploy that repoints the root:
+
+```sh
+./deploy/caddy/deploy_releases.py --dry-run --publish-release release
+./deploy/caddy/deploy_releases.py --publish-release release
+```
+
+The verb refuses before the first write when a bundle name is missing, a
+signature does not verify or the id does not parse, stages a sibling directory,
+`cmp`s every name, swaps it in and removes the replaced directory, then prints
+the sha256 of both routes for `release.json`, `manifest.json` and
+`odile_install.py`; a second run on unchanged bytes prints `same` and moves
+nothing. **The id keeps its name across re-cuts, so the archive is replaced,
+never frozen.** `scripts/deploy.sh` ends with
+`deploy/caddy/deploy_releases.py --check-release`, so a same-id re-cut whose
+root document moved while `/releases/release-<id>/release.json` still holds the
+older bytes fails the deploy instead of leaving two live documents under one id.
+
 The pair carries `release/release.json` and its signature into the disk
 (`/usr/local/lib/odile-image/`), so a machine built from it can record the
 release it installed rather than the release its measured line claims
