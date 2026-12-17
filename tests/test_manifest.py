@@ -51,7 +51,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "manifest.py"
 
 COMMIT = "2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19"
-MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated"
+MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1214"
 FIXED_NOW = "2026-11-08T00:00:00Z"
 LATER = "2026-11-08T00:01:00Z"
 FIXED_INSTALL_PIN = "abf338605dae6dd28d101673ac6aed7995c955745db46d47676bc591a7957209"

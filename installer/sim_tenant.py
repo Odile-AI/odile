@@ -272,7 +272,7 @@ def seed_setup(root: Path, slug: str, instance: str, seed_port: int) -> tuple[st
     mail_user, mail_secret = relay_account(slug)
     config.write_text(json.dumps({
         "near_api_key": near_key(),
-        "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated",
+        "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
         "support_public_key": (PUBKEY.read_text(encoding="utf-8").strip() + " support@odile.fyi"),
         "backup_repo_url": "sftp:odile-backup@backup.odile.fyi:/tenants/{slug}",
         "hermes_version": "2026.11.1",

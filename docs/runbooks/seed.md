@@ -38,7 +38,7 @@ Success — `200`, `Cache-Control: no-store`, and the signed body:
   "slug": "odl-7f3a2c",
   "instance_id": "srv-…",
   "near_api_key": "…",
-  "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
   "support_public_key": "ssh-ed25519 AAAA… support@odile.fyi",
   "backup_repo_url": "sftp:odile-backup@backup.odile.fyi:/tenants/odl-7f3a2c",
   "mail_relay": {"host": "mail.odile.fyi", "port": 587,
@@ -527,7 +527,7 @@ $ sha256sum deploy/seed/seed-key.pub deploy/seed/seed-key.crt
    cat > /root/.odile/seed-config.json <<'JSON'
    {
      "near_api_key": "…",
-     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
      "support_public_key": "ssh-ed25519 AAAA… support@odile.fyi",
      "backup_repo_url": "sftp:odile-backup@backup.odile.fyi:/tenants/{slug}",
      "hermes_version": "2026.11.1",
@@ -782,7 +782,7 @@ chmod 644 "$ODILE_SEED_CERT"
 cat > "$ODILE_SEED_CONFIG" <<'JSON'
 {
   "near_api_key": "near-rehearsal-key",
-  "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
   "support_public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIREHEARSAL support@odile.fyi",
   "backup_repo_url": "sftp:odile-backup@backup.odile.fyi:/tenants/{slug}",
   "hermes_version": "2026.11.1",

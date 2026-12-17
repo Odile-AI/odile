@@ -1370,9 +1370,9 @@
       "source_sha256": "676a6912f90d59eb7de1fa8728d360760b03d4a5d29e49934d083865cd1e7de2"
     }
   },
-  "installer_sha256": "5a7478da498e86d8f781dffb9eae6a1d3bba294c32e1be5c97600a7873320b72",
+  "installer_sha256": "3e3e3e711ebbedeaed1adfc56bc5045389cddecd2c95734a9f3cdff37a1ff42f",
   "mode": "scratch",
-  "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
   "packages": {
     "missing": [
       "npm"

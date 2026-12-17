@@ -194,7 +194,7 @@ class SeedTests(unittest.TestCase):
 
 
 class ConfigTests(unittest.TestCase):
-    """The demo owns four settings; the limits are the owner's."""
+    """The demo owns the model pin and four settings; the limits are the owner's."""
 
     def setUp(self) -> None:
         self.module = apply_module()
@@ -202,10 +202,12 @@ class ConfigTests(unittest.TestCase):
     def test_a_tuned_config_keeps_the_owners_limits(self) -> None:
         owner = ("model:\n  provider: custom\n"
                  "  base_url: https://cloud-api.near.ai/v1\n"
+                 f'  default: "{self.module.NEAR_MODEL}"\n'
                  "agent:\n  max_turns: '150'\n"
                  "custom_providers:\n  - name: Near AI\n"
                  "    base_url: https://cloud-api.near.ai/v1\n"
                  "    key_env: HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY\n"
+                 f"    model: {self.module.NEAR_MODEL}\n"
                  "webapp:\n  public_url: \"https://demo.odile.fyi\"\n"
                  "max_concurrent_sessions: 4\n")
         tuned, changed = self.module.tune_config(owner)

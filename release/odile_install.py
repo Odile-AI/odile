@@ -19086,11 +19086,11 @@ def current_model(layout: "Layout") -> str:
                 continue
             if isinstance(value, str) and value.strip():
                 return value.strip()
-    return "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+    return "deepseek-ai/DeepSeek-V4.1-Flash-1214"
 
 
 def render_tenant_config(layout: Layout, seed: dict) -> str:
-    model = seed.get("model") or "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+    model = seed.get("model") or "deepseek-ai/DeepSeek-V4.1-Flash-1214"
     # Both plugin lists are managed (ODL-1040 retired the one plugin this
     # installer carried): a fresh tenant gets two empty lists, and
     # `merge_plugins_block` keeps whatever the owner wrote on a later run.
@@ -20566,7 +20566,7 @@ def self_test() -> int:
         check.ok("a seat-like .env is caught", count_env_violations(seat) == (2, 2))
 
         # config merge
-        seed = {"model": "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated",
+        seed = {"model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
                 "near_api_key": "near-x"}
         layout = Layout.scratch(root=root / "scratch", user=self_test_user,
                                 webapp_port=9140,
@@ -20600,6 +20600,12 @@ def self_test() -> int:
         check.ok("a converged config reads as `same`", merge_config(desired, desired) is None)
         check.ok("the template's public_url is per slug",
                  'public_url: "http://odile-sim.test:9140"' in desired)
+        fallback = render_tenant_config(layout, {})
+        check.ok("a seed without a model renders the shipped default",
+                 '  default: "deepseek-ai/DeepSeek-V4.1-Flash-1214"\n' in fallback
+                 and "    model: deepseek-ai/DeepSeek-V4.1-Flash-1214\n" in fallback)
+        check.ok("current_model falls back to the shipped default",
+                 current_model(layout) == "deepseek-ai/DeepSeek-V4.1-Flash-1214")
         check.ok("the model route is directly NEAR AI, not a local proxy",
                  'base_url: "https://cloud-api.near.ai/v1"' in desired
                  and not any(re.search(r"127\.0\.0\.1:\d+/v1", line)
@@ -20613,8 +20619,8 @@ def self_test() -> int:
         check.ok("the tenant template carries no meter_port placeholder",
                  "meter_port" not in desired)
         enriched = desired.replace(
-            "    model: deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated\n",
-            "    model: deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated\n"
+            "    model: deepseek-ai/DeepSeek-V4.1-Flash-1214\n",
+            "    model: deepseek-ai/DeepSeek-V4.1-Flash-1214\n"
             "    models:\n      x/y: {}\n    models_discovered: true\n",
         )
         check.ok("Hermes's added provider keys still read as converged",

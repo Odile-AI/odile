@@ -21,7 +21,7 @@
 # file never pins a schema number.
 
 model:
-  default: "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated"
+  default: "deepseek-ai/DeepSeek-V4.1-Flash-1214"
   provider: "custom"
   base_url: "https://cloud-api.near.ai/v1"
 
@@ -32,7 +32,7 @@ custom_providers:
   - name: Near AI
     base_url: https://cloud-api.near.ai/v1
     key_env: HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY
-    model: deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated
+    model: deepseek-ai/DeepSeek-V4.1-Flash-1214
 
 # The machine's public name for the dashboard surface (the Webapp reads
 # `webapp.public_url`, not this one — t_d95b8c13). The bench serves no

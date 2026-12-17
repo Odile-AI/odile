@@ -123,7 +123,7 @@ class SeededFirstBootTests(unittest.TestCase):
             "slug": "odl-947",
             "instance_id": INSTANCE,
             "near_api_key": "key-947",
-            "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated",
+            "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
             "support_public_key": "ssh-ed25519 AAAA odile placeholder",
             "backup_repo_url": "sftp://backup.invalid/srv/odl-947",
             "mail_relay": {"host": "relay.invalid", "port": 587,

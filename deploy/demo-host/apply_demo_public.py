@@ -268,7 +268,7 @@ DEMO_PUBLIC_URL = "https://demo.odile.fyi"
 # provider row's `key_env` — is the machine's only credential.
 NEAR_BASE_URL = "https://cloud-api.near.ai/v1"
 NEAR_KEY_ENV = "HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY"
-NEAR_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated"
+NEAR_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1214"
 #: The label the demo's provider row carries. The release installer writes
 #: "Near AI" on every boot (`installer/odile_install.py`), so this program
 #: owns the name in both shapes Hermes accepts: the installer's
@@ -1091,6 +1091,7 @@ def tune_providers(text: str) -> tuple[str, list[str]]:
                 f"  - name: {PROVIDER_NAME}",
                 f"    base_url: {NEAR_BASE_URL}",
                 f"    key_env: {NEAR_KEY_ENV}",
+                f"    model: {NEAR_MODEL}",
             ]
             return "\n".join(lines).rstrip("\n") + "\n", ["custom_providers"]
         if span is not None:
@@ -1098,10 +1099,12 @@ def tune_providers(text: str) -> tuple[str, list[str]]:
                 f"  - name: {PROVIDER_NAME}",
                 f"    base_url: {NEAR_BASE_URL}",
                 f"    key_env: {NEAR_KEY_ENV}",
+                f"    model: {NEAR_MODEL}",
             ]
             return "\n".join(lines).rstrip("\n") + "\n", ["custom_providers"]
         lines += ["", "custom_providers:", f"  - name: {PROVIDER_NAME}",
-                  f"    base_url: {NEAR_BASE_URL}", f"    key_env: {NEAR_KEY_ENV}"]
+                  f"    base_url: {NEAR_BASE_URL}", f"    key_env: {NEAR_KEY_ENV}",
+                  f"    model: {NEAR_MODEL}"]
         return "\n".join(lines).rstrip("\n") + "\n", ["custom_providers"]
     start, end = entry
     url_index, _ = _field_line(lines, start, end, ("base_url", "url", "api"))
@@ -1117,6 +1120,8 @@ def tune_providers(text: str) -> tuple[str, list[str]]:
         changed.append(f"{where}.{url_name}")
     if _set_field(lines, start, end, ("key_env", "api_key_env"), NEAR_KEY_ENV, indent):
         changed.append(f"{where}.key_env")
+    if _set_field(lines, start, end, ("model",), NEAR_MODEL, indent):
+        changed.append(f"{where}.model")
     return "\n".join(lines).rstrip("\n") + "\n", changed
 
 
@@ -1171,6 +1176,7 @@ def tune_config(text: str) -> tuple[str, list[str]]:
     if residue:
         changed.append("console residue")
     for block, child, value in (
+        ("model", "default", f'"{NEAR_MODEL}"'),
         ("model", "base_url", NEAR_BASE_URL),
         ("model", "provider", "custom"),
         ("webapp", "public_url", f'"{DEMO_PUBLIC_URL}"'),
@@ -1563,6 +1569,7 @@ def rendered_receipt(stamp: float) -> dict:
     # snapshot: the demo sets no cap a real tenant would not have (t_ee5aac66).
     config = json.loads(policy["config_json"])
     model = config.setdefault("model", {})
+    model["default"] = NEAR_MODEL
     model["base_url"] = NEAR_BASE_URL
     model["provider"] = "custom"
     for provider in config.get("custom_providers") or []:
@@ -1570,6 +1577,7 @@ def rendered_receipt(stamp: float) -> dict:
             provider["name"] = PROVIDER_NAME
             provider["base_url"] = NEAR_BASE_URL
             provider["key_env"] = NEAR_KEY_ENV
+            provider["model"] = NEAR_MODEL
     providers_map = config.get("providers")
     if isinstance(providers_map, dict):
         for provider in providers_map.values():
@@ -1579,6 +1587,7 @@ def rendered_receipt(stamp: float) -> dict:
                 if "api" in provider:
                     provider["api"] = NEAR_BASE_URL
                 provider["key_env"] = NEAR_KEY_ENV
+                provider["model"] = NEAR_MODEL
     webapp = config.get("webapp")
     if isinstance(webapp, dict):
         webapp["public_url"] = DEMO_PUBLIC_URL
@@ -2137,6 +2146,9 @@ def self_test() -> int:
     )
     tuned, changed = tune_config(sample)
     check("base_url: https://cloud-api.near.ai/v1" in tuned, "the model route moves to Near AI")
+    check(f'  default: "{NEAR_MODEL}"' in tuned
+          and f"    model: {NEAR_MODEL}\n" in tuned,
+          "model.default and the provider row name the demo's model pin")
     check("key_env: HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY" in tuned,
           "the provider names the one key")
     check("name: Near AI" in tuned,
@@ -2165,8 +2177,9 @@ def self_test() -> int:
           "the Webapp's public_url is the demo host (the Host-header gate)")
     check("extra_key: kept" in tuned and "port: 9130" in tuned,
           "keys this program does not own are kept")
-    check(set(changed) == {"model.base_url", "model.provider", "custom_providers.name",
-                           "custom_providers.base_url", "custom_providers.key_env",
+    check(set(changed) == {"model.default", "model.base_url", "model.provider",
+                           "custom_providers.name", "custom_providers.base_url",
+                           "custom_providers.key_env", "custom_providers.model",
                            "webapp.public_url"},
           "every managed setting is reported once")
     check(config_problem(tuned) == "",
@@ -2176,10 +2189,12 @@ def self_test() -> int:
 
     owner = ("_config_version: 52\nmodel:\n  provider: custom\n"
              "  base_url: https://cloud-api.near.ai/v1\n"
+             f'  default: "{NEAR_MODEL}"\n'
              "agent:\n  reasoning_effort: low\n"
              "custom_providers:\n  - name: Near AI\n"
              "    base_url: https://cloud-api.near.ai/v1\n"
              "    key_env: HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY\n"
+             f"    model: {NEAR_MODEL}\n"
              "webapp:\n  public_url: \"https://demo.odile.fyi\"\n"
              "max_agents: 4\n")
     kept, kept_changed = tune_config(owner)
@@ -2234,9 +2249,11 @@ def self_test() -> int:
     seeded = rendered_receipt(0.0)
     frozen = json.loads(seeded["policy"]["config_json"])
     check(frozen["model"]["base_url"] == NEAR_BASE_URL
+          and frozen["model"]["default"] == NEAR_MODEL
           and all(row.get("name") == PROVIDER_NAME
                   and row.get("base_url") == NEAR_BASE_URL
                   and row.get("key_env") == NEAR_KEY_ENV
+                  and row.get("model") == NEAR_MODEL
                   for row in frozen.get("custom_providers") or []),
           "the seed's receipt names the Near AI row and routes inference there, not a loopback")
     check("127.0.0.1:" not in json.dumps(seeded),

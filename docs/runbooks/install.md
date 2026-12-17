@@ -978,10 +978,10 @@ two agree:
 
 ```sh
 $ sha256sum installer/odile_install.py scripts/backup.py
-5a7478da498e86d8f781dffb9eae6a1d3bba294c32e1be5c97600a7873320b72  installer/odile_install.py
+3e3e3e711ebbedeaed1adfc56bc5045389cddecd2c95734a9f3cdff37a1ff42f  installer/odile_install.py
 8cf2af766ec16ef3ec315688c7ad846d7b1c39389034854505ec28fba49ff4cc  scripts/backup.py
 $ ./installer/odile_install.py --manifest
-  "installer_sha256": "5a7478da498e86d8f781dffb9eae6a1d3bba294c32e1be5c97600a7873320b72",
+  "installer_sha256": "3e3e3e711ebbedeaed1adfc56bc5045389cddecd2c95734a9f3cdff37a1ff42f",
   "backup_sha256": "8cf2af766ec16ef3ec315688c7ad846d7b1c39389034854505ec28fba49ff4cc",
   "os_snapshot": "20261108T144109Z",
   "os_snapshot_url": "https://snapshot.debian.org/archive/debian/20261108T144109Z",
@@ -1259,6 +1259,10 @@ Re-measured on 2026-12-17 at the seventh cut of `2026.12.13-1` (ODL-1064;
 the installer the site serves): `--verify-signature` prints
 `signature: OK (sha256 5a7478da…)`; a one-byte edit reads `03c405b6…`
 (1,892,014 bytes) and `signature: BAD`, exit 3.
+Re-measured on 2026-12-17 at the `2026.12.17-1` cut (t_903e49b1, the
+installer the site serves): `--verify-signature` prints
+`signature: OK (sha256 3e3e3e71…)`; a one-byte edit reads `822636de…`
+(1,892,420 bytes) and `signature: BAD`, exit 3.
 
 Recorded on 2026-11-14 and re-measured on 2026-11-26 from the installer at this
 head (ODL-933's BX11 backup re-cut, `2026.11.26-1`, over ODL-950's re-cut,
@@ -4374,3 +4378,6 @@ prints rc=0 on `--check`; `release/release.json` is `012f3a2f…` (4,638 bytes, 
 byte moved. Committed, not deployed: the default `https://odile.fyi/release.json` still serves
 `2026.11.28-3`, repointing it is a separate decision, and publishing `main`'s cut to
 `https://odile.fyi/releases/release-2026.12.13-1/` is the deploy.
+
+
+**The `2026.12.17-1` cut (t_903e49b1: the tenant default model moves to `deepseek-ai/DeepSeek-V4.1-Flash-1214`).** Savio (2026-12-17 06:54Z) moved HQ's default model to the newer build; this card moves the tenant default: the installer's two no-model fallbacks, its self-test seed and `enriched` config literal, `deploy/image/config.yaml`, `deploy/image/firstboot-fixture.py`, `installer/sim_tenant.py`, `deploy/demo-host/apply_demo_public.py` (whose `tune_config`/`tune_providers` now pin `model.default` and the provider row's `model` to `NEAR_MODEL`, and whose `rendered_receipt` names the same id) and `tools/near_balance_watch.py` name the new id, and `release/manifest.json`'s `model` row moves with them. `VISION_MODEL` stays `Qwen/Qwen3-VL-30B-A3B-Instruct`, the provider stays `Near AI`, `base_url` stays `https://cloud-api.near.ai/v1`; no page, template or approved sentence moved. `tools/recut_release.py --generated-at 2026-12-17T07:35:00Z --notes-file …` re-derived and re-signed the chain under the new id `2026.12.17-1` (ordering after the live `2026.12.13-1`, and stamped later than its `2026-12-17T06:50:00Z`): installer `3e3e3e711ebbedeaed1adfc56bc5045389cddecd2c95734a9f3cdff37a1ff42f` (1,892,419 bytes), manifest `37bfd828a006ebe1664452f82beb5441feadbdd077d4390e72cb1d32bf3d0fe2` (51,882 bytes; its only moves against `2026.12.13-1` are the `model` row and `installer_sha256`), `skills.tar.gz` `a84a5e83b120404d69fa5f8db0e80b9a8d394fb6b440f5d0f4597650aba32631` (858,110 bytes, unchanged) and `release/release.json` `f7f8d50283d0edb2f85d33979a5f12edf16a8f70fcdd1739658eeff10060c08a` (1,858 bytes, `2026.12.17-1` at `2026-12-17T07:35:00Z`), which `odile-verify.pin` names; `--check` is rc=0 with the four signatures verifying and `installer/odile_install.py --self-test` prints `self-test: PASS`. The pin is one of the five reviewed files in the archive, so the bundle is 20,622 bytes and §4.4's command block checks `c66ddf95…`; the change-log keeps `main`'s rows through `v3.13ac` and numbers this card's row `v3.13ae`.
