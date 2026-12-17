@@ -9,7 +9,7 @@ lint with the term, the file and the line named.
 
 They also pin the two exceptions that keep the gate honest:
 
-* the deck's own quoted sentences (`docs/CLAIMS.md` lines 53, 81 and 406) are
+* the deck's own quoted sentences (`docs/CLAIMS.md` lines 53, 81 and 430) are
   allowed verbatim, by normalised prefix match — the retirement is of the label
   and the product's voice, not of the deck;
 * a CSS comment, an HTML comment, a Python comment or a docstring carrying
@@ -171,7 +171,7 @@ class AllowListTests(unittest.TestCase):
         self.assertEqual([entry.term for entry in lexicon_lint.ALLOWED],
                          ["log in", "log in", "log in"])
         self.assertEqual([entry.source for entry in lexicon_lint.ALLOWED], [
-            "docs/CLAIMS.md:53", "docs/CLAIMS.md:81", "docs/CLAIMS.md:406",
+            "docs/CLAIMS.md:53", "docs/CLAIMS.md:81", "docs/CLAIMS.md:430",
         ])
 
     def test_every_allowed_sentence_is_a_row_of_its_source(self) -> None:
