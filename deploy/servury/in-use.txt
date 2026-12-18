@@ -1,0 +1,19 @@
+# Servury servers in active use: tools/servury_renew.py prompts for and renews
+# only a box named here.
+#
+# One 8-character server id per line; `#` starts a comment. A missing file is
+# an empty list. A box not named here is skipped with reason `not_in_use` in
+# /root/.odile/servury-renew.json and a NOT_IN_USE line in servury-renew.log:
+# no price, no balance check, no --max-charge alert, no ALERT line and no
+# renewal. Its provider term is left to run out.
+#
+# The rule: a renewal prompt belongs only to a box in active use — an external
+# user's live machine, or the bench in R&D use (Savio, 2026-12-18). The Chief
+# of Staff maintains this list: adds a box when it is in active use and removes
+# it when it is not. A box named in deploy/servury/run-off.txt is retired
+# whatever this file says.
+#
+# 168020b4 is the bench, in R&D use — the pooled machine the ODL-1016 answer
+# walks ODL-1014 on. Nothing else is in active use: the public demo and the
+# idle pool-draw test tenant are not named here and lapse at term end.
+168020b4
