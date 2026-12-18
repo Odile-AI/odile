@@ -64,10 +64,19 @@ That applies to any box whose account we have no panel session on.
 Run-off is a role, not a plan id. A server named in `deploy/servury/run-off.txt`
 is retired: no term, no price, no balance check, no `--max-charge` alert, no
 renewal — its provider term is left to run out. Only a name retires a box. The
-old rule retired every Blackbox Core by plan id 108, which let the public demo
-and a tenant machine recycled onto a Core die at term end. A box that is a live
-account's machine, or the demo, is now renewed on any plan.
+old rule retired every Blackbox Core by plan id 108, which let a live tenant
+machine recycled onto a Core die at term end.
 `deploy/servury/run-off.txt` states the rule in its own comment.
+
+Active use is the other half of the gate: a renewal prompt belongs only to a
+box that is actually in use (Savio, 2026-12-18). A server named in
+`deploy/servury/in-use.txt` is in active use — an external user's live machine,
+or the bench in R&D use. A box not named there is skipped with reason
+`not_in_use` before its price, account row or demo role is read: no term, no
+price, no balance check, no `--max-charge` alert, no `ALERT` line and no
+renewal — its provider term is left to run out. The Chief of Staff maintains the
+list: adds a box when it is in active use and removes it when it is not.
+`deploy/servury/in-use.txt` states the rule in its own comment.
 
 The demo is the one machine with no account row. `status/status.py` owns
 `DEMO_SLUGS` — the page leaves the demo out of its aggregates — and this tool
@@ -85,8 +94,9 @@ the account: `trial_ends_at` is a fact on the row and no longer stops renewal.
 A server with no account row (when a database carries the accounts table) is
 skipped and recorded as `no_account`; a row whose `tenant_state` is `destroyed`
 is skipped and recorded as `destroyed`; either way its provider term is left to
-expire. The demo is the exception to the missing row; it renews. A database
-that is absent or has no accounts table is a note, and its servers renew.
+expire. The demo is the exception to the missing row; it renews only when it is
+named in `deploy/servury/in-use.txt`. A database that is absent or has no
+accounts table is a note, and its servers renew if they are in active use.
 
 Exit: 0 nothing due or everything renewed; 3 an alert (balance, cap, failure);
 2 usage. Stdlib only, so the cron job needs no virtualenv.
@@ -137,6 +147,10 @@ TRIAL_DBS = (
 # this module: the policy changes without the tool changing. A missing file is
 # an empty list.
 RUN_OFF_FILE = Path(__file__).resolve().parents[1] / "deploy" / "servury" / "run-off.txt"
+# The active-use list: only a box named here is prompted for or renewed. A
+# committed file, not a constant: the Chief of Staff adds a box when it is in
+# active use and removes it when it is not. A missing file is an empty list.
+IN_USE_FILE = Path(__file__).resolve().parents[1] / "deploy" / "servury" / "in-use.txt"
 # The class is the key label, because no config key names one (ODL-985's no-go).
 # The two accounts are already labelled where their key is read; an unknown
 # label is a user instance and the notes name it. The module docstring carries
@@ -283,6 +297,35 @@ def read_run_off(path: Path) -> tuple[set[str], list[str]]:
     return ids, notes
 
 
+def read_in_use(path: Path) -> tuple[set[str], list[str]]:
+    """The ids in active use, and a note for anything the file got wrong.
+
+    The file is data, not code: one 8-character id per line, `#` starts a
+    comment to the end of the line, and blank lines are ignored. A missing file
+    is an empty list — no box is in active use — and a line that is not an id
+    is named in the notes rather than obeyed, so a typo cannot silently prompt
+    for the wrong box or silently stop prompting for the right one.
+    """
+    ids: set[str] = set()
+    if not path.is_file():
+        return ids, [f"in-use list {path}: absent — no box is in active use"]
+    notes: list[str] = []
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError as error:
+        return ids, [f"in-use list {path}: {error} — no box is in active use"]
+    for number, line in enumerate(lines, 1):
+        token = line.split("#", 1)[0].strip().lower()
+        if not token:
+            continue
+        if not looks_like_server_id(token):
+            notes.append(f"in-use list {path}:{number}: ignoring {token!r} — "
+                         f"not an 8-character server id")
+            continue
+        ids.add(token)
+    return ids, notes
+
+
 def account_rows(paths: tuple[Path, ...]) -> tuple[dict[str, dict], list[str], bool]:
     """`server_id` -> the account row that pays for it, read from the tenant DBs.
 
@@ -346,6 +389,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-off-file", metavar="PATH", default="",
                         help="the retirement list: one 8-character server id per line, "
                              f"comments allowed (default: {RUN_OFF_FILE.name} under deploy/servury/)")
+    parser.add_argument("--in-use-file", metavar="PATH", default="",
+                        help="the active-use list: one 8-character server id per line, "
+                             f"comments allowed (default: {IN_USE_FILE.name} under deploy/servury/)")
     parser.add_argument("--json", action="store_true", help="print the status document")
     args = parser.parse_args(argv)
 
@@ -376,6 +422,9 @@ def main(argv: list[str] | None = None) -> int:
     run_off_ids, run_off_notes = read_run_off(
         Path(args.run_off_file) if args.run_off_file else RUN_OFF_FILE)
     notes.extend(run_off_notes)
+    in_use_ids, in_use_notes = read_in_use(
+        Path(args.in_use_file) if args.in_use_file else IN_USE_FILE)
+    notes.extend(in_use_notes)
 
     with LOCK.open("w", encoding="utf-8") as lock:
         try:
@@ -411,7 +460,6 @@ def main(argv: list[str] | None = None) -> int:
                 left = days_left(brief.get("expiration_date", 0), at)
                 hostname = brief.get("hostname")
                 listed = server_id.lower() in run_off_ids
-                demo = slug_key(hostname) in DEMO_KEYS
                 if listed:
                     # Retired by name: no term, no price, no balance or cap
                     # check. Its provider term is left to run out.
@@ -427,6 +475,22 @@ def main(argv: list[str] | None = None) -> int:
                     notes.append(f"{server_id}: run-off (listed) — not renewed; expires {expires}")
                     audit(f"RUN_OFF key={label} server={server_id} expires={expires}")
                     continue
+                if server_id.lower() not in in_use_ids:
+                    # Not in active use: no term, no price, no balance or cap
+                    # check, no alert and no renewal — and this gate runs
+                    # before the price, the account row and the demo check.
+                    expires = stamp_of(brief.get("expiration_date"))
+                    actions.append({
+                        "key": label, "server": server_id, "hostname": hostname,
+                        "class": "not_in_use", "term": None, "price": None,
+                        "days_left": round(left, 1), "plan_id": brief.get("plan_id"),
+                        "plan": brief.get("plan"), "expires": expires,
+                        "auto_renew": bool(brief.get("auto_renew")),
+                        "applied": False, "skipped": "not_in_use",
+                    })
+                    audit(f"NOT_IN_USE key={label} server={server_id} expires={expires}")
+                    continue
+                demo = slug_key(hostname) in DEMO_KEYS
                 try:
                     detail = call("server", key, server_id=server_id).get("server", brief)
                 except RuntimeError as error:
@@ -538,6 +602,9 @@ def main(argv: list[str] | None = None) -> int:
                       f"balance ${row['balance_after']:.2f}")
             elif row["class"] == "run_off":
                 print(f"retired {row['server']} — run-off, no term; expires {row['expires']}")
+            elif row["class"] == "not_in_use":
+                print(f"{row['server']} — not_in_use, no term, no renewal; "
+                      f"expires {row['expires']}")
             else:
                 print(f"{row['server']} {CLASS_LABELS[row['class']]} {row['term']}d "
                       f"${row['price']:.2f} — {row['skipped']}")

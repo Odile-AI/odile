@@ -136,6 +136,11 @@ class RunTests(unittest.TestCase):
         patcher = mock.patch.object(renew, "TRIAL_DBS", ())
         patcher.start()
         self.addCleanup(patcher.stop)
+        # The active-use list: by default the machines this fixture builds are
+        # named, so the tests that predate the gate still reach price and
+        # renewal; a test exercising the gate writes its own text.
+        self.in_use = base / "in-use.txt"
+        self.in_use.write_text("# no pinned ids\n", encoding="utf-8")
         # The run-off list: empty unless a test writes one, so no test depends on
         # the committed file's contents.
         self.run_off = base / "run-off.txt"
@@ -164,6 +169,8 @@ class RunTests(unittest.TestCase):
                  at: datetime.datetime | None = None, trial_flag: bool = False,
                  others: list[dict] | None = None, run_off_text: str | None = None,
                  run_off_file: pathlib.Path | None = None,
+                 in_use_text: str | None = None,
+                 in_use_file: pathlib.Path | None = None,
                  hostname: str | None = None) -> tuple[int, str, list[tuple]]:
         calls: list[tuple] = []
         at = at or renew.now()
@@ -173,6 +180,12 @@ class RunTests(unittest.TestCase):
         machines = [{"id": server, "plan_id": plan_id,
                      "hostname": hostname or (server if not server.startswith("a") else "h")},
                     *(others or [])]
+        if in_use_text is not None:
+            self.in_use.write_text(in_use_text, encoding="utf-8")
+        elif in_use_file is None:
+            self.in_use.write_text(
+                "# in active use\n" + "".join(f"{m['id']}\n" for m in machines),
+                encoding="utf-8")
 
         def plan_of(server_id: str) -> int:
             for machine in machines:
@@ -209,6 +222,7 @@ class RunTests(unittest.TestCase):
         argv = ["--key-file", f"{label}={self.key_file(label)}"] \
             + (["--trial-db", str(self.trial_db)] if trial_flag else []) \
             + ["--run-off-file", str(run_off_file or self.run_off)] \
+            + ["--in-use-file", str(in_use_file or self.in_use)] \
             + (["--apply"] if apply else []) + (extra or [])
         out = io.StringIO()
         with mock.patch.object(renew, "call", fake_call), \
@@ -456,6 +470,75 @@ class RunTests(unittest.TestCase):
         self.assertEqual(status["actions"][0]["server"], "a1b2c3d4")
         self.assertEqual(status["actions"][0]["class"], "user")
 
+    # Active use. A renewal prompt belongs only to a box named in the in-use
+    # list; a box not named is skipped `not_in_use` before price, account row,
+    # demo role, balance, cap or renewal.
+
+    def test_a_named_box_in_the_window_still_reaches_the_balance_alert(self) -> None:
+        code, out, calls = self.run_tool("a1b2c3d4", balance=2.0,
+                                         in_use_text="a1b2c3d4\n")
+        self.assertEqual(code, 3)
+        self.assertIn("ALERT dev: balance $2.0 < $4.74", out)
+        self.assertNotIn("renew", [c[0] for c in calls])
+
+    def test_a_named_box_with_enough_balance_is_renewed(self) -> None:
+        code, out, calls = self.run_tool("a1b2c3d4", balance=10.0,
+                                         in_use_text="# in active use\na1b2c3d4\n")
+        self.assertEqual(code, 0)
+        self.assertIn(("renew", "a1b2c3d4", {"days": 31}), calls)
+        self.assertIn("renewed a1b2c3d4 31d $4.74", out)
+
+    def test_an_unnamed_box_in_the_window_writes_no_alert_and_no_renew_call(self) -> None:
+        code, out, calls = self.run_tool("a1b2c3d4", balance=0.0,
+                                         in_use_text="# nobody in active use\n")
+        self.assertEqual(code, 0)
+        self.assertNotIn("ALERT", out)
+        self.assertNotIn("renew", [c[0] for c in calls])
+        # Not even the per-server detail call: an unused box is not priced.
+        self.assertNotIn("server", [c[0] for c in calls])
+        row = self.action()
+        self.assertEqual(row["class"], "not_in_use")
+        self.assertEqual(row["skipped"], "not_in_use")
+        self.assertIsNone(row["term"])
+        self.assertIsNone(row["price"])
+        self.assertFalse(row["applied"])
+        status = json.loads(self.status.read_text(encoding="utf-8"))
+        self.assertEqual(status["alerts"], [])
+        self.assertIn("NOT_IN_USE key=dev server=a1b2c3d4",
+                      self.audit.read_text(encoding="utf-8"))
+
+    def test_the_in_use_gate_runs_before_the_demo_exception(self) -> None:
+        at = renew.now()
+        self.add_account("998405b2", self.stamp(at, 30))
+        code, out, calls = self.run_tool("deadbeef", hostname=DEMO_HOSTNAME, plan_id=108,
+                                         balance=0.0, at=at, trial_flag=True,
+                                         in_use_text="# nobody in active use\n")
+        self.assertEqual(code, 0)
+        self.assertNotIn("renew", [c[0] for c in calls])
+        self.assertEqual(self.action()["skipped"], "not_in_use")
+        self.assertEqual(json.loads(self.status.read_text(encoding="utf-8"))["alerts"], [])
+
+    def test_the_in_use_gate_runs_before_the_account_row(self) -> None:
+        at = renew.now()
+        self.add_account("a1b2c3d4", self.stamp(at, 30))  # a live row that would renew
+        code, out, calls = self.run_tool("a1b2c3d4", at=at, trial_flag=True,
+                                         in_use_text="# nobody in active use\n")
+        self.assertEqual(code, 0)
+        self.assertNotIn("renew", [c[0] for c in calls])
+        row = self.action()
+        self.assertEqual(row["skipped"], "not_in_use")
+        self.assertNotIn("trial_ends_at", row)
+        log = self.audit.read_text(encoding="utf-8")
+        self.assertIn("NOT_IN_USE", log)
+        self.assertNotIn("NO_ACCOUNT", log)
+
+    def test_a_malformed_in_use_line_is_named_not_obeyed(self) -> None:
+        code, out, calls = self.run_tool("a1b2c3d4", in_use_text="a1b2c3d4-extra\n")
+        self.assertEqual(code, 0)
+        self.assertIn("not an 8-character server id", out)
+        self.assertNotIn("renew", [c[0] for c in calls])
+        self.assertEqual(self.action()["skipped"], "not_in_use")
+
     # Run-off. A box retired by name buys no days: no term, no price, no balance
     # check, no cap alert, no renewal. It is not a plan rule — a live Core is
     # renewed — and run-off beats an account decision.
@@ -546,6 +629,23 @@ class RunOffFileTests(unittest.TestCase):
         text = (ROOT / "deploy" / "servury" / "run-off.txt").read_text(encoding="utf-8")
         self.assertIn("a role and not a plan id", text)
         self.assertIn("only a box named here is retired", text)
+
+
+class InUseFileTests(unittest.TestCase):
+    """The committed active-use list is the data the daily job reads: pin it."""
+
+    def test_the_committed_list_names_only_the_bench(self) -> None:
+        ids, notes = renew.read_in_use(ROOT / "deploy" / "servury" / "in-use.txt")
+        self.assertEqual(notes, [])
+        self.assertEqual(ids, {"168020b4"})
+
+    def test_the_committed_comment_states_the_rule_and_who_maintains_it(self) -> None:
+        # The file is the policy carrier a human edits; its comment must state
+        # the active-use rule and name the Chief of Staff as its maintainer.
+        text = (ROOT / "deploy" / "servury" / "in-use.txt").read_text(encoding="utf-8")
+        flat = " ".join(line.lstrip("#").strip() for line in text.splitlines())
+        self.assertIn("a renewal prompt belongs only to a box in active use", flat)
+        self.assertIn("The Chief of Staff maintains this list", flat)
 
 
 class DemoSlugTests(unittest.TestCase):
