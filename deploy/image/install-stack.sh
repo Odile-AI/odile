@@ -8,7 +8,7 @@
 #
 # What it installs:
 #   * an unprivileged OS user (default `tenant`; no sudo, own home);
-#   * Hermes Agent v1.0.0 (the odile/v1.0.0 branch head) from Odile's published
+#   * Hermes Agent v1.0.6 (the odile/v1.0.6 branch head) from Odile's published
 #     fork as that user, Webapp bundle built;
 #   * the tenant config (Webapp on loopback 9130 behind the basic-auth gate)
 #     and the .env allowlist (username, scrypt hash, signing secret only);
@@ -66,7 +66,7 @@ export PATH
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 TENANT_USER=${ODILE_TENANT_USER:-tenant}
-EXPECTED_VERSION=${ODILE_HERMES_VERSION:-Hermes Agent v1.0.0}
+EXPECTED_VERSION=${ODILE_HERMES_VERSION:-Hermes Agent v1.0.6}
 # The stable channel moves; the bench and the demo host were verified against
 # this commit, and `--channel stable` alone would silently install a newer
 # patch (measured 2026-11-10: the tip was v0.23.1 and the shell check failed).
@@ -75,8 +75,8 @@ EXPECTED_VERSION=${ODILE_HERMES_VERSION:-Hermes Agent v1.0.0}
 # not an ancestor of the branch it cloned, so the three travel together
 # (t_d8979175).
 HERMES_REPO_URL=${ODILE_HERMES_REPO_URL:-https://github.com/Odile-AI/hermes-agent.git}
-HERMES_BRANCH=${ODILE_HERMES_BRANCH:-odile/v1.0.0}
-HERMES_COMMIT=${ODILE_HERMES_COMMIT:-3b7b27ab49e5fe24a79a0445bafbac07777e903a}
+HERMES_BRANCH=${ODILE_HERMES_BRANCH:-odile/v1.0.6}
+HERMES_COMMIT=${ODILE_HERMES_COMMIT:-09716b874caaa10f7c19e42c14f2e35a94cb0248}
 BENCH_PASSWORD=${ODILE_BENCH_PASSWORD:-odile-bench-not-a-secret}
 WEBAPP_HOST=${ODILE_WEBAPP_HOST:-127.0.0.1}
 WEBAPP_PORT=${ODILE_WEBAPP_PORT:-9130}
@@ -1055,7 +1055,7 @@ fi
 # --------------------------------------------------------------------------
 # 6b. Odile Mobile — retired 2026-12-10 (ODL-1040, DECISION-odile-mobile §12)
 #
-# `/` is the phone surface: Hermes v1.0.0's webapp is responsive, so the
+# `/` is the phone surface: Hermes v1.0.6's webapp is responsive, so the
 # vendored second renderer ADR-010 describes and the plugin payload that
 # carried it are gone. The one mention of that plugin's name left
 # in the image is this removal, and it is dated: a machine built by the retired

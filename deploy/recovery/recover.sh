@@ -337,7 +337,7 @@ fi
 # v0.23.3 on no remote (422 from GitHub), and a fresh clone cannot fetch that
 # object. The backup records the nearest published ref beside it. The lineage is
 # published on Odile's fork (Odile-AI/hermes-agent), whose pin since ADR-011 is
-# the odile/v1.0.0 branch, so a backup taken after the fork's first fetch
+# the odile/v1.0.6 branch, so a backup taken after the fork's first fetch
 # records hermes_commit_fetchable=true and this fallback stays for older
 # snapshots.
 if [ -n "${HERMES_COMMIT:-}" ] && [ "${HERMES_FETCHABLE:-}" = true ]; then

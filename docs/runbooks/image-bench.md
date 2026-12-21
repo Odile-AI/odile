@@ -14,7 +14,7 @@ demo host or the HQ services.
 
 | Artefact | Built by | What it is |
 |---|---|---|
-| `localhost/odile-tenant:v1.0.0` | `deploy/image/Containerfile` | Debian 13 + the tenant stack, systemd as PID 1 |
+| `localhost/odile-tenant:v1.0.6` | `deploy/image/Containerfile` | Debian 13 + the tenant stack, systemd as PID 1 |
 | `deploy/image/out/odile-tenant.raw` (+ `.qcow2`) | `deploy/image/mkdisk.sh` | a bootable BIOS/GPT disk: debootstrap Debian 13, the same `install-stack.sh` under chroot |
 | `deploy/image/out/odile-tenant.efi` | `deploy/image/uki.sh` | the image's kernel + initramfs + cmdline + os-release as a UKI, plus its `sev-snp-measure` launch measurement |
 
@@ -29,7 +29,7 @@ idempotency evidence.
 
 | File | Role |
 |---|---|
-| `deploy/image/install-stack.sh` | the only installer: user, Hermes v1.0.0 (commit `3b7b27ab`), config, `.env`, cron job, unit |
+| `deploy/image/install-stack.sh` | the only installer: user, Hermes v1.0.6 (commit `09716b87`), config, `.env`, cron job, unit |
 | `deploy/image/config.yaml` | the seven managed blocks the installer's tenant template carries, including `auxiliary.vision.model` (the vision lane's pin, ODL-341-F1) and `onboarding.run: false` (the tenant first-run pin); `__WEBAPP_HOST__`/`__WEBAPP_PORT__` are substituted |
 | `deploy/image/tenant.service` | the tenant's systemd unit (the demo host's unit with two names substituted) |
 | `deploy/image/bench-heartbeat.sh` | the body of the one Hermes cron job, `bench-heartbeat`, every minute, no agent |
@@ -49,7 +49,7 @@ One line per check, `ODILE-BENCH <name> <PASS|FAIL> <detail>`, then exactly one
 |---|---|
 | `gate-anonymous` | anonymous `GET /` → **302** with `Location: /login…`; anonymous `GET /api/sessions` → **401**; `GET /login` → **200**; a wrong password → **401** |
 | `gate-session` | a correct password → **200** and a session cookie; `GET /` with the cookie → **200** with the Webapp shell (`<title>Hermes</title>`, `id="root"`); `POST /api/auth/ws-ticket` → **200**; `GET /api/ws?ticket=…` → **101**, and the same path without a ticket is **not 101** (measured: 403) |
-| `shell` | `runuser -u tenant -- sh -lc '…; hermes --version'` exits 0 and prints `Hermes Agent v1.0.0` |
+| `shell` | `runuser -u tenant -- sh -lc '…; hermes --version'` exits 0, prints `odile-shell-ok`, and the launcher's version line carries either the release prefix `Hermes Agent v1.0.6` (`EXPECTED_VERSION`) or the pinned commit `09716b87` (`PINNED_COMMIT_REF[:8]`); the shipped image prints `Hermes Agent v1.0.6+26.g09716b8 (2026.9.24) · upstream 774a456f · local 09716b87 (+12831 carried commits)` |
 | `persistence` | the tenant writes `~/bench/restart-marker`; `systemctl restart odile-tenant`; the marker is byte-identical afterwards, the unit is `active`, and its MainPID still belongs to `tenant` |
 | `cron` | the `bench-heartbeat` Hermes cron job fires once and appends its UTC line to `~/bench/heartbeat.log` |
 
@@ -87,8 +87,8 @@ on import.
 ## 4. The container
 
 ```sh
-podman build -t localhost/odile-tenant:v1.0.0 -f deploy/image/Containerfile deploy/image
-deploy/image/smoke.sh container --image localhost/odile-tenant:v1.0.0 --cron-wait 300
+podman build -t localhost/odile-tenant:v1.0.6 -f deploy/image/Containerfile deploy/image
+deploy/image/smoke.sh container --image localhost/odile-tenant:v1.0.6 --cron-wait 300
 ```
 
 `smoke.sh container` runs the same five checks inside the container and adds
@@ -209,7 +209,7 @@ Servury's published firmware hash.
 | The measured boot of the real chain | the bench never boots under Servury's OVMF with SEV enabled. The report's `measurement` equalling the recomputed digest — firmware, kernel, initramfs and cmdline as actually launched — is a Blackbox fact. |
 | The initramfs unlock | the real chain drops to an initramfs prompt for the LUKS passphrase and unlocks with the user's key. The bench disk has no LUKS and boots unattended. |
 | LUKS | the bench root is plain ext4 on a raw image, by design: a passphrase prompt cannot be answered headless. Keyslot layout, cryptsetup, and the user-held passphrase are Blackbox-only. |
-| The shipped pin | the signed manifest — Hermes commit, installer hash, model id, skill hashes — is produced by the tenant installer and `odile-signing-key.pub` at handoff. The bench records the commit it installed (`3b7b27ab…`, a v1.0.0 lineage) but ships no manifest. |
+| The shipped pin | the signed manifest — Hermes commit, installer hash, model id, skill hashes — is produced by the tenant installer and `odile-signing-key.pub` at handoff. The bench records the commit it installed (`09716b87…`, a v1.0.6 lineage) but ships no manifest. |
 
 Also out of scope for the bench: Caddy and TLS, the tenant's DNS name, the
 Servury panel's vCPU count (the measurement depends on it), the SNP guest
@@ -223,8 +223,8 @@ shipped pin.
 
 The image tag and the `Hermes Agent v0.23.0` lines in this section are that
 day's run: the tree then built `localhost/odile-tenant:v0.23.0` and installed
-`2bd378ed…`. The current definition builds `localhost/odile-tenant:v1.0.0` and
-installs Hermes `v1.0.0` at `3b7b27ab49` (§1–§4); the transcripts below are
+`2bd378ed…`. The current definition builds `localhost/odile-tenant:v1.0.6` and
+installs Hermes `v1.0.6` at `09716b874c` (§1–§4); the transcripts below are
 left exactly as recorded.
 
 Host: Ubuntu 26.04.1 LTS, kernel 6.12.115, 4 vCPU, 7.3 GiB RAM plus 4 GiB swap,
@@ -452,7 +452,7 @@ can be removed:
 
 ```sh
 podman rm -f odile-bench-<pid>                 # smoke.sh removes its own container
-podman rmi localhost/odile-tenant:v1.0.0
+podman rmi localhost/odile-tenant:v1.0.6
 rm -rf deploy/image/out
 ```
 

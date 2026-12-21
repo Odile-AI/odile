@@ -137,8 +137,8 @@ curl -s https://odile.fyi/odile-signing-key.pub | sha256sum
 5. **Install.** OS packages at their exact Debian 13 pins from one dated
    snapshot (git, Caddy, Node, restic, tmux, curl, openssl, Python and the
    libraries Chromium links against; the OS installs no browser — §6.1), the
-   pinned Hermes commit `3b7b27ab` (v1.0.0, from
-   Odile's published fork, branch `odile/v1.0.0`; §7) as
+   pinned Hermes commit `09716b87` (v1.0.6, from
+   Odile's published fork, branch `odile/v1.0.6`; §7) as
    `odile`, the Webapp bundle, the skills,
    the machine's own NEAR AI key from the seed (`/etc/odile/key.env`), the units,
    the nightly backup program and its timer (ODL-215 follow-up), the
@@ -482,9 +482,9 @@ error: the fetched Hermes install script does not match its pinned hash
 ```
 
 A matching fetch prints the hash it checked (`install.sh 71922 bytes, sha256
-834210f0… matches the pin`) and then runs the script with `--branch odile/v1.0.0
---commit 3b7b27ab`. The commit is on Odile's published fork, not the vendor
-repository: `github.com/Odile-AI/hermes-agent` has no object `3b7b27ab49` in
+834210f0… matches the pin`) and then runs the script with `--branch odile/v1.0.6
+--commit 09716b87`. The commit is on Odile's published fork, not the vendor
+repository: `github.com/Odile-AI/hermes-agent` has no object `09716b874c` in
 `NousResearch/hermes-agent` (that repository answers 422 for it) and
 `install.sh` refuses a pin that is not an ancestor of the branch it cloned, so
 `HERMES_REPO_URL`, `HERMES_BRANCH` and `HERMES_COMMIT` are one pin, passed to
@@ -904,7 +904,7 @@ boot installs no Debian `chromium`; the optional mechanism and
 Chromium is the only browser a tenant gets: it is downloaded lazily on the first
 `browser_exec` (`security.allow_lazy_installs` stays true and the installer sets
 no `browser.executable_path`), and the store it lands in is named for the PM
-lock's revision — `chromium-1254` at the v1.0.0 pin (`1254+158.0.8127.88`); the
+lock's revision — `chromium-1254` at the v1.0.6 pin (`1254+158.0.8127.88`); the
 card that asked for this change measured `chromium-1248`, which was the lock
 before the Hermes pin moved to v1.0.0 on 11 December.
 
@@ -978,10 +978,10 @@ two agree:
 
 ```sh
 $ sha256sum installer/odile_install.py scripts/backup.py
-3e3e3e711ebbedeaed1adfc56bc5045389cddecd2c95734a9f3cdff37a1ff42f  installer/odile_install.py
+3969a3cf5c7fbed01e261ff8d6c130dcd7c96251a4c0e0acdbaa96ae81d75d76  installer/odile_install.py
 8cf2af766ec16ef3ec315688c7ad846d7b1c39389034854505ec28fba49ff4cc  scripts/backup.py
 $ ./installer/odile_install.py --manifest
-  "installer_sha256": "3e3e3e711ebbedeaed1adfc56bc5045389cddecd2c95734a9f3cdff37a1ff42f",
+  "installer_sha256": "3969a3cf5c7fbed01e261ff8d6c130dcd7c96251a4c0e0acdbaa96ae81d75d76",
   "backup_sha256": "8cf2af766ec16ef3ec315688c7ad846d7b1c39389034854505ec28fba49ff4cc",
   "os_snapshot": "20261108T144109Z",
   "os_snapshot_url": "https://snapshot.debian.org/archive/debian/20261108T144109Z",
@@ -1263,6 +1263,10 @@ Re-measured on 2026-12-17 at the `2026.12.17-1` cut (t_903e49b1, the
 installer the site serves): `--verify-signature` prints
 `signature: OK (sha256 3e3e3e71…)`; a one-byte edit reads `822636de…`
 (1,892,420 bytes) and `signature: BAD`, exit 3.
+Re-measured on 2026-12-21 at the `2026.12.17-1` v1.0.6 re-pin cut (ODL-1068,
+card `t_f06b3577`): `--verify-signature` prints
+`signature: OK (sha256 3969a3cf…)`; a one-byte edit reads `b4780608…`
+(1,892,369 bytes) and `signature: BAD`, exit 3.
 
 Recorded on 2026-11-14 and re-measured on 2026-11-26 from the installer at this
 head (ODL-933's BX11 backup re-cut, `2026.11.26-1`, over ODL-950's re-cut,
@@ -4381,3 +4385,5 @@ byte moved. Committed, not deployed: the default `https://odile.fyi/release.json
 
 
 **The `2026.12.17-1` cut (t_903e49b1: the tenant default model moves to `deepseek-ai/DeepSeek-V4.1-Flash-1214`).** Savio (2026-12-17 06:54Z) moved HQ's default model to the newer build; this card moves the tenant default: the installer's two no-model fallbacks, its self-test seed and `enriched` config literal, `deploy/image/config.yaml`, `deploy/image/firstboot-fixture.py`, `installer/sim_tenant.py`, `deploy/demo-host/apply_demo_public.py` (whose `tune_config`/`tune_providers` now pin `model.default` and the provider row's `model` to `NEAR_MODEL`, and whose `rendered_receipt` names the same id) and `tools/near_balance_watch.py` name the new id, and `release/manifest.json`'s `model` row moves with them. `VISION_MODEL` stays `Qwen/Qwen3-VL-30B-A3B-Instruct`, the provider stays `Near AI`, `base_url` stays `https://cloud-api.near.ai/v1`; no page, template or approved sentence moved. `tools/recut_release.py --generated-at 2026-12-17T07:35:00Z --notes-file …` re-derived and re-signed the chain under the new id `2026.12.17-1` (ordering after the live `2026.12.13-1`, and stamped later than its `2026-12-17T06:50:00Z`): installer `3e3e3e711ebbedeaed1adfc56bc5045389cddecd2c95734a9f3cdff37a1ff42f` (1,892,419 bytes), manifest `37bfd828a006ebe1664452f82beb5441feadbdd077d4390e72cb1d32bf3d0fe2` (51,882 bytes; its only moves against `2026.12.13-1` are the `model` row and `installer_sha256`), `skills.tar.gz` `a84a5e83b120404d69fa5f8db0e80b9a8d394fb6b440f5d0f4597650aba32631` (858,110 bytes, unchanged) and `release/release.json` `f7f8d50283d0edb2f85d33979a5f12edf16a8f70fcdd1739658eeff10060c08a` (1,858 bytes, `2026.12.17-1` at `2026-12-17T07:35:00Z`), which `odile-verify.pin` names; `--check` is rc=0 with the four signatures verifying and `installer/odile_install.py --self-test` prints `self-test: PASS`. The pin is one of the five reviewed files in the archive, so the bundle is 20,622 bytes and §4.4's command block checks `c66ddf95…`; the change-log keeps `main`'s rows through `v3.13ac` and numbers this card's row `v3.13ae`.
+
+**The `2026.12.17-1` v1.0.6 re-pin cut (ODL-1068, card `t_f06b3577`).** The tenant re-pins forward per ADR-011 §3.7 from `odile/v1.0.0` at commit `3b7b27ab49e5fe24a79a0445bafbac07777e903a` to `odile/v1.0.6` at commit `09716b874caaa10f7c19e42c14f2e35a94cb0248`, the fork branch head equal to HQ's head that carries commit `8da050eebb` (the small WebAssembly code highlighter replacing the 19,527,313 B Shiki chunk). `installer/odile_install.py` names the branch, the commit, the `Hermes Agent v1.0.6` prefix and the unchanged 71,922-byte install-script pin `834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39`; the deploy/image pin files, `deploy/recovery/recover.sh` and `templates/config.yaml` follow; the `--self-test` fence was re-cut. `installer/sim_tenant.py --reset --apply` on `/var/tmp/odile-sim` passed 28/28 (run 1 provisioned at the pin; run 2 printed `tenant: same` with 0 writes), and `scripts/manifest.py build` recorded the fresh root: commit `09716b874caaa10f7c19e42c14f2e35a94cb0248`, the install-script pin, `pnpm-lock.yaml` `815861b4…` and `uv.lock` `d62b333e…`, the v1.0.6 Webapp row (`4530bb8b…` source / `a16ed9ce…` output) and 47 skill rows. `update/odile_update.py release --manifest release/manifest.json --release 2026.12.17-1 --boot-kernel 6.12.115+deb13.1-amd64 --out-dir release` plus `tools/recut_release.py --generated-at 2026-12-21T06:31:57Z` wrote and signed the chain under the same release id `2026.12.17-1`: installer `3969a3cf5c7fbed01e261ff8d6c130dcd7c96251a4c0e0acdbaa96ae81d75d76` (1,892,368 bytes), manifest `8190521012436b08a5101c1eb1f9c38002ecd3e4adb296a2735376b02881b800` (51,748 bytes), `skills.tar.gz` `4192c2a08bf49d7a826de97f23d0b46fdcf9dbef6b59bd22178f076df19bbb36` (875,921 bytes), `release/release.json` `1616ec152c76074dbbfa4c918dfe607e041bbf63fb735848cee72b7310a56468` (2,380 bytes, `2026.12.17-1` at `2026-12-21T06:31:57Z`) and `odile-verify.pin` `1f7e4a031eb6bd5b3663131f8252b5b47c4dc93397786e556dec15036be2643a` (2,680 bytes); `tools/recut_release.py --check` is rc=0 with the four signatures verifying and `installer/odile_install.py --self-test` prints `self-test: PASS`. A first cut took `--with-webapp` and wrote an 18,232,835-byte `webapp.tar.gz`; that shape cannot live in this tree — the bundle's assets red `make check`'s leak scan (678 findings) and leaving it untracked reds `tests/test_flow.py`'s served-names test (both measured on this card, the same pair measured on 2026.11.28-1 above), so the cut was re-run without `--with-webapp` and ships installer, manifest and skills only; the image ships the bundle. The pin is one of the five reviewed files in the archive, so the bundle is 20,617 bytes and §4.4's command block checks `5fcb8ae11b89fb75d2c8161058c96bc6f1afe66fbeab6b4bbb9e0cf928130a66`; the change-log numbers this card's row `v3.13af`. No page, price, claim, approved sentence or public template sentence moved: no `web/` byte changed, and the one `templates/config.yaml` change is the `sessions: gateway` comment (`v1.0.0's default` → `v1.0.6's default`).
