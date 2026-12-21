@@ -69,6 +69,37 @@ def rendered() -> str:
     return module.splice(BASE, SITE_BLOCK.read_text(encoding="utf-8"), BEGIN, END)
 
 
+INSTALLER = ROOT / "installer" / "odile_install.py"
+TENANT_ASSETS_ROOT = "/usr/local/lib/odile/webapp"
+TENANT_GATEWAY_PORT = 9120
+
+
+def installer_module():
+    """The installer program, loaded so its own renderer renders the tenant block."""
+    name = "odile_installer_tenant_caddy"
+    module = sys.modules.get(name)
+    if module is None:
+        spec = importlib.util.spec_from_file_location(name, INSTALLER)
+        assert spec and spec.loader
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return module
+
+
+def tenant_rendered() -> str:
+    """The Caddyfile a fresh tenant gets: the installer's own rendered block."""
+    installer = installer_module()
+    with tempfile.TemporaryDirectory(prefix="odile-tenant-caddy-") as tmp:
+        layout = installer.Layout.scratch(
+            root=Path(tmp) / "root", user="odile",
+            webapp_port=TENANT_GATEWAY_PORT,
+            public_url="https://odl-test.odile.fyi")
+        block, begin = installer.render_caddy_site(layout, "odl-test")
+    assert begin == "# BEGIN odile-odl-test"
+    return block
+
+
 def free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -473,6 +504,188 @@ class CaddyServesAssetsTests(unittest.TestCase):
             self.assertEqual(body, b"")
             self.assertIsNone(headers.get("X-Odile-Stub"),
                               "a missing asset reached the gateway")
+        finally:
+            child.terminate()
+            child.wait(timeout=10)
+            tmp.cleanup()
+
+
+class TenantCaddyfileShapeTests(unittest.TestCase):
+    """ODL-989's follow-up: the tenant's own Caddyfile carries the /assets handler.
+
+    A fresh tenant's /etc/caddy/Caddyfile is written by the signed release
+    installer, not by the demo's block, so the handler is pinned on the
+    installer's own rendered site block: Caddy's file server over the staged
+    root, Brotli first with gzip fallback, immutable, before the catch-all.
+    """
+
+    def test_the_rendered_tenant_caddyfile_carries_the_assets_handler(self) -> None:
+        block = tenant_rendered()
+        handle = ("\thandle /assets/* {\n"
+                  "\t\troot * /usr/local/lib/odile/webapp\n"
+                  "\t\tfile_server {\n"
+                  "\t\t\tprecompressed br gzip\n"
+                  "\t\t}\n"
+                  '\t\theader Cache-Control "public, max-age=31536000, immutable"\n'
+                  "\t}")
+        self.assertIn(handle, block,
+                      "the tenant's Caddyfile lost the Caddy-first /assets/* route")
+        self.assertEqual(block.count("handle /assets/*"), 1)
+        self.assertLess(block.index("# END odile-mobile"),
+                        block.index("handle /assets/*"),
+                        "the /assets/* route sits after the /m span")
+        self.assertLess(block.index("handle /assets/*"),
+                        block.index("handle {\n\t\treverse_proxy 127.0.0.1:9120"),
+                        "the /assets/* route must sit before the Webapp catch-all")
+        self.assertEqual(block.count("reverse_proxy"), 1,
+                         "the /assets/* route adds a proxy the Python worker would answer")
+        self.assertIn("handle {\n\t\treverse_proxy 127.0.0.1:9120", block)
+
+
+@unittest.skipUnless(shutil.which("caddy"), "caddy is not installed")
+class TenantCaddyServesAssetsTests(unittest.TestCase):
+    """The rendered tenant block, run on the real Caddy, answers /assets/* itself.
+
+    The block is the installer's own render for a scratch layout; only the site
+    address, the gateway port and the assets root are rewritten to this test's
+    temporary directory and its 401-marker stub gateway. That stub is the proof
+    a missing asset never reaches the worker: a proxied request carries its
+    ``X-Odile-Stub`` header, a Caddy answer does not.
+    """
+
+    NAME = "main-abc123.js"
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="odile-tenant-assets-"))
+        self.addCleanup(shutil.rmtree, self.root)
+        (self.root / "assets").mkdir()
+        self.identity = b"console.log('shell');\n" * 8
+        self.brotli = b"\x8b\x02\x80\x10precompressed-brotli-bytes"
+        self.gzip = b"\x1f\x8b\x08\x00gzip-bytes"
+        (self.root / "assets" / self.NAME).write_bytes(self.identity)
+        (self.root / "assets" / f"{self.NAME}.br").write_bytes(self.brotli)
+        (self.root / "assets" / f"{self.NAME}.gz").write_bytes(self.gzip)
+
+    def start(self, assets_root: Path):
+        stub_port = free_port()
+        stub = http.server.HTTPServer(("127.0.0.1", stub_port), _StubGateway)
+        threading.Thread(target=stub.serve_forever, daemon=True).start()
+        self.addCleanup(stub.shutdown)
+        child: subprocess.Popen[bytes] | None = None
+        for _ in range(5):
+            port = free_port()
+            config = (tenant_rendered()
+                      .replace("odl-test.odile.fyi {", f"http://127.0.0.1:{port} {{", 1)
+                      .replace(f"127.0.0.1:{TENANT_GATEWAY_PORT}",
+                               f"127.0.0.1:{stub_port}")
+                      .replace(f"root * {TENANT_ASSETS_ROOT}", f"root * {assets_root}"))
+            tmp = tempfile.TemporaryDirectory()
+            path = Path(tmp.name) / "Caddyfile"
+            path.write_text(config, encoding="utf-8")
+            child = subprocess.Popen(
+                ["caddy", "run", "--config", str(path), "--adapter", "caddyfile"],
+                cwd=tmp.name,
+                env=dict(os.environ, XDG_CONFIG_HOME=tmp.name, XDG_DATA_HOME=tmp.name),
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            for _ in range(40):
+                try:
+                    with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                        assert_checkout_root_gains_no_caddy(self)
+                        return child, port, tmp, stub_port
+                except OSError:
+                    if child.poll() is not None:
+                        break
+                    time.sleep(0.1)
+            child.terminate()
+            child.wait(timeout=10)
+            tmp.cleanup()
+        detail = child.stderr.read()[-2000:] if child and child.stderr else b""
+        raise AssertionError(f"caddy did not start: {detail!r}")
+
+    def probe(self, port: int, path: str, encoding: str = "br"):
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}{path}",
+            headers={"Accept-Encoding": encoding})
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return response.status, dict(response.headers), response.read()
+        except urllib.error.HTTPError as exc:
+            return exc.code, dict(exc.headers), exc.read()
+
+    def assert_immutable(self, headers: dict) -> None:
+        cache = headers.get("Cache-Control", "")
+        self.assertIn("public", cache)
+        self.assertIn("max-age=31536000", cache)
+        self.assertIn("immutable", cache)
+        self.assertEqual(headers.get("Server"), "odile")
+
+    def assert_the_stub_gateway_answers(self, port: int) -> None:
+        """The 401 marker proves the gateway is alive, so a missing marker means Caddy."""
+        status, headers, _body = self.probe(port, "/api/sessions", "identity")
+        self.assertEqual(status, 401)
+        self.assertEqual(headers.get("X-Odile-Stub"), "gateway")
+
+    def test_brotli_is_preferred_with_the_immutable_header(self) -> None:
+        child, port, tmp, _ = self.start(self.root)
+        try:
+            status, headers, body = self.probe(port, f"/assets/{self.NAME}", "br")
+            self.assertEqual(status, 200)
+            self.assertEqual(headers.get("Content-Encoding"), "br")
+            self.assertEqual(body, self.brotli, "Caddy did not serve the .br sidecar")
+            self.assert_immutable(headers)
+            self.assertIsNone(headers.get("X-Odile-Stub"),
+                              "the asset reached the gateway instead of Caddy")
+            self.assert_the_stub_gateway_answers(port)
+        finally:
+            child.terminate()
+            child.wait(timeout=10)
+            tmp.cleanup()
+
+    def test_gzip_is_the_fallback_and_identity_is_raw(self) -> None:
+        child, port, tmp, _ = self.start(self.root)
+        try:
+            status, headers, body = self.probe(port, f"/assets/{self.NAME}", "gzip")
+            self.assertEqual(status, 200)
+            self.assertEqual(headers.get("Content-Encoding"), "gzip")
+            self.assertEqual(body, self.gzip)
+            self.assert_immutable(headers)
+            self.assertIsNone(headers.get("X-Odile-Stub"))
+            status, headers, body = self.probe(port, f"/assets/{self.NAME}", "identity")
+            self.assertEqual(status, 200)
+            self.assertNotIn("Content-Encoding", headers)
+            self.assertEqual(body, self.identity)
+            self.assert_immutable(headers)
+        finally:
+            child.terminate()
+            child.wait(timeout=10)
+            tmp.cleanup()
+
+    def test_a_missing_asset_is_caddys_404_not_the_gateway(self) -> None:
+        child, port, tmp, _ = self.start(self.root)
+        try:
+            status, headers, body = self.probe(port, "/assets/nope.js", "br")
+            self.assertEqual(status, 404)
+            self.assertEqual(body, b"")
+            self.assertIsNone(headers.get("X-Odile-Stub"),
+                              "a missing asset reached the gateway")
+            self.assertEqual(headers.get("Server"), "odile")
+            self.assert_the_stub_gateway_answers(port)
+        finally:
+            child.terminate()
+            child.wait(timeout=10)
+            tmp.cleanup()
+
+    def test_a_classic_install_with_no_staged_tree_answers_caddys_404(self) -> None:
+        """No staged /usr/local/lib/odile/webapp: the worker never sees /assets/*."""
+        child, port, tmp, _ = self.start(self.root / "no-such-tree")
+        try:
+            status, headers, body = self.probe(port, f"/assets/{self.NAME}", "br")
+            self.assertEqual(status, 404, "an unstaged asset is Caddy's own 404")
+            self.assertEqual(body, b"")
+            self.assertIsNone(headers.get("X-Odile-Stub"),
+                              "an unstaged asset reached the gateway")
+            self.assertEqual(headers.get("Server"), "odile")
+            self.assert_the_stub_gateway_answers(port)
         finally:
             child.terminate()
             child.wait(timeout=10)

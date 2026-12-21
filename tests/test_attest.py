@@ -335,7 +335,12 @@ class InstallerTests(unittest.TestCase):
             self.assertIn('header Content-Type "application/json"', caddy)
             self.assertIn("rewrite * /attestation.json", caddy)
             self.assertIn(f"root * {layout.var}", caddy)
-            self.assertEqual(caddy.count("file_server"), 1)
+            # Two file servers in the block: /attestation's own, and ODL-989's
+            # follow-up `handle /assets/*` route over the staged Webapp assets.
+            self.assertEqual(caddy.count("file_server"), 2)
+            attestation_handle = caddy.split("handle /attestation {", 1)[1].split("\n\t}", 1)[0]
+            self.assertEqual(attestation_handle.count("file_server"), 1)
+            self.assertIn("root * " + str(layout.var), attestation_handle)
             self.assertEqual(caddy.count("reverse_proxy"), 1)
 
             # The installer is idempotent: the same inputs change nothing.

@@ -688,6 +688,19 @@ class InstallerVerifySurfaceTest(unittest.TestCase):
                         block.index("handle /verify {"))
         self.assertLess(block.index("handle /verify {"),
                         block.index("handle {\n\t\treverse_proxy 127.0.0.1:9120"))
+        # ODL-989's follow-up: the tenant's own Caddyfile serves /assets/* from
+        # Caddy's file server over the image's staged root, Brotli first,
+        # before the Webapp catch-all, so the Python worker never carries one.
+        self.assertIn("handle /assets/* {\n"
+                      "\t\troot * /usr/local/lib/odile/webapp\n"
+                      "\t\tfile_server {\n"
+                      "\t\t\tprecompressed br gzip\n"
+                      "\t\t}\n"
+                      '\t\theader Cache-Control "public, max-age=31536000, immutable"\n'
+                      "\t}", block)
+        self.assertLess(block.index("handle /assets/*"),
+                        block.index("handle {\n\t\treverse_proxy 127.0.0.1:9120"))
+        # The handler itself is the exact string above: no reverse_proxy inside.
         classic = self.installer.CADDY_SITE_TEMPLATE.format(
             begin="odile-odl-test", fqdn="odl-test.odile.fyi", user="odile",
             webapp_port=9120, var=Path("/var/lib/odile"), first_visit_handle="")

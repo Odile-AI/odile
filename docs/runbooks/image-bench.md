@@ -169,6 +169,14 @@ connection and exits, so systemd starts it per connection, and the default
 five-starts-in-ten-seconds limit left the socket accepting connections that
 nothing served (measured 2026-11-08: a healthy Webapp, a 15 s timeout).
 
+The proxy is a stand-in for Caddy's catch-all only: it serves no `/assets/*`
+route, so the image bench cannot prove the tenant Caddyfile's Caddy-first
+assets handler (ODL-989's follow-up, `installer/odile_install.py`'s
+`CADDY_SITE_TEMPLATE`). That route is proved by running the real Caddy on the
+installer's rendered tenant block (`tests/test_demo_tenant_caddy.py`) and on a
+bench tenant after the new release's Caddy block is applied; the commands and
+headers are in `docs/evidence/p1-tenant-caddy-assets.md`.
+
 ## 6. The UKI and the measurement
 
 ```sh
