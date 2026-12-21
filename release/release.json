@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "3337592383ff8174a099b4bfa64d736145ca05e01e040e920197a1c80c9346d9",
-      "size": 1894518,
+      "sha256": "7279e968d19f8913e72b69c841b103927b4098a6b591a2b623661628c59bc13e",
+      "size": 1900668,
       "url": "odile_install.py"
     },
     "skills": {
@@ -14,13 +14,13 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-21T19:35:00Z",
+  "generated_at": "2026-12-21T21:48:00Z",
   "manifest": {
-    "sha256": "f98e1513fc5b14a64702f04b8849a4ed4f3db27b11886d5daf6f9e9978c6c87c",
+    "sha256": "0a3948c7883f91b3d2c60341789242ced7be38e511083ec04108e4ab0f819454",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.17-1 re-cut at 2026-12-21T19:35:00Z for ODL-1069 (card t_9a68740c): the tenant Hermes pin advances on odile/v1.0.6 from d5b7476554b388074bd440802ccfc9ac4303fbc5 to fork head 8a5bf5b201d200178305f45b807cd4d6a25e1743, carrying ODL-1069/ODL-988's 8a5bf5b201 (over WIP parent e520d67868): the chat entry loads only the chat and its composer (html_entry JS+CSS gzip 2,038,858 B at d5b7476554 -> 1,183,803 B; 41 asset requests on the merged first route on Fast-3G, no capabilities, KaTeX, plugin-catalog, external-link or terminal/editor chunk until its pane opens). Fresh scratch tenant at the pin passed 28/28 (run 2 tenant: same, 0 writes; Hermes Agent v1.0.6+31.g8a5bf5b). Artifacts: installer 3337592383ff8174a099b4bfa64d736145ca05e01e040e920197a1c80c9346d9 (1,894,518 B), manifest f98e1513fc5b14a64702f04b8849a4ed4f3db27b11886d5daf6f9e9978c6c87c (51,748 B), skills.tar.gz 4192c2a08bf49d7a826de97f23d0b46fdcf9dbef6b59bd22178f076df19bbb36 (875,921 B), re-derived and re-signed by tools/recut_release.py with --check rc=0. No public sentence moved.",
+  "notes": "Release 2026.12.17-1 re-cut at 2026-12-21T21:48:00Z for ODL-1071 (card t_253aa98e): the installer seeds the machine-level guidance ledger hermes.desktop.guidance.v1 (firstTimeSplash seen, renameSplash not_applicable) create-only into ~/.hermes/ui-preferences.json at install (ensure_ui_preferences, next to ensure_telemetry), so a fresh tenant's first visit opens on the chat composer and not on Hermes' first-time splash. An existing store keeps its generation and every other key with its revision bumped by one, a store that already carries the key prints same, and a dry run writes nothing. Artifacts: installer sha256 7279e968d19f8913e72b69c841b103927b4098a6b591a2b623661628c59bc13e (1,900,668 B), manifest sha256 0a3948c7883f91b3d2c60341789242ced7be38e511083ec04108e4ab0f819454 (51,748 B), skills.tar.gz sha256 4192c2a08bf49d7a826de97f23d0b46fdcf9dbef6b59bd22178f076df19bbb36 (875,921 B), re-derived and re-signed by tools/recut_release.py with --check rc=0. No public sentence moved.",
   "product": "odile",
   "release": "2026.12.17-1",
   "schema": 1

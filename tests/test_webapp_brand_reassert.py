@@ -22,6 +22,7 @@ packaging tests are the gate that a builder cannot silently forget a file.
 import contextlib
 import importlib.util
 import io
+import json
 import os
 import pwd
 import re
@@ -1117,6 +1118,156 @@ class TelemetryWriteTests(unittest.TestCase):
         self.assertIn("config_changed |= telemetry_changed", source)
         self.assertIn("would write", source)
         self.assertIn("shared_metrics", source)
+
+
+class UiPreferencesSeedTests(unittest.TestCase):
+    """The machine guidance ledger marks the first-time splash seen, create-only.
+
+    ODL-1071: a fresh tenant's first visit must open on the chat composer, not
+    on Hermes' first-time splash ("Welcome to Hermes" / "Select your style").
+    The installer seeds `hermes.desktop.guidance.v1` into the machine-level
+    `~/.hermes/ui-preferences.json`; the Webapp hydrates that file before its
+    module graph loads, so the splash never covers the chat.
+    """
+
+    KEY = "hermes.desktop.guidance.v1"
+    VALUE = '{"renameSplash":"not_applicable","firstTimeSplash":"seen"}'
+
+    @classmethod
+    def setUpClass(cls):
+        cls.installer = load_module(INSTALLER, "odile_installer_for_ui_preferences")
+        cls.user = pwd.getpwuid(os.geteuid()).pw_name
+
+    def layout(self, root: Path):
+        return self.installer.Layout.scratch(root=root, user=self.user, webapp_port=9141,
+                                             public_url="http://odile-sim.test:9141")
+
+    def target(self, root: Path) -> Path:
+        return root / "home" / self.user / ".hermes" / "ui-preferences.json"
+
+    def seed(self, root: Path, doc) -> Path:
+        path = self.target(root)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(doc, str):
+            path.write_text(doc, encoding="utf-8")
+        else:
+            path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        return path
+
+    def test_absent_ledger_is_written_once_owned_0644(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = self.target(root)
+            self.assertFalse(path.exists())
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                changed = self.installer.ensure_ui_preferences(self.layout(root), dry=False)
+            self.assertTrue(changed)
+            self.assertIn("write", out.getvalue())
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(doc["version"], 1)
+            self.assertTrue(isinstance(doc["generation"], str) and doc["generation"])
+            self.assertIsInstance(doc["revision"], int)
+            self.assertNotIsInstance(doc["revision"], bool)
+            self.assertEqual(doc["values"], {self.KEY: self.VALUE})
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
+            self.assertEqual(path.stat().st_uid, os.geteuid())
+            self.assertEqual(path.stat().st_gid, os.getegid())
+
+    def test_a_second_run_is_same_and_bytes_unchanged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.installer.ensure_ui_preferences(self.layout(root), dry=False)
+            path = self.target(root)
+            before = (path.read_bytes(), path.stat().st_mtime_ns)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                changed = self.installer.ensure_ui_preferences(self.layout(root), dry=False)
+            self.assertFalse(changed)
+            self.assertIn("same", out.getvalue())
+            self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), before)
+
+    def test_an_existing_store_gains_only_the_key_and_keeps_the_rest(self):
+        existing = {
+            "version": 1,
+            "generation": "abc123def456",
+            "revision": 7,
+            "values": {
+                "hermes.desktop.theme.v2": '{"mode":"dark"}',
+                "hermes.desktop.interfaceMode.v1": '"simple"',
+            },
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = self.seed(root, existing)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                changed = self.installer.ensure_ui_preferences(self.layout(root), dry=False)
+            self.assertTrue(changed)
+            self.assertIn("write", out.getvalue())
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(doc["version"], 1)
+            self.assertEqual(doc["generation"], "abc123def456")
+            self.assertEqual(doc["revision"], 8)
+            self.assertEqual(doc["values"], {**existing["values"], self.KEY: self.VALUE})
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
+
+    def test_a_store_that_already_names_the_key_is_left_untouched(self):
+        # The owner's (or an earlier run's) guidance ledger is the answer; the
+        # installer never rewrites or normalises it.
+        existing = {
+            "version": 1,
+            "generation": "gen-keep",
+            "revision": 3,
+            "values": {
+                self.KEY: '{"renameSplash":"seen","firstTimeSplash":"seen"}',
+                "hermes.desktop.theme.v2": '{"mode":"light"}',
+            },
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = self.seed(root, existing)
+            before = path.read_bytes()
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                changed = self.installer.ensure_ui_preferences(self.layout(root), dry=False)
+            self.assertFalse(changed)
+            self.assertIn("same", out.getvalue())
+            self.assertEqual(path.read_bytes(), before)
+
+    def test_the_dry_run_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                changed = self.installer.ensure_ui_preferences(self.layout(root), dry=True)
+            self.assertTrue(changed)
+            self.assertIn("would write", out.getvalue())
+            self.assertFalse(self.target(root).exists())
+
+    def test_a_corrupt_store_is_left_alone(self):
+        # Never overwrite a document this program cannot read: Hermes keeps a
+        # corrupt store aside and starts a new generation with the owner's keys.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = self.seed(root, "{not json")
+            before = path.read_bytes()
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                changed = self.installer.ensure_ui_preferences(self.layout(root), dry=False)
+            self.assertFalse(changed)
+            self.assertEqual(path.read_bytes(), before)
+
+    def test_the_installer_runs_the_seed_next_to_telemetry(self):
+        source = INSTALLER.read_text(encoding="utf-8")
+        call = "    changed |= ensure_ui_preferences(layout, args.dry_run)"
+        self.assertIn(call, source)
+        telemetry = source.index("    telemetry_changed = ensure_telemetry(layout, args.dry_run)")
+        seed = source.index(call)
+        self.assertGreater(seed, telemetry)
+        self.assertLess(seed - telemetry, 400)
+        self.assertIn("would seed  {layout.hermes_home}/ui-preferences.json", source)
 
 
 class UnitFileTests(unittest.TestCase):

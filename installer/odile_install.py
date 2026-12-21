@@ -19201,6 +19201,96 @@ def ensure_telemetry(layout: Layout, dry: bool) -> bool:
     return True
 
 
+# ODL-1071: the machine-level guidance ledger. A brand-new machine has no
+# `~/.hermes/ui-preferences.json`, so the Webapp's first visit opens on
+# Hermes' first-time splash ("Welcome to Hermes" / "Select your style") over
+# the chat and the composer is 0x0 until one click; a rail `Chats` click
+# writes this exact ledger, after which the first route is the chat with its
+# composer visible. The installer seeds the ledger create-only, the same
+# answer `ensure_telemetry` gives the shared-metrics offer: an existing file
+# keeps its generation and every other key, and a re-run writes nothing.
+# On-disk contract (kept in lockstep with Hermes's
+# `hermes_cli/ui_preferences.py` and `apps/desktop/electron/ui-preferences.ts`):
+# `{"version": 1, "generation": "<non-empty>", "revision": <int>,
+# "values": {<key>: <string>}}`.
+GUIDANCE_PREFERENCES_KEY = "hermes.desktop.guidance.v1"
+GUIDANCE_PREFERENCES_VALUE = '{"renameSplash":"not_applicable","firstTimeSplash":"seen"}'
+
+
+def merge_ui_preferences(text: str | None) -> str | None:
+    """The guidance ledger with the first-time splash seen, or None when it already is.
+
+    ``text`` is the current file, or None when the machine has none. A store
+    that already carries the key is the answer — the owner's or an earlier
+    run's — and returns None so nothing is rewritten. A store without the key
+    gains only that key under ``values``: every other value, the generation
+    and the rest of the document are kept, and ``revision`` is bumped by one.
+    No file starts a new generation at revision 1. A document this program
+    cannot read raises ValueError; the caller leaves it for Hermes.
+    """
+    if text is None:
+        document = {
+            "version": 1,
+            "generation": secrets.token_hex(8),
+            "revision": 1,
+            "values": {GUIDANCE_PREFERENCES_KEY: GUIDANCE_PREFERENCES_VALUE},
+        }
+        return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+    try:
+        document = json.loads(text)
+    except ValueError as exc:
+        raise ValueError(f"not JSON: {exc}") from exc
+    if not isinstance(document, dict):
+        raise ValueError("the document is not a JSON object")
+    values = document.get("values", {})
+    if not isinstance(values, dict):
+        raise ValueError("values is not a JSON object")
+    if GUIDANCE_PREFERENCES_KEY in values:
+        return None
+    revision = document.get("revision")
+    if not isinstance(revision, int) or isinstance(revision, bool):
+        revision = 0
+    generation = document.get("generation")
+    if not isinstance(generation, str) or not generation:
+        generation = secrets.token_hex(8)
+    merged_values = dict(values)
+    merged_values[GUIDANCE_PREFERENCES_KEY] = GUIDANCE_PREFERENCES_VALUE
+    updated = dict(document)
+    updated.setdefault("version", 1)
+    updated["generation"] = generation
+    updated["revision"] = revision + 1
+    updated["values"] = merged_values
+    return json.dumps(updated, indent=2, ensure_ascii=False) + "\n"
+
+
+def ensure_ui_preferences(layout: Layout, dry: bool) -> bool:
+    """Seed the guidance ledger once; a re-run prints `same` and writes nothing."""
+    target = layout.hermes_home / "ui-preferences.json"
+    try:
+        current = target.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        current = None
+    except OSError as exc:
+        print(f"keep         {target} (unreadable: {exc}; left for Hermes)")
+        return False
+    try:
+        merged = merge_ui_preferences(current)
+    except ValueError as exc:
+        print(f"keep         {target} (unreadable: {exc}; left for Hermes)")
+        return False
+    if merged is None:
+        print(f"same         {target} (guidance ledger names the first-time splash seen)")
+        return False
+    print(f"{'would write' if dry else 'write':<12} {target} "
+          "(guidance ledger: first-time splash seen, create-only, mode 0644)")
+    if not dry:
+        uid, gid = user_ids(layout)
+        if not target.parent.is_dir():
+            ensure_dir(target.parent, 0o700, uid, gid)
+        write_atomic(target, merged.encode("utf-8"), 0o644, uid, gid)
+    return True
+
+
 def merge_display_skin(text: str) -> str | None:
     """None when display.skin already names the Odile skin, else the merged config.
 
@@ -20970,6 +21060,33 @@ def self_test() -> int:
         check.ok("the installer answers the offer when it writes the config",
                  "ensure_telemetry(layout, args.dry_run)" in
                  INSTALLER_PATH.read_text(encoding="utf-8"))
+        # The machine guidance ledger (ODL-1071), create-only like the answer above.
+        absent_prefs = merge_ui_preferences(None)
+        check.ok("an absent guidance ledger is seeded with the splash marked seen",
+                 absent_prefs is not None
+                 and json.loads(absent_prefs).get("values", {}).get(GUIDANCE_PREFERENCES_KEY)
+                     == GUIDANCE_PREFERENCES_VALUE)
+        check.ok("a seeded guidance ledger reads as `same`",
+                 merge_ui_preferences(absent_prefs) is None)
+        owner_prefs = json.dumps(
+            {"version": 1, "generation": "gen-1", "revision": 4,
+             "values": {GUIDANCE_PREFERENCES_KEY: '{"firstTimeSplash":"seen"}'}})
+        check.ok("an owner's guidance ledger is never overwritten",
+                 merge_ui_preferences(owner_prefs) is None)
+        merged_prefs = merge_ui_preferences(json.dumps(
+            {"version": 1, "generation": "gen-2", "revision": 2,
+             "values": {"hermes.desktop.theme.v2": '{"mode":"dark"}'}}))
+        merged_doc = json.loads(merged_prefs) if merged_prefs else {}
+        check.ok("another preference is kept and the revision bumped when the ledger is added",
+                 merged_doc.get("generation") == "gen-2"
+                 and merged_doc.get("revision") == 3
+                 and merged_doc.get("values", {}).get("hermes.desktop.theme.v2")
+                     == '{"mode":"dark"}'
+                 and merged_doc.get("values", {}).get(GUIDANCE_PREFERENCES_KEY)
+                     == GUIDANCE_PREFERENCES_VALUE)
+        check.ok("the installer seeds the guidance ledger when it writes the config",
+                 "ensure_ui_preferences(layout, args.dry_run)" in
+                 INSTALLER_PATH.read_text(encoding="utf-8"))
         shell = ("<!doctype html>\n<html>\n  <head>\n    <title>Hermes</title>\n"
                  "  </head>\n<body></body>\n")
         once = with_brand(shell, "abc123")
@@ -22510,6 +22627,8 @@ def dry_run(args: argparse.Namespace) -> int:
           f"public_url {layout.webapp_public_url})")
     print(f"would seed  {layout.hermes_home}/config.yaml telemetry.shared_metrics off "
           "(enabled/send false, offer_version 2; only when the section is absent)")
+    print(f"would seed  {layout.hermes_home}/ui-preferences.json hermes.desktop.guidance.v1 "
+          "(first-time splash seen, create-only, mode 0644)")
     print(f"would write {layout.home}/AGENTS.md, {len(TENANT_SKILLS)} embedded skill(s) "
           f"under {layout.skills}, {layout.hermes_home}/scripts/send_brief.py (0755) "
           f"and {layout.hermes_home}/brief.txt")
@@ -22705,6 +22824,7 @@ def tenant_main(args: argparse.Namespace) -> int:
     telemetry_changed = ensure_telemetry(layout, args.dry_run)
     config_changed |= telemetry_changed
     changed |= config_changed
+    changed |= ensure_ui_preferences(layout, args.dry_run)
     skin_changed = ensure_skin(layout, args.dry_run)
     changed |= skin_changed
     seeded_signin = seed.get("sign_in_hash") if args.first_visit else None
