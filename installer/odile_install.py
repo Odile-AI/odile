@@ -133,16 +133,19 @@ INSTALLER_PATH = Path(os.path.abspath(__file__))
 # which merged v1.0.6 and carries the small WebAssembly code highlighter
 # (commit 8da050eebb) in place of the 19.5 MB Shiki chunk. The branch has since
 # advanced on Odile's fork with the P1 frontend fork commits 2034225600 and
-# d5b7476554 (ODL-991: one boot config read, 30 s polls, per-key coalescing)
-# and ace5983666 (ODL-987: only the active locale's catalog chunk loads at
-# boot); this pin follows the branch head. install.sh refuses a pin that is not
+# d5b7476554 (ODL-991: one boot config read, 30 s polls, per-key coalescing),
+# ace5983666 (ODL-987: only the active locale's catalog chunk loads at boot)
+# and 8a5bf5b201 (ODL-1069/ODL-988: the chat entry loads only the chat and its
+# composer; panes, KaTeX, plugin-catalog, external-link and terminal/editor
+# chunks load when their surface opens); this pin follows the branch head.
+# install.sh refuses a pin that is not
 # an ancestor of the branch it clones, so the pin names the fork, its branch
 # and the commit — the three travel together.
 # `--commit` makes install.sh check out exactly this tree; the version prefix
 # stays the run-time assertion, and v1.0.6+N.g<sha> starts with it.
 HERMES_REPO_URL = "https://github.com/Odile-AI/hermes-agent.git"
 HERMES_BRANCH = "odile/v1.0.6"
-HERMES_COMMIT = "d5b7476554b388074bd440802ccfc9ac4303fbc5"
+HERMES_COMMIT = "8a5bf5b201d200178305f45b807cd4d6a25e1743"
 HERMES_VERSION_PREFIX = "Hermes Agent v1.0.6"
 INSTALLER_URL = "https://hermes-agent.nousresearch.com/install.sh"
 # The install script is the one third-party program this installer executes, and

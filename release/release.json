@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "6f56cc43f8b47a6721cf123d6c4ac0215bb51684bda8f1b7059506f0ff935201",
-      "size": 1894326,
+      "sha256": "3337592383ff8174a099b4bfa64d736145ca05e01e040e920197a1c80c9346d9",
+      "size": 1894518,
       "url": "odile_install.py"
     },
     "skills": {
@@ -14,13 +14,13 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-21T13:29:00Z",
+  "generated_at": "2026-12-21T19:35:00Z",
   "manifest": {
-    "sha256": "62c1cf18e94aaeaa1d3bcbaefc226f1481a857ea8b366c3b2beabf0267923533",
+    "sha256": "f98e1513fc5b14a64702f04b8849a4ed4f3db27b11886d5daf6f9e9978c6c87c",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.17-1 re-cut at 2026-12-21T13:29:00Z for ODL-991 (card t_c3bbdb2a): the tenant pin on odile/v1.0.6 is already at its fork head d5b7476554b388074bd440802ccfc9ac4303fbc5, which carries ODL-991's 2034225600 and d5b7476554 (one boot config read, 30 s plugin and preference polls, per-key coalescing) and ODL-987's ace5983666 (only the active locale's catalog chunk loads at boot; the eight non-English catalogs and their redesign overlays load on switch), over the v1.0.6 replay and the ODL-989 installer Caddy template. No embedded byte moved: the installer is sha256 6f56cc43f8b47a6721cf123d6c4ac0215bb51684bda8f1b7059506f0ff935201 (1,894,326 bytes), the manifest sha256 62c1cf18e94aaeaa1d3bcbaefc226f1481a857ea8b366c3b2beabf0267923533 (51,748 bytes) and skills.tar.gz sha256 4192c2a08bf49d7a826de97f23d0b46fdcf9dbef6b59bd22178f076df19bbb36 (875,921 bytes), re-derived and re-signed by tools/recut_release.py with --check rc=0. The stamp is later than 2026-12-21T12:45:00Z, so a tenant on that build takes this cut without --allow-downgrade. No page, price, claim, approved sentence or public template sentence moved.",
+  "notes": "Release 2026.12.17-1 re-cut at 2026-12-21T19:35:00Z for ODL-1069 (card t_9a68740c): the tenant Hermes pin advances on odile/v1.0.6 from d5b7476554b388074bd440802ccfc9ac4303fbc5 to fork head 8a5bf5b201d200178305f45b807cd4d6a25e1743, carrying ODL-1069/ODL-988's 8a5bf5b201 (over WIP parent e520d67868): the chat entry loads only the chat and its composer (html_entry JS+CSS gzip 2,038,858 B at d5b7476554 -> 1,183,803 B; 41 asset requests on the merged first route on Fast-3G, no capabilities, KaTeX, plugin-catalog, external-link or terminal/editor chunk until its pane opens). Fresh scratch tenant at the pin passed 28/28 (run 2 tenant: same, 0 writes; Hermes Agent v1.0.6+31.g8a5bf5b). Artifacts: installer 3337592383ff8174a099b4bfa64d736145ca05e01e040e920197a1c80c9346d9 (1,894,518 B), manifest f98e1513fc5b14a64702f04b8849a4ed4f3db27b11886d5daf6f9e9978c6c87c (51,748 B), skills.tar.gz 4192c2a08bf49d7a826de97f23d0b46fdcf9dbef6b59bd22178f076df19bbb36 (875,921 B), re-derived and re-signed by tools/recut_release.py with --check rc=0. No public sentence moved.",
   "product": "odile",
   "release": "2026.12.17-1",
   "schema": 1
