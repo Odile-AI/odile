@@ -206,6 +206,12 @@ PUBLIC_URL_RE = re.compile(r"^https?://[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]{1,51
 SIGNATURE_PREFIX = "ed25519="
 
 MAX_SEED_BYTES = 64 * 1024
+# The first-visit page is not the seed: ODL-1051 inlined a font into
+# web/first-visit.html, which pushed the document past 64 KiB and its <form>
+# past byte 65,536, so the seed cap truncated the page before the form
+# (t_d5ce3f13). Give page reads their own cap, comfortably over the template;
+# the seed body keeps MAX_SEED_BYTES.
+MAX_PAGE_BYTES = 1024 * 1024
 TIMEOUT_SECONDS = 30.0
 ATTEMPTS = 3
 RETRY_PAUSE = 5.0
@@ -1442,7 +1448,7 @@ def wait_first_visit(port: int, seconds: float = 120.0) -> tuple[bool, str]:
     while time.monotonic() < deadline:
         health = _get(port, "/health")
         if health is not None and health[0] == 200 and b"ok" in health[1]:
-            page = _get(port, "/first-visit")
+            page = _get(port, "/first-visit", MAX_PAGE_BYTES)
             if page is not None and page[0] == 200 and (
                     b"<form" in page[1]
                     and (b"first-visit" in page[1] or b"sign-in" in page[1])):
@@ -1455,11 +1461,11 @@ def wait_first_visit(port: int, seconds: float = 120.0) -> tuple[bool, str]:
     return False, last
 
 
-def _get(port: int, path: str) -> tuple[int, bytes] | None:
+def _get(port: int, path: str, limit: int = MAX_SEED_BYTES) -> tuple[int, bytes] | None:
     try:
         with urllib.request.urlopen("http://127.0.0.1:%d%s" % (port, path),
                                     timeout=10) as response:
-            return response.status, response.read(MAX_SEED_BYTES)
+            return response.status, response.read(limit)
     except urllib.error.HTTPError as error:
         return error.code, b""
     except (urllib.error.URLError, OSError):
