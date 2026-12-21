@@ -128,18 +128,21 @@ VERSION = "0.1.0"
 INSTALLER_PATH = Path(os.path.abspath(__file__))
 
 # The pinned Hermes release: Odile's published fork of v1.0.6, on branch
-# odile/v1.0.6, at the tree HQ itself runs and the Webapp gate and config schema
-# are now reviewed against. Under ADR-011 §3.7 the tenant re-pinned forward from
-# odile/v1.0.0 on 21 December 2026 to the fork's release-branch head HQ runs,
-# which carries the small WebAssembly code highlighter (commit 8da050eebb) in
-# place of the 19.5 MB Shiki chunk. install.sh refuses a pin that is not an
-# ancestor of the branch it clones, so the pin names the fork, its branch and
-# the commit — the three travel together.
+# odile/v1.0.6. Under ADR-011 §3.7 the tenant re-pinned forward from
+# odile/v1.0.0 to the odile/v1.0.6 branch head on 21 December 2026 (ODL-1068),
+# which merged v1.0.6 and carries the small WebAssembly code highlighter
+# (commit 8da050eebb) in place of the 19.5 MB Shiki chunk. The branch has since
+# advanced on Odile's fork with the P1 frontend fork commits 2034225600 and
+# d5b7476554 (ODL-991: one boot config read, 30 s polls, per-key coalescing)
+# and ace5983666 (ODL-987: only the active locale's catalog chunk loads at
+# boot); this pin follows the branch head. install.sh refuses a pin that is not
+# an ancestor of the branch it clones, so the pin names the fork, its branch
+# and the commit — the three travel together.
 # `--commit` makes install.sh check out exactly this tree; the version prefix
 # stays the run-time assertion, and v1.0.6+N.g<sha> starts with it.
 HERMES_REPO_URL = "https://github.com/Odile-AI/hermes-agent.git"
 HERMES_BRANCH = "odile/v1.0.6"
-HERMES_COMMIT = "09716b874caaa10f7c19e42c14f2e35a94cb0248"
+HERMES_COMMIT = "d5b7476554b388074bd440802ccfc9ac4303fbc5"
 HERMES_VERSION_PREFIX = "Hermes Agent v1.0.6"
 INSTALLER_URL = "https://hermes-agent.nousresearch.com/install.sh"
 # The install script is the one third-party program this installer executes, and
@@ -149,10 +152,12 @@ INSTALLER_URL = "https://hermes-agent.nousresearch.com/install.sh"
 # deliberate: fetch the script, sha256sum it, update this value, re-run
 # --self-test, re-sign the installer (docs/runbooks/install.md §7) and commit
 # the new bytes and the signature together. Re-measured 2026-12-21 with the
-# v1.0.6 pin (ADR-011 §3.7): the served script is 71,922 B and byte-identical
-# to `scripts/install.sh` in the odile/v1.0.6 tree (the same bytes the v1.0.0
-# pin carried). No new command, URL, `eval` or privilege.
-HERMES_INSTALL_SHA256 = "834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39"
+# v1.0.6 pin (ADR-011 §3.7): the served script is now 72,258 B
+# (4ce214a9…), three hunks past the 71,922 B copy carried by odile/v1.0.6
+# (`scripts/install.sh`) — it narrows the install log's umask and refuses a
+# symlinked log, and rewords two diagnostics (no new command, URL, `eval` or
+# privilege). The fetch-diff-update cycle is this constant's own rule.
+HERMES_INSTALL_SHA256 = "4ce214a9ab9b862c1c950f2fa7fc5cb7d8da4e62fae82e3f775e82ce8ed0265c"
 
 DEFAULT_SEED_URL = "https://odile.fyi/seed"
 SCRATCH_SEED_URL = "http://127.0.0.1:8081/seed"

@@ -137,7 +137,7 @@ curl -s https://odile.fyi/odile-signing-key.pub | sha256sum
 5. **Install.** OS packages at their exact Debian 13 pins from one dated
    snapshot (git, Caddy, Node, restic, tmux, curl, openssl, Python and the
    libraries Chromium links against; the OS installs no browser — §6.1), the
-   pinned Hermes commit `09716b87` (v1.0.6, from
+   pinned Hermes commit `d5b74765` (v1.0.6, from
    Odile's published fork, branch `odile/v1.0.6`; §7) as
    `odile`, the Webapp bundle, the skills,
    the machine's own NEAR AI key from the seed (`/etc/odile/key.env`), the units,
@@ -476,15 +476,15 @@ differs:
 ```
 error: the fetched Hermes install script does not match its pinned hash
        fetched  <sha256> (<bytes> bytes)
-       pinned   834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39
+       pinned   4ce214a9ab9b862c1c950f2fa7fc5cb7d8da4e62fae82e3f775e82ce8ed0265c
        https://hermes-agent.nousresearch.com/install.sh changed, or the response was rewritten in transit.
        refusing to execute it; nothing was installed
 ```
 
-A matching fetch prints the hash it checked (`install.sh 71922 bytes, sha256
-834210f0… matches the pin`) and then runs the script with `--branch odile/v1.0.6
---commit 09716b87`. The commit is on Odile's published fork, not the vendor
-repository: `github.com/Odile-AI/hermes-agent` has no object `09716b874c` in
+A matching fetch prints the hash it checked (`install.sh 72258 bytes, sha256
+4ce214a9… matches the pin`) and then runs the script with `--branch odile/v1.0.6
+--commit d5b74765`. The commit is on Odile's published fork, not the vendor
+repository: `github.com/Odile-AI/hermes-agent` has no object `d5b7476554` in
 `NousResearch/hermes-agent` (that repository answers 422 for it) and
 `install.sh` refuses a pin that is not an ancestor of the branch it cloned, so
 `HERMES_REPO_URL`, `HERMES_BRANCH` and `HERMES_COMMIT` are one pin, passed to
@@ -501,9 +501,9 @@ a root whose installer pins a different script differs at that line and fails
 ```sh
 $ curl -fsS -o /tmp/install.sh https://hermes-agent.nousresearch.com/install.sh
 $ sha256sum /tmp/install.sh
-834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39  /tmp/install.sh
+4ce214a9ab9b862c1c950f2fa7fc5cb7d8da4e62fae82e3f775e82ce8ed0265c  /tmp/install.sh
 $ wc -c /tmp/install.sh
-71922 /tmp/install.sh
+72258 /tmp/install.sh
 # edit HERMES_INSTALL_SHA256 (and its "Measured …" comment) in
 # installer/odile_install.py, then re-sign in the SAME commit (§7): the
 # release key is CI-held, so the release workflow runs this step
@@ -978,10 +978,10 @@ two agree:
 
 ```sh
 $ sha256sum installer/odile_install.py scripts/backup.py
-c77caed1de4402eaddd41950096132987a58b1cc0249d346de3ce5e329a1ba5d  installer/odile_install.py
+6f56cc43f8b47a6721cf123d6c4ac0215bb51684bda8f1b7059506f0ff935201  installer/odile_install.py
 8cf2af766ec16ef3ec315688c7ad846d7b1c39389034854505ec28fba49ff4cc  scripts/backup.py
 $ ./installer/odile_install.py --manifest
-  "installer_sha256": "c77caed1de4402eaddd41950096132987a58b1cc0249d346de3ce5e329a1ba5d",
+  "installer_sha256": "6f56cc43f8b47a6721cf123d6c4ac0215bb51684bda8f1b7059506f0ff935201",
   "backup_sha256": "8cf2af766ec16ef3ec315688c7ad846d7b1c39389034854505ec28fba49ff4cc",
   "os_snapshot": "20261108T144109Z",
   "os_snapshot_url": "https://snapshot.debian.org/archive/debian/20261108T144109Z",
@@ -1271,6 +1271,10 @@ Re-measured on 2026-12-21 at the `2026.12.17-1` ODL-989 follow-up re-cut
 (card `t_3753748e`): `--verify-signature` prints
 `signature: OK (sha256 c77caed1…)`; a one-byte edit reads `08bbdb58…`
 (1,893,958 bytes) and `signature: BAD`, exit 3.
+Re-measured on 2026-12-21 at the `2026.12.17-1` ODL-987 pin cut (card
+`t_4ba1cd0f`, fork head `d5b7476554`): `--verify-signature` prints
+`signature: OK (sha256 6f56cc43…)`; a one-byte edit reads `b08a092f…`
+(1,894,327 bytes) and `signature: BAD`, exit 3.
 
 Recorded on 2026-11-14 and re-measured on 2026-11-26 from the installer at this
 head (ODL-933's BX11 backup re-cut, `2026.11.26-1`, over ODL-950's re-cut,
@@ -4393,3 +4397,5 @@ byte moved. Committed, not deployed: the default `https://odile.fyi/release.json
 **The `2026.12.17-1` v1.0.6 re-pin cut (ODL-1068, card `t_f06b3577`).** The tenant re-pins forward per ADR-011 §3.7 from `odile/v1.0.0` at commit `3b7b27ab49e5fe24a79a0445bafbac07777e903a` to `odile/v1.0.6` at commit `09716b874caaa10f7c19e42c14f2e35a94cb0248`, the fork branch head equal to HQ's head that carries commit `8da050eebb` (the small WebAssembly code highlighter replacing the 19,527,313 B Shiki chunk). `installer/odile_install.py` names the branch, the commit, the `Hermes Agent v1.0.6` prefix and the unchanged 71,922-byte install-script pin `834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39`; the deploy/image pin files, `deploy/recovery/recover.sh` and `templates/config.yaml` follow; the `--self-test` fence was re-cut. `installer/sim_tenant.py --reset --apply` on `/var/tmp/odile-sim` passed 28/28 (run 1 provisioned at the pin; run 2 printed `tenant: same` with 0 writes), and `scripts/manifest.py build` recorded the fresh root: commit `09716b874caaa10f7c19e42c14f2e35a94cb0248`, the install-script pin, `pnpm-lock.yaml` `815861b4…` and `uv.lock` `d62b333e…`, the v1.0.6 Webapp row (`4530bb8b…` source / `a16ed9ce…` output) and 47 skill rows. `update/odile_update.py release --manifest release/manifest.json --release 2026.12.17-1 --boot-kernel 6.12.115+deb13.1-amd64 --out-dir release` plus `tools/recut_release.py --generated-at 2026-12-21T06:31:57Z` wrote and signed the chain under the same release id `2026.12.17-1`: installer `3969a3cf5c7fbed01e261ff8d6c130dcd7c96251a4c0e0acdbaa96ae81d75d76` (1,892,368 bytes), manifest `8190521012436b08a5101c1eb1f9c38002ecd3e4adb296a2735376b02881b800` (51,748 bytes), `skills.tar.gz` `4192c2a08bf49d7a826de97f23d0b46fdcf9dbef6b59bd22178f076df19bbb36` (875,921 bytes), `release/release.json` `1616ec152c76074dbbfa4c918dfe607e041bbf63fb735848cee72b7310a56468` (2,380 bytes, `2026.12.17-1` at `2026-12-21T06:31:57Z`) and `odile-verify.pin` `1f7e4a031eb6bd5b3663131f8252b5b47c4dc93397786e556dec15036be2643a` (2,680 bytes); `tools/recut_release.py --check` is rc=0 with the four signatures verifying and `installer/odile_install.py --self-test` prints `self-test: PASS`. A first cut took `--with-webapp` and wrote an 18,232,835-byte `webapp.tar.gz`; that shape cannot live in this tree — the bundle's assets red `make check`'s leak scan (678 findings) and leaving it untracked reds `tests/test_flow.py`'s served-names test (both measured on this card, the same pair measured on 2026.11.28-1 above), so the cut was re-run without `--with-webapp` and ships installer, manifest and skills only; the image ships the bundle. The pin is one of the five reviewed files in the archive, so the bundle is 20,617 bytes and §4.4's command block checks `5fcb8ae11b89fb75d2c8161058c96bc6f1afe66fbeab6b4bbb9e0cf928130a66`; the change-log numbers this card's row `v3.13af`. No page, price, claim, approved sentence or public template sentence moved: no `web/` byte changed, and the one `templates/config.yaml` change is the `sessions: gateway` comment (`v1.0.0's default` → `v1.0.6's default`).
 
 **The `2026.12.17-1` ODL-989 follow-up re-cut (card `t_3753748e`).** ODL-989's follow-up gives a brand-new tenant's own `/etc/caddy/Caddyfile` the demo's Caddy-first `/assets/*` route: `installer/odile_install.py`'s `CADDY_SITE_TEMPLATE` now carries `handle /assets/*` before the Webapp catch-all — `root * /usr/local/lib/odile/webapp`, a `file_server` with `precompressed br gzip`, and `header Cache-Control "public, max-age=31536000, immutable"` — over the tree `deploy/image/install-stack.sh` stages and precompresses, so a tenant installed from the release answers `/assets/*` from Caddy with the `.br` sidecars and never from the uvicorn worker behind the catch-all; a missing name, or a classic install with no staged tree, is Caddy's own 404 rather than the worker. The `--self-test` gained two checks (the block is in the rendered Caddyfile before the catch-all; the route adds no proxy), `tests/test_demo_tenant_caddy.py` pins the installer's rendered tenant block and runs the real Caddy on it (Brotli 200 with the immutable header and `Server: odile`, gzip fallback, identity, missing asset 404, classic install with no staged tree 404, none reaching the gateway stub), and `tests/test_installer_copy.py`'s splice test pins the order. No page, template, claim, price, provider or approved sentence moved. `tools/recut_release.py --generated-at 2026-12-21T11:25:00Z --notes-file …` re-derived and re-signed the chain under the same release id `2026.12.17-1` (a later stamp than the card `t_f06b3577` cut of `2026-12-21T06:31:57Z`): installer `c77caed1de4402eaddd41950096132987a58b1cc0249d346de3ce5e329a1ba5d` (1,893,957 bytes), manifest `b863963cb1345ab113b6ff5e364439f6e49a64068aa39cbccd1c16ad2346db36` (51,748 bytes), `skills.tar.gz` `4192c2a08bf49d7a826de97f23d0b46fdcf9dbef6b59bd22178f076df19bbb36` (875,921 bytes, unchanged), `release/release.json` `c4659755dc22e939630f48cf61f12567e9c356ccc7721d546316c69523ff167a` (2,092 bytes, `2026.12.17-1` at `2026-12-21T11:25:00Z`) and `odile-verify.pin` `c37ea64f2d45c826eb88fc0e8e2a87dfe82fdda9c579a96ae1b8c45b4b1938c9` (2,680 bytes); `tools/recut_release.py --check` is rc=0 with the four signatures verifying and `installer/odile_install.py --self-test` prints `self-test: PASS`. The pin is one of the five reviewed files in the archive, so the bundle is 20,622 bytes and §4.4's command block checks `c048ae0dbc6ef8bfdc6fc3041d58e7f089c06485a3bca23182326894060f941c`; the change-log numbers this card's row `v3.13ag`.
+
+**The `2026.12.17-1` ODL-987 pin cut (card `t_4ba1cd0f`, fork head `d5b7476554`).** The tenant Hermes pin advances on the same `odile/v1.0.6` branch from `09716b874caaa10f7c19e42c14f2e35a94cb0248` to the fork head `d5b7476554b388074bd440802ccfc9ac4303fbc5`, which carries three P1 frontend fork commits on top of the v1.0.6 replay: ODL-991's `2034225600` and `d5b7476554` (one boot config read, 30 s polls, per-key coalescing) and ODL-987's `ace5983666` (only the active locale's catalog chunk loads at boot; the eight non-English catalogs and their redesign overlays load on switch). `HERMES_INSTALL_SHA256` was re-measured by fetch-diff-update: the served `install.sh` is now 72,258 bytes, `4ce214a9ab9b862c1c950f2fa7fc5cb7d8da4e62fae82e3f775e82ce8ed0265c`, three hunks past the 71,922-byte copy carried by `scripts/install.sh` at the pin (install-log umask and symlink-refusal hardening, two reworded diagnostics; no new command, URL, `eval` or privilege). The installer, `deploy/image/install-stack.sh` and `deploy/image/bench.py` name the new pin; the `--self-test` fence re-ran clean. `installer/sim_tenant.py --reset --apply --seed-port 8092` on `/var/tmp/odile-sim` passed 28/28 (run 1 provisioned at the pin, `Hermes Agent v1.0.6+29.gd5b7476 … local d5b74765 (+12834 carried commits)`; run 2 `tenant: same`, 0 writes; the root's checkout is `d5b7476554` fetched from Odile's fork). `scripts/manifest.py build --root /var/tmp/odile-sim --user odiletest --installer installer/odile_install.py --audit scripts/audit.py --generated-at 2026-12-21T12:45:00Z --out release/manifest.json` built the signed manifest (47 skill rows, `pnpm-lock.yaml` `815861b4…` and `uv.lock` `d62b333e…` unchanged, the Webapp row at `d5b7476554`), then `update/odile_update.py release … --release 2026.12.17-1 --boot-kernel 6.12.115+deb13.1-amd64 --out-dir release` and `tools/recut_release.py --generated-at 2026-12-21T12:45:00Z --notes-file …` wrote and re-signed the chain under the same id `2026.12.17-1`: installer `6f56cc43f8b47a6721cf123d6c4ac0215bb51684bda8f1b7059506f0ff935201` (1,894,326 bytes), manifest `62c1cf18e94aaeaa1d3bcbaefc226f1481a857ea8b366c3b2beabf0267923533` (51,748 bytes), `skills.tar.gz` `4192c2a08bf49d7a826de97f23d0b46fdcf9dbef6b59bd22178f076df19bbb36` (875,921 bytes), `release/release.json` `697e9c295eefceb6836a5f4609ded20cca227a3124d6a67bdc58700718f87e2b` (2,456 bytes, `2026.12.17-1` at `2026-12-21T12:45:00Z`) and `odile-verify.pin` `eecde2cbb0b8253b5ae50914a0069a76b1e05a5ebed7479e4941cec6fb7e8856` (2,680 bytes); `tools/recut_release.py --check` is rc=0 with the four signatures verifying and `installer/odile_install.py --self-test` prints `self-test: PASS`. The cut ships installer, manifest and skills only (no `webapp.tar.gz`), as the 2026.11.28-1 cut was: the image ships the bundle. The pin is one of the five reviewed files in the archive, so the bundle is 20,622 bytes and §4.4's command block checks `969e2b7d…`; the change-log numbers this card's row `v3.13ah`. No page, price, claim, approved sentence or public template sentence moved: no `web/` byte changed and no `templates/` byte changed.
