@@ -94,6 +94,19 @@ demo.odile.fyi {
 		reverse_proxy 127.0.0.1:8091
 	}
 
+	# The built shell's static bundle (ODL-989): Caddy's file server answers
+	# /assets/* from the image's staged copy under /usr/local/lib/odile/webapp,
+	# with precompressed Brotli (gzip fallback) and the immutable cache header.
+	# The Python worker behind the catch-all never carries an asset, so a
+	# missing file is Caddy's 404 rather than a uvicorn response.
+	handle /assets/* {
+		root * /usr/local/lib/odile/webapp
+		file_server {
+			precompressed br gzip
+		}
+		header Cache-Control "public, max-age=31536000, immutable"
+	}
+
 	# The API browser is the operator's map of the surface; the Webapp never
 	# loads it. 404, so it does not advertise what is left.
 	@apidocs path /openapi.json /docs /redoc /api/openapi.json
