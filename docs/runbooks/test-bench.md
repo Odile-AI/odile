@@ -43,11 +43,15 @@ production, but only a malformed file needs that now — a deploy refuses and
 names a malformed one rather than overwriting it — not the way a key `main`
 gains reaches the bench.
 
-The roadmap cache is generated once by the first apply, when
-`/var/lib/odile-test/roadmap.html` is absent; the bench has no roadmap timer,
-so the page stays at that generation until you delete the file and re-run the
-deploy. A missing file is the app's own one-line 503 (`roadmap not generated
-yet`), not an error page.
+The roadmap cache is refreshed by the bench's own unit and timer,
+`odile-bench-roadmap.service` / `.timer` (ODL-980): the timer runs every
+fifteen minutes (`OnCalendar=*:0/15`, `Persistent`), root, from the live HQ
+checkout, and writes `/var/lib/odile-test/roadmap.html` from
+`docs/backlog.yaml` atomically, naming the HQ revision in
+`/var/lib/odile-test/roadmap-source`. A deploy still generates the cache when
+the file is missing or older than fifteen minutes, and otherwise leaves it
+(`same … the bench's own cache, Ns old`). A missing file is the app's own
+one-line 503 (`roadmap not generated yet`), not an error page.
 
 `test.odile.fyi` is a name inside the `odile.fyi` zone, not a new hostname and
 not a new box. The card and `docs/backlog.yaml` print `203.0.113.139` as the
