@@ -98,7 +98,9 @@ demo.odile.fyi {
 	# /assets/* from the image's staged copy under /usr/local/lib/odile/webapp,
 	# with precompressed Brotli (gzip fallback) and the immutable cache header.
 	# The Python worker behind the catch-all never carries an asset, so a
-	# missing file is Caddy's 404 rather than a uvicorn response.
+	# missing file is Caddy's 404 rather than a uvicorn response. The header
+	# rides that 404 too; every linked name is content-addressed, so caching a
+	# miss is harmless.
 	handle /assets/* {
 		root * /usr/local/lib/odile/webapp
 		file_server {

@@ -118,6 +118,21 @@ class ShapeTests(unittest.TestCase):
         self.assertIn("admin off", text)
         self.assertNotRegex(text, r"(?m)^\s*admin\s+on\b")
 
+    def test_the_asset_route_is_caddy_first(self) -> None:
+        # ODL-989: the built shell's /assets/* is Caddy's file server over the
+        # image's staged copy, Brotli first with gzip fallback, and immutable —
+        # never the Python worker behind the catch-all.
+        text = rendered()
+        handle = ("\thandle /assets/* {\n"
+                  "\t\troot * /usr/local/lib/odile/webapp\n"
+                  "\t\tfile_server {\n"
+                  "\t\t\tprecompressed br gzip\n"
+                  "\t\t}\n"
+                  '\t\theader Cache-Control "public, max-age=31536000, immutable"\n'
+                  "\t}")
+        self.assertIn(handle, text, "the block lost the Caddy-first /assets/* route")
+        self.assertEqual(text.count("handle /assets/*"), 1)
+
 
 @unittest.skipUnless(shutil.which("caddy"), "caddy is not installed")
 class CaddyValidateTests(unittest.TestCase):
@@ -183,8 +198,9 @@ def start_caddy(case: unittest.TestCase,
 
     `site_root` rewrites the block's page root to a scratch directory, so a
     test can serve the committed sign-in page and the committed tab files
-    without touching `/srv/odile-demo`. The gateway is a stub that answers 401
-    with its own marker.
+    without touching `/srv/odile-demo`, and the `/assets/*` root to the same
+    scratch directory so the built bundle can be served from `<site_root>/assets`.
+    The gateway is a stub that answers 401 with its own marker.
     """
     stub_port = free_port()
     stub = http.server.HTTPServer(("127.0.0.1", stub_port), _StubGateway)
@@ -197,6 +213,8 @@ def start_caddy(case: unittest.TestCase,
         config = config.replace(GATEWAY, f"127.0.0.1:{stub_port}")
         if site_root is not None:
             config = config.replace("root * /srv/odile-demo", f"root * {site_root}")
+            config = config.replace("root * /usr/local/lib/odile/webapp",
+                                    f"root * {site_root}")
         tmp = tempfile.TemporaryDirectory()
         path = Path(tmp.name) / "Caddyfile"
         path.write_text(config, encoding="utf-8")
@@ -368,6 +386,93 @@ class CaddyServesTheTabIconsTests(unittest.TestCase):
                          "/favicon.ico%2f..%2fsecret.txt"):
                 _status, _headers, body = self.probe(port, "GET", path)
                 self.assertNotIn(b"root:x:", body, path)
+        finally:
+            child.terminate()
+            child.wait(timeout=10)
+            tmp.cleanup()
+
+
+@unittest.skipUnless(shutil.which("caddy"), "caddy is not installed")
+class CaddyServesAssetsTests(unittest.TestCase):
+    """ODL-989: the rendered block serves /assets/* from Caddy, Brotli first.
+
+    The committed block runs over a scratch root holding one hashed shell asset
+    with its `.br` and `.gz` sidecars, the way `install-stack.sh` stages them,
+    and every client offer is probed: Brotli wins, gzip is the fallback,
+    identity is the raw file, and a missing name is Caddy's empty 404 — never
+    the stub gateway's 401 marker.
+    """
+
+    NAME = "main-abc123.js"
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="odile-assets-"))
+        self.addCleanup(shutil.rmtree, self.root)
+        (self.root / "assets").mkdir()
+        self.identity = b"console.log('shell');\n" * 8
+        self.brotli = b"\x8b\x02\x80\x10precompressed-brotli-bytes"
+        self.gzip = b"\x1f\x8b\x08\x00gzip-bytes"
+        (self.root / "assets" / self.NAME).write_bytes(self.identity)
+        (self.root / "assets" / f"{self.NAME}.br").write_bytes(self.brotli)
+        (self.root / "assets" / f"{self.NAME}.gz").write_bytes(self.gzip)
+
+    def probe(self, port: int, path: str, encoding: str):
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}{path}",
+            headers={"Accept-Encoding": encoding})
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return response.status, dict(response.headers), response.read()
+        except urllib.error.HTTPError as exc:
+            return exc.code, dict(exc.headers), exc.read()
+
+    def assert_immutable(self, headers: dict) -> None:
+        cache = headers.get("Cache-Control", "")
+        self.assertIn("public", cache)
+        self.assertIn("max-age=31536000", cache)
+        self.assertIn("immutable", cache)
+
+    def test_brotli_is_preferred_when_offered(self) -> None:
+        child, port, tmp, _ = start_caddy(self, site_root=self.root)
+        try:
+            status, headers, body = self.probe(port, f"/assets/{self.NAME}", "br")
+            self.assertEqual(status, 200)
+            self.assertEqual(headers.get("Content-Encoding"), "br")
+            self.assertEqual(body, self.brotli, "Caddy did not serve the .br sidecar")
+            self.assert_immutable(headers)
+            self.assertEqual(headers.get("X-Odile-Stub"), None,
+                             "the asset reached the gateway instead of Caddy")
+        finally:
+            child.terminate()
+            child.wait(timeout=10)
+            tmp.cleanup()
+
+    def test_gzip_is_the_fallback_and_identity_is_raw(self) -> None:
+        child, port, tmp, _ = start_caddy(self, site_root=self.root)
+        try:
+            status, headers, body = self.probe(port, f"/assets/{self.NAME}", "gzip")
+            self.assertEqual(status, 200)
+            self.assertEqual(headers.get("Content-Encoding"), "gzip")
+            self.assertEqual(body, self.gzip)
+            self.assert_immutable(headers)
+            status, headers, body = self.probe(port, f"/assets/{self.NAME}", "identity")
+            self.assertEqual(status, 200)
+            self.assertNotIn("Content-Encoding", headers)
+            self.assertEqual(body, self.identity)
+            self.assert_immutable(headers)
+        finally:
+            child.terminate()
+            child.wait(timeout=10)
+            tmp.cleanup()
+
+    def test_a_missing_asset_is_caddys_404_not_the_gateway(self) -> None:
+        child, port, tmp, _ = start_caddy(self, site_root=self.root)
+        try:
+            status, headers, body = self.probe(port, "/assets/nope.js", "br")
+            self.assertEqual(status, 404)
+            self.assertEqual(body, b"")
+            self.assertIsNone(headers.get("X-Odile-Stub"),
+                              "a missing asset reached the gateway")
         finally:
             child.terminate()
             child.wait(timeout=10)
