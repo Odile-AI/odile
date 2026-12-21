@@ -1,11 +1,11 @@
 {
   "audit_sha256": "6d3f7be0e7137613b5ef480cf70b44683a111423de61c39f563ea76029781c9d",
   "backup_sha256": "8cf2af766ec16ef3ec315688c7ad846d7b1c39389034854505ec28fba49ff4cc",
-  "generated_at": "2026-12-21T06:31:57Z",
+  "generated_at": "2026-12-21T12:45:00Z",
   "hermes": {
-    "commit": "09716b874caaa10f7c19e42c14f2e35a94cb0248",
+    "commit": "d5b7476554b388074bd440802ccfc9ac4303fbc5",
     "commit_source": "git",
-    "install_script_sha256": "834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39",
+    "install_script_sha256": "4ce214a9ab9b862c1c950f2fa7fc5cb7d8da4e62fae82e3f775e82ce8ed0265c",
     "lockfiles": {
       "pnpm-lock.yaml": "815861b4de973ed5f8aa46a5333305f1feb7c2947ec3a82b307540752469f165",
       "uv.lock": "d62b333e2f7dd30426cfe25f4d03edb3b9bca63253a48c00e68926c188af7494"
@@ -1364,11 +1364,11 @@
     ],
     "webapp": {
       "node": "26.12.1",
-      "output_sha256": "a16ed9ce2ef0c8dc163c1aaf064887db0d14299c66c06e8fa993033bb1f3d558",
-      "source_sha256": "4530bb8b50d2ffa7055ab9eb2fd35c58d33e7860b6e3d27c0890d2c7d0a8cca3"
+      "output_sha256": "ee2e6b6cba8e11b44c7601dfc989287ac8afc69ae71c3e894e3e3a3464e5d468",
+      "source_sha256": "e3309a323e920af44d00f3324d7e28bb9941333cff3575cfb617fb6706e538a2"
     }
   },
-  "installer_sha256": "c77caed1de4402eaddd41950096132987a58b1cc0249d346de3ce5e329a1ba5d",
+  "installer_sha256": "6f56cc43f8b47a6721cf123d6c4ac0215bb51684bda8f1b7059506f0ff935201",
   "mode": "scratch",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
   "packages": {
