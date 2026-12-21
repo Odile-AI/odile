@@ -15862,6 +15862,19 @@ CADDY_SITE_TEMPLATE = """\
 	header @mobile_off Cache-Control "no-store"
 	redir @mobile_off / 302
 	# END odile-mobile
+	# The built shell's static bundle (ODL-989 follow-up): Caddy's file server
+	# answers /assets/* from the image's staged copy under
+	# /usr/local/lib/odile/webapp, with precompressed Brotli (gzip fallback) and
+	# the immutable cache header. The Python worker behind the catch-all never
+	# carries an asset: a missing name, or a classic install with no staged tree
+	# at all, is Caddy's own 404 rather than a request to the worker.
+	handle /assets/* {{
+		root * /usr/local/lib/odile/webapp
+		file_server {{
+			precompressed br gzip
+		}}
+		header Cache-Control "public, max-age=31536000, immutable"
+	}}
 	handle {{
 		reverse_proxy 127.0.0.1:{webapp_port} {{
 			header_up Host {{host}}
@@ -21521,6 +21534,23 @@ def self_test() -> int:
                  block.index("# BEGIN odile-mobile")
                  < block.index("handle {\n\t\treverse_proxy 127.0.0.1:9120")
                  and block.count("reverse_proxy") == 1)
+        assets_handle = ("\thandle /assets/* {\n"
+                         "\t\troot * /usr/local/lib/odile/webapp\n"
+                         "\t\tfile_server {\n"
+                         "\t\t\tprecompressed br gzip\n"
+                         "\t\t}\n"
+                         "\t\theader Cache-Control \"public, max-age=31536000, immutable\"\n"
+                         "\t}")
+        check.ok("the Caddy block serves /assets/* from Caddy with precompressed "
+                 "Brotli, before the Webapp catch-all",
+                 assets_handle in block
+                 and block.count("handle /assets/*") == 1
+                 and block.index("# END odile-mobile")
+                 < block.index("handle /assets/*")
+                 < block.index("handle {\n\t\treverse_proxy 127.0.0.1:9120"))
+        check.ok("the /assets/* route answers from the staged root alone, never the "
+                 "worker, and adds no proxy",
+                 block.count("reverse_proxy") == 1)
         check.ok("the /m span never globs /m* (/manifest keeps its route)",
                  "path /m*" not in block and "@mobile_off {\n\t\tpath /m /m/*" in block)
         check.ok("the plugin manager still never applies or checks by itself",
