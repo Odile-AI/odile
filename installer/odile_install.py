@@ -63,7 +63,7 @@ The tenant flow
 5. install the OS packages at exact Debian 13 pins from one dated snapshot
    (git, Caddy, Node, restic, tmux, curl, openssl, Python and the twenty
    library pins plus one font Hermes's PM Chromium links against; the OS
-   installs no browser); install the pinned Hermes branch head (odile/v1.0.0, v1.0.0, from the
+   installs no browser); install the pinned Hermes branch head (odile/v1.0.6, v1.0.6, from the
    published Odile fork named below) as ``odile``; build the Webapp; write the
    Odile skin and link its brand script; write the machine's own NEAR AI key to
    /etc/odile/key.env;
@@ -127,19 +127,20 @@ from pathlib import Path
 VERSION = "0.1.0"
 INSTALLER_PATH = Path(os.path.abspath(__file__))
 
-# The pinned Hermes release: Odile's published fork of v1.0.0, on branch
-# odile/v1.0.0, at the tree HQ itself runs and the Webapp gate and config schema
-# are now reviewed against. ADR-011 replays Odile's fifteen commits onto the
-# v1.0.0 tag as one merge plus the split behaviors (the supervisor takeover and
-# drain hand-off, resume_after_restart, the needs_split checkpoint) and D-944;
-# install.sh refuses a pin that is not an ancestor of the branch it clones, so
-# the pin names the fork, its branch and the commit — the three travel together.
+# The pinned Hermes release: Odile's published fork of v1.0.6, on branch
+# odile/v1.0.6, at the tree HQ itself runs and the Webapp gate and config schema
+# are now reviewed against. Under ADR-011 §3.7 the tenant re-pinned forward from
+# odile/v1.0.0 on 21 December 2026 to the fork's release-branch head HQ runs,
+# which carries the small WebAssembly code highlighter (commit 8da050eebb) in
+# place of the 19.5 MB Shiki chunk. install.sh refuses a pin that is not an
+# ancestor of the branch it clones, so the pin names the fork, its branch and
+# the commit — the three travel together.
 # `--commit` makes install.sh check out exactly this tree; the version prefix
-# stays the run-time assertion, and v1.0.0+N.g<sha> starts with it.
+# stays the run-time assertion, and v1.0.6+N.g<sha> starts with it.
 HERMES_REPO_URL = "https://github.com/Odile-AI/hermes-agent.git"
-HERMES_BRANCH = "odile/v1.0.0"
-HERMES_COMMIT = "3b7b27ab49e5fe24a79a0445bafbac07777e903a"
-HERMES_VERSION_PREFIX = "Hermes Agent v1.0.0"
+HERMES_BRANCH = "odile/v1.0.6"
+HERMES_COMMIT = "09716b874caaa10f7c19e42c14f2e35a94cb0248"
+HERMES_VERSION_PREFIX = "Hermes Agent v1.0.6"
 INSTALLER_URL = "https://hermes-agent.nousresearch.com/install.sh"
 # The install script is the one third-party program this installer executes, and
 # it runs as the tenant before the pinned commit applies — so the pin has to
@@ -147,11 +148,10 @@ INSTALLER_URL = "https://hermes-agent.nousresearch.com/install.sh"
 # hashes the fetched bytes and refuses before `bash` when they differ. A bump is
 # deliberate: fetch the script, sha256sum it, update this value, re-run
 # --self-test, re-sign the installer (docs/runbooks/install.md §7) and commit
-# the new bytes and the signature together. Re-measured 2026-12-10 with the
-# v1.0.0 pin (ADR-011 §3.2): the served script is 71,922 B and byte-identical
-# to `scripts/install.sh` in the odile/v1.0.0 tree; the previous 68,015 B value
-# had already stopped matching the served bytes, so a classic install failed
-# before any v1.0.0 work. No new command, URL, `eval` or privilege.
+# the new bytes and the signature together. Re-measured 2026-12-21 with the
+# v1.0.6 pin (ADR-011 §3.7): the served script is 71,922 B and byte-identical
+# to `scripts/install.sh` in the odile/v1.0.6 tree (the same bytes the v1.0.0
+# pin carried). No new command, URL, `eval` or privilege.
 HERMES_INSTALL_SHA256 = "834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39"
 
 DEFAULT_SEED_URL = "https://odile.fyi/seed"
@@ -14913,7 +14913,7 @@ custom_providers:
 # same host for the dashboard surface, and is NOT a fallback for the Webapp:
 # measured 2026-11-15 on the pinned Hermes, removing `webapp.public_url`
 # while keeping this block still answered 400. Both keys name the machine.
-# `sessions: gateway` is pinned (ADR-011 §3.5.1): v1.0.0's default is the same
+# `sessions: gateway` is pinned (ADR-011 §3.5.1): v1.0.6's default is the same
 # value, but an inherited default already changed once, and `legacy` would let
 # a `hermes serve` begin a second session authority beside odile-agent.service
 # on one state.db (ADR-010 I5).
@@ -18922,7 +18922,7 @@ def ensure_webapp_brand(layout: Layout, dry: bool) -> bool:
 # --------------------------------------------------------------------------
 # Odile Mobile, retired 2026-12-10 (ODL-1040, DECISION-odile-mobile §12)
 #
-# `/` is the phone surface: Hermes v1.0.0's webapp is responsive, so the
+# `/` is the phone surface: Hermes v1.0.6's webapp is responsive, so the
 # vendored second renderer ADR-010 describes is retired and `/m` is a redirect.
 # The two rows the tenant's Caddy block promises are in CADDY_SITE_TEMPLATE: a
 # 302 to `/` with `no-store`, and the Webapp at `/`. No flag, no cookie, no
@@ -20581,9 +20581,9 @@ def self_test() -> int:
                  layout.installer_args[:4]
                  == ("--branch", HERMES_BRANCH, "--commit", HERMES_COMMIT)
                  and HERMES_REPO_URL == "https://github.com/Odile-AI/hermes-agent.git"
-                 and HERMES_BRANCH == "odile/v1.0.0"
+                 and HERMES_BRANCH == "odile/v1.0.6"
                  and re.fullmatch(r"[0-9a-f]{40}", HERMES_COMMIT) is not None
-                 and HERMES_VERSION_PREFIX == "Hermes Agent v1.0.0",
+                 and HERMES_VERSION_PREFIX == "Hermes Agent v1.0.6",
                  " ".join(layout.installer_args[:4]))
         desired = render_tenant_config(layout, seed)
         _, blocks = split_blocks(desired)

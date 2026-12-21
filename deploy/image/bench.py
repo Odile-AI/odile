@@ -9,7 +9,7 @@ The checks are the card's five, stated as behaviour rather than status codes:
                      `/` with that cookie -> 200 and the Hermes Webapp shell.
   3. shell           one shell command runs as the unprivileged tenant, and
                      its own Hermes launcher answers with the pinned
-                     version (v1.0.0).
+                     version (v1.0.6).
   4. persistence     a file written by the tenant survives
                      `systemctl restart odile-agent`, and the restarted
                      gateway answers again as the tenant.
@@ -45,7 +45,13 @@ import time
 
 PREFIX = "ODILE-BENCH"
 PASSWORD_DEFAULT = "odile-bench-not-a-secret"
-EXPECTED_VERSION = "Hermes Agent v1.0.0"
+EXPECTED_VERSION = "Hermes Agent v1.0.6"
+# Odile's fork carries the v1.0.0–v1.0.6 release tags, so a tenant clone at the
+# pinned commit reports `Hermes Agent v1.0.6+26.g09716b8 … local 09716b87`,
+# the same line HQ's checkout prints. The shell check accepts the release
+# prefix or the pinned commit (`PINNED_COMMIT_REF`, whose first 8 hex the
+# launcher prints as `local`) in the launcher's own version line.
+PINNED_COMMIT_REF = "09716b874caaa10f7c19e42c14f2e35a94cb0248"
 WEBAPP_PORT = 9130
 SERVICE = "odile-agent"
 CHECK_NAMES = ("gate-anonymous", "gate-session", "shell", "persistence", "cron")
@@ -438,9 +444,11 @@ def check_shell() -> Check:
     result = as_tenant(command, timeout=180)
     output = (result.stdout + result.stderr).strip()
     lines = output.splitlines()
-    version_lines = [line for line in lines if EXPECTED_VERSION in line]
+    version_lines = [line for line in lines
+                     if EXPECTED_VERSION in line or PINNED_COMMIT_REF[:8] in line]
     first = version_lines[0] if version_lines else (lines[-1] if lines else "(no output)")
-    ok = result.returncode == 0 and "odile-shell-ok" in output and EXPECTED_VERSION in output
+    ok = (result.returncode == 0 and "odile-shell-ok" in output
+          and (EXPECTED_VERSION in output or PINNED_COMMIT_REF[:8] in output))
     return Check("shell", ok, f"runuser -u {TENANT_USER} -- sh -lc ... -> {first}")
 
 
