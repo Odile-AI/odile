@@ -232,15 +232,6 @@ else
     rm -f "$installer"
 fi
 
-if [ -f "$WEBAPP_INDEX" ]; then
-    say same "Webapp bundle $WEBAPP_INDEX"
-else
-    say build "Webapp bundle (first build only; minutes)"
-    as_tenant "$LAUNCHER" webapp --build-only
-    [ -f "$WEBAPP_INDEX" ] || { echo "install-stack: webapp --build-only produced no bundle" >&2; exit 1; }
-    say built "Webapp bundle"
-fi
-
 # The demo host's unit puts the installer's node first on PATH so a Webapp
 # terminal has it. Find the directory the installer actually created rather
 # than pinning a version that a future stable release will move.
@@ -250,6 +241,270 @@ if [ -n "$NODE_BIN" ]; then
     TENANT_PATH=$NODE_BIN/bin:$TENANT_PATH
     say same "node on the tenant PATH ($NODE_BIN/bin)"
 fi
+
+if [ -f "$WEBAPP_INDEX" ]; then
+    say same "Webapp bundle $WEBAPP_INDEX"
+else
+    say build "Webapp bundle (first build only; minutes)"
+    as_tenant "$LAUNCHER" webapp --build-only
+    [ -f "$WEBAPP_INDEX" ] || { echo "install-stack: webapp --build-only produced no bundle" >&2; exit 1; }
+    say built "Webapp bundle"
+fi
+
+# --------------------------------------------------------------------------
+# 2a. Webapp static assets for Caddy (ODL-989)
+#
+# `/assets/*` is served by Caddy's file server with precompressed Brotli, so
+# the Python worker no longer carries the shell's bundle. Two Node helpers live
+# under /usr/local/lib/odile and are written here (the image has Node because
+# Hermes ships one; Node's zlib carries Brotli, so the image needs no extra
+# package):
+#
+#   odile-webapp-merge.mjs  rebuilds dist-webapp with the first route's small
+#                           shared chunks merged into one `odile-app` chunk
+#                           (main is left alone). Two builds: the first tells
+#                           us main's static closure, the second groups it.
+#   odile-webapp-stage.mjs  mirrors dist-webapp/assets into
+#                           /usr/local/lib/odile/webapp/assets and writes .br
+#                           and .gz sidecars beside every file. Caddy reads
+#                           that root; the marker makes a re-run say `same`.
+#
+# The bundle is rebuilt only when the merged chunk is absent: a converged
+# image, and every boot after the first, skips both the rebuild and the
+# recompression. A `hermes update` rebuild drops the merged chunk; the next
+# run of this script rebuilds it. The Caddy site block for the demo is
+# deploy/caddy/demo-tenant-site.caddy; the release installer's own site
+# template still needs the same /assets handler (follow-up, outside ODL-989's
+# touches).
+WEBAPP_LIB=/usr/local/lib/odile
+WEBAPP_ASSETS_ROOT=$WEBAPP_LIB/webapp
+install -d -m 0755 "$WEBAPP_LIB" "$WEBAPP_ASSETS_ROOT"
+
+write_helper() {  # write_helper TEMP TARGET
+    if cmp -s "$1" "$2"; then
+        rm -f "$1"
+        say same "$2"
+    else
+        install -m 0644 "$1" "$2"
+        rm -f "$1"
+        say write "$2"
+    fi
+}
+
+helper_tmp=$(mktemp)
+cat > "$helper_tmp" <<'MJS'
+#!/usr/bin/env node
+// ODL-989: rebuild the Webapp with the first route's small shared chunks merged.
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const [sourceArg, workspaceArg, outArg] = process.argv.slice(2)
+if (!sourceArg || !workspaceArg || !outArg) {
+  console.error('usage: odile-webapp-merge.mjs SOURCE WORKSPACE OUT')
+  process.exit(2)
+}
+const app = 'apps/desktop'
+const source0 = resolve(sourceArg)
+const workspace0 = resolve(workspaceArg)
+const out0 = resolve(outArg)
+const manifestName = 'renderer-manifest.json'
+const THRESHOLD = 512 * 1024
+
+const common = await import(pathToFileURL(join(source0, 'scripts/build/frontend-common.mjs')).href)
+const freshness = await import(pathToFileURL(join(source0, 'scripts/build/freshness.mjs')).href)
+const { productOutput, withProduct, workspaceTool } = common
+const { buildInputs, recordProduct, sourceHash } = freshness
+
+const { source, out } = productOutput(source0, out0, [
+  ...readdirSync(join(source0, app)).filter(name => !['dist', 'dist-webapp', 'build'].includes(name)).map(name => `${app}/${name}`),
+  'apps/shared', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'scripts/build', 'node_modules',
+  ...[relative(source0, workspace0)].filter(Boolean),
+])
+const workspace = workspace0
+const inputs = buildInputs(source, 'webapp')
+if (sourceHash(workspace, 'webapp') !== inputs.sourceHash) {
+  throw new Error(`Prepared Webapp workspace ${workspace} does not match ${source}`)
+}
+const { build } = await import(pathToFileURL(workspaceTool(workspace, app, 'vite')).href)
+const { preloadMainBundle } = await import(pathToFileURL(join(workspace, app, 'scripts/preload-main-bundle.mjs')).href)
+
+function capturePlugin(captured) {
+  return {
+    name: 'odile-capture-chunks',
+    generateBundle(_opts, bundle) {
+      for (const [file, item] of Object.entries(bundle)) {
+        if (item.type !== 'chunk') continue
+        const modules = Object.keys(item.modules || {})
+        const entry = { file: item.fileName, size: (item.code || '').length, imports: item.imports || [], modules }
+        captured.chunks.push(entry)
+        for (const m of modules) {
+          const parts = m.split(String.fromCharCode(92)).join('/').split('/')
+          const leaf = parts[parts.length - 1] || ''
+          if (parts[parts.length - 2] === 'src' && ['main.tsx', 'main.ts', 'main.jsx', 'main.js', 'main.mts', 'main.mjs'].includes(leaf)) captured.main = entry
+        }
+      }
+    },
+  }
+}
+
+function mergePlugin(selected) {
+  return {
+    name: 'odile-merge-chunks',
+    config(config) {
+      const rc = config.build?.rolldownOptions?.output?.advancedChunks
+      if (!rc) throw new Error('vite.config.ts has no advancedChunks output config')
+      rc.groups.push({
+        name: 'odile-app', priority: 1000,
+        test: id => selected.has(id),
+        includeDependenciesRecursively: true, entriesAware: false, maxSize: 1e9,
+      })
+    },
+  }
+}
+
+async function viteBuild(outDir, plugins, cacheDir) {
+  await build({
+    root: join(workspace, app),
+    configLoader: 'runner',
+    cacheDir,
+    plugins: [preloadMainBundle(), ...plugins],
+    build: { outDir, emptyOutDir: true, manifest: manifestName },
+  })
+}
+
+const scratch = mkdtempSync(join(source, '.build', 'odile-merge-'))
+try {
+  const base = join(scratch, 'base')
+  const captured = { chunks: [], main: null }
+  await viteBuild(base, [capturePlugin(captured)], join(scratch, 'vite-cache-base'))
+  if (!captured.main) throw new Error('the baseline build produced no main chunk')
+  const byFile = new Map(captured.chunks.map(c => [c.file, c]))
+  const closure = new Set()
+  const stack = [captured.main.file]
+  while (stack.length) {
+    const file = stack.pop()
+    if (closure.has(file)) continue
+    closure.add(file)
+    const chunk = byFile.get(file)
+    if (chunk) for (const dep of chunk.imports) stack.push(dep)
+  }
+  const selected = new Set()
+  let chunks = 0
+  for (const file of closure) {
+    const chunk = byFile.get(file)
+    if (!chunk || file === captured.main.file || !file.endsWith('.js')) continue
+    if (chunk.size > THRESHOLD) continue
+    if (chunk.modules.some(m => m.includes('/node_modules/'))) continue
+    chunks += 1
+    for (const m of chunk.modules) selected.add(m)
+  }
+  if (!selected.size) throw new Error('no first-route chunks were selected to merge')
+  await withProduct(out, async (product, productScratch) => {
+    await viteBuild(product, [mergePlugin(selected)], join(productScratch, 'vite-cache'))
+    if (!existsSync(join(product, 'index.html'))) throw new Error('merged Webapp build produced no index.html')
+    recordProduct({ source, product: 'webapp', out: product, inputs })
+  }, { source })
+  console.log(`odile-webapp-merge: main=${captured.main.file} closure=${closure.size} selected_chunks=${chunks} selected_modules=${selected.size}`)
+} finally {
+  try { rmSync(scratch, { recursive: true, force: true }) } catch {}
+}
+MJS
+write_helper "$helper_tmp" "$WEBAPP_LIB/odile-webapp-merge.mjs"
+
+helper_tmp=$(mktemp)
+cat > "$helper_tmp" <<'MJS'
+#!/usr/bin/env node
+// ODL-989: mirror dist-webapp/assets into Caddy's root with .br/.gz sidecars.
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { parseArgs } from 'node:util'
+import zlib from 'node:zlib'
+
+const { values } = parseArgs({ options: {
+  dist: { type: 'string' }, root: { type: 'string' }, quality: { type: 'string', default: '9' },
+} })
+const dist = values.dist
+const root = values.root
+const quality = Number(values.quality)
+if (!dist || !root) { console.error('usage: odile-webapp-stage.mjs --dist DIR --root DIR [--quality 9]'); process.exit(2) }
+const src = join(dist, 'assets')
+if (!existsSync(src)) { console.error(`missing ${src}`); process.exit(1) }
+let outputHash = 'none'
+try { outputHash = JSON.parse(readFileSync(join(dist, 'hermes-build.json'), 'utf8')).outputHash || 'none' } catch {}
+const markerPath = join(root, '.odile-assets.json')
+try {
+  const prior = JSON.parse(readFileSync(markerPath, 'utf8'))
+  if (prior.quality === quality && prior.outputHash === outputHash && existsSync(join(root, 'assets'))) {
+    console.log(JSON.stringify({ ...prior, changed: 0, same: true }))
+    process.exit(0)
+  }
+} catch {}
+mkdirSync(join(root, 'assets'), { recursive: true, mode: 0o755 })
+chmodSync(root, 0o755)
+const dstAssets = join(root, 'assets')
+chmodSync(dstAssets, 0o755)
+const files = readdirSync(src, { withFileTypes: true }).filter(d => d.isFile() && !/\.(br|gz)$/.test(d.name)).map(d => d.name).sort()
+const br = d => zlib.brotliCompressSync(d, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: quality } })
+const gz = d => zlib.gzipSync(d, { level: 9 })
+const write = (path, data) => {
+  const tmp = `${path}.tmp`
+  writeFileSync(tmp, data)
+  chmodSync(tmp, 0o644)
+  renameSync(tmp, path)
+}
+let changed = 0
+const want = new Set()
+for (const name of files) {
+  const raw = readFileSync(join(src, name))
+  for (const [suffix, payload] of [[name, raw], [name + '.br', br(raw)], [name + '.gz', gz(raw)]]) {
+    want.add(suffix)
+    const target = join(dstAssets, suffix)
+    if (existsSync(target) && readFileSync(target).equals(payload)) continue
+    write(target, payload)
+    changed += 1
+  }
+}
+for (const name of readdirSync(dstAssets)) {
+  if (!want.has(name)) { rmSync(join(dstAssets, name), { force: true }); changed += 1 }
+}
+const bytes = files.reduce((sum, name) => sum + statSync(join(src, name)).size, 0)
+const info = { quality, outputHash, files: files.length, bytes, changed }
+write(markerPath, JSON.stringify(info) + '\n')
+console.log(JSON.stringify(info))
+MJS
+write_helper "$helper_tmp" "$WEBAPP_LIB/odile-webapp-stage.mjs"
+
+STAGE_NODE=${NODE_BIN:+$NODE_BIN/bin/node}
+[ -n "$STAGE_NODE" ] || STAGE_NODE=$(command -v node || true)
+if [ -z "$STAGE_NODE" ] || [ ! -x "$STAGE_NODE" ]; then
+    echo "install-stack: node is missing; cannot merge or stage the Webapp assets" >&2
+    exit 1
+fi
+
+if compgen -G "$INSTALL_DIR/apps/desktop/dist-webapp/assets/odile-app-*.js" >/dev/null; then
+    say same "Webapp merged bundle (odile-app chunk present)"
+else
+    if [ ! -d "$INSTALL_DIR/.build/webapp-workspace/apps/desktop/node_modules" ]; then
+        echo "install-stack: the Webapp bundle is unmerged and its build workspace is missing; rebuild the bundle first" >&2
+        exit 1
+    fi
+    say build "Webapp merged bundle for the first route (ODL-989)"
+    as_tenant "$STAGE_NODE" "$WEBAPP_LIB/odile-webapp-merge.mjs" \
+        "$INSTALL_DIR" "$INSTALL_DIR/.build/webapp-workspace" "$INSTALL_DIR/apps/desktop/dist-webapp"
+    compgen -G "$INSTALL_DIR/apps/desktop/dist-webapp/assets/odile-app-*.js" >/dev/null || {
+        echo "install-stack: the Webapp merge produced no odile-app chunk" >&2
+        exit 1
+    }
+    say built "Webapp merged bundle"
+fi
+
+assets_result=$("$STAGE_NODE" "$WEBAPP_LIB/odile-webapp-stage.mjs" \
+    --dist "$INSTALL_DIR/apps/desktop/dist-webapp" --root "$WEBAPP_ASSETS_ROOT" --quality 9)
+case "$assets_result" in
+    *'"changed":0'*) say same "Webapp assets for Caddy ($WEBAPP_ASSETS_ROOT, br+gzip sidecars)" ;;
+    *) say write "Webapp assets for Caddy ($WEBAPP_ASSETS_ROOT, br+gzip sidecars)" ;;
+esac
 
 # --------------------------------------------------------------------------
 # 2b. the name this tenant serves (t_1b8fe0a4)
