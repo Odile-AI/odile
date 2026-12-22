@@ -821,6 +821,15 @@ class SessionTests(SupportTestCase):
         wrapper has no handler at that point, dies with the default disposition
         and leaves a start line with no end line; 25 back-to-back kills make
         that gap wide enough to see without a sleep in the test.
+
+        The shell's stdin is a pipe held open past `terminate()`: a real
+        session has a terminal, but `/bin/sh` on `DEVNULL` reads EOF and exits 0
+        within ~60 ms — faster than a loaded poller can deliver SIGTERM — and
+        the wrapper then correctly logs `event=end … rc=0 seconds=0`, which the
+        regex reads as a missing end (CI fresh-check, run 50923304682). A shell
+        blocked reading an open pipe cannot leave before the signal; the
+        wrapper is still signalled the instant this iteration's start line is
+        readable, and the assertions below are unchanged.
         """
         self.grant()
         log = self.fake.root / "var/log/odile-support.log"
@@ -834,7 +843,7 @@ class SessionTests(SupportTestCase):
             process = subprocess.Popen(
                 [sys.executable, str(SCRIPT), "--root", str(self.fake.root), "session",
                  "--shell", "/bin/sh"],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                 env=self.fake.env(now=self.now), text=True)
             try:
                 deadline = time.monotonic() + 10
