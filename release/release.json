@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "7279e968d19f8913e72b69c841b103927b4098a6b591a2b623661628c59bc13e",
-      "size": 1900668,
+      "sha256": "b0e32cb126876c378ea6b32a75bba1b84b170059bf742b5481eba98b54bc9d92",
+      "size": 1900859,
       "url": "odile_install.py"
     },
     "skills": {
@@ -14,14 +14,14 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-21T21:48:00Z",
+  "generated_at": "2026-12-22T19:05:00Z",
   "manifest": {
-    "sha256": "0a3948c7883f91b3d2c60341789242ced7be38e511083ec04108e4ab0f819454",
+    "sha256": "5dcc827067b719bcca35fcc427cd89abb22696edf73bff35b8af3f7f01871a6c",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.17-1 re-cut at 2026-12-21T21:48:00Z for ODL-1071 (card t_253aa98e): the installer seeds the machine-level guidance ledger hermes.desktop.guidance.v1 (firstTimeSplash seen, renameSplash not_applicable) create-only into ~/.hermes/ui-preferences.json at install (ensure_ui_preferences, next to ensure_telemetry), so a fresh tenant's first visit opens on the chat composer and not on Hermes' first-time splash. An existing store keeps its generation and every other key with its revision bumped by one, a store that already carries the key prints same, and a dry run writes nothing. Artifacts: installer sha256 7279e968d19f8913e72b69c841b103927b4098a6b591a2b623661628c59bc13e (1,900,668 B), manifest sha256 0a3948c7883f91b3d2c60341789242ced7be38e511083ec04108e4ab0f819454 (51,748 B), skills.tar.gz sha256 4192c2a08bf49d7a826de97f23d0b46fdcf9dbef6b59bd22178f076df19bbb36 (875,921 B), re-derived and re-signed by tools/recut_release.py with --check rc=0. No public sentence moved.",
+  "notes": "Release 2026.12.22-1 cut at 2026-12-22T19:05:00Z for ODL-1074 (card t_dcb770ac, resuming ODL-993/ODL-1070/ODL-1073): the tenant Hermes pin on odile/v1.0.6 advances from commit 8a5bf5b201d200178305f45b807cd4d6a25e1743 to fork head commit 75061835156173de56cc96e2a201cbae9a53c0ef, the stream and route-switch render path cut (2,000-token warm stream at 4x CPU: first paint under 1 s, no stream or settle task over 200 ms, no settle task over 100 ms; Library route under 1 s; the session-row route is recorded as measured, not gated). The manifest was rebuilt from a fresh-root install at the pin. Installer sha256 b0e32cb126876c378ea6b32a75bba1b84b170059bf742b5481eba98b54bc9d92 (1,900,859 B), manifest sha256 5dcc827067b719bcca35fcc427cd89abb22696edf73bff35b8af3f7f01871a6c (51,748 B), skills.tar.gz sha256 4192c2a08bf49d7a826de97f23d0b46fdcf9dbef6b59bd22178f076df19bbb36 (875,921 B), re-derived and re-signed by tools/recut_release.py with --check rc=0. No public sentence moved.",
   "product": "odile",
-  "release": "2026.12.17-1",
+  "release": "2026.12.22-1",
   "schema": 1
 }

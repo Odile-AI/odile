@@ -51,7 +51,7 @@ EXPECTED_VERSION = "Hermes Agent v1.0.6"
 # the same line HQ's checkout prints. The shell check accepts the release
 # prefix or the pinned commit (`PINNED_COMMIT_REF`, whose first 8 hex the
 # launcher prints as `local`) in the launcher's own version line.
-PINNED_COMMIT_REF = "8a5bf5b201d200178305f45b807cd4d6a25e1743"
+PINNED_COMMIT_REF = "75061835156173de56cc96e2a201cbae9a53c0ef"
 WEBAPP_PORT = 9130
 SERVICE = "odile-agent"
 CHECK_NAMES = ("gate-anonymous", "gate-session", "shell", "persistence", "cron")

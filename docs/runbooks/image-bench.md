@@ -232,7 +232,7 @@ shipped pin.
 The image tag and the `Hermes Agent v0.23.0` lines in this section are that
 day's run: the tree then built `localhost/odile-tenant:v0.23.0` and installed
 `2bd378ed…`. The current definition builds `localhost/odile-tenant:v1.0.6` and
-installs Hermes `v1.0.6` at `8a5bf5b201` (§1–§4); the transcripts below are
+installs Hermes `v1.0.6` at `7506183515` (§1–§4); the transcripts below are
 left exactly as recorded.
 
 Host: Ubuntu 26.04.1 LTS, kernel 6.12.115, 4 vCPU, 7.3 GiB RAM plus 4 GiB swap,
