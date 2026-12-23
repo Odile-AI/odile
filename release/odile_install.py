@@ -146,7 +146,11 @@ INSTALLER_PATH = Path(os.path.abspath(__file__))
 # the chat route and composer without the workspace shell; the reply renderer
 # warms on the first composer interaction and the reply text waits for it;
 # first route is 8 /assets/* and 462,599 B br, composer p50 479 ms warm at 4x
-# CPU and 1,959 ms cold Fast-3G); this pin follows the branch head.
+# CPU and 1,959 ms cold Fast-3G) and ce66263aec7 (ODL-1076 brand pass: 2 px
+# ink focus rings, wrapping 390/320 header with 44 px controls, 3:1 composer
+# boundary, Message Odile label, focusable Dismiss, ink code blocks; first
+# route 432,887 B transfer over 8 /assets/*, composer p50 482 ms warm /
+# 2,011 ms cold); this pin follows the branch head.
 # install.sh refuses a pin that is not
 # an ancestor of the branch it clones, so the pin names the fork, its branch
 # and the commit — the three travel together.
@@ -154,7 +158,7 @@ INSTALLER_PATH = Path(os.path.abspath(__file__))
 # stays the run-time assertion, and v1.0.6+N.g<sha> starts with it.
 HERMES_REPO_URL = "https://github.com/Odile-AI/hermes-agent.git"
 HERMES_BRANCH = "odile/v1.0.6"
-HERMES_COMMIT = "6449d7993644eb6244148b6dd273387bb7efe7ec"
+HERMES_COMMIT = "ce66263aec77cfb5292b2076a36ede4cfa918792"
 HERMES_VERSION_PREFIX = "Hermes Agent v1.0.6"
 INSTALLER_URL = "https://hermes-agent.nousresearch.com/install.sh"
 # The install script is the one third-party program this installer executes, and
