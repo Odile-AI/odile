@@ -76,7 +76,7 @@ EXPECTED_VERSION=${ODILE_HERMES_VERSION:-Hermes Agent v1.0.6}
 # (t_d8979175).
 HERMES_REPO_URL=${ODILE_HERMES_REPO_URL:-https://github.com/Odile-AI/hermes-agent.git}
 HERMES_BRANCH=${ODILE_HERMES_BRANCH:-odile/v1.0.6}
-HERMES_COMMIT=${ODILE_HERMES_COMMIT:-40c307a8280fd9b027df99a63fea19d81ccad925}
+HERMES_COMMIT=${ODILE_HERMES_COMMIT:-d473846d95b84eab082be494862cc9eb3a34dfba}
 BENCH_PASSWORD=${ODILE_BENCH_PASSWORD:-odile-bench-not-a-secret}
 WEBAPP_HOST=${ODILE_WEBAPP_HOST:-127.0.0.1}
 WEBAPP_PORT=${ODILE_WEBAPP_PORT:-9130}
@@ -341,7 +341,19 @@ function capturePlugin(captured) {
         for (const m of modules) {
           const parts = m.split(String.fromCharCode(92)).join('/').split('/')
           const leaf = parts[parts.length - 1] || ''
-          if (parts[parts.length - 2] === 'src' && ['main.tsx', 'main.ts', 'main.jsx', 'main.js', 'main.mts', 'main.mjs'].includes(leaf)) captured.main = entry
+          if (parts[parts.length - 2] !== 'src') continue
+          // ODL-1076: the Webapp's first route is the chat-only entry
+          // (src/chat-entry.tsx); the workspace src/main.tsx keeps every other
+          // route. Merge the chat entry's closure when it exists so the
+          // first route stays small; a build without the chat entry keeps the
+          // old main-closure behaviour.
+          if (['chat-entry.tsx', 'chat-entry.ts', 'chat-entry.jsx', 'chat-entry.js', 'chat-entry.mts', 'chat-entry.mjs'].includes(leaf)) {
+            captured.main = entry
+            captured.rank = 0
+          } else if (['main.tsx', 'main.ts', 'main.jsx', 'main.js', 'main.mts', 'main.mjs'].includes(leaf) && (captured.rank ?? 2) > 1) {
+            captured.main = entry
+            captured.rank = 1
+          }
         }
       }
     },
@@ -390,7 +402,7 @@ async function viteBuild(outDir, plugins, cacheDir) {
 const scratch = mkdtempSync(join(source, '.build', 'odile-merge-'))
 try {
   const base = join(scratch, 'base')
-  const captured = { chunks: [], main: null }
+  const captured = { chunks: [], main: null, rank: 2 }
   await viteBuild(base, [capturePlugin(captured)], join(scratch, 'vite-cache-base'))
   if (!captured.main) throw new Error('the baseline build produced no main chunk')
   const byFile = new Map(captured.chunks.map(c => [c.file, c]))

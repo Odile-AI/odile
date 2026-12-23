@@ -44,7 +44,7 @@ Measured at this head (`docs/ops/evidence/2026-11-30-security/probe-output.txt`)
 - installer digest and manifest digest match the signed declaration — PASS;
 - all three signatures verify over the exact bytes — PASS;
 - **the signed material names no Odile source revision.** The only 40-hex value
-  in either document is `manifest.hermes.commit` (`40c307a8…`), the vendored
+  in either document is `manifest.hermes.commit` (`d473846d…`), the vendored
   Hermes commit the installer places on the tenant — not the commit that built
   the installer. The tree is `749ba52a…`. `release.json` also has no `source`,
   `commit`, `buildType`, `externalParameters`, `resolvedDependencies` or
