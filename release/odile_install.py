@@ -140,9 +140,13 @@ INSTALLER_PATH = Path(os.path.abspath(__file__))
 # chunks load when their surface opens), 7506183515 (ODL-1074, resuming
 # ODL-993/ODL-1070/ODL-1073: the 2,000-token stream and route-switch render
 # path cut — no stream task over 200 ms at 4x CPU, warm first paint under
-# 1 s) and 40c307a828 (ODL-1075: drops the ODL-1073 idle Library preload so
-# the first route is back to 41 /assets/* with external-link absent); this
-# pin follows the branch head.
+# 1 s), 40c307a828 (ODL-1075: drops the ODL-1073 idle Library preload so
+# the first route is back to 41 /assets/* with external-link absent) and
+# 6449d79936 (ODL-1076: the Webapp's first route boots a chat-only entry —
+# the chat route and composer without the workspace shell; the reply renderer
+# warms on the first composer interaction and the reply text waits for it;
+# first route is 8 /assets/* and 462,599 B br, composer p50 479 ms warm at 4x
+# CPU and 1,959 ms cold Fast-3G); this pin follows the branch head.
 # install.sh refuses a pin that is not
 # an ancestor of the branch it clones, so the pin names the fork, its branch
 # and the commit — the three travel together.
@@ -150,7 +154,7 @@ INSTALLER_PATH = Path(os.path.abspath(__file__))
 # stays the run-time assertion, and v1.0.6+N.g<sha> starts with it.
 HERMES_REPO_URL = "https://github.com/Odile-AI/hermes-agent.git"
 HERMES_BRANCH = "odile/v1.0.6"
-HERMES_COMMIT = "40c307a8280fd9b027df99a63fea19d81ccad925"
+HERMES_COMMIT = "6449d7993644eb6244148b6dd273387bb7efe7ec"
 HERMES_VERSION_PREFIX = "Hermes Agent v1.0.6"
 INSTALLER_URL = "https://hermes-agent.nousresearch.com/install.sh"
 # The install script is the one third-party program this installer executes, and
