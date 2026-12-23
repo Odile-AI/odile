@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "0c3a1de10cef743e18963fa414cb829d24f399a769402805ff5451d401d667c0",
-      "size": 1901620,
+      "sha256": "f16908e9d4d0d4b77c7c0d728f45672756abc4a8814d8e92900872447c2bc9db",
+      "size": 1901904,
       "url": "odile_install.py"
     },
     "skills": {
@@ -14,14 +14,14 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-23T21:17:00Z",
+  "generated_at": "2026-12-23T22:20:00Z",
   "manifest": {
-    "sha256": "d22e65f2f6b75ed81a38ab38799c02742eeb5ad598d8513b7890435a803077c4",
+    "sha256": "7c9975af8c67f679c63cecf59b23f6f3d8e3cb10e76612c75cff9f744782d6a1",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.23-3 cut at 2026-12-23T21:17:00Z for ODL-1076 (card t_cef4a6e1): the tenant Hermes pin on odile/v1.0.6 advances from commit 6449d7993644eb6244148b6dd273387bb7efe7ec to fork head commit ce66263aec77cfb5292b2076a36ede4cfa918792, the chat-entry brand pass (2 px ink focus rings, a wrapping 390/320 header with 44 px controls, a 3:1 composer boundary, the Message Odile label, a focusable Dismiss, and ink code blocks); on the tenant-served build (splice + display.skin odile) the first route is 8 /assets/* and 432,887 B transfer, html_entry JS+CSS gzip -9 is 103,552 B on 4 files, the composer paints p50 482 ms warm at 4x CPU and 2,011 ms cold Fast-3G, and criteria 2/3/5 are unchanged. The manifest was rebuilt from a fresh-root install at the pin. Installer sha256 0c3a1de10cef743e18963fa414cb829d24f399a769402805ff5451d401d667c0 (1,901,620 B), manifest sha256 d22e65f2f6b75ed81a38ab38799c02742eeb5ad598d8513b7890435a803077c4 (51,748 B), skills.tar.gz sha256 4192c2a08bf49d7a826de97f23d0b46fdcf9dbef6b59bd22178f076df19bbb36 (875,921 B), re-derived and re-signed by tools/recut_release.py with --check rc=0. No public sentence moved.",
+  "notes": "Release 2026.12.23-4 cut at 2026-12-23T22:20:00Z for ODL-1076 (card t_cef4a6e1): the tenant Hermes pin on odile/v1.0.6 advances from commit ce66263aec77cfb5292b2076a36ede4cfa918792 to fork head commit d473846d95b84eab082be494862cc9eb3a34dfba, the designer round-2 chat-entry fix (.odl-banner-error-text overflow-wrap: anywhere, so the real 59-char socket-ticket path wraps inside its box at 320 and 195x422 and the page no longer scrolls horizontally); on the tenant-served build the first route is still 8 /assets/* and 432,887 B transfer, html_entry JS+CSS gzip -9 is 103,556 B on 4 files, the composer paints p50 495 ms warm at 4x CPU and 1,976 ms cold Fast-3G, and criteria 2/3/5 are unchanged. The manifest was rebuilt from a fresh-root install at the pin. Installer sha256 f16908e9d4d0d4b77c7c0d728f45672756abc4a8814d8e92900872447c2bc9db (1,901,904 B), manifest sha256 7c9975af8c67f679c63cecf59b23f6f3d8e3cb10e76612c75cff9f744782d6a1 (51,748 B), re-derived and re-signed by tools/recut_release.py with --check rc=0; skills.tar.gz sha256 4192c2a08bf49d7a826de97f23d0b46fdcf9dbef6b59bd22178f076df19bbb36 (875,921 B). No public sentence moved.",
   "product": "odile",
-  "release": "2026.12.23-3",
+  "release": "2026.12.23-4",
   "schema": 1
 }

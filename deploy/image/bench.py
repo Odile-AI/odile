@@ -47,11 +47,11 @@ PREFIX = "ODILE-BENCH"
 PASSWORD_DEFAULT = "odile-bench-not-a-secret"
 EXPECTED_VERSION = "Hermes Agent v1.0.6"
 # Odile's fork carries the v1.0.0–v1.0.6 release tags, so a tenant clone at the
-# pinned commit reports `Hermes Agent v1.0.6+42.gce66263 … local ce66263a`,
+# pinned commit reports `Hermes Agent v1.0.6+43.gd473846 … local d473846d`,
 # the same line HQ's checkout prints. The shell check accepts the release
 # prefix or the pinned commit (`PINNED_COMMIT_REF`, whose first 8 hex the
 # launcher prints as `local`) in the launcher's own version line.
-PINNED_COMMIT_REF = "ce66263aec77cfb5292b2076a36ede4cfa918792"
+PINNED_COMMIT_REF = "d473846d95b84eab082be494862cc9eb3a34dfba"
 WEBAPP_PORT = 9130
 SERVICE = "odile-agent"
 CHECK_NAMES = ("gate-anonymous", "gate-session", "shell", "persistence", "cron")

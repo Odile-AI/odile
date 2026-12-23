@@ -150,7 +150,11 @@ INSTALLER_PATH = Path(os.path.abspath(__file__))
 # ink focus rings, wrapping 390/320 header with 44 px controls, 3:1 composer
 # boundary, Message Odile label, focusable Dismiss, ink code blocks; first
 # route 432,887 B transfer over 8 /assets/*, composer p50 482 ms warm /
-# 2,011 ms cold); this pin follows the branch head.
+# 2,011 ms cold), d473846d95b (ODL-1076 designer round-2 fix:
+# .odl-banner-error-text overflow-wrap: anywhere so the real 59-char
+# socket-ticket path wraps at 320 and 195x422 with no horizontal scroll;
+# first route 432,887 B transfer over 8 /assets/*, composer p50 495 ms warm
+# and 1,976 ms cold); this pin follows the branch head.
 # install.sh refuses a pin that is not
 # an ancestor of the branch it clones, so the pin names the fork, its branch
 # and the commit — the three travel together.
@@ -158,7 +162,7 @@ INSTALLER_PATH = Path(os.path.abspath(__file__))
 # stays the run-time assertion, and v1.0.6+N.g<sha> starts with it.
 HERMES_REPO_URL = "https://github.com/Odile-AI/hermes-agent.git"
 HERMES_BRANCH = "odile/v1.0.6"
-HERMES_COMMIT = "ce66263aec77cfb5292b2076a36ede4cfa918792"
+HERMES_COMMIT = "d473846d95b84eab082be494862cc9eb3a34dfba"
 HERMES_VERSION_PREFIX = "Hermes Agent v1.0.6"
 INSTALLER_URL = "https://hermes-agent.nousresearch.com/install.sh"
 # The install script is the one third-party program this installer executes, and
