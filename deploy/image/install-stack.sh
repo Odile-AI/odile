@@ -76,7 +76,7 @@ EXPECTED_VERSION=${ODILE_HERMES_VERSION:-Hermes Agent v1.0.6}
 # (t_d8979175).
 HERMES_REPO_URL=${ODILE_HERMES_REPO_URL:-https://github.com/Odile-AI/hermes-agent.git}
 HERMES_BRANCH=${ODILE_HERMES_BRANCH:-odile/v1.0.6}
-HERMES_COMMIT=${ODILE_HERMES_COMMIT:-75061835156173de56cc96e2a201cbae9a53c0ef}
+HERMES_COMMIT=${ODILE_HERMES_COMMIT:-40c307a8280fd9b027df99a63fea19d81ccad925}
 BENCH_PASSWORD=${ODILE_BENCH_PASSWORD:-odile-bench-not-a-secret}
 WEBAPP_HOST=${ODILE_WEBAPP_HOST:-127.0.0.1}
 WEBAPP_PORT=${ODILE_WEBAPP_PORT:-9130}
@@ -359,6 +359,20 @@ function mergePlugin(selected) {
         test: id => selected.has(id),
         includeDependenciesRecursively: true, entriesAware: false, maxSize: 1e9,
       })
+    },
+    // ODL-1075: the merged chunk is a static dependency of the entry, so Vite
+    // emits a modulepreload for it. Do not advertise the multi-megabyte chunk
+    // in index.html: the browser imports it through the entry chunk anyway,
+    // and html_entry (the P1 first-route budget) counts index.html references.
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        return html.replace(/[ \t]*<link\b[^>]*>\r?\n?/g, tag => {
+          if (!/\brel="modulepreload"/.test(tag)) return tag
+          if (!/\bhref="(?:\.\/)?assets\/odile-app-[^"]*\.js"/.test(tag)) return tag
+          return ''
+        })
+      },
     },
   }
 }

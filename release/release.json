@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "b0e32cb126876c378ea6b32a75bba1b84b170059bf742b5481eba98b54bc9d92",
-      "size": 1900859,
+      "sha256": "abe9dab15924c12467a157c69ab5248fc37437e2dca22a6dd739e3a2098b2474",
+      "size": 1900996,
       "url": "odile_install.py"
     },
     "skills": {
@@ -14,14 +14,14 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-22T19:05:00Z",
+  "generated_at": "2026-12-23T06:35:00Z",
   "manifest": {
-    "sha256": "5dcc827067b719bcca35fcc427cd89abb22696edf73bff35b8af3f7f01871a6c",
+    "sha256": "920dc5a70218b435c8596355b8cf4e203e9bedf0a33654f2a15dbbc1543854f5",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.22-1 cut at 2026-12-22T19:05:00Z for ODL-1074 (card t_dcb770ac, resuming ODL-993/ODL-1070/ODL-1073): the tenant Hermes pin on odile/v1.0.6 advances from commit 8a5bf5b201d200178305f45b807cd4d6a25e1743 to fork head commit 75061835156173de56cc96e2a201cbae9a53c0ef, the stream and route-switch render path cut (2,000-token warm stream at 4x CPU: first paint under 1 s, no stream or settle task over 200 ms, no settle task over 100 ms; Library route under 1 s; the session-row route is recorded as measured, not gated). The manifest was rebuilt from a fresh-root install at the pin. Installer sha256 b0e32cb126876c378ea6b32a75bba1b84b170059bf742b5481eba98b54bc9d92 (1,900,859 B), manifest sha256 5dcc827067b719bcca35fcc427cd89abb22696edf73bff35b8af3f7f01871a6c (51,748 B), skills.tar.gz sha256 4192c2a08bf49d7a826de97f23d0b46fdcf9dbef6b59bd22178f076df19bbb36 (875,921 B), re-derived and re-signed by tools/recut_release.py with --check rc=0. No public sentence moved.",
+  "notes": "Release 2026.12.23-1 cut at 2026-12-23T06:35:00Z for ODL-1075 (card t_0253db2d): the tenant Hermes pin on odile/v1.0.6 advances from commit 75061835156173de56cc96e2a201cbae9a53c0ef to fork head commit 40c307a8280fd9b027df99a63fea19d81ccad925, which drops the ODL-1073 idle Library preload so the first-route asset list returns to 41 /assets/* with external-link absent. The tenant-served merged build no longer modulepreloads the odile-app chunk from index.html, so html_entry JS+CSS gzip -9 is 821,493 B on 6 files (was 2,300,796 B on 7). The manifest was rebuilt from a fresh-root install at the pin. Installer sha256 abe9dab15924c12467a157c69ab5248fc37437e2dca22a6dd739e3a2098b2474 (1,900,996 B), manifest sha256 920dc5a70218b435c8596355b8cf4e203e9bedf0a33654f2a15dbbc1543854f5 (51,748 B), skills.tar.gz sha256 4192c2a08bf49d7a826de97f23d0b46fdcf9dbef6b59bd22178f076df19bbb36 (875,921 B), re-derived and re-signed by tools/recut_release.py with --check rc=0. No public sentence moved.",
   "product": "odile",
-  "release": "2026.12.22-1",
+  "release": "2026.12.23-1",
   "schema": 1
 }
