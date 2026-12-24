@@ -230,9 +230,9 @@ is S1.
 - **Location:** `https://odile.fyi/account`, the signed-in account page `app.py`
   already serves. One section, **Support access**, at the bottom of the page's
   `<!--ready-->` state (a machine exists). It renders from the `grants` row and the
-  last `grant_reports` row and **never calls the guest**; with the Webapp stopped, the
-  VM stopped and the guest unreachable, the page still shows the true state and
-  records a request.
+  tenant's one `grant_reports` row (§3.4) and **never calls the guest**; with the
+  Webapp stopped, the VM stopped and the guest unreachable, the page still shows the
+  true state and records a request.
 - **Grant form (signed-in, same-origin, no JS):** reason (required, one line, at most
   200 characters after trimming and collapsing whitespace), duration in whole hours
   (default 24, minimum 1, maximum 72 on this control — the guest's own CLI ceiling
