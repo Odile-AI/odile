@@ -63,6 +63,32 @@
       },
       "pinned_at": "2026-11-13",
       "evidence": "docs/runbooks/verify.md §The tenant release pin"
+    },
+    "2026.12.24-2": {
+      "release_url": "https://odile.fyi/releases/release-2026.12.24-2/",
+      "release_json_sha256": "3a0c37579e94801608a0fe45fc384f5c3044cdeb98ea24520a95e8158aa81c0e",
+      "artifacts": {
+        "OVMF.amdsev.fd": "8731846cdbcbb6aa5c624238b839544b1553f4c5af874450f043321b3ef8958b",
+        "vmlinuz": "96758c40859c94163e5cf81399a107d679e984e251cb4e13aba4e7d92f5d14f2",
+        "initrd.img": "8c2aff57573c4af11289553fa185c8f13613acca688a52c2e579d4ea9c2beaf7"
+      },
+      "measurement_parameters": {
+        "vcpu_type": "EPYC-v4",
+        "guest_features": "0x1",
+        "policy": "0x30000",
+        "vmm": "QEMU"
+      },
+      "vcpu_counts": [
+        1
+      ],
+      "inputs": {
+        "kernel_version": "6.12.115+deb13.1-amd64",
+        "kernel_package_sha256": "6aa130b0864e58c7102b53ab9c2be4071fae62394f57c80bf4e1912f4c9b3b2a",
+        "debian_snapshot": "20261108T144109Z",
+        "edk2": "edk2 edk2-stable202505 unknown"
+      },
+      "pinned_at": "2026-12-24",
+      "evidence": "docs/runbooks/verify.md §The 1-vCPU Nano plan (24 December 2026)"
     }
   }
 }

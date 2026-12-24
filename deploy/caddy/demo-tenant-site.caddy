@@ -1,8 +1,8 @@
 # BEGIN odile-demo-public
 # demo.odile.fyi — the hosted demo, served by Odile's own tenant machine
-# (odl-7971a8, 203.0.113.87): the `tenant` gateway on 127.0.0.1:9130, the
+# (odl-69f886, 203.0.113.87): the `tenant` gateway on 127.0.0.1:9130, the
 # first-visit service on 127.0.0.1:8091 and the machine's own /verify page on
-# 127.0.0.1:8098. Card: ODL-503.
+# 127.0.0.1:8098. Card: ODL-503; rebuilt on the Nano by ODL-1078.
 #
 # Committed source of truth for the live block in the tenant's
 # /etc/caddy/Caddyfile. Apply and verify it with

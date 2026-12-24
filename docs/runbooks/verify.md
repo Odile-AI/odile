@@ -355,7 +355,7 @@ attached to the ready email (`templates/recovery-kit.md`). The commands are:
 
 ```sh
 curl -fsSLO https://odile.fyi/odile-verify.tar.gz
-echo '7a541b30cb85df2df3979bace21a3d6bf666e53d379ab6092d0e048bbcc2625a  odile-verify.tar.gz' | sha256sum -c -
+echo 'fa563753a1448ef820e9c8aa3c2e10bb37929faed63dcc8f3374d9e871a30230  odile-verify.tar.gz' | sha256sum -c -
 tar xzf odile-verify.tar.gz
 cd odile-verify && ./odile-verify --expect <measurement from your recovery kit> https://<slug>.odile.fyi
 ```
@@ -383,8 +383,10 @@ asserts the request path is the raw chip id and the reported TCB tuple.
 
 ### The tenant release pin
 
-`releases["2026.11.2"]` is the release the live tenant boots; the HQ host that
-served the demo booted it too.
+`releases["2026.11.2"]` is the release the tenant booted from 13 November 2026
+until the 2-vCPU Blackbox Core lapsed on 22 December 2026; the HQ host that
+served the demo booted it too. The live demo boots `2026.12.24-2` on the
+1-vCPU Nano (§The 1-vCPU Nano plan).
 It was copied from the release directory, not from prose:
 
 ```sh
@@ -398,8 +400,9 @@ The entry carries `vcpu_counts` `[2, 4, 6]` — the plan sizes it was measured a
 The 6-vCPU HQ host that served the demo booted the loose artifacts above and
 measured `e99728ef…3fbc`; the 4-vCPU tenant boots a signed UKI built from this
 release (`odile-tenant.efi` `5cb31808…` + the same `OVMF.amdsev.fd`) and
-measures `9f01725a…f137`; the 2-vCPU Blackbox Core that now serves the demo
-boots a UKI built from the same pair (`47be81ca…`) and measures `83bd3fce…`.
+measures `9f01725a…f137`; the 2-vCPU Blackbox Core that served the demo until
+it lapsed on 22 December 2026 booted a UKI built from the same pair
+(`47be81ca…`) and measured `83bd3fce…`.
 The entry's artifact hashes describe the loose release, so a tenant's number is
 checked with `--expect`, not against those hashes; §2026.11.2 carries each
 plan's measurement. The 2026.11.1 entry stays — rotation is additive, and a
@@ -555,8 +558,9 @@ The release entry says *which bytes and which parameters*; it deliberately
 carries no measurement, because the number is a function of the machine's
 command line. `vcpu_counts` lists only the plan sizes that were actually
 measured: 2026.11.1 carries `[4]`; 2026.11.2 carries `[2, 4, 6]` for the
-2-vCPU Core that serves the demo, the tenant's 4-vCPU Plus and the 6-vCPU plan
-the HQ host ran. `provision_release` is the release a build bakes,
+lapsed 2-vCPU Core that served the demo, the tenant's 4-vCPU Plus and the
+6-vCPU plan the HQ host ran; `2026.12.24-2` carries `[1]` for the 1-vCPU Nano
+the demo now runs (see §The 1-vCPU Nano plan). `provision_release` is the release a build bakes,
 `release/release.json`'s `release`: `tools/recut_release.py` writes it here at
 every cut and `make check` fails when the two differ, because a pool-drawn build
 refuses a line whose release its root does not bake (ODL-398 reads it when it
@@ -781,12 +785,67 @@ $ sev-snp-measure --mode snp --ovmf OVMF.amdsev.fd \
 83bd3fce9e3d924d00bf1e515491b946aa2d5edbf415519280379b880d0bf5fa129cd5bd84470feda1c2a6d68cbce071
 ```
 
-`OVMF.amdsev.fd` is the release's `8731846c…958b`. The live
-`https://demo.odile.fyi/attestation` reports `release` `2026.11.2`, `vcpus` `2`
-and that same measurement, and `./odile-verify https://demo.odile.fyi --expect
-83bd3fce…` passes the `release` row at `vcpu_counts [2, 4, 6]`. The UKI carries
+`OVMF.amdsev.fd` is the release's `8731846c…958b`. Until the Core lapsed on
+22 December 2026, the live `https://demo.odile.fyi/attestation` reported
+`release` `2026.11.2`, `vcpus` `2` and that same measurement, and
+`./odile-verify https://demo.odile.fyi --expect 83bd3fce…` passed the `release`
+row at `vcpu_counts [2, 4, 6]`. The live demo now serves `2026.12.24-2` on the
+1-vCPU Nano (§The 1-vCPU Nano plan). The UKI carries
 its own command line, so `sev-snp-measure` is run without `--append`; a
 `--append` of the served command line measures a different (wrong) number.
+
+### The 1-vCPU Nano plan (24 December 2026)
+
+The public demo moved from the lapsed 2-vCPU Blackbox Core to the paid 1-vCPU
+Blackbox Nano (invoice abb16fdc) `13474647` (`odl-69f886`; the public tree's redacted tenant
+address is `203.0.113.87`), 2 GB RAM / 25 GB disk, on release
+`2026.12.24-2`. The shipped production image was rebuilt from the tree at that
+release for one vCPU: disk `eb144b9ea1381f71.raw` (sha256
+`eb144b9ea1381f711d6fe5236fb5b61acbe8e4319a5a21f4dc2b4dfe472df6f0`) and signed
+UKI `9f83a6832e5308dc.efi` (sha256
+`9f83a6832e5308dc445fec7d8d55fdab826b3a7d32a1d9e6c59a20100a6bb261`), built from
+the Servury 2026.11.1 artifacts (`OVMF.amdsev.fd` `8731846c…958b`, `vmlinuz`
+`96758c40…14f2`, stock `initrd.img` `8c2aff57…eaf7`) with the sealed-initrd
+hook (`initrd.img` `2785f2bd…32ee`) and the per-machine line
+`sha256 7d0b3f9e3768f036466c245d72bdb1d1962a8b03902f4cee848a4782e87d809f`
+(`seal_id=ef2dfa9baeb938f9`, `bb.host=odl-69f886`, `bb.iid` set to invoice abb16fdc's server `13474647`,
+`bb.release=2026.12.24-2`). The count is an input to the SNP measurement, so
+this is a fourth measured plan, not a wider list:
+
+```sh
+$ sev-snp-measure --mode snp --ovmf OVMF.amdsev.fd \
+    --kernel /srv/odile-releases/uki/9f83a6832e5308dc.efi \
+    --vcpus 1 --vcpu-type EPYC-v4 --guest-features 0x1
+264853f33cc7dcbe07e26a6064d7e3dff6d04bfa1d412b79c12440f0f5cedd4cbe8c2c76dc12d8b5871a58b5397de4e2
+```
+
+The UKI carries the per-machine command line, so `sev-snp-measure` runs without
+`--append`; the same command is in the image pin's `measurements.txt`
+(`command_uki`, signed UKI, identical on two runs). The machine's own boot
+measurement is different, as measured on `t_6e5d4367`: its `/attestation` and
+`/etc/odile/boot-record.json` report `208b3c8d1e6d2409a54347b951ce09b18ff2d8e609388f5589b24eaf1a90b86a87a59827de1be2d49a3303cdb5976a66`
+with `release` `2026.12.24-2` and `vcpus` 1, and `odile-release-setup` printed
+`installing with the boot's own measurement` (pin `264853f3…`, boot
+`208b3c8d…`). `odile-verify.pin` therefore carries
+`releases["2026.12.24-2"]` with `vcpu_counts [1]` — the release the served
+document names — and the demo's own command passes every row:
+
+```sh
+$ ./odile-verify https://demo.odile.fyi --expect \
+    208b3c8d1e6d2409a54347b951ce09b18ff2d8e609388f5589b24eaf1a90b86a87a59827de1be2d49a3303cdb5976a66
+...
+release     PASS  2026.12.24-2 is pinned (3 artifacts, vcpu_counts [1])
+expected    PASS  matches --expect 208b3c8d1e6d2409a54347b951ce09b18ff2d8e609388f5589b24eaf1a90b86a87a59827de1be2d49a3303cdb5976a66
+PASS — the CPU signed this report and the launch measurement matches the pin.
+```
+
+The entry's key is the release id the machine reports (`bb.release`), which
+after the Odile release namespace diverged from Servury's is the Odile id
+`2026.12.24-2`; its `artifacts` are the Servury 2026.11.1 bytes the image is
+built from, and its `measurement_parameters` and `inputs` are the 2026.11.1
+entry's (kernel `6.12.115+deb13.1-amd64`, Debian snapshot `20261108T144109Z`).
+`vcpu_counts [1]` is the only plan measured for this release. The 2-vCPU
+`83bd3fce…` plan stays the record of the lapsed Core.
 
 ### The audit behind the pin (13 November 2026)
 
