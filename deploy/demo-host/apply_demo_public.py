@@ -311,6 +311,13 @@ SESSION_ID = "local-" + hashlib.sha256(
                separators=(",", ":")).encode()
 ).hexdigest()
 SESSION_TITLE = "Start here — Odile demo"
+#: Hermes's title provenance (``TitleSource``): ``user`` is the highest
+#: authority and an ``llm`` auto-title never overwrites it. A value Hermes
+#: does not know (the old ``seed``) ranks below ``llm``, so the first turn's
+#: titler replaced the seed's title with ``Seed-<first answer>`` (measured on
+#: the 1-vCPU Nano, ODL-1078). The seed's title is the owner's: write it as
+#: ``user``.
+SESSION_TITLE_SOURCE = "user"
 SESSION_PROMPT = "Start here — what is this, and what should I try first?"
 #: Hermes's tombstone for a deleted session. A delete writes this row; a
 #: session that is re-created under the same id is refused a turn
@@ -1501,7 +1508,7 @@ def insert_seed(con: sqlite3.Connection, stamp: float, text: str) -> bool:
         (SESSION_ID, "gui", "desktop", PRINCIPAL_ID,
          "agent:main:local:dm:" + SESSION_ID, SESSION_ID, "dm", origin(),
          SESSION_MODEL, json.dumps({"seeded": True}), str(WORKSPACE), stamp,
-         stamp, 2, SESSION_TITLE, "seed", 1, 0, 0, "default"))
+         stamp, 2, SESSION_TITLE, SESSION_TITLE_SOURCE, 1, 0, 0, "default"))
     con.execute("DELETE FROM messages WHERE session_id = ?", (SESSION_ID,))
     con.execute(
         "INSERT INTO messages (session_id, role, content, timestamp, message_uid,"

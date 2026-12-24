@@ -28,9 +28,9 @@ page a judge should be sent to. It does not demonstrate a user-held key.
 | Account | `judge`; the password is carried by the sign-in page's form (`deploy/demo-host/login.html`), never here |
 | Sign-in page | `/srv/odile-demo/login.html`, Caddy's `handle /login*`. Committed and live are **one file**: sha256 `af9baa05282529991831dced9eab3b08751476581a5c99dd4f66160e5f180a70` (167,682 B), installed from `deploy/demo-host/login.html` by the demo deploy; until that deploy runs, the live copy is the pre-re-cut `077f47d541b8a9daab33cf7e607f1a2e7e03c561342230f62fa5f25437b89253` (167,642 B). It is t_9896a577's artwork page with ODL-504's icon head (three links + the credit comment) and ODL-505's three paths (t_6b25f6e5); t_56e20a53 re-cut three `//` comment lines inside the inline script and moved no rendered byte. `--no-login` remains for a deploy that must keep the machine's current page |
 | Tab icon | three files beside the page — `web/favicon.ico` 11,790 B, `web/icon-32.png` 2,302 B, `web/apple-touch-icon.png` 47,543 B — put in `/srv/odile-demo` by the apply and answered by Caddy's `@tabicons` handle (`image/x-icon` for the `.ico`; one-year immutable). `/icon-192.png` and `/icon-512.png` stay the page server's, for the Webapp shell (§4) |
-| Caddy block | `deploy/caddy/demo-tenant-site.caddy`, sha256 `4ee4e9c87bd547cb3a8934950cc26be938c39519902cf570d32e6e4883846184`, 4,641 B; no mutation matcher and no self-update matcher — every write reaches Hermes (§4) |
+| Caddy block | `deploy/caddy/demo-tenant-site.caddy`, sha256 `dc5f432e1e3f892f9f76a7181e7aa9f7008de9989563b9772ecb3724562f9aec`, 5,311 B; no mutation matcher and no self-update matcher — every write reaches Hermes (§4) |
 | Report refresh | `odile-attest-refresh.timer` on the tenant: every five minutes, root runs `/usr/local/lib/odile/attest.py` into `/var/lib/odile/attestation.json` (atomic rename). This is the row's "refreshes every five minutes" made true (t_145ca49c); the check fails any served `fetched_at` older than ten minutes |
-| Seeded session | `Start here — Odile demo`, pinned, two messages, id `local-931d9e32…` (the identity the tenant's seeded row carries; `/judge` is a 301 since ODL-901 and no longer reads it); written **once**, when the row is absent, and never rewritten. A delete of it does not stick — this is one shared demo and the seed is every visitor's front door, so the next apply puts it back; it is the only session an apply ever writes, and until an apply runs, a live check reports the seed missing. Every password run's own apply — the deploy-changes-no-session leg of `check_demo_public.py` (§4) — writes it back, so the next run is green. `Sessions` below is about a judge's own sessions, not this seed |
+| Seeded session | `Start here — Odile demo`, pinned, seeded with two messages, id `local-931d9e32…` (the identity the tenant's seeded row carries; `/judge` is a 301 since ODL-901 and no longer reads it); written **once**, when the row is absent, and never rewritten. The two seed messages are the row's start: a judge's own turns (and `check_demo_public.py`'s marker turn) append to the transcript, so `message_count` grows past two. The title is written with Hermes `title_source` `user` (the highest authority) so the first turn's `llm` auto-titler never replaces it — a row seeded with an unknown provenance (`seed`) was retitled to the first turn's answer (`Seed-…`) on the Nano (ODL-1078), and a live row carrying such a value is converged to `user` as root in `/home/tenant/.hermes/state.db`. A delete of it does not stick — this is one shared demo and the seed is every visitor's front door, so the next apply puts it back; it is the only session an apply ever writes, and until an apply runs, a live check reports the seed missing. Every password run's own apply — the deploy-changes-no-session leg of `check_demo_public.py` (§4) — writes it back, so the next run is green. `Sessions` below is about a judge's own sessions, not this seed |
 | Sessions | **a judge's own** sessions persist across deploys and reboots; a deploy writes no session and deletes none. Every R&D or testing session the team creates is deleted after use — `docs/ops/OPERATING.md` § *Demo host — a test leaves no session* — so the sidebar carries only the seed, the incident row and judges' own sessions |
 | Meter | none in the path: model route is Near AI direct, and the one key is root-only in `/etc/odile/key.env` (the unit's `EnvironmentFile=`; the `.env` carries none — t_ac8e31ef); on this machine the meter is **removed** (unit not installed, no key file, user gone — t_e237e261), so nothing masks or starts it |
 | HQ copy | **retired 2026-11-13; code deleted 2026-11-14** (t_9d7ee536): no account, home, unit or Caddy block on HQ, and this tree carries no deployer for one; the record still switches with one command, but HQ no longer serves the Host without a restore |
@@ -1520,3 +1520,19 @@ rebuilt the demo on the paid 1-vCPU Blackbox Nano (invoice abb16fdc) `13474647` 
    root is the shipped 8 GiB image on the 25 GB disk. `/home/tenant/.hermes`
    3.6 G, `/usr/local/lib/odile` 54 M, `state.db` 647 KB (3 sessions, 10
    messages after the check). Nothing on a row blocks on the Nano.
+7. **The seed's title and the re-run (round 1 rework).** The first deploy's
+   own verify had one `FAIL`: the seeded row `local-931d9e32…` was titled
+   `Seed-…` (the first check turn's answer) instead of `Start here — Odile
+   demo`. Hermes ranks title provenance `derived` < `llm` < `user`;
+   `apply_demo_public.insert_seed` wrote an unknown `seed`, which ranks below
+   `llm`, so the first turn's auto-titler replaced the title. The seed now
+   writes `title_source` `user` (highest authority; the LLM titler refuses a
+   row at or above its rank), pinned by
+   `tests/test_demo_public_sessions.SeedTests`. The live row was converged as
+   root in `/home/tenant/.hermes/state.db` (title `Start here — Odile demo`,
+   `title_source` `user`, messages kept), the deploy re-run printed
+   `demo public: PASS` with 0 `FAIL`, the seed kept its title after a turn,
+   and `check_demo_public.py` printed `PASS (74 passed, 0 failed)` again. The
+   Caddy block's comment was re-cut to `odl-69f886` (5,311 B, sha256
+   `dc5f432e…`); the deploy installed it and `check_demo_public.py` proved
+   installed == live == committed.

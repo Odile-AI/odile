@@ -122,6 +122,24 @@ class SeedTests(unittest.TestCase):
         return self.con.execute("SELECT count(*) FROM messages WHERE session_id = ?",
                                 (self.module.SESSION_ID,)).fetchone()[0]
 
+    def test_the_seed_title_is_owned_by_the_user_not_the_llm_titler(self) -> None:
+        """Hermes's titler overwrites a lower provenance on the first turn.
+
+        Measured on the 1-vCPU Nano (ODL-1078): the seed was written with
+        `title_source` `seed`, which Hermes does not know and ranks below
+        `llm`, so the first check turn replaced "Start here — Odile demo"
+        with the turn's own answer (`Seed-…`). `user` is Hermes's highest title authority
+        (TitleSource.USER; its llm write is refused on a row that ranks at or
+        above it), so the seed's title survives every later turn.
+        """
+        self.module.insert_seed(self.con, 1000.0, "Welcome.\n")
+        title, source = self.con.execute(
+            "SELECT title, title_source FROM sessions WHERE id = ?",
+            (self.module.SESSION_ID,)).fetchone()
+        self.assertEqual(title, self.module.SESSION_TITLE)
+        self.assertEqual(source, "user", "the seed's title must outrank Hermes's llm titler")
+        self.assertNotEqual(source, "seed", "an unknown provenance ranks below llm and gets overwritten")
+
     def test_a_fresh_database_gets_the_seed_and_its_receipt(self) -> None:
         self.assertTrue(self.module.insert_seed(self.con, 1000.0, "Welcome.\n"))
         self.assertTrue(self.module.receipt(self.con, 1000.0))

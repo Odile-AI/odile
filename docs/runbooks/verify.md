@@ -383,8 +383,10 @@ asserts the request path is the raw chip id and the reported TCB tuple.
 
 ### The tenant release pin
 
-`releases["2026.11.2"]` is the release the live tenant boots; the HQ host that
-served the demo booted it too.
+`releases["2026.11.2"]` is the release the tenant booted from 13 November 2026
+until the 2-vCPU Blackbox Core lapsed on 22 December 2026; the HQ host that
+served the demo booted it too. The live demo boots `2026.12.24-2` on the
+1-vCPU Nano (§The 1-vCPU Nano plan).
 It was copied from the release directory, not from prose:
 
 ```sh
@@ -398,8 +400,9 @@ The entry carries `vcpu_counts` `[2, 4, 6]` — the plan sizes it was measured a
 The 6-vCPU HQ host that served the demo booted the loose artifacts above and
 measured `e99728ef…3fbc`; the 4-vCPU tenant boots a signed UKI built from this
 release (`odile-tenant.efi` `5cb31808…` + the same `OVMF.amdsev.fd`) and
-measures `9f01725a…f137`; the 2-vCPU Blackbox Core that now serves the demo
-boots a UKI built from the same pair (`47be81ca…`) and measures `83bd3fce…`.
+measures `9f01725a…f137`; the 2-vCPU Blackbox Core that served the demo until
+it lapsed on 22 December 2026 booted a UKI built from the same pair
+(`47be81ca…`) and measured `83bd3fce…`.
 The entry's artifact hashes describe the loose release, so a tenant's number is
 checked with `--expect`, not against those hashes; §2026.11.2 carries each
 plan's measurement. The 2026.11.1 entry stays — rotation is additive, and a
@@ -782,10 +785,12 @@ $ sev-snp-measure --mode snp --ovmf OVMF.amdsev.fd \
 83bd3fce9e3d924d00bf1e515491b946aa2d5edbf415519280379b880d0bf5fa129cd5bd84470feda1c2a6d68cbce071
 ```
 
-`OVMF.amdsev.fd` is the release's `8731846c…958b`. The live
-`https://demo.odile.fyi/attestation` reports `release` `2026.11.2`, `vcpus` `2`
-and that same measurement, and `./odile-verify https://demo.odile.fyi --expect
-83bd3fce…` passes the `release` row at `vcpu_counts [2, 4, 6]`. The UKI carries
+`OVMF.amdsev.fd` is the release's `8731846c…958b`. Until the Core lapsed on
+22 December 2026, the live `https://demo.odile.fyi/attestation` reported
+`release` `2026.11.2`, `vcpus` `2` and that same measurement, and
+`./odile-verify https://demo.odile.fyi --expect 83bd3fce…` passed the `release`
+row at `vcpu_counts [2, 4, 6]`. The live demo now serves `2026.12.24-2` on the
+1-vCPU Nano (§The 1-vCPU Nano plan). The UKI carries
 its own command line, so `sev-snp-measure` is run without `--append`; a
 `--append` of the served command line measures a different (wrong) number.
 
