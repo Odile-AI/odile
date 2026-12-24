@@ -672,6 +672,7 @@ Retry identity per the craft rule: **same** = re-running the same command is saf
 | **HQ database restored without the grant row** | The fetcher serves `grant: null`; a channel grant is closed (fail-closed); a CLI grant is untouched; the page shows the machine's report as out-of-band | same (poll) | the out-of-band row until the machine closes it |
 | **Sync timer missing or stopped** | No channel grants arrive; an existing channel grant is still closed by the forced command at expiry and by the CLI's `revoke`; `/verify` shows the state; the page's report goes stale | n/a | "waiting for your machine" — a visible fault, not silence |
 | **`End session` for a grant that has no open session** | `end_sessions_at` is harmless; the guest has no pid to signal; the next report says `ended`/none; the page shows no open session | same (idempotent) | no open session listed |
+| **Account deleted while a grant is live** | the delete path destroys the machine; the grant row stays with the machine record as the inventory says; no machine polls, no session can open; a live session dies with the VM | none | the account page is gone with the account |
 
 ### 3.8 How hard each decision is to reverse
 
