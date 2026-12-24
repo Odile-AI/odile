@@ -2,8 +2,9 @@
 
 A judge opens <https://demo.odile.fyi>, meets Odile's sign-in page, signs in as
 `judge`, and lands in the Webapp of Odile's own tenant machine: the custom
-measured image (`odl-fake01`, `203.0.113.87`, measurement `9f01725a…`), one
-shared workspace, no nightly reset and no meter. Card: ODL-503.
+measured image (`odl-69f886`, invoice abb16fdc's server `13474647`, release `2026.12.24-2`,
+measurement `208b3c8d…`, 1 vCPU / 2 GB / 25 GB), one shared workspace, no nightly
+reset and no meter. Card: ODL-503; rebuilt on the Nano by ODL-1078.
 
 `https://odile.fyi/judge` was retired on 2026-11-14: ODL-901 answers it with a
 301 to <https://demo.odile.fyi/login>, the address the posted cut prints. The
@@ -17,10 +18,12 @@ page a judge should be sent to. It does not demonstrate a user-held key.
 
 | Piece | Value |
 |---|---|
-| DNS | `demo.odile.fyi` A -> `203.0.113.87`, DNS-only (Cloudflare, `proxied=false`) |
+| DNS | `demo.odile.fyi` A -> `203.0.113.87`, DNS-only (Cloudflare, `proxied=false`); the tenant is invoice abb16fdc's server `13474647` (`odl-69f886`) |
 | TLS + proxy | Caddy on the tenant, block between `# BEGIN odile-demo-public` and `# END odile-demo-public` in `/etc/caddy/Caddyfile`; `admin off`, so a change needs `systemctl restart caddy` |
 | Webapp | `127.0.0.1:9130`, the `tenant` gateway; `webapp.public_url` is `https://demo.odile.fyi` |
-| Host check | Hermes refuses a Host header that is not the bound host or `webapp.public_url` (`400 Invalid Host header`); the demo host *is* the public_url, so the machine's own name `odl-fake01.odile.fyi` still answers `/verify`, `/first-visit` and `/manifest`, but its Webapp path is refused |
+| Host check | Hermes refuses a Host header that is not the bound host or `webapp.public_url` (`400 Invalid Host header`); the demo host *is* the public_url, so the machine's own name `odl-69f886.test.odile.fyi` still answers `/verify`, `/first-visit` and `/manifest`, but its Webapp path is refused |
+| Verification | release `2026.12.24-2`, 1 vCPU (the 1-vCPU Nano plan, `docs/runbooks/verify.md`); `/attestation` and `/verify` report measurement `208b3c8d1e6d2409a54347b951ce09b18ff2d8e609388f5589b24eaf1a90b86a87a59827de1be2d49a3303cdb5976a66`, `vcpus` 1; `./odile-verify https://demo.odile.fyi --expect 208b3c8d…` prints PASS on every row (ODL-1078) |
+| Fit | 2 GB RAM / 25 GB disk, 8 GiB root image: `free -m` 908 used / 932 available, `df` 5.2 G used / 1.8 G free (75 %), gateway RSS 466 MB, the seeded state 647 KB (ODL-1078) |
 | Gate | Hermes dashboard basic-auth provider (`HERMES_DASHBOARD_BASIC_AUTH_*` in `/home/tenant/.hermes/.env`, mode 0600) |
 | Account | `judge`; the password is carried by the sign-in page's form (`deploy/demo-host/login.html`), never here |
 | Sign-in page | `/srv/odile-demo/login.html`, Caddy's `handle /login*`. Committed and live are **one file**: sha256 `af9baa05282529991831dced9eab3b08751476581a5c99dd4f66160e5f180a70` (167,682 B), installed from `deploy/demo-host/login.html` by the demo deploy; until that deploy runs, the live copy is the pre-re-cut `077f47d541b8a9daab33cf7e607f1a2e7e03c561342230f62fa5f25437b89253` (167,642 B). It is t_9896a577's artwork page with ODL-504's icon head (three links + the credit comment) and ODL-505's three paths (t_6b25f6e5); t_56e20a53 re-cut three `//` comment lines inside the inline script and moved no rendered byte. `--no-login` remains for a deploy that must keep the machine's current page |
@@ -1453,3 +1456,67 @@ first `install.sh` run ended `ENOSPC … copyfile '…/atomic-text-write.ts' ->
 '…/.build/webapp-workspace/…'` (335 MB free against a ~1 GB staging tree), the
 second `~/.npm`/`.build` prune let the same script finish. Nothing in either
 failure was worked around by editing the script, the pin or the release.
+
+### The 1-vCPU Nano rebuild (ODL-1078, 24 December 2026)
+
+The old 2-vCPU Core lapsed on 2026-12-22; Savio's 2026-12-24 answer
+rebuilt the demo on the paid 1-vCPU Blackbox Nano (invoice abb16fdc) `13474647` (`odl-69f886`,
+2 GB / 25 GB, term to 2027-11-27) and repointed `demo.odile.fyi`.
+
+1. **The pair, from the shipped release `2026.12.24-2`.** Build the production
+   image for one vCPU: sealed initrd with Servury's real `snpreport` from the
+   2026.11.1 release (`initrd` `2785f2bd…`), disk `eb144b9ea1381f71.raw`
+   (`eb144b9e…`), signed UKI `9f83a6832e5308dc.efi` (`9f83a683…`; measurement
+   `264853f3…` with `sev-snp-measure --vcpus 1`), line sha256
+   `7d0b3f9e…`, `seal_id=ef2dfa9baeb938f9`, the tenant's fresh seed token and
+   `odile.seed_url=https://test.odile.fyi/seed`,
+   `odile.public_url=https://odl-69f886.test.odile.fyi`. `uki.sh --vcpus 1
+   --sign --pin` places the pin in the disk. Publish both through
+   `deploy_releases.py --publish-disk` and `tools/publish_uki.py`, and publish
+   the release bundle (`--publish-release release`) so
+   `https://odile.fyi/releases/release-2026.12.24-2/` serves it.
+2. **Arm the seed first, then the three writes.** `seed.py token issue` refuses
+   `key_left_hq` on a tenant whose key left HQ, so re-issue the instance's key
+   and token with the documented remedy `odilectl provision odl-69f886
+   --config /root/.odile/config.test.yaml --apply` (reuse path: nothing
+   ordered, old key revoked, new key in the handoff). Trim
+   `/root/.odile/servury_uki_server_id` to invoice abb16fdc's server `13474647`, run
+   `tools/servury_panel.py --recycle` with the pair, the line and the boot key
+   (`odl-69f886-rw.pub`), then restore the fence file byte-for-byte.
+3. **The first boot.** On a Nano the seal re-provision takes about 100 s
+   (`bb-sealed-unlock` → `bb-sealed-provision` re-key → `sealed` → `shredded
+   the first-boot bootstrap key`); `odile-firstboot` prints `installed
+   odl-69f886 (invoice abb16fdc, instance `13474647`) · first-visit 200 · record 2026.12.24-2`
+   and `odile-release-setup` ends `=== rc=0` in 4 m 56 s. The boot's own report
+   measurement is `208b3c8d…` (`vcpus` 1) while the pin's `sev-snp-measure
+   --vcpus 1` value is `264853f3…`; the installer prints `installing with the
+   boot's own measurement`.
+4. **The deploy.** The production image has no `ttyS0` autologin, so the
+   serial root transport stops at `odl-69f886 login:` — use `--root-transport
+   webapp` (the shipped unit has `NoNewPrivileges=no`). A freshly seeded tenant
+   carries the bench account's sign-in hash, so the first-visit page is the
+   seeded sign-in, not a setup form: as root over the machine's boot key, set
+   `/home/tenant/.hermes/.env`'s `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH` to
+   the published demo password (`first_visit.hash_password`), restart
+   `odile-agent`, then run `deploy_demo_public.py --root-transport webapp
+   --base https://odl-69f886.test.odile.fyi --access-user tenant
+   --access-password-file … --judge-password-file … --target 203.0.113.87`
+   (the redacted target stands for the live address). The deploy writes the
+   `judge` account, the demo block, the seed and the five-minute refresh
+   timer; its `verify_public` step reads the machine's own name
+   `odl-69f886.test.odile.fyi`. A `--dry-run` on a fresh machine fails
+   `missing /usr/local/lib/odile-demo-public/login.html` because the dry run
+   stages under `/home/tenant/odile-demo-public-dryrun` while `apply_demo_public.py`
+   reads the live `LIB` path; the real run works.
+5. **The pin and the verifier.** Add `releases["2026.12.24-2"]` to
+   `odile-verify.pin` (`vcpu_counts [1]`, the Servury 2026.11.1 artifacts,
+   `release_json_sha256` `3a0c3757…`; `docs/runbooks/verify.md` §The 1-vCPU
+   Nano plan) and redeploy HQ so `https://odile.fyi/odile-verify.tar.gz`
+   carries it; then `./odile-verify https://demo.odile.fyi --expect 208b3c8d…`
+   prints PASS on every row and `check_demo_public.py --root-transport webapp
+   --target 203.0.113.87 --password-file …` is `PASS (74 passed, 0 failed)`.
+6. **Fit, measured.** `free -m`: 1840 total, 908 used, 932 available (gateway
+   RSS 466 MB). `df -m /`: 7,444 total, 5,236 used, 1,809 free (75 %); the
+   root is the shipped 8 GiB image on the 25 GB disk. `/home/tenant/.hermes`
+   3.6 G, `/usr/local/lib/odile` 54 M, `state.db` 647 KB (3 sessions, 10
+   messages after the check). Nothing on a row blocks on the Nano.

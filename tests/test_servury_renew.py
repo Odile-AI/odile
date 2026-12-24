@@ -634,10 +634,10 @@ class RunOffFileTests(unittest.TestCase):
 class InUseFileTests(unittest.TestCase):
     """The committed active-use list is the data the daily job reads: pin it."""
 
-    def test_the_committed_list_names_only_the_bench(self) -> None:
+    def test_the_committed_list_names_the_bench_and_the_demo(self) -> None:
         ids, notes = renew.read_in_use(ROOT / "deploy" / "servury" / "in-use.txt")
         self.assertEqual(notes, [])
-        self.assertEqual(ids, {"168020b4"})
+        self.assertEqual(ids, {"168020b4", "13474647"})
 
     def test_the_committed_comment_states_the_rule_and_who_maintains_it(self) -> None:
         # The file is the policy carrier a human edits; its comment must state

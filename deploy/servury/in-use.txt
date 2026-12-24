@@ -14,6 +14,8 @@
 # whatever this file says.
 #
 # 168020b4 is the bench, in R&D use — the pooled machine the ODL-1016 answer
-# walks ODL-1014 on. Nothing else is in active use: the public demo and the
-# idle pool-draw test tenant are not named here and lapse at term end.
+# walks ODL-1014 on. 13474647 is the public demo (demo.odile.fyi), rebuilt on
+# the shipped release on 2026-12-24 (ODL-1078). The idle pool-draw test tenant
+# is not named here and lapses at term end.
 168020b4
+13474647
