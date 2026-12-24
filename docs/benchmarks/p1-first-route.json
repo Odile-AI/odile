@@ -22,8 +22,7 @@
       "download_kbps": 1600,
       "upload_kbps": 750,
       "rtt_ms": 150
-    },
-    "handsests": null
+    }
   },
   "first_route": {
     "clicks": 0,
@@ -93,15 +92,15 @@
       "shiki_nodes": 0,
       "reply_max_longtask_ms": 80,
       "boot_max_longtask_ms": 71,
-      "composer_visible_ms": 722.8999998569489
+      "composer_visible_ms": 722.9
     },
     "fence": {
       "new_highlighter_gzip9_bytes": 118479,
       "shiki_requests": 3,
       "shiki_nodes": 1,
-      "reply_max_longtask_ms": 0.0,
+      "reply_max_longtask_ms": 0,
       "boot_max_longtask_ms": 65,
-      "composer_visible_ms": 670.6000001430511,
+      "composer_visible_ms": 670.6,
       "highlighter_assets": [
         {
           "path": "assets/shiki-block-BihdfRtm.js",
