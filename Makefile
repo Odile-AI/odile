@@ -60,7 +60,7 @@ PY_FILES = $(shell find . $(PRUNE) -o -name '*.py' -print | sort)
 SH_FILES = $(shell find . $(PRUNE) -o \( -name '*.sh' -o -path './.githooks/pre-commit' -o -path './.githooks/commit-msg' -o -path './.githooks/pre-push' \) -print | sort)
 endif
 
-.PHONY: check check-fast check-hq check-inner acceptance prereqs test test-fast test-unit self-test compile lint claims brand lexicon roadmap secrets leak hooks fresh-check deploy-dry \
+.PHONY: check check-fast check-hq check-inner acceptance prereqs test test-fast test-unit self-test compile lint claims brand lexicon perf-budget roadmap secrets leak hooks fresh-check deploy-dry \
 	demo demo-check demo-reset uki-cycle release-sign seed-cert
 
 # `make check` is the CPU ceiling on this host: the sealed-image fixture drives
@@ -102,7 +102,7 @@ check:
 FAST_SMOKE ?= tests/test_flow.py tests/test_claims.py tests/test_brand.py \
               tests/test_lexicon.py tests/test_check_lock.py tests/test_public_tree_shape.py
 FAST_HEAVY ?= tests/test_sealed_image.py
-check-fast: prereqs secrets leak compile lint claims brand lexicon roadmap
+check-fast: prereqs secrets leak compile lint claims brand lexicon perf-budget roadmap
 	@$(MAKE_BIN) --no-print-directory test-fast
 
 test-fast:
@@ -135,7 +135,7 @@ test-fast:
 # The gate proper. Separate from `check` so the lock spans every step -- the
 # light linters as well as `test` and `self-test` -- and two runs cannot
 # interleave their halves on a six-vCPU host.
-check-inner: prereqs secrets leak test self-test compile lint claims brand lexicon roadmap
+check-inner: prereqs secrets leak test self-test compile lint claims brand lexicon perf-budget roadmap
 	@echo "make check: OK"
 
 # The handoff gate. A card runs this before it asks for review, so the verifier
@@ -280,6 +280,16 @@ brand:
 # sentence), and a code comment or a docstring is not copy.
 lexicon:
 	$(PYTHON) tools/lexicon_lint.py
+
+# ODL-992: the P1 performance budget over the measured snapshot of the
+# tenant-served first route (docs/benchmarks/p1-first-route.json). Exits 1 when
+# a P1 budget regresses — first-route requests/transfer, html_entry gzip -9,
+# first-message Shiki bytes/long task, composer p50 warm 4x CPU and cold
+# Fast-3G — and 2 when the snapshot is not a pristine first route. The snapshot
+# is pinned to the tenant build it measured (tests/test_perf_budget.py), so a
+# pin move re-measures. It reads one committed JSON, so it runs on HQ and in CI.
+perf-budget:
+	$(PYTHON) tools/perf_budget.py
 
 # The roadmap page is rendered from the private board, so this check runs on HQ
 # and not on a public runner. Two renders at one --now against an empty board
