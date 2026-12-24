@@ -1,0 +1,175 @@
+{
+  "schema": 1,
+  "budget_set": "p1-first-route-v1",
+  "measured_at": "2026-12-24T00:20:00Z",
+  "card": "ODL-992 (t_13adc6f9)",
+  "surface": "tenant-served merged build at / (pristine tenant: installer-seeded guidance ledger, display.skin odile, brand splice; 0 clicks; Caddy 2.6.2 precompressed br+gzip over the staged assets)",
+  "release_id": "2026.12.23-4",
+  "hermes_branch": "odile/v1.0.6",
+  "hermes_commit": "d473846d95b84eab082be494862cc9eb3a34dfba",
+  "build": {
+    "source_sha256": "a37bbe2f79aba4ba64a3310e826d90101b0d23e72617a2e5bb061c1d198b9804",
+    "plain_output_sha256": "6df30a5b1a76a06b5ea361ec80256b482f3d4b217bf9e2529db385aa491adb41",
+    "merged_output_sha256": "09295c3c67ea5e7379128f7db65d87ed1a794f773149b516668b6acaa73f6f3b",
+    "merge": "odile-webapp-merge: main=assets/chat-entry-vUH62dKb.js closure=6 selected_chunks=4 selected_modules=16"
+  },
+  "environment": {
+    "host": "Linux 6.12.115+deb13.1-amd64 x86_64, 6 vCPU, shared (loadavg 1.76-2.41 during the runs)",
+    "browser": "Chromium 1208 (/root/.hermes/tools/chromium-1208/chrome-linux64/chrome)",
+    "viewport": "390x844",
+    "cpu_throttle_warm": 4,
+    "fast_3g": {
+      "download_kbps": 1600,
+      "upload_kbps": 750,
+      "rtt_ms": 150
+    },
+    "handsests": null
+  },
+  "first_route": {
+    "clicks": 0,
+    "splash_visible": false,
+    "composer_visible": true,
+    "composer_on_screen": true,
+    "title": "Odile",
+    "unique_assets": 8,
+    "asset_list": [
+      "/assets/MonaSans-CXU_jRqF.ttf",
+      "/assets/Oswald-Btv4ouYq.ttf",
+      "/assets/chat-entry-B7JKhxpp.js",
+      "/assets/chat-entry-CFtLdu3v.css",
+      "/assets/index-CUVTjKtu.js",
+      "/assets/odile-app-CgDXqAxG.js",
+      "/assets/rolldown-runtime-DLMaRju-.js",
+      "/assets/vendor-react-CnF-5XRm.js"
+    ],
+    "total_resources": 12,
+    "transfer_bytes": 432887,
+    "js_transfer_bytes": 115579,
+    "forbidden_assets": [],
+    "pref_bytes_unchanged": true
+  },
+  "html_entry": {
+    "definition": "JS+CSS files referenced by index.html on the tenant-served merged build, gzip level 9",
+    "files": 4,
+    "raw_bytes": 320562,
+    "gzip9_bytes": 103556,
+    "rows": [
+      {
+        "path": "assets/vendor-react-CnF-5XRm.js",
+        "raw_bytes": 287359,
+        "gzip9_bytes": 89405,
+        "brotli9_bytes": 83413
+      },
+      {
+        "path": "assets/index-CUVTjKtu.js",
+        "raw_bytes": 14132,
+        "gzip9_bytes": 6998,
+        "brotli9_bytes": 6296
+      },
+      {
+        "path": "assets/chat-entry-B7JKhxpp.js",
+        "raw_bytes": 14240,
+        "gzip9_bytes": 5644,
+        "brotli9_bytes": 5411
+      },
+      {
+        "path": "assets/chat-entry-CFtLdu3v.css",
+        "raw_bytes": 4831,
+        "gzip9_bytes": 1509,
+        "brotli9_bytes": 1374
+      }
+    ]
+  },
+  "first_route_closure": {
+    "files": 6,
+    "raw_bytes": 383078,
+    "gzip9_bytes": 123759,
+    "brotli9_bytes": 115453
+  },
+  "first_message": {
+    "prose": {
+      "new_highlighter_gzip9_bytes": 0,
+      "shiki_requests": 0,
+      "shiki_nodes": 0,
+      "reply_max_longtask_ms": 80,
+      "boot_max_longtask_ms": 71,
+      "composer_visible_ms": 722.8999998569489
+    },
+    "fence": {
+      "new_highlighter_gzip9_bytes": 118479,
+      "shiki_requests": 3,
+      "shiki_nodes": 1,
+      "reply_max_longtask_ms": 0.0,
+      "boot_max_longtask_ms": 65,
+      "composer_visible_ms": 670.6000001430511,
+      "highlighter_assets": [
+        {
+          "path": "assets/shiki-block-BihdfRtm.js",
+          "raw_bytes": 945,
+          "gzip9_bytes": 584
+        },
+        {
+          "path": "assets/highlight-engine-BDtQJbpt.js",
+          "raw_bytes": 268845,
+          "gzip9_bytes": 117084
+        },
+        {
+          "path": "assets/shiki-config-SlWVHBP0.js",
+          "raw_bytes": 153,
+          "gzip9_bytes": 137
+        },
+        {
+          "path": "assets/shiki-plain-GvqpF3x7.js",
+          "raw_bytes": 1357,
+          "gzip9_bytes": 674
+        }
+      ]
+    }
+  },
+  "composer": {
+    "warm_4x_cpu": {
+      "runs_ms": [
+        490,
+        329,
+        477,
+        488,
+        380
+      ],
+      "fcp_ms": [
+        504,
+        336,
+        488,
+        500,
+        388
+      ],
+      "longtask_max_ms": [
+        103,
+        82,
+        98,
+        104,
+        81
+      ]
+    },
+    "cold_fast3g": {
+      "runs_ms": [
+        1981,
+        1963,
+        1960
+      ],
+      "fcp_ms": [
+        1988,
+        1968,
+        1968
+      ],
+      "longtask_max_ms": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "handset_leg": {
+    "status": "NOT MET \u2014 waived",
+    "waiver": "P1 open: 2026-12-21 (ODL-389): no handset named; the recorded waiver stands in place of the installed-PWA launch. Device models, OS versions and network: none named."
+  }
+}

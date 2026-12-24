@@ -164,6 +164,13 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: make check
         run: make check
+      # ODL-992: the P1 performance budget over the measured snapshot of the
+      # tenant-served first route (docs/benchmarks/p1-first-route.json). `make
+      # check` already runs `perf-budget`; the step is the CI surface P1 exit
+      # criterion 6 names, so a regression is its own named red step in the
+      # run's log. It reads one committed JSON and needs no build or network.
+      - name: perf budget (P1)
+        run: python3 tools/perf_budget.py
 
   fresh-check:
     name: fresh-check
