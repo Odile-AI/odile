@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "f16908e9d4d0d4b77c7c0d728f45672756abc4a8814d8e92900872447c2bc9db",
-      "size": 1901904,
+      "sha256": "d892b6b10b544100a76efeb1cb494385579d321c1fbadca861ec2f3b9b951d79",
+      "size": 1904697,
       "url": "odile_install.py"
     },
     "skills": {
@@ -14,14 +14,14 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-23T22:20:00Z",
+  "generated_at": "2026-12-24T01:52:41Z",
   "manifest": {
-    "sha256": "7c9975af8c67f679c63cecf59b23f6f3d8e3cb10e76612c75cff9f744782d6a1",
+    "sha256": "595569c504d5a8ae9b75a667d7086a466543f2a440f6b1d2486945325edf06b1",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.23-4 cut at 2026-12-23T22:20:00Z for ODL-1076 (card t_cef4a6e1): the tenant Hermes pin on odile/v1.0.6 advances from commit ce66263aec77cfb5292b2076a36ede4cfa918792 to fork head commit d473846d95b84eab082be494862cc9eb3a34dfba, the designer round-2 chat-entry fix (.odl-banner-error-text overflow-wrap: anywhere, so the real 59-char socket-ticket path wraps inside its box at 320 and 195x422 and the page no longer scrolls horizontally); on the tenant-served build the first route is still 8 /assets/* and 432,887 B transfer, html_entry JS+CSS gzip -9 is 103,556 B on 4 files, the composer paints p50 495 ms warm at 4x CPU and 1,976 ms cold Fast-3G, and criteria 2/3/5 are unchanged. The manifest was rebuilt from a fresh-root install at the pin. Installer sha256 f16908e9d4d0d4b77c7c0d728f45672756abc4a8814d8e92900872447c2bc9db (1,901,904 B), manifest sha256 7c9975af8c67f679c63cecf59b23f6f3d8e3cb10e76612c75cff9f744782d6a1 (51,748 B), re-derived and re-signed by tools/recut_release.py with --check rc=0; skills.tar.gz sha256 4192c2a08bf49d7a826de97f23d0b46fdcf9dbef6b59bd22178f076df19bbb36 (875,921 B). No public sentence moved.",
+  "notes": "Release 2026.12.24-2 cut at 2026-12-24T01:52:41Z for the ODL-1076 follow-up (card t_e40573eb), designer brand round 2: the tenant recipe skill skills/odile-recipes/SKILL.md \u00a74 CSV chart paints the core paper #EADFC4 instead of the retired v0 paper #F6F0E4 (its embedded installer copy re-embedded byte-for-byte, sha256 4ed7acd7c18205c6a524326b4feeb75d330774cd5176470960f5335d0b7a9ba6), and the comments in deploy/image/webapp-chrome.css and deploy/demo-host/webapp-chrome.css name the skin's core tokens (--paper #EADFC4, ::selection #EADFC4 on #1C1813) with no rule change; no CSS value moved from release 2026.12.24-1. The manifest was rebuilt from a fresh-root install at the pin (hermes.commit 8c27bbbb313d81e103d155748a7186166a96909c, 47 skill rows; changed rows vs 2026.12.24-1 are installer_sha256, skills.odile-recipes and generated_at); installer sha256 d892b6b10b544100a76efeb1cb494385579d321c1fbadca861ec2f3b9b951d79 (1,904,697 B), manifest sha256 595569c504d5a8ae9b75a667d7086a466543f2a440f6b1d2486945325edf06b1 (51,748 B), skills.tar.gz sha256 4192c2a08bf49d7a826de97f23d0b46fdcf9dbef6b59bd22178f076df19bbb36 (875,921 B), re-derived and re-signed by tools/recut_release.py with --check rc=0 and installer self-test PASS. No public sentence moved.",
   "product": "odile",
-  "release": "2026.12.23-4",
+  "release": "2026.12.24-2",
   "schema": 1
 }

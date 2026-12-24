@@ -126,9 +126,10 @@
     try {
       localStorage.setItem(THEME_KEY, 'odile')
       // The shell's pre-paint script reads these before the bundle runs; a
-      // first visit should open on paper, not a white frame that turns paper
-      // a second later. applyTheme() keeps both keys fresh after this.
-      localStorage.setItem('hermes-boot-background', '#F6F0E4')
+      // first visit should open on paper (BRAND.md §Palette --paper #EADFC4,
+      // not the retired v0 paper), not a white frame that turns paper a
+      // second later. applyTheme() keeps both keys fresh after this.
+      localStorage.setItem('hermes-boot-background', '#EADFC4')
       localStorage.setItem('hermes-boot-color-scheme', 'light')
     } catch (_) {
       // Storage unavailable (private mode / quota): the gateway still offers
@@ -215,10 +216,10 @@
       body.textContent = INTRO_SENTENCE
       // The sheet's chat-prose role (BRAND.md §Typography: 16 px, --ink,
       // 1.6 leading, 0 tracking). The vendor paints this node as a 14 px
-      // muted label (--ink at 54 %, 3.69:1 on paper) with `tracking-tight`
+      // muted label (--ink at 54 %, 3.50:1 on --paper) with `tracking-tight`
       // (-0.4 px); the empty line is the invitation, so it takes the prose
-      // role at full ink (15.3:1). Inline !important because the vendor's
-      // utility classes set all four properties.
+      // role at full ink on paper (13.33:1). Inline !important because the
+      // vendor's utility classes set all four properties.
       body.style.setProperty('font-size', '16px', 'important')
       body.style.setProperty('line-height', '1.6', 'important')
       body.style.setProperty('letter-spacing', 'normal', 'important')
@@ -253,7 +254,7 @@
       ':root{' +
       '--theme-primary:#1C1813 !important;' +
       '--theme-foreground:#1C1813 !important;' +
-      '--theme-background-seed:#F6F0E4 !important;' +
+      '--theme-background-seed:#EADFC4 !important;' +
       '--theme-midground:#1C1813 !important}'
     document.head.appendChild(style)
     let observer = null
