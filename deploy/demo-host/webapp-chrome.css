@@ -380,10 +380,10 @@ a.odile-skip-link:focus {
 /* The page is its own paper (ODL-503 follow-up).
  *
  * The theme engine paints from the tokens above, but the tenant's fallback
- * skin (`templates/skin.yaml`, ODL-240) seeds --paper-v0 #F6F0E4, and a first
+ * skin (`templates/skin.yaml`, ODL-240) seeds --paper #EADFC4, and a first
  * paint can land before the engine resolves a skin at all. This rule settles
  * the seam between the sign-in page and the workspace whichever of the two
- * wins: html and body are --paper #EADFC4, and nothing paints --paper-v0 on
+ * wins: html and body are --paper #EADFC4, and nothing paints another paper on
  * the workspace. No new hue.
  */
 html,
@@ -392,8 +392,9 @@ body {
 }
 
 /* BRAND.md §Accessibility tokens: ::selection is --paper on --ink. The
- * fallback skin's own rule still carries --paper-v0; `html` gives this one
- * the specificity to win against it wherever the engine injects it. */
+ * fallback skin's own rule carries the same pair (#EADFC4 on #1C1813);
+ * `html` gives this one the specificity to win against it wherever the engine
+ * injects it. */
 html ::selection {
   background: #1c1813 !important;
   color: #eadfc4 !important;

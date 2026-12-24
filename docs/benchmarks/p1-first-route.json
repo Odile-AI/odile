@@ -4,7 +4,7 @@
   "measured_at": "2026-12-24T01:18:00Z",
   "card": "ODL-992 (t_13adc6f9)",
   "surface": "tenant-served merged build at / (pristine tenant: installer-seeded guidance ledger, display.skin odile, brand splice; 0 clicks; Caddy 2.6.2 precompressed br+gzip over the staged assets)",
-  "release_id": "2026.12.24-1",
+  "release_id": "2026.12.24-2",
   "hermes_branch": "odile/v1.0.6",
   "hermes_commit": "8c27bbbb313d81e103d155748a7186166a96909c",
   "build": {

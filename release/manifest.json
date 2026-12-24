@@ -1,7 +1,7 @@
 {
   "audit_sha256": "6d3f7be0e7137613b5ef480cf70b44683a111423de61c39f563ea76029781c9d",
   "backup_sha256": "8cf2af766ec16ef3ec315688c7ad846d7b1c39389034854505ec28fba49ff4cc",
-  "generated_at": "2026-12-24T00:15:00Z",
+  "generated_at": "2026-12-24T01:52:23Z",
   "hermes": {
     "commit": "8c27bbbb313d81e103d155748a7186166a96909c",
     "commit_source": "git",
@@ -1368,7 +1368,7 @@
       "source_sha256": "642ca37a097d17fabc835f147b6203708c59c3349394a7c1960e05480d3db760"
     }
   },
-  "installer_sha256": "bb41a680963ce79d8fb26fae51cc67344cc09a6cc792e7340d7843ec37da08b7",
+  "installer_sha256": "d892b6b10b544100a76efeb1cb494385579d321c1fbadca861ec2f3b9b951d79",
   "mode": "scratch",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
   "packages": {
@@ -1445,7 +1445,7 @@
     "odile-first-run": "98b05ddc78bc3c7ba1a06c69761f925e96922c9f2124d52066f72b0b17440225",
     "odile-help": "d54bc9fc7c0c26cb2cd905a0f0ded73e006e8b1700fdee91bcea0b4ad843317d",
     "odile-home": "d2cd8cf8ebc7244afe7837cec27e0cfbf15ef90624a655f1ddcd0e8fffc6a400",
-    "odile-recipes": "738cb640235c50d399ddfd3b67e4537b48f922c5ff550ca25dafa179008a635a",
+    "odile-recipes": "fe97b82561a358af44f0f7a8cae2d38cd88117f0329001ac6ff07de5465a7740",
     "productivity/document-to-action-items": "83d657838d8cea1bf919735e94ba5cfbcffed675a15ada2c9a804844bc646eaf",
     "productivity/maps": "84bb0816d6f399ccc2bc48ea624a054d98d9ab332bc3a7b47e6766a747a6ad4f",
     "productivity/meeting-action-items": "230e05d072dc3033c48afe673dd753a95fefc89d89beee099c65e2f3782abfca",

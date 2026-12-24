@@ -557,7 +557,7 @@ Rows: <n> · Columns: <m>
 ```
 
 **Draw one chart.** `~/workspace/analysis/<stem>-chart.svg`, 960×540, brand
-paper and ink: background `#F6F0E4`, text `#1C1813` and `#4A4136`, bars
+paper and ink: background `#EADFC4`, text `#1C1813` and `#4A4136`, bars
 `#1C1813`, grid `rgba(28,24,19,.18)`. Choose the shape the data supports:
 
 - a text column and a number column: the number summed (or averaged, if the

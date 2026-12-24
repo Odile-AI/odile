@@ -13767,7 +13767,7 @@ user asks for detail beyond this skill.
     (
         "odile-recipes",
         "skills/odile-recipes/SKILL.md",
-        "1f50b00b892ff9f77fd6be9d93e668f65c33e1930c22837c4a11af619ec44c72",
+        "4ed7acd7c18205c6a524326b4feeb75d330774cd5176470960f5335d0b7a9ba6",
         r'''---
 name: odile-recipes
 description: Morning brief, watchdog, research memo, CSV chart.
@@ -14327,7 +14327,7 @@ Rows: <n> · Columns: <m>
 ```
 
 **Draw one chart.** `~/workspace/analysis/<stem>-chart.svg`, 960×540, brand
-paper and ink: background `#F6F0E4`, text `#1C1813` and `#4A4136`, bars
+paper and ink: background `#EADFC4`, text `#1C1813` and `#4A4136`, bars
 `#1C1813`, grid `rgba(28,24,19,.18)`. Choose the shape the data supports:
 
 - a text column and a number column: the number summed (or averaged, if the

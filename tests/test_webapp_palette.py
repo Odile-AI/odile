@@ -16,6 +16,7 @@ vendor shell carrying the vendor's `<meta name="theme-color" content="#0a0a0a">`
 from __future__ import annotations
 
 import importlib.util
+import hashlib
 import re
 import sys
 import unittest
@@ -31,6 +32,10 @@ IMAGE = ROOT / "deploy" / "image"
 IMAGE_BRAND_JS = IMAGE / "webapp-brand.js"
 HELPER = IMAGE / "odile-webapp-brand.py"
 INSTALLER = ROOT / "installer" / "odile_install.py"
+RELEASE_INSTALLER = ROOT / "release" / "odile_install.py"
+RECIPES_SKILL = ROOT / "skills" / "odile-recipes" / "SKILL.md"
+CHROME_CSS = IMAGE / "webapp-chrome.css"
+DEMO_HOST_CHROME_CSS = ROOT / "deploy" / "demo-host" / "webapp-chrome.css"
 
 PAPER = "#EADFC4"
 CARD = "#F2E9D4"
@@ -201,6 +206,51 @@ class BrandScriptTests(unittest.TestCase):
 
     def test_the_image_copy_is_the_template_byte_for_byte(self) -> None:
         self.assertEqual(IMAGE_BRAND_JS.read_bytes(), BRAND_JS.read_bytes())
+
+
+class SkillPaletteTests(unittest.TestCase):
+    """The tenant recipe skill paints the same core paper BRAND.md states."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.installer = load_module(INSTALLER, "odile_installer_skill_palette")
+
+    def test_the_csv_recipe_paints_core_paper_not_v0(self) -> None:
+        text = RECIPES_SKILL.read_text(encoding="utf-8")
+        self.assertIn("background `#EADFC4`", text)
+        upper = text.upper()
+        for legacy in V0:
+            self.assertNotIn(legacy, upper)
+
+    def test_the_embedded_skill_is_the_source_and_names_no_v0_hex(self) -> None:
+        source = RECIPES_SKILL.read_bytes()
+        embedded = {name: (path, digest, text)
+                    for name, path, digest, text in self.installer.TENANT_SKILLS}
+        self.assertIn("odile-recipes", embedded)
+        path, digest, text = embedded["odile-recipes"]
+        self.assertEqual(path, "skills/odile-recipes/SKILL.md")
+        self.assertEqual(digest, hashlib.sha256(source).hexdigest())
+        self.assertEqual(text.encode("utf-8"), source)
+        upper = text.upper()
+        for legacy in V0:
+            self.assertNotIn(legacy, upper)
+
+    def test_the_release_installer_copy_is_the_signed_bytes(self) -> None:
+        self.assertEqual(RELEASE_INSTALLER.read_bytes(), INSTALLER.read_bytes())
+
+
+class ChromeStylesheetCommentTests(unittest.TestCase):
+    """The shipped chrome CSS comments describe the skin's core tokens."""
+
+    def test_the_two_copies_are_identical_and_name_no_v0_paper(self) -> None:
+        image = CHROME_CSS.read_text(encoding="utf-8")
+        self.assertEqual(DEMO_HOST_CHROME_CSS.read_text(encoding="utf-8"), image)
+        upper = image.upper()
+        for legacy in V0:
+            self.assertNotIn(legacy, upper)
+        self.assertNotIn("--paper-v0", image)
+        self.assertIn("seeds --paper #EADFC4", image)
+        self.assertIn("(#EADFC4 on #1C1813)", image)
 
 
 class ThemeColorSpliceTests(unittest.TestCase):
