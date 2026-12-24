@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "f16908e9d4d0d4b77c7c0d728f45672756abc4a8814d8e92900872447c2bc9db",
-      "size": 1901904,
+      "sha256": "bb41a680963ce79d8fb26fae51cc67344cc09a6cc792e7340d7843ec37da08b7",
+      "size": 1904697,
       "url": "odile_install.py"
     },
     "skills": {
@@ -14,14 +14,14 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-23T22:20:00Z",
+  "generated_at": "2026-12-24T00:18:00Z",
   "manifest": {
-    "sha256": "7c9975af8c67f679c63cecf59b23f6f3d8e3cb10e76612c75cff9f744782d6a1",
+    "sha256": "6276ef98fe4cc55b1b7ecd003cf4857ffc48da8567d01441e586b8a9944bf934",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.23-4 cut at 2026-12-23T22:20:00Z for ODL-1076 (card t_cef4a6e1): the tenant Hermes pin on odile/v1.0.6 advances from commit ce66263aec77cfb5292b2076a36ede4cfa918792 to fork head commit d473846d95b84eab082be494862cc9eb3a34dfba, the designer round-2 chat-entry fix (.odl-banner-error-text overflow-wrap: anywhere, so the real 59-char socket-ticket path wraps inside its box at 320 and 195x422 and the page no longer scrolls horizontally); on the tenant-served build the first route is still 8 /assets/* and 432,887 B transfer, html_entry JS+CSS gzip -9 is 103,556 B on 4 files, the composer paints p50 495 ms warm at 4x CPU and 1,976 ms cold Fast-3G, and criteria 2/3/5 are unchanged. The manifest was rebuilt from a fresh-root install at the pin. Installer sha256 f16908e9d4d0d4b77c7c0d728f45672756abc4a8814d8e92900872447c2bc9db (1,901,904 B), manifest sha256 7c9975af8c67f679c63cecf59b23f6f3d8e3cb10e76612c75cff9f744782d6a1 (51,748 B), re-derived and re-signed by tools/recut_release.py with --check rc=0; skills.tar.gz sha256 4192c2a08bf49d7a826de97f23d0b46fdcf9dbef6b59bd22178f076df19bbb36 (875,921 B). No public sentence moved.",
+  "notes": "Release 2026.12.24-1 cut at 2026-12-24T00:18:00Z for the ODL-1076 follow-up (card t_e40573eb): the tenant Webapp surface paints BRAND.md's core palette instead of the retired v0 paper \u2014 the skin (templates/skin.yaml and its embedded copy) paints background --paper #EADFC4, card/status --card #F2E9D4, panel/selection --panel #DDD0AE, ink #1C1813, soft #4A4136, error #6E2A2A and border --edge composited #797263 (3.60:1 on paper, 3.73:1 on card), defines the sheet tokens in its customCSS, and its ::selection pair is #EADFC4 on #1C1813; the brand script's boot background and early-paint guard paint #EADFC4; the brand splice rewrites the vendor shell's theme-color meta from #0a0a0a to #EADFC4; and the tenant Hermes pin on odile/v1.0.6 advances from commit d473846d95b84eab082be494862cc9eb3a34dfba to fork head commit 8c27bbbb313d81e103d155748a7186166a96909c, whose chat-entry.css :root defaults carry the core palette (build sourceHash 642ca37a..., outputHash f4e23b90...). The manifest was rebuilt from a fresh-root install at the pin (hermes.commit 8c27bbbb..., 47 skill rows); installer sha256 bb41a680963ce79d8fb26fae51cc67344cc09a6cc792e7340d7843ec37da08b7 (1,904,697 B), manifest sha256 6276ef98fe4cc55b1b7ecd003cf4857ffc48da8567d01441e586b8a9944bf934 (51,748 B), skills.tar.gz sha256 4192c2a08bf49d7a826de97f23d0b46fdcf9dbef6b59bd22178f076df19bbb36 (875,921 B), re-derived and re-signed by tools/recut_release.py with --check rc=0 and installer self-test PASS. No public sentence moved.",
   "product": "odile",
-  "release": "2026.12.23-4",
+  "release": "2026.12.24-1",
   "schema": 1
 }

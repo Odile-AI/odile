@@ -76,7 +76,7 @@ EXPECTED_VERSION=${ODILE_HERMES_VERSION:-Hermes Agent v1.0.6}
 # (t_d8979175).
 HERMES_REPO_URL=${ODILE_HERMES_REPO_URL:-https://github.com/Odile-AI/hermes-agent.git}
 HERMES_BRANCH=${ODILE_HERMES_BRANCH:-odile/v1.0.6}
-HERMES_COMMIT=${ODILE_HERMES_COMMIT:-d473846d95b84eab082be494862cc9eb3a34dfba}
+HERMES_COMMIT=${ODILE_HERMES_COMMIT:-8c27bbbb313d81e103d155748a7186166a96909c}
 BENCH_PASSWORD=${ODILE_BENCH_PASSWORD:-odile-bench-not-a-secret}
 WEBAPP_HOST=${ODILE_WEBAPP_HOST:-127.0.0.1}
 WEBAPP_PORT=${ODILE_WEBAPP_PORT:-9130}
@@ -1021,7 +1021,8 @@ say same "$SERVICE_NAME.service enabled at boot"
 # 09:01Z, paper `--paper-v0` #F6F0E4 and the system serif stack. These pieces
 # make the re-assert part of the machine instead of part of a repair: the
 # bytes, the helper, a path unit on the built shell and its three assets, and
-# a drop-in that runs the same helper before the gateway starts.
+# a drop-in that runs the same helper before the gateway starts. The skin now
+# paints BRAND.md's core palette (`--paper` #EADFC4; ODL-1076 follow-up).
 #
 # The trigger is the bundle changing (the path unit), not a boot; the drop-in
 # is the backstop for the update flow that rebuilds and then restarts the

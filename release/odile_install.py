@@ -154,7 +154,11 @@ INSTALLER_PATH = Path(os.path.abspath(__file__))
 # .odl-banner-error-text overflow-wrap: anywhere so the real 59-char
 # socket-ticket path wraps at 320 and 195x422 with no horizontal scroll;
 # first route 432,887 B transfer over 8 /assets/*, composer p50 495 ms warm
-# and 1,976 ms cold); this pin follows the branch head.
+# and 1,976 ms cold) and 8c27bbbb31 (ODL-1076 follow-up: the chat entry's
+# :root defaults paint BRAND.md's core palette — --paper #EADFC4, --card
+# #F2E9D4, --ink #1C1813, --soft #4A4136, --error #6E2A2A, --edge
+# rgba(28,24,19,.55) — not the retired v0 paper); this pin follows the branch
+# head.
 # install.sh refuses a pin that is not
 # an ancestor of the branch it clones, so the pin names the fork, its branch
 # and the commit — the three travel together.
@@ -162,7 +166,7 @@ INSTALLER_PATH = Path(os.path.abspath(__file__))
 # stays the run-time assertion, and v1.0.6+N.g<sha> starts with it.
 HERMES_REPO_URL = "https://github.com/Odile-AI/hermes-agent.git"
 HERMES_BRANCH = "odile/v1.0.6"
-HERMES_COMMIT = "d473846d95b84eab082be494862cc9eb3a34dfba"
+HERMES_COMMIT = "8c27bbbb313d81e103d155748a7186166a96909c"
 HERMES_VERSION_PREFIX = "Hermes Agent v1.0.6"
 INSTALLER_URL = "https://hermes-agent.nousresearch.com/install.sh"
 # The install script is the one third-party program this installer executes, and
@@ -14980,15 +14984,19 @@ SKIN_YAML = """# Odile — the Webapp skin (ODL-240).
 # the few things a palette cannot say (heading face, the wordmark's clear
 # space, the developer status bar).
 #
-# Palette: BRAND.md §Palette. Paper #F6F0E4, ink #1C1813, soft #4A4136, the
-# structural line composited on paper #CFC9BE, and the error red #8F3418 as
-# the only saturated colour. There is no accent hue: every accent role is ink,
-# so nothing default-Hermes gold survives the conversion.
+# Palette: BRAND.md §Palette and §Product extension (ODL-1076 follow-up). Paper
+# #EADFC4, raised card #F2E9D4, recessed panel #DDD0AE, ink #1C1813, soft
+# #4A4136, the error oxblood #6E2A2A, and the sheet's --edge
+# rgba(28,24,19,.55) — composited on paper #797263 (3.60:1) and on card #7C766A
+# (3.73:1). The palette is hex-only because the desktop theme normalises each
+# role as a hex; the flat composite is the surface the edge paints on paper.
+# There is no accent hue: every accent role is ink, so nothing default-Hermes
+# gold survives the conversion.
 name: odile
 description: Paper and ink — Odile's quiet Webapp skin
 
 colors:
-  background: "#F6F0E4"
+  background: "#EADFC4"
   ui_text: "#1C1813"
   banner_text: "#1C1813"
   banner_title: "#1C1813"
@@ -14996,33 +15004,33 @@ colors:
   ui_label: "#4A4136"
   ui_accent: "#1C1813"
   banner_accent: "#1C1813"
-  ui_border: "#CFC9BE"
-  banner_border: "#CFC9BE"
+  ui_border: "#797263"
+  banner_border: "#797263"
   ui_ok: "#4A4136"
   ui_warn: "#4A4136"
-  ui_error: "#8F3418"
+  ui_error: "#6E2A2A"
   ui_tool: "#1C1813"
   ui_thinking: "#4A4136"
   prompt: "#1C1813"
-  input_rule: "#CFC9BE"
-  response_border: "#CFC9BE"
+  input_rule: "#797263"
+  response_border: "#797263"
   session_label: "#1C1813"
-  session_border: "#CFC9BE"
-  status_bar_bg: "#FBF6EA"
+  session_border: "#797263"
+  status_bar_bg: "#F2E9D4"
   status_bar_text: "#1C1813"
   status_bar_strong: "#1C1813"
   status_bar_dim: "#4A4136"
   status_bar_good: "#4A4136"
   status_bar_warn: "#4A4136"
-  status_bar_bad: "#8F3418"
-  status_bar_critical: "#8F3418"
-  completion_menu_bg: "#FBF6EA"
-  completion_menu_current_bg: "#E0DACF"
-  selection_bg: "#CFC9BE"
+  status_bar_bad: "#6E2A2A"
+  status_bar_critical: "#6E2A2A"
+  completion_menu_bg: "#F2E9D4"
+  completion_menu_current_bg: "#DDD0AE"
+  selection_bg: "#DDD0AE"
   shell_dollar: "#4A4136"
-  voice_status_bg: "#FBF6EA"
+  voice_status_bg: "#F2E9D4"
   diff_added: "#4A4136"
-  diff_removed: "#8F3418"
+  diff_removed: "#6E2A2A"
   syntax_string: "#1C1813"
   syntax_number: "#1C1813"
   syntax_keyword: "#1C1813"
@@ -15037,7 +15045,7 @@ branding:
 tool_prefix: "·"
 
 customCSS: |
-  /* Odile — paper and ink (ODL-240).
+  /* Odile — paper and ink (ODL-240; core palette ODL-1076 follow-up).
    *
    * The skin engine paints the palette; this block reaches the few things a
    * palette cannot say. Every value is BRAND.md's, and no font host is
@@ -15047,6 +15055,16 @@ customCSS: |
    * for chat), so the display face never sets a sentence.
    */
   :root {
+    /* The sheet's core tokens (BRAND.md §Palette + §Product extension), so
+     * both Webapp routes — the workspace and the chat-only first route —
+     * compute the same names the sheet states. */
+    --paper: #EADFC4;
+    --card: #F2E9D4;
+    --panel: #DDD0AE;
+    --ink: #1C1813;
+    --soft: #4A4136;
+    --error: #6E2A2A;
+    --edge: rgba(28,24,19,.55);
     --odile-display: "Cormorant Garamond", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   }
 
@@ -15103,10 +15121,11 @@ customCSS: |
     color: #4A4136 !important;
   }
 
-  /* BRAND.md §Accessibility tokens: ::selection is paper on ink. */
+  /* BRAND.md §Accessibility tokens: ::selection is --paper on --ink
+   * (#EADFC4 on #1C1813, 13.33:1). */
   ::selection {
     background: #1C1813 !important;
-    color: #F6F0E4 !important;
+    color: #EADFC4 !important;
   }
 
   /* The About credit line the brand script adds ("Powered by Hermes"):
@@ -15248,9 +15267,10 @@ BRAND_JS = r"""/* Odile Webapp brand — the names and the credit a skin cannot 
     try {
       localStorage.setItem(THEME_KEY, 'odile')
       // The shell's pre-paint script reads these before the bundle runs; a
-      // first visit should open on paper, not a white frame that turns paper
-      // a second later. applyTheme() keeps both keys fresh after this.
-      localStorage.setItem('hermes-boot-background', '#F6F0E4')
+      // first visit should open on paper (BRAND.md §Palette --paper #EADFC4,
+      // not the retired v0 paper), not a white frame that turns paper a
+      // second later. applyTheme() keeps both keys fresh after this.
+      localStorage.setItem('hermes-boot-background', '#EADFC4')
       localStorage.setItem('hermes-boot-color-scheme', 'light')
     } catch (_) {
       // Storage unavailable (private mode / quota): the gateway still offers
@@ -15337,10 +15357,10 @@ BRAND_JS = r"""/* Odile Webapp brand — the names and the credit a skin cannot 
       body.textContent = INTRO_SENTENCE
       // The sheet's chat-prose role (BRAND.md §Typography: 16 px, --ink,
       // 1.6 leading, 0 tracking). The vendor paints this node as a 14 px
-      // muted label (--ink at 54 %, 3.69:1 on paper) with `tracking-tight`
+      // muted label (--ink at 54 %, 3.50:1 on --paper) with `tracking-tight`
       // (-0.4 px); the empty line is the invitation, so it takes the prose
-      // role at full ink (15.3:1). Inline !important because the vendor's
-      // utility classes set all four properties.
+      // role at full ink on paper (13.33:1). Inline !important because the
+      // vendor's utility classes set all four properties.
       body.style.setProperty('font-size', '16px', 'important')
       body.style.setProperty('line-height', '1.6', 'important')
       body.style.setProperty('letter-spacing', 'normal', 'important')
@@ -15375,7 +15395,7 @@ BRAND_JS = r"""/* Odile Webapp brand — the names and the credit a skin cannot 
       ':root{' +
       '--theme-primary:#1C1813 !important;' +
       '--theme-foreground:#1C1813 !important;' +
-      '--theme-background-seed:#F6F0E4 !important;' +
+      '--theme-background-seed:#EADFC4 !important;' +
       '--theme-midground:#1C1813 !important}'
     document.head.appendChild(style)
     let observer = null
@@ -18818,6 +18838,15 @@ VENDOR_ICON_LINE = re.compile(
     r'^\s*<link\s+rel="(?:icon|apple-touch-icon|shortcut icon)"[^>]*'
     r'href="\./apple-touch-icon\.png"[^>]*>\s*$'
 )
+# The vendor shell's `<meta name="theme-color" content="#0a0a0a">` paints a
+# near-black phone chrome bar above a paper page (ODL-1076 review nit 20). The
+# brand splice owns that meta too: its content is the sheet's --paper #EADFC4
+# (BRAND.md §Palette), whatever value the vendor build shipped. Idempotent: a
+# second splice finds the same meta and writes the same value.
+THEME_COLOR_META = re.compile(
+    r'(<meta\s+name="theme-color"\s+content=")[^"]*(")'
+)
+ODILE_THEME_COLOR = "#EADFC4"
 
 
 def brand_version(script: bytes) -> str:
@@ -18852,7 +18881,12 @@ def strip_brand(source: str) -> str:
 
 def with_brand(source: str, version: str) -> str:
     """`source` with the brand script linked exactly once, before the shell's
-    own pre-paint script so the first-visit paper keys are readable there."""
+    own pre-paint script so the first-visit paper keys are readable there.
+
+    Also rewrites the vendor shell's theme-color meta to the sheet's --paper
+    (ODILE_THEME_COLOR): the chrome bar is paper above a paper page, not the
+    vendor's near-black #0a0a0a.
+    """
     base = strip_brand(source)
     opening = base.find("<head>")
     if opening < 0:
@@ -18864,7 +18898,10 @@ def with_brand(source: str, version: str) -> str:
     next_line = base[newline + 1:]
     indent = next_line[: len(next_line) - len(next_line.lstrip(" \t"))]
     block = "".join(f"{indent}{line}\n" for line in brand_tag_lines(version))
-    return base[: newline + 1] + block + base[newline + 1:]
+    linked = base[: newline + 1] + block + base[newline + 1:]
+    return THEME_COLOR_META.sub(
+        lambda match: match.group(1) + ODILE_THEME_COLOR + match.group(2),
+        linked, count=1)
 
 
 def strip_icons(source: str) -> str:
@@ -21006,8 +21043,13 @@ def self_test() -> int:
                  kept is not None and "  interface: tui" in kept and "  skin: odile" in kept)
         check.ok("the skin is a Hermes skin, not a palette fork",
                  "name: odile" in SKIN_YAML and "customCSS:" in SKIN_YAML
-                 and 'background: "#F6F0E4"' in SKIN_YAML
-                 and 'ui_accent: "#1C1813"' in SKIN_YAML)
+                 and 'background: "#EADFC4"' in SKIN_YAML
+                 and 'ui_error: "#6E2A2A"' in SKIN_YAML
+                 and 'ui_border: "#797263"' in SKIN_YAML
+                 and '--paper: #EADFC4' in SKIN_YAML
+                 and 'ui_accent: "#1C1813"' in SKIN_YAML
+                 and "#F6F0E4" not in SKIN_YAML
+                 and "#8F3418" not in SKIN_YAML)
         check.ok("success is ink, including the vendor's emerald icon",
                  "--ui-success: #4A4136 !important" in SKIN_YAML
                  and '[class*="text-emerald-"]' in SKIN_YAML)
@@ -21030,6 +21072,9 @@ def self_test() -> int:
         check.ok("the brand script holds paper over the bundle default",
                  "odile-early-paint" in BRAND_JS
                  and "--theme-primary:#1C1813 !important" in BRAND_JS
+                 and "--theme-background-seed:#EADFC4 !important" in BRAND_JS
+                 and "'hermes-boot-background', '#EADFC4'" in BRAND_JS
+                 and "#F6F0E4" not in BRAND_JS
                  and "attributeFilter: ['style']" in BRAND_JS)
         check.ok("the early guard waits for a resolved theme",
                  "value.toLowerCase() === '#0053fd'" in BRAND_JS
@@ -21112,6 +21157,14 @@ def self_test() -> int:
                  and "odile-brand.js?v=abc123" in once)
         check.ok("stripping the brand tag restores the vendor shell",
                  strip_brand(once) == shell)
+        chrome_shell = shell.replace(
+            "    <title>",
+            '    <meta name="theme-color" content="#0a0a0a" />\n    <title>')
+        recolored = with_brand(chrome_shell, "abc123")
+        check.ok("the brand splice paints the theme-color meta with --paper",
+                 '<meta name="theme-color" content="#EADFC4" />' in recolored
+                 and "#0a0a0a" not in recolored
+                 and with_brand(recolored, "abc123") == recolored)
         # The embedded copies are the repo's files, byte for byte. The check is
         # skipped on a machine that has only the installer (a tenant, the sim).
         repo_templates = INSTALLER_PATH.parent.parent / "templates"

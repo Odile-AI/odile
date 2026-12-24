@@ -6,11 +6,11 @@
 vendor's shell again, ``odile-brand.js`` is gone with it, and so are the ODL-500
 chrome stylesheet and script. The installer links the brand once, at install
 time; nothing used to re-run it, so the next rebuild left the vendor's name on a
-tenant's page (measured on the demo, 2026-11-14 01:26Z: title ``Hermes``,
+time (measured on the demo, 2026-11-14 01:26Z: title ``Hermes``,
 wordmark ``HERMES AGENT``), and the same rebuild also dropped the paper, the
 embedded Cormorant Garamond subset and the one Verify link (measured on the
 same tenant, 2026-11-14 09:01Z: ``--paper-v0`` #F6F0E4 and the system serif
-stack).
+stack; the skin now paints BRAND.md's core palette, ``--paper`` #EADFC4).
 
 This helper is that re-assert for the whole surface, not just the name:
 
@@ -107,6 +107,16 @@ VENDOR_ICON_LINE = re.compile(
     r'^\s*<link\s+rel="(?:icon|apple-touch-icon|shortcut icon)"[^>]*'
     r'href="\./apple-touch-icon\.png"[^>]*>\s*$'
 )
+# The vendor shell's `<meta name="theme-color" content="#0a0a0a">` paints a
+# near-black phone chrome bar above a paper page (ODL-1076 review nit 20). The
+# brand splice owns that meta too: its content is the sheet's --paper #EADFC4
+# (BRAND.md §Palette), whatever value the vendor build shipped. Idempotent: a
+# second splice finds the same meta and writes the same value. Kept identical
+# to installer/odile_install.py's splice.
+THEME_COLOR_META = re.compile(
+    r'(<meta\s+name="theme-color"\s+content=")[^"]*(")'
+)
+ODILE_THEME_COLOR = "#EADFC4"
 
 
 def brand_version(script: bytes) -> str:
@@ -215,14 +225,22 @@ def _preamble_insert(base: str, anchors: tuple[str, ...] = ()) -> int:
 
 def with_brand(source: str, version: str) -> str:
     """`source` with the brand script linked exactly once, before the shell's
-    own pre-paint script so the first-visit paper keys are readable there."""
+    own pre-paint script so the first-visit paper keys are readable there.
+
+    Also rewrites the vendor shell's theme-color meta to the sheet's --paper
+    (ODILE_THEME_COLOR): the chrome bar is paper above a paper page, not the
+    vendor's near-black #0a0a0a.
+    """
     base = strip_brand(source)
     insert_at = _preamble_insert(
         base, tuple(bundle_name for _, bundle_name in ICON_ASSETS))
     next_line = base[insert_at:]
     indent = next_line[: len(next_line) - len(next_line.lstrip(" \t"))]
     block = "".join(f"{indent}{line}\n" for line in brand_tag_lines(version))
-    return base[:insert_at] + block + base[insert_at:]
+    linked = base[:insert_at] + block + base[insert_at:]
+    return THEME_COLOR_META.sub(
+        lambda match: match.group(1) + ODILE_THEME_COLOR + match.group(2),
+        linked, count=1)
 
 
 def strip_icons(source: str) -> str:
@@ -491,6 +509,13 @@ def self_test() -> int:
           "the brand tag is linked exactly once, even on a second splice")
     check(f"{BRAND_ASSET}?v={version}" in once, "the brand tag carries the content hash")
     check(strip_brand(once) == shell, "stripping the brand restores the vendor shell")
+    chrome_shell = shell.replace(
+        "  <head>\n", '  <head>\n    <meta name="theme-color" content="#0a0a0a" />\n')
+    recolored = with_brand(chrome_shell, version)
+    check('<meta name="theme-color" content="#EADFC4" />' in recolored
+          and "#0a0a0a" not in recolored
+          and with_brand(recolored, version) == recolored,
+          "the brand splice paints the theme-color meta with --paper")
 
     if css.is_file() and js.is_file():
         combined = chrome_version([css.read_bytes(), js.read_bytes()])
