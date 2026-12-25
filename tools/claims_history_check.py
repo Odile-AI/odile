@@ -8,6 +8,13 @@ carries a version token in its second cell (`v2:`, `v3:`, `v3.1:`, `v3.13c:`)
 on the base tree and on the head tree, compares the rows present on both sides
 byte for byte, and fails on the first rewrite or deletion.
 
+Every git call carries `-c safe.directory=<checkout>`: CI writes the checkout
+as the runner's user and runs the check as root, so git answers
+`fatal: detected dubious ownership` (128) unless the checkout is trusted, and
+the hermetic config (`GIT_CONFIG_GLOBAL=/dev/null`) drops any global
+`safe.directory` entry. The command-line trust reaches exactly this checkout,
+never `*`.
+
 A dated row whose second cell has no version token (the `| 2026-11-05 | First
 version; ... |` row) stays unkeyed: it cannot be keyed by token, so it is not
 compared. Every other dated row is keyed.
@@ -47,8 +54,34 @@ class CheckError(Exception):
     """A ref, a tree or the deck could not be read: exit 2, never pass."""
 
 
-def run_git(cwd: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(("git", *args), cwd=str(cwd), capture_output=True)
+def checkout_root(cwd: Path) -> Path:
+    """The checkout that holds `cwd`: the nearest ancestor with a `.git` entry.
+
+    `safe.directory` matches the repository's top-level, not a subdirectory, so
+    the trust has to name the directory that holds `.git`.
+    """
+    cwd = cwd.resolve()
+    for candidate in (cwd, *cwd.parents):
+        if (candidate / ".git").exists():
+            return candidate
+    return cwd
+
+
+def run_git(root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
+    """Run git in `root`, trusting exactly this checkout and no other.
+
+    CI writes the checkout as the runner's user and reads it as root, so git
+    answers `fatal: detected dubious ownership` (128) unless the checkout is
+    trusted. The callers here (CI, the tests) run with
+    `GIT_CONFIG_GLOBAL=/dev/null`, which drops the global `safe.directory`
+    trust the workflow records; the trust therefore rides on the command line,
+    scoped to this checkout (`-c safe.directory=<root>`), never `*`.
+    """
+    return subprocess.run(
+        ("git", "-c", f"safe.directory={root}", *args),
+        cwd=str(root),
+        capture_output=True,
+    )
 
 
 def decode(data: bytes) -> str:
@@ -56,7 +89,7 @@ def decode(data: bytes) -> str:
 
 
 def find_root() -> Path:
-    result = run_git(Path.cwd(), "rev-parse", "--show-toplevel")
+    result = run_git(checkout_root(Path.cwd()), "rev-parse", "--show-toplevel")
     if result.returncode != 0:
         raise CheckError("not inside a git checkout: %s" % decode(result.stderr))
     return Path(result.stdout.decode("utf-8", errors="replace").strip())
