@@ -8,7 +8,9 @@ reset and no meter. Card: ODL-503; rebuilt on the Nano by ODL-1078.
 
 `https://odile.fyi/judge` was retired on 2026-11-14: ODL-901 answers it with a
 301 to <https://demo.odile.fyi/login>, the address the posted cut prints. The
-judge path is login → the seeded session → `/verify`; `README.md` names the
+judge path is login → the landing (the Hermes dashboard: the sidebar with Chats
+and the pinned `Start here — Odile demo`) → the seeded session → `/verify`;
+`README.md` names the
 login entry and the page prints the verifier line (a tenant run needs
 `--expect`).
 
