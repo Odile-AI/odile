@@ -1,6 +1,15 @@
 # ADR-013 — `near-e2ee`: E2EE v4 inference through a Hermes model-provider plugin
 
 **Status:** Accepted · 25 December 2026 · Architect · card `t_83ac8dce` (ODL-1082)
+**Measured addendum (25 December 2026, answering the verifier's note on
+`t_810794d3`):** `Qwen/Qwen3-VL-30B-A3B-Instruct` **is TEE-attested for E2EE v4**
+— the model attestation verifies `UpToDate` (TDX quote + Hopper GPU payload,
+`dstack-nvidia-0.5.15`) and `verify_response()` returns
+`signature_kind == "provider_tee"` for a text prompt, for an image content part,
+and in ephemeral mode (SDK 0.5.0, the tenant key). The allowlist is therefore
+**three ids**: `deepseek-ai/DeepSeek-V4.1-Flash-1214`, `z-ai/glm-5.3-flash`,
+`Qwen/Qwen3-VL-30B-A3B-Instruct`; the vision lane is allowlisted and covered
+(§4.3).
 **Number:** ADR-013. `docs/architecture/` holds 001–012 (004 `ADR-backup.md`, 005
 `ADR-upgrades-and-model.md`, 006 `ADR-account-credential.md`, 007
 `ADR-007-destroyed-slug.md`, 008 `ADR-008-gateway-single-owner.md`, 009
@@ -75,10 +84,11 @@ claim:
    chosen here (§3.4). The SDK is pinned at **`nearai-inference-sdk==0.5.0`**
    and installed by Hermes's install consent gate (general user) or by the
    signed tenant installer (tenant).
-5. **The allowlist is fixed, with no discovery and no aliasing.** The only
-   admitted canonical model ids are `deepseek-ai/DeepSeek-V4.1-Flash-1214` and
-   `z-ai/glm-5.3-flash` (measured 2026-12-25). A request for any other model is
-   refused before any request is sent. Two ids that failed
+5. **The allowlist is fixed, with no discovery and no aliasing.** The admitted
+   canonical model ids are `deepseek-ai/DeepSeek-V4.1-Flash-1214`,
+   `z-ai/glm-5.3-flash` and `Qwen/Qwen3-VL-30B-A3B-Instruct` (measured
+   2026-12-25; the last is the vision lane's model). A request for any other
+   model is refused before any request is sent. Two ids that failed
    `policy.model_attestation_required` — `anthropic/claude-opus-4-8`,
    `openai/gpt-5.4` — are named as refused. Adding an id is a measured change,
    not configuration.
@@ -197,9 +207,12 @@ Measured 2026-12-25 with the tenant's existing key and `nearai-inference-sdk`
 - `z-ai/glm-5.3-flash`: passes the same way.
 - `anthropic/claude-opus-4-8` and `openai/gpt-5.4`: fail
   `policy.model_attestation_required` — only TEE-attested models can use E2EE.
-- `Qwen/Qwen3-VL-30B-A3B-Instruct` (the vision model the template pins): in
-  NEAR's Private TEE tier for the plain route, **not yet measured under E2EE
-  v4**; not admitted to the allowlist until it is (§4.3).
+- `Qwen/Qwen3-VL-30B-A3B-Instruct` (the vision model the template pins),
+  measured 2026-12-25 with the same SDK and key: the model attestation
+  verifies `UpToDate` (TDX quote + Hopper GPU payload, `dstack-nvidia-0.5.15`);
+  a text prompt answered `qwen-e2ee-ok` with `provider_tee`; an image content
+  part answered `Red` with `provider_tee`; `model_key_mode="ephemeral"` also
+  verifies `provider_tee`. Admitted to the allowlist (§4.3).
 - A loopback prototype (`near_v4_shim.py`, the reference harness on this host)
   carried a Hermes prompt and a `terminal` tool roundtrip through the SDK, both
   `provider_tee`; Hermes's `reasoning_effort` was rejected by NEAR's vLLM with
@@ -470,6 +483,7 @@ propagates.
 ALLOWLIST = (
     "deepseek-ai/DeepSeek-V4.1-Flash-1214",
     "z-ai/glm-5.3-flash",
+    "Qwen/Qwen3-VL-30B-A3B-Instruct",
 )
 ```
 
@@ -478,32 +492,36 @@ ALLOWLIST = (
   config writes no `model_aliases` entry for these ids; the SDK's v4 request
   carries `x-no-aliasing: true` and binds the outer `model` in the request AAD
   (the SDK sends it; the plugin does not remove or override it).
-- **How an id got here (measured 2026-12-25, SDK 0.5.0, the tenant's key):**
+- **How each id got here (measured 2026-12-25, SDK 0.5.0, the tenant's key):**
   `deepseek-ai/DeepSeek-V4.1-Flash-1214` and `z-ai/glm-5.3-flash` each showed
   gateway + model attestations `UpToDate`, outer keys exactly `model` /
   `stream` / `encrypted_request`, and `verify_response()` =
-  `provider_tee`. `deepseek-ai/DeepSeek-V4.1-Flash-1214` was also measured
-  with `model_key_mode="ephemeral"`.
+  `provider_tee`. `Qwen/Qwen3-VL-30B-A3B-Instruct`, the vision lane's model,
+  showed a model attestation `UpToDate` (TDX quote + Hopper GPU payload,
+  `dstack-nvidia-0.5.15`) and `verify_response()` = `provider_tee` for a text
+  prompt, for an image content part, and in `ephemeral` mode. `ephemeral` mode
+  was also measured `provider_tee` on `deepseek-ai/DeepSeek-V4.1-Flash-1214`.
 - **What is refused (named, so the tests use them):**
   `anthropic/claude-opus-4-8` and `openai/gpt-5.4` — measured to fail
-  `policy.model_attestation_required`. Any other id is refused the same way:
+  `policy.model_attestation_required` (the attestation endpoint answers no
+  provider supports a report for them). Any other id is refused the same way:
   the gate does not ask NEAR, it raises before the request exists.
 - **How an id is added:** by a code change to `ALLOWLIST` whose evidence records
   a measurement of that exact canonical id with the constructor the plugin
   sends (the default mode; if the plugin later switches to ephemeral, the
   switch carries a measurement of every allowlisted id in that mode) — gateway
-  and model attestations verified and `signature_kind == "provider_tee"` —
-  plus the provider's own attestation state. Configuration cannot add one;
-  discovery cannot add one; a switch document cannot add one (§7.2).
-- **The vision candidate:** `Qwen/Qwen3-VL-30B-A3B-Instruct` is the model the
-  template's vision lane has used. It is **not in the allowlist** because it
-  was not measured under E2EE v4. ODL-1083's live probe measures it with the
-  constructor the plugin sends; if it passes, the same change adds it to
-  `ALLOWLIST` with the measurement in its evidence; if it does not, the vision
-  lane fails closed (an error, no image description) rather than sending the
-  image in clear. The tenant template still pins `auxiliary.vision.provider: near-e2ee`
-  and `auxiliary.vision.model: Qwen/Qwen3-VL-30B-A3B-Instruct`, so the lane
-  resolves to the E2EE transport in either case and the refusal is local.
+  and model attestations verified (`UpToDate`) and
+  `signature_kind == "provider_tee"` — plus the provider's own attestation
+  state. Configuration cannot add one; discovery cannot add one; a switch
+  document cannot add one (§7.2).
+- **The vision lane is allowlisted.** `Qwen/Qwen3-VL-30B-A3B-Instruct` is the
+  third id, so the vision lane's requests are chat completions with an image
+  content part inside `encrypted_request` (v4 encrypts the whole body) and are
+  covered end to end; the tenant template pins `auxiliary.vision.provider:
+  near-e2ee` and `auxiliary.vision.model: Qwen/Qwen3-VL-30B-A3B-Instruct`, so
+  the lane resolves to the E2EE transport. If a later vision model is named
+  that is not in `ALLOWLIST`, the provider refuses it before any request and
+  the lane fails closed rather than sending the image in clear.
 
 ### 4.4 The SDK pin and where it is installed
 
@@ -680,8 +698,8 @@ plugins:
   `profile_describer`, `goal_judge`, `group_router`, `curator`, `monitor`,
   `background_review`, `moa_reference`, `moa_aggregator`). `model: ""
   (default)` falls to the profile's `default_aux_model` (`z-ai/glm-5.3-flash`,
-  allowlisted); `vision.model` stays the Qwen id and is refused locally until
-  it is measured and added to `ALLOWLIST` (§4.3).
+  allowlisted); `vision.model` is the Qwen id, which is allowlisted and
+  measured (§4.3).
 - **`auxiliary.transient_retries: 0`** — Hermes's default `2` re-sends a
   transient-failure auxiliary call on the same provider; a request the enclave
   may already have run would be billed twice. The plugin itself never retries
@@ -925,6 +943,19 @@ ODL-1085, and the landing follows that answer.
   (plain route; SDK 0.5.0 attestations, outer keys, `provider_tee`, the two
   refusals, `model_key_mode="ephemeral"`; the loopback prototype's Hermes
   prompt and `terminal` tool roundtrip).
+- Measured, 2026-12-25 (this card, answering the verifier's note on
+  `t_810794d3`; `nearai-inference-sdk==0.5.0` in a throwaway venv, the
+  tenant's key, `InferenceClient(e2ee=True, e2ee_version=4,
+  signing_algo="ed25519")`): `GET /v1/attestation/report?model=Qwen/Qwen3-VL-30B-A3B-Instruct&provider=near&signing_algo=ecdsa&nonce=<fresh>`
+  with `x-no-aliasing: true` returned HTTP 200 with one model attestation
+  (`dstack-nvidia-0.5.15`, TDX quote + Hopper GPU payload); the completion
+  answered `qwen-e2ee-ok` with `verify_response()` `signature_kind =
+  provider_tee` and `tcb_status = UpToDate`; a chat completion carrying an
+  image content part answered `Red` with `provider_tee`;
+  `model_key_mode="ephemeral"` verified `provider_tee` on the same model.
+  `openai/gpt-5.4` on the same endpoint returned HTTP 503 "No provider found
+  that supports attestation reports for model: openai/gpt-5.4" and the SDK
+  refused the completion.
 - `nearai-inference-sdk` 0.5.0 `METADATA`, `nearai_inference_sdk/core/inference_client.py`
   (`InferenceClient`, `verify_response`, `_send_completion`), `core/e2ee_request.py`
   (`x-no-aliasing: true`, the v4 headers), `core/e2ee_v4.py` (`encrypted_end`,
