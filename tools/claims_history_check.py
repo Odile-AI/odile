@@ -3,10 +3,14 @@
 
 Every row of `docs/CLAIMS.md`'s §6 change-log table is a dated measurement at
 its own head. A re-cut may append a row; it may not change or delete a row an
-earlier revision already published. This check keys every dated row by the
-version token in its second cell (`v3.13c:`) on the base tree and on the head
-tree, compares the rows present on both sides byte for byte, and fails on the
-first rewrite or deletion.
+earlier revision already published. This check keys every dated row that
+carries a version token in its second cell (`v2:`, `v3:`, `v3.1:`, `v3.13c:`)
+on the base tree and on the head tree, compares the rows present on both sides
+byte for byte, and fails on the first rewrite or deletion.
+
+A dated row whose second cell has no version token (the `| 2026-11-05 | First
+version; ... |` row) stays unkeyed: it cannot be keyed by token, so it is not
+compared. Every other dated row is keyed.
 
 Usage:
     tools/claims_history_check.py [--base <ref>] [--head <ref>]
@@ -31,10 +35,11 @@ from pathlib import Path
 DECK = "docs/CLAIMS.md"
 
 # The change-log row's second cell starts with the version token, colon
-# included (`| 2026-12-09 | v3.13c: ... | Product lead |`). The bytes are
-# matched as bytes so "byte-identical" means exactly that.
+# included (`| 2026-12-09 | v3.13c: ... | Product lead |`). The minor part is
+# optional because the two oldest dated rows are `v2:` and `v3:`. The bytes
+# are matched as bytes so "byte-identical" means exactly that.
 ROW_RE = re.compile(
-    rb"^\|\s*[0-9]{4}-[0-9]{2}-[0-9]{2}\s*\|\s*(v[0-9]+\.[0-9]+[a-z]*):"
+    rb"^\|\s*[0-9]{4}-[0-9]{2}-[0-9]{2}\s*\|\s*(v[0-9]+(?:\.[0-9]+)?[a-z]*):"
 )
 
 

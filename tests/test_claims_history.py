@@ -176,7 +176,7 @@ class ClaimsHistoryTests(unittest.TestCase):
             output,
         )
         differing = re.findall(
-            r"^docs/CLAIMS\.md:\d+ (v[0-9]+\.[0-9]+[a-z]*): dated row differs",
+            r"^docs/CLAIMS\.md:\d+ (v[0-9]+(?:\.[0-9]+)?[a-z]*): dated row differs",
             output,
             re.M,
         )
@@ -199,6 +199,72 @@ class ClaimsHistoryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, output)
         self.assertIn("docs/CLAIMS.md:%d v3.13c:" % base_line, output)
         self.assertIn("deleted", output)
+
+    def test_editing_the_unminored_v2_row_fails(self) -> None:
+        # `v2:` has no dotted minor; the token grammar must still key it.
+        original = self.fixture.text()
+        lines = original.splitlines(keepends=True)
+        lineno = row_line(original, "v2")
+        lines[lineno - 1] = lines[lineno - 1].replace(
+            "v2: user-only access", "v2: user-only access REWRITTEN", 1
+        )
+        self.assertNotEqual("".join(lines), original)
+        self.fixture.write("".join(lines))
+        self.fixture.commit("rewrite the v2 row")
+
+        result = self.fixture.run("--base", self.fixture.base, "--head", "HEAD")
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, output)
+        self.assertIn(
+            "docs/CLAIMS.md:%d v2: dated row differs from %s"
+            % (lineno, self.fixture.base),
+            output,
+        )
+
+    def test_deleting_the_unminored_v3_row_fails(self) -> None:
+        # `v3:` carries "recovery file copied off and shredded"; deleting it
+        # must not pass silently just because the token has no dotted minor.
+        original = self.fixture.text()
+        base_line = row_line(original, "v3")
+        lines = [
+            line
+            for line in original.splitlines(keepends=True)
+            if not re.match(r"^\| \d{4}-\d{2}-\d{2} \| v3:", line)
+        ]
+        self.assertEqual(len(lines), len(original.splitlines(keepends=True)) - 1)
+        self.fixture.write("".join(lines))
+        self.fixture.commit("delete the v3 row")
+
+        result = self.fixture.run("--base", self.fixture.base, "--head", "HEAD")
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, output)
+        self.assertIn(
+            "docs/CLAIMS.md:%d v3: dated row deleted (present at %s, absent at head)"
+            % (base_line, self.fixture.base),
+            output,
+        )
+
+    def test_the_tokenless_first_version_row_stays_unkeyed(self) -> None:
+        # Documented scope: a dated row with no version token in its second
+        # cell cannot be keyed by token and is not compared.
+        original = self.fixture.text()
+        lines = original.splitlines(keepends=True)
+        lineno = next(
+            i
+            for i, line in enumerate(lines, 1)
+            if re.match(r"^\| \d{4}-\d{2}-\d{2} \| First version;", line)
+        )
+        lines[lineno - 1] = lines[lineno - 1].replace(
+            "First version;", "First version (edited);", 1
+        )
+        self.assertNotEqual("".join(lines), original)
+        self.fixture.write("".join(lines))
+        self.fixture.commit("edit the tokenless First version row")
+
+        result = self.fixture.run("--base", self.fixture.base, "--head", "HEAD")
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        self.assertIn("claims history check: OK", result.stdout)
 
     def test_a_missing_explicit_base_ref_exits_2_with_the_reason(self) -> None:
         result = self.fixture.run("--base", "no-such-ref", "--head", "HEAD")
@@ -240,8 +306,11 @@ class ClaimsHistoryTests(unittest.TestCase):
         self.assertIn("v3.13d: dated row differs from main", output)
 
     def test_the_live_tree_at_head_passes(self) -> None:
+        # No refs: --head is HEAD and the base is the default merge-base with
+        # origin/main (falling back to main), the same path the card's
+        # live-tree evidence runs.
         result = subprocess.run(
-            (sys.executable, str(TOOL), "--base", "HEAD", "--head", "HEAD"),
+            (sys.executable, str(TOOL)),
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -249,7 +318,7 @@ class ClaimsHistoryTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("claims history check: OK", result.stdout)
-        self.assertNotIn("0 dated rows", result.stdout)
+        self.assertRegex(result.stdout, r"\(\d+ dated rows identical to (origin/main|main)")
 
 
 if __name__ == "__main__":
