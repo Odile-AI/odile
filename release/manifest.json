@@ -1,9 +1,9 @@
 {
   "audit_sha256": "6d3f7be0e7137613b5ef480cf70b44683a111423de61c39f563ea76029781c9d",
   "backup_sha256": "8cf2af766ec16ef3ec315688c7ad846d7b1c39389034854505ec28fba49ff4cc",
-  "generated_at": "2026-12-24T01:52:23Z",
+  "generated_at": "2026-12-25T09:25:00Z",
   "hermes": {
-    "commit": "8c27bbbb313d81e103d155748a7186166a96909c",
+    "commit": "bd3e2cacecf7754ae5c2ba0d514647d2a8ec732a",
     "commit_source": "git",
     "install_script_sha256": "4ce214a9ab9b862c1c950f2fa7fc5cb7d8da4e62fae82e3f775e82ce8ed0265c",
     "lockfiles": {
@@ -1364,11 +1364,11 @@
     ],
     "webapp": {
       "node": "26.12.1",
-      "output_sha256": "f4e23b90541dca9a75b8b07dc4d773efe994a76e62ad419ca9055e0fe296b19e",
-      "source_sha256": "642ca37a097d17fabc835f147b6203708c59c3349394a7c1960e05480d3db760"
+      "output_sha256": "9f64313650ec5bc462e7f40a60cc225fef5578916dcd7724b46b7573c8ddc2e3",
+      "source_sha256": "a03caef661d3cc108aa369b5ad0c237ab801fa08f033bfdc9da6dad77242829e"
     }
   },
-  "installer_sha256": "d892b6b10b544100a76efeb1cb494385579d321c1fbadca861ec2f3b9b951d79",
+  "installer_sha256": "af4a7ce3f089a8ecee5467f2c5271da037b7f00e497b96d3792853f4645910d6",
   "mode": "scratch",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
   "packages": {

@@ -29,7 +29,7 @@ idempotency evidence.
 
 | File | Role |
 |---|---|
-| `deploy/image/install-stack.sh` | the only installer: user, Hermes v1.0.6 (commit `8c27bbbb`), config, `.env`, cron job, unit |
+| `deploy/image/install-stack.sh` | the only installer: user, Hermes v1.0.6 (commit `bd3e2cac`), config, `.env`, cron job, unit |
 | `deploy/image/config.yaml` | the seven managed blocks the installer's tenant template carries, including `auxiliary.vision.model` (the vision lane's pin, ODL-341-F1) and `onboarding.run: false` (the tenant first-run pin); `__WEBAPP_HOST__`/`__WEBAPP_PORT__` are substituted |
 | `deploy/image/tenant.service` | the tenant's systemd unit (the demo host's unit with two names substituted) |
 | `deploy/image/bench-heartbeat.sh` | the body of the one Hermes cron job, `bench-heartbeat`, every minute, no agent |
@@ -232,7 +232,7 @@ shipped pin.
 The image tag and the `Hermes Agent v0.23.0` lines in this section are that
 day's run: the tree then built `localhost/odile-tenant:v0.23.0` and installed
 `2bd378ed…`. The current definition builds `localhost/odile-tenant:v1.0.6` and
-installs Hermes `v1.0.6` at commit `8c27bbbb` (§1–§4); the transcripts below are
+installs Hermes `v1.0.6` at commit `bd3e2cac` (§1–§4); the transcripts below are
 left exactly as recorded.
 
 Host: Ubuntu 26.04.1 LTS, kernel 6.12.115, 4 vCPU, 7.3 GiB RAM plus 4 GiB swap,

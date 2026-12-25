@@ -110,6 +110,26 @@ def row_line(deck: str, token: str) -> int:
     raise AssertionError("no row for %s in the deck" % token)
 
 
+def _next_token(deck: str) -> str:
+    """The next free `v3.13<letters>` token after the newest dated row."""
+    tokens = re.findall(r"^\| \d{4}-\d{2}-\d{2} \| (v3\.13[a-z]{1,2}):", deck, re.MULTILINE)
+    if not tokens:
+        return "v3.13a"
+
+    def rank(suffix: str) -> int:
+        n = 0
+        for ch in suffix:
+            n = n * 26 + (ord(ch) - 96)
+        return n
+
+    n = max(rank(tok[len("v3.13"):]) for tok in tokens) + 1
+    out = ""
+    while n:
+        n, rem = divmod(n - 1, 26)
+        out = chr(97 + rem) + out
+    return "v3.13" + out
+
+
 class ClaimsHistoryTests(unittest.TestCase):
     def setUp(self) -> None:
         self.fixture = Fixture()
@@ -124,7 +144,11 @@ class ClaimsHistoryTests(unittest.TestCase):
         deck = self.fixture.text()
         if not deck.endswith("\n"):
             deck += "\n"
-        deck += "| 2026-12-25 | v3.13at: **a new dated row is allowed.** The check permits a re-cut to append one. | Builder |\n"
+        # The next free token is read from the deck: a fixed token collides with
+        # the next real row (ODL-1081 added `v3.13at`).
+        token = _next_token(deck)
+        deck += ("| 2026-12-25 | " + token + ": **a new dated row is allowed.** "
+                 "The check permits a re-cut to append one. | Builder |\n")
         self.fixture.write(deck)
         self.fixture.commit("add a new dated row")
 
