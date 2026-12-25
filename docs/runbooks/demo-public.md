@@ -1556,6 +1556,9 @@ rebuilt the demo on the paid 1-vCPU Blackbox Nano (invoice abb16fdc) `13474647` 
    printed `demo public: PASS`; `./odile-verify https://demo.odile.fyi
    --expect 208b3c8d…` prints PASS; `/attestation` still reports `2026.12.24-2`
    (the booted image) with measurement `208b3c8d…`. The dashboard first route
-   is over the P1 budget of 21 December 2026 and `docs/benchmarks/p1-first-route.json`
-   still names the previous pin (evidence:
-   `docs/ops/evidence/ODL-1081/README.md`; numbers in `install.md` §12.6).
+   was re-measured after the Product Lead's 2026-12-25T18:07Z criterion-1
+   re-cut (dashboard baseline limits 60 / 3,500,000 B / 1,200,000 B / 12,000 ms
+   / 15,500 ms; ODL-1088 re-tightens) and the unchanged criterion-2
+   reply-long-task budget newly breaches (prose 294 ms / fence 278 ms worst),
+   reported on the card (evidence: `docs/ops/evidence/ODL-1081/README.md`;
+   numbers in `install.md` §12.6).

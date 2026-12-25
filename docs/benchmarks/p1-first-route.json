@@ -1,20 +1,24 @@
 {
   "schema": 1,
-  "budget_set": "p1-first-route-v1",
-  "measured_at": "2026-12-24T01:18:00Z",
-  "card": "ODL-992 (t_13adc6f9)",
-  "surface": "tenant-served merged build at / (pristine tenant: installer-seeded guidance ledger, display.skin odile, brand splice; 0 clicks; Caddy 2.6.2 precompressed br+gzip over the staged assets)",
-  "release_id": "2026.12.24-2",
+  "budget_set": "p1-first-route-v2",
+  "measured_at": "2026-12-25",
+  "measured_at_utc": {
+    "first_route_and_composer": "2026-12-25 morning, fork head bd3e2cac, before the 09:30Z release 2026.12.25-1 cut (raw probes in docs/ops/evidence/ODL-1081/raw/)",
+    "criterion_2": "2026-12-25T18:19:33Z..18:37:35Z (13 runs; raw in docs/ops/evidence/ODL-1081/raw/measure-dash-*.json)"
+  },
+  "card": "ODL-1081 (t_641a959e) \u2014 P1 budget re-cut by the Product Lead 2026-12-25T18:07Z",
+  "surface": "tenant-served merged image build at / (dashboard first route: workspace entry, pristine tenant with installer-seeded guidance ledger, display.skin odile, brand splice; 0 clicks; Caddy 2.6.2 precompressed br+gzip over the staged assets). The installer plain build (246 unique /assets/*, 2,214,678 B) is a different shape and not this snapshot.",
+  "release_id": "2026.12.25-1",
   "hermes_branch": "odile/v1.0.6",
-  "hermes_commit": "8c27bbbb313d81e103d155748a7186166a96909c",
+  "hermes_commit": "bd3e2cacecf7754ae5c2ba0d514647d2a8ec732a",
   "build": {
-    "source_sha256": "642ca37a097d17fabc835f147b6203708c59c3349394a7c1960e05480d3db760",
-    "plain_output_sha256": "f4e23b90541dca9a75b8b07dc4d773efe994a76e62ad419ca9055e0fe296b19e",
-    "merged_output_sha256": "d4ebaa269b4d440fcb2b47f33cb99925e3960230db07a306b9be25cf3aed997f",
-    "merge": "odile-webapp-merge: main=assets/chat-entry-7MbozVMr.js closure=6 selected_chunks=4 selected_modules=16"
+    "source_sha256": "a03caef661d3cc108aa369b5ad0c237ab801fa08f033bfdc9da6dad77242829e",
+    "plain_output_sha256": "9f64313650ec5bc462e7f40a60cc225fef5578916dcd7724b46b7573c8ddc2e3",
+    "merged_output_sha256": "4ec0935f225eb090001321e2a1d000cf019b98ab63a5e72c80bff7cc4ccdfa69",
+    "merge": "odile-webapp-merge: main=assets/main-BmDL3ABV.js closure=370 selected_chunks=312 selected_modules=966"
   },
   "environment": {
-    "host": "Linux 6.12.115+deb13.1-amd64 x86_64, 6 vCPU, shared (loadavg 2.92/2.13/2.64 at the end of the runs)",
+    "host": "Linux 6.12.115+deb13.1-amd64 x86_64, 6 vCPU, shared (loadavg 0.97-6.07 during the criterion-2 re-measurement; first-route/composer probes ran 2026-12-25 morning at bd3e2cac)",
     "browser": "Chromium 1208 (/root/.hermes/tools/chromium-1208/chrome-linux64/chrome)",
     "viewport": "390x844",
     "cpu_throttle_warm": 4,
@@ -30,140 +34,210 @@
     "composer_visible": true,
     "composer_on_screen": true,
     "title": "Odile",
-    "unique_assets": 8,
+    "unique_assets": 43,
     "asset_list": [
+      "/assets/AssistantRuntimeProvider-CHvZObbV.js",
+      "/assets/JetBrainsMono-Regular-CA-Os4ii.woff2",
       "/assets/MonaSans-CXU_jRqF.ttf",
       "/assets/Oswald-Btv4ouYq.ttf",
-      "/assets/chat-entry-D06coAaL.js",
-      "/assets/chat-entry-D5cH7Y6t.css",
-      "/assets/index-pr0m_lJA.js",
-      "/assets/odile-app-CgDXqAxG.js",
+      "/assets/agent-avatars-sheet-Y_C93GqY.avif",
+      "/assets/app-context-menu-DEN8-zX6.js",
+      "/assets/approval-Cz_IgVRR.js",
+      "/assets/boot-BYH8W9ec.js",
+      "/assets/catalog-wing-retro-hDVED7UF.svg",
+      "/assets/context-menu-handle-BdAReS_7.js",
+      "/assets/desktop-install-overlay-BNyhCj4N.js",
+      "/assets/diff-count-DZy_TOON.js",
+      "/assets/edit-profile-dialog-CU3tgMFc.js",
+      "/assets/esm-JEo-78AO.js",
+      "/assets/extends-CvVTau-c.js",
+      "/assets/first-route-B0ysKtrh.js",
+      "/assets/index-C1NYyIF5.js",
+      "/assets/main-BL0HudaD.css",
+      "/assets/main-DfCuEmlF.js",
+      "/assets/odile-app-Cpr4vDkv.css",
+      "/assets/odile-app-DQtmXCTG.js",
+      "/assets/platform-icon-QQvlLCeP.js",
+      "/assets/plugin-B6xUIDsV.js",
+      "/assets/plugin-Crio7QAW.css",
+      "/assets/plugin-DFG5aud_.js",
+      "/assets/plugin-agzewKMR.js",
+      "/assets/portal-noise-light-D3_3syJ5.png",
+      "/assets/portal-noise-light-stage-_JAwVaVc.png",
+      "/assets/profile-ops-Cbw19V8P.js",
+      "/assets/prompt-overlays-R2p98bJO.js",
       "/assets/rolldown-runtime-DLMaRju-.js",
-      "/assets/vendor-react-CnF-5XRm.js"
+      "/assets/runtime-loader-BxXhrlzb.js",
+      "/assets/runtime-loader-GtEmnIbL.js",
+      "/assets/settings-agent-lattice-C1j938Rv.avif",
+      "/assets/sidebar-agent-crt-VSE70l1T.avif",
+      "/assets/use-profile-rail-refresh-on-active-DuFJSBEN.js",
+      "/assets/use-project-tree-C_ab4ChV.js",
+      "/assets/use-prompt-actions-DZjjXFtU.js",
+      "/assets/user-sections-ui-BakctVWG.js",
+      "/assets/vendor-react-BwicZaIo.js",
+      "/assets/version-status-BPQ3tAGU.js",
+      "/assets/wing-breeze-DCK2C4KO.js",
+      "/assets/wing-engraved-CLEPeh3E.png"
     ],
-    "total_resources": 12,
-    "transfer_bytes": 432969,
-    "js_transfer_bytes": 115579,
+    "total_resources": 83,
+    "transfer_bytes": 3494341,
+    "js_transfer_bytes": 2082870,
     "forbidden_assets": [],
-    "pref_bytes_unchanged": true
+    "pref_bytes_unchanged": false,
+    "pref_guidance_unchanged": true,
+    "pref_note": "the workspace entry writes hermes.desktop.interfaceMode.v1=simple and hermes-desktop-theme-v2=odile on first boot; the guidance ledger value is unchanged"
   },
   "html_entry": {
     "definition": "JS+CSS files referenced by index.html on the tenant-served merged build, gzip level 9",
-    "files": 4,
-    "raw_bytes": 320564,
-    "gzip9_bytes": 103552,
+    "files": 7,
+    "raw_bytes": 2896050,
+    "gzip9_bytes": 770317,
     "rows": [
       {
-        "path": "assets/vendor-react-CnF-5XRm.js",
-        "raw_bytes": 287359,
-        "gzip9_bytes": 89405,
-        "brotli9_bytes": 83413
+        "path": "assets/main-DfCuEmlF.js",
+        "raw_bytes": 1644172,
+        "gzip9_bytes": 550280,
+        "brotli9_bytes": 461454
       },
       {
-        "path": "assets/index-pr0m_lJA.js",
-        "raw_bytes": 14132,
-        "gzip9_bytes": 6998,
-        "brotli9_bytes": 6296
+        "path": "assets/main-BL0HudaD.css",
+        "raw_bytes": 919150,
+        "gzip9_bytes": 132023,
+        "brotli9_bytes": 109479
       },
       {
-        "path": "assets/chat-entry-D06coAaL.js",
-        "raw_bytes": 14240,
-        "gzip9_bytes": 5644,
-        "brotli9_bytes": 5411
+        "path": "assets/vendor-react-BwicZaIo.js",
+        "raw_bytes": 225958,
+        "gzip9_bytes": 70813,
+        "brotli9_bytes": 66392
       },
       {
-        "path": "assets/chat-entry-D5cH7Y6t.css",
-        "raw_bytes": 4833,
-        "gzip9_bytes": 1505,
-        "brotli9_bytes": 1372
+        "path": "assets/odile-app-Cpr4vDkv.css",
+        "raw_bytes": 103352,
+        "gzip9_bytes": 15322,
+        "brotli9_bytes": 14014
+      },
+      {
+        "path": "assets/index-C1NYyIF5.js",
+        "raw_bytes": 1988,
+        "gzip9_bytes": 1017,
+        "brotli9_bytes": 949
+      },
+      {
+        "path": "assets/rolldown-runtime-DLMaRju-.js",
+        "raw_bytes": 968,
+        "gzip9_bytes": 531,
+        "brotli9_bytes": 495
+      },
+      {
+        "path": "assets/first-route-B0ysKtrh.js",
+        "raw_bytes": 462,
+        "gzip9_bytes": 331,
+        "brotli9_bytes": 294
       }
     ]
   },
   "first_route_closure": {
-    "files": 6,
-    "raw_bytes": 383080,
-    "gzip9_bytes": 123755,
-    "brotli9_bytes": 115451
+    "files": 5,
+    "raw_bytes": 4704065,
+    "gzip9_bytes": 1495645,
+    "brotli9_bytes": 1265918
   },
   "first_message": {
+    "note": "criterion-2 re-measured on the dashboard first route at bd3e2cac (merged build; scratch HERMES_HOME with the installer guidance ledger; 390x844; CDP CPU 4x; scripted provider). reply_max_longtask_ms is the worst observed run; per-run lists are below. The budget is unchanged at 200 ms (Product Lead 2026-12-25T18:07Z: do not move another budget) and the measured runs breach it.",
     "prose": {
       "new_highlighter_gzip9_bytes": 0,
       "shiki_requests": 0,
       "shiki_nodes": 0,
-      "reply_max_longtask_ms": 51,
-      "boot_max_longtask_ms": 0,
-      "composer_visible_ms": 514.3
+      "reply_max_longtask_ms": 294,
+      "boot_max_longtask_ms": 3236,
+      "composer_visible_ms": 9084.9,
+      "reply_longtask_runs_ms": [
+        267,
+        294,
+        167,
+        209,
+        217,
+        217,
+        187
+      ]
     },
     "fence": {
-      "new_highlighter_gzip9_bytes": 118479,
-      "shiki_requests": 3,
+      "new_highlighter_gzip9_bytes": 117640,
+      "shiki_requests": 1,
       "shiki_nodes": 1,
-      "reply_max_longtask_ms": 51,
-      "boot_max_longtask_ms": 83,
-      "composer_visible_ms": 592.7,
+      "reply_max_longtask_ms": 278,
+      "boot_max_longtask_ms": 2719,
+      "composer_visible_ms": 7363.5,
+      "highlighted_spans": 60,
       "highlighter_assets": [
         {
-          "path": "assets/shiki-block-BihdfRtm.js",
-          "raw_bytes": 945,
-          "gzip9_bytes": 584
+          "path": "assets/shiki-block-BxkeiNdm.js",
+          "raw_bytes": 872,
+          "gzip9_bytes": 556
         },
         {
-          "path": "assets/highlight-engine-BDtQJbpt.js",
-          "raw_bytes": 268845,
+          "path": "assets/highlight-engine-e545CgrW.js",
+          "raw_bytes": 268843,
           "gzip9_bytes": 117084
-        },
-        {
-          "path": "assets/shiki-config-SlWVHBP0.js",
-          "raw_bytes": 153,
-          "gzip9_bytes": 137
-        },
-        {
-          "path": "assets/shiki-plain-GvqpF3x7.js",
-          "raw_bytes": 1357,
-          "gzip9_bytes": 674
         }
+      ],
+      "reply_longtask_runs_ms": [
+        278,
+        210,
+        229,
+        196,
+        152,
+        275
       ]
     }
   },
   "composer": {
     "warm_4x_cpu": {
       "runs_ms": [
-        437,
-        472,
-        486,
-        456,
-        411
+        14417,
+        13115,
+        11836,
+        7919,
+        8474
       ],
       "fcp_ms": [
-        448,
-        480,
-        496,
-        468,
-        420
+        14272,
+        12412,
+        11204,
+        6116,
+        6616
       ],
       "longtask_max_ms": [
-        92,
-        98,
-        94,
-        88,
-        83
+        6635,
+        6301,
+        5047,
+        2526,
+        3087
       ]
     },
     "cold_fast3g": {
       "runs_ms": [
-        1972,
-        1973,
-        1971
+        15056,
+        15497,
+        15234,
+        16166,
+        15349
       ],
       "fcp_ms": [
-        1980,
-        1980,
-        1980
+        14092,
+        14252,
+        14132,
+        15016,
+        14316
       ],
       "longtask_max_ms": [
-        0,
-        0,
-        0
+        700,
+        826,
+        736,
+        993,
+        633
       ]
     }
   },
@@ -171,5 +245,17 @@
     "status": "NOT MET \u2014 waived",
     "waiver": "P1 open: 2026-12-21 (ODL-389): no handset named; the recorded waiver stands in place of the installed-PWA launch. Device models, OS versions and network: none named."
   },
-  "remeasured_by": "ODL-1076 follow-up (t_e40573eb), pin cut 8c27bbbb"
+  "budget_recut": {
+    "date": "2026-12-25",
+    "authority": "Product Lead, ODL-1081 (t_641a959e), P1 open: 2026-12-25T18:07Z; docs/product/DECISION-dashboard-first-route-budget.md",
+    "limits": {
+      "first_route_assets": 60,
+      "first_route_transfer_bytes": 3500000,
+      "html_entry_gzip9_bytes": 1200000,
+      "composer_warm_4x_p50_ms": 12000,
+      "composer_cold_fast3g_p50_ms": 15500
+    },
+    "unchanged": "criterion-2 first-message budgets (prose highlighter 0 B / 0 shiki requests; fence highlighter <= 1,000,000 B; reply max longtask <= 200 ms); ODL-1088 owns re-tightening the dashboard first route to <= 60 / 1,200,000 B / 1,000 ms warm / 5,000 ms cold"
+  },
+  "remeasured_by": "ODL-1081 (t_641a959e) dashboard landing + P1 budget re-cut; criterion-2 re-run 2026-12-25T18:19-18:37Z"
 }
