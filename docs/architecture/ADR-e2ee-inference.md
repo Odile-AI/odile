@@ -8,8 +8,18 @@
 `signature_kind == "provider_tee"` for a text prompt, for an image content part,
 and in ephemeral mode (SDK 0.5.0, the tenant key). The allowlist is therefore
 **three ids**: `deepseek-ai/DeepSeek-V4.1-Flash-1214`, `z-ai/glm-5.3-flash`,
-`Qwen/Qwen3-VL-30B-A3B-Instruct`; the vision lane is allowlisted and covered
-(§4.3).
+`Qwen/Qwen3-VL-30B-A3B-Instruct`; the vision lane is allowlisted (§4.3).
+**Correction, 25 December 2026 (verifier round 1 on `t_83ac8dce`):** the
+vision model is allowlisted, but the pinned Hermes does **not** fail the vision
+lane closed on config alone — `agent/auxiliary_client.py::_resolve_call_client`
+falls back to `provider="auto"` (OpenRouter → Nous → DeepInfra) when the pinned
+provider yields no client. §6.2 states the measured behaviour, the two controls
+(the tenant writes no aggregator credential; a Hermes-side guard card) and the
+general-user caveat; §5 V1 is split into V1a (config + env) and V1b (the
+guard's test). Three factual corrections ride the same round: §4.4 (a declined
+consent aborts the install; `hermes plugins install` lands flat) and §7.2
+(ODL-957's `models:` / `discover_models` / `x-no-aliasing` items move to the
+provider profile).
 **Number:** ADR-013. `docs/architecture/` holds 001–012 (004 `ADR-backup.md`, 005
 `ADR-upgrades-and-model.md`, 006 `ADR-account-credential.md`, 007
 `ADR-007-destroyed-slug.md`, 008 `ADR-008-gateway-single-owner.md`, 009
@@ -18,8 +28,9 @@ and in ephemeral mode (SDK 0.5.0, the tenant key). The allowlist is therefore
 keeps the card's name.
 **Answers:** the trust boundary of NEAR E2EE v4 inference, the Hermes
 model-provider plugin contract (`near-e2ee`), the fail-closed rules the builder
-tests, the tenant config that proves every lane uses the provider, and the
-interfaces ODL-1083 / ODL-1084 / ODL-957 build against.
+tests, the tenant config that pins every lane to the provider (and the one lane
+the pin does not close alone, §6.2), and the interfaces ODL-1083 / ODL-1084 /
+ODL-957 build against.
 **Binds:** `plugins/model-providers/near-e2ee/` (`plugin.yaml`, `__init__.py`,
 `README.md`); `installer/odile_install.py` (`TENANT_CONFIG_TEMPLATE` and the
 `plugins:` block, plus the embedded plugin tree and the SDK install);
@@ -29,7 +40,8 @@ interfaces ODL-1083 / ODL-1084 / ODL-957 build against.
 `t_810794d3`, option A chosen); `docs/ops/evidence/2026-12-25-near-e2ee-middle-layer/README.md`;
 ADR-005 §4 (`docs/architecture/ADR-upgrades-and-model.md` — the direct route, no
 Odile proxy); `docs/MVP-V0.1.md` §5, §6.8, §7; `docs/CLAIMS.md` §Inference;
-`docs/AGENT-ORG.md` §3; cards ODL-1083, ODL-1084, ODL-1085, ODL-1086, ODL-957.
+`docs/AGENT-ORG.md` §3; cards ODL-1083, ODL-1084, ODL-1085, ODL-1086, ODL-957,
+and the vision guard card `t_931413f9`.
 **Decision owner:** Architect. **No escalation to Savio for this ADR:** no new
 provider, no new network path or host (the same `cloud-api.near.ai`, the same
 per-user key, the same direct route), no new standing credential, no access-model
@@ -99,12 +111,20 @@ claim:
    in memory and replayed only after the authenticated stream end
    (`encrypted_end`, `chunk_count`) and the receipt both verify. A failure,
    a missing receipt, or `signature_kind == "gateway"` raises and emits nothing.
-7. **Fail closed, never plaintext.** `strict_client = True` makes a
-   client-creation error propagate instead of falling back to the standard
-   OpenAI client; the SDK client has `max_retries=0` and the adapter never
-   retries; audio transcription and image edits are refused locally (v4 rejects
-   multipart uploads with `400 Bad Request`); the vision lane and every
-   auxiliary route are pinned to `near-e2ee` by the config keys in §6.
+7. **Fail closed, never plaintext — with one measured exception in the pin.**
+   `strict_client = True` makes a client-creation error propagate instead of
+   falling back to the standard OpenAI client; the SDK client has
+   `max_retries=0` and the adapter never retries; audio transcription and image
+   edits are refused locally (v4 rejects multipart uploads with `400 Bad
+   Request`); every auxiliary task is pinned to `near-e2ee` by the config keys
+   in §6.1. **The vision lane is not closed by the pin alone:** when the pinned
+   provider yields no client, the pin's `_resolve_call_client` walks the
+   aggregator order (OpenRouter → Nous → DeepInfra). On a tenant the walk ends
+   in `AuxiliaryClientUnavailable` because the installer writes no aggregator
+   credential (asserted); on a general Hermes user with an aggregator key it
+   sends the image to the aggregator in clear until the guard card's fork
+   commit lands. §6.2 states the control, the residual and why
+   `auxiliary.vision.base_url` must never be set.
 8. **E2EE v4 does not hide metadata.** The gateway still sees `model`,
    `stream`, the request ciphertext's padded size, `X-Model-Pub-Key`,
    `X-Client-Pub-Key`, `X-Key-Mode`, the header set, timing, and the outer
@@ -145,7 +165,12 @@ Each sentence is falsifiable and names what can test it.
    (the gateway decrypts TLS and reads the prompt in clear; §2.1). After E1 it
    must be true on every route that can send a prompt: the main turn, the
    vision lane, and every auxiliary task. A single route left on `custom` or on
-   an `auto` fallback chain is a false claim, not a partial win.
+   an `auto` fallback chain is a false claim, not a partial win. The pin makes
+   this true for the main and text-auxiliary lanes through `strict_client` and
+   the explicit-provider rule; the vision lane needs the control in §6.2 (an
+   aggregator credential in the environment defeats the config pin) — the
+   claim is not made for the vision lane on a general Hermes user until the
+   guard lands.
 4. **I4 — There is no local proxy** (`TENANT_CONFIG_TEMPLATE`: "there is no
    local proxy"). A daemon or loopback port would make that sentence false and
    add a second process to protect, supervise and support. **Preserved:** the
@@ -165,7 +190,8 @@ Each sentence is falsifiable and names what can test it.
    the config says `near-e2ee`. `strict_client = True` closes that path; the
    adapter constructs no `openai.OpenAI` / `openai.AsyncOpenAI` / `httpx`
    client of its own; the tenant config writes no `fallback_providers` and no
-   second provider credential. **Preserved only if every rule in §5 is tested.**
+   second provider credential. **Preserved only if every rule in §5 is tested**
+   — including V1b, the vision guard's test, which is red on the pin (§6.2).
 8. **I8 — The claims deck is the only public copy.** The three §Inference rows
    stay verbatim until ODL-1085; no page, template or help file changes in this
    card. **Preserved.**
@@ -231,18 +257,32 @@ Measured 2026-12-25 with the tenant's existing key and `nearai-inference-sdk`
 
 ### 2.3 Hermes hooks in the pin (`odile/v1.0.6`)
 
+Pin read: the constants `HERMES_BRANCH = "odile/v1.0.6"` and `HERMES_COMMIT =
+8c27bbbb313d81e103d155748a7186166a96909c` in `installer/odile_install.py`
+(`HERMES_VERSION_PREFIX = "Hermes Agent v1.0.6"`); `deploy/image/install-stack.sh`
+carries the same three as `EXPECTED_VERSION`, `HERMES_BRANCH`, `HERMES_COMMIT`.
+Every file this ADR cites is
+byte-identical at that commit and at the branch ref
+`d5b7476554b388074bd440802ccfc9ac4303fbc5` (`git diff` over
+`agent/auxiliary_client.py`, `providers/__init__.py`, `providers/base.py`,
+`hermes_cli/plugins_transaction.py`, `hermes_cli/plugins_cmd.py`,
+`hermes_cli/plugins_cmd_install.py`, `hermes_cli/config_defaults.py` and
+`hermes_cli/plugin_host_child.py` is empty).
+
 | Hook | Where in the pin | What it means here |
 |---|---|---|
 | `ProviderProfile.create_client()` | `providers/base.py:609`; main agent `agent/agent_runtime_helpers.py:1408` (`create_openai_client` calls it at `:1528`); auxiliary lane `agent/auxiliary_client.py:4978`, called at `:5047` | the one transport seam; consulted by the main turn and the auxiliary lane |
 | `strict_client` | `providers/base.py:886`; re-raise in `agent_runtime_helpers.py:1431` and `agent/auxiliary_client.py:4994` | a client-creation error propagates instead of falling back to the standard OpenAI client |
-| discovery | `providers/__init__.py:965` `_discover_providers`; `:642` `_plugin_disabled` (applied in `_import_plugin_dir` `:683`) | `$HERMES_HOME/plugins/model-providers/<name>/` loads on the next provider lookup; only `plugins.disabled` vetoes it |
+| discovery | `providers/__init__.py:965` `_discover_providers`; `:642` `_plugin_disabled` (applied in `_import_plugin_dir` `:683`); `:543` `_user_plugins_dir`, `:554-558` `_installed_plugins_dir`, `:607-632` `_scan_home_layer` | two destinations load on the next provider lookup: `$HERMES_HOME/plugins/model-providers/<name>/` (the tenant installer's write) and the **flat** `$HERMES_HOME/plugins/<name>/` — `hermes plugins install` clones flat, "NOT under `model-providers/`", and `_scan_home_layer` imports a flat dir declaring `kind: model-provider`; only `plugins.disabled` vetoes either |
 | registration mirrors to auth | `providers/__init__.py:129` `_sync_auth_registry`, called at `:189` and `:994` | an in-process profile is a `PROVIDER_REGISTRY` api-key provider |
 | `plugins.isolation` | `hermes_cli/config_defaults.py:1672` (`"in_process"`) | default is in-process |
-| host isolation refuses a `create_client` override | `hermes_cli/plugin_host_child.py:704` `_host_unsupported_reason`, message at `:708` | under `isolation: host` the profile is refused; `resolve_provider` raises `Unknown provider 'near-e2ee'` (`hermes_cli/auth.py:1596`) — fail closed, never plaintext |
-| install by subdirectory | `hermes_cli/plugins_cmd.py:320` `_resolve_git_url` | `hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee` |
-| Python dependency consent gate | `hermes_cli/plugins_cmd_install.py:135` `_install_plugin_python_deps`; `pm/plugin_declarations.py:148` `read_python_declaration` (`:196` reads `python_dependencies`) | `python_dependencies` in `plugin.yaml` is honoured at install |
+| host isolation refuses a `create_client` override | `hermes_cli/plugin_host_child.py:704` `_host_unsupported_reason`, message at `:708` | under `isolation: host` the profile is refused; the main lane raises `Unknown provider 'near-e2ee'` (`hermes_cli/auth.py:1596`) — fail closed on the main lane; the vision lane's walk is §6.2 |
+| install by subdirectory | `hermes_cli/plugins_cmd.py:320` `_resolve_git_url` | `hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee` clones the subdirectory **flat** into `$HERMES_HOME/plugins/near-e2ee/` |
+| Python dependency consent gate | `hermes_cli/plugins_transaction.py:29-43` `publish_plugin(require_consent=True)`; `hermes_cli/plugins_cmd.py:920` `_default_on`; `plugins_cmd_install.py:135` `_install_plugin_python_deps`, `:588-598`; `pm/plugin_declarations.py:148` `read_python_declaration` (`:196` reads `python_dependencies`) | a `kind: model-provider` plugin is default-on, so the consent gate runs before publication; `python_dependencies` in `plugin.yaml` is honoured at install; a decline (or a headless run without `--yes-deps`) raises `PluginOperationError("Install declined: … Nothing was installed.")` — nothing is installed; `--no-deps` is refused for an active model-provider with dependencies |
 | async wrapper | `agent/auxiliary_client.py:4456` `_to_async_client`, `:4699` `_route_client`, `:1824` `_maybe_wrap_anthropic` | a sync client **without** `HERMES_SKIP_TRANSPORT_WRAP` / `HERMES_ASYNC_CLIENT` is rebuilt into a plain `AsyncOpenAI` on an `async_mode=True` auxiliary route — a plaintext leak path (§4.6) |
-| fallback chains | `agent/auxiliary_client.py:4378` `_try_discovery_chain`, `:4402` `_resolve_auto_route`, `:5250` `_VISION_AUTO_PROVIDER_ORDER`, `:5379` `_vision_auto_route`; `hermes_cli/runtime_provider.py:1353` `_openrouter_fallback` | an un-pinned `auto` auxiliary route can walk to OpenRouter / Nous / DeepInfra — which is why §6 pins every task |
+| fallback chains | `agent/auxiliary_client.py:4378` `_try_discovery_chain`, `:4402` `_resolve_auto_route`, `:5250` `_VISION_AUTO_PROVIDER_ORDER`, `:5379` `_vision_auto_route`; `hermes_cli/runtime_provider.py:1353` `_openrouter_fallback` | an un-pinned `auto` auxiliary route can walk to OpenRouter / Nous / DeepInfra — which is why §6.1 pins every task |
+| **vision auto-walk (the hole §6.2 closes)** | `agent/auxiliary_client.py:7109` `_resolve_call_client`, vision branch `:7118-7131`; `:5037-5040` the no-key return; `:5114-5118` the unknown-provider return; `:5293` `_resolve_strict_vision_backend` | when the pinned vision provider yields no client (plugin absent / `plugins.disabled` / `isolation: host`, **or** no NEAR key), the branch calls `resolve_vision_provider_client(provider="auto", …)` and walks main → OpenRouter → Nous → DeepInfra; the text branch raises instead (`:7139-7155`). Measured on the pin: with the §6.1 keys and `OPENROUTER_API_KEY` set, the route is `openrouter` (§6.2) |
+| `base_url` is not a control | `agent/auxiliary_client.py:5836` `_preserve_provider_with_base_url`; `:5960-5962` `_resolve_task_provider_model` | an `auxiliary.vision.base_url` downgrades the plugin provider to `custom` and builds a plain `openai.OpenAI` client to `cloud-api.near.ai/v1` — never set it (§6.2) |
 | auxiliary config | `agent/auxiliary_client.py:5900` `_resolve_task_provider_model`, `:5413` `resolve_vision_provider_client`; `hermes_cli/config_defaults.py:720` the `auxiliary:` block | `auxiliary.<task>.provider` selects the provider; `provider: auto` is a sentinel, not a pin |
 
 ---
@@ -514,14 +554,17 @@ ALLOWLIST = (
   `signature_kind == "provider_tee"` — plus the provider's own attestation
   state. Configuration cannot add one; discovery cannot add one; a switch
   document cannot add one (§7.2).
-- **The vision lane is allowlisted.** `Qwen/Qwen3-VL-30B-A3B-Instruct` is the
-  third id, so the vision lane's requests are chat completions with an image
-  content part inside `encrypted_request` (v4 encrypts the whole body) and are
-  covered end to end; the tenant template pins `auxiliary.vision.provider:
-  near-e2ee` and `auxiliary.vision.model: Qwen/Qwen3-VL-30B-A3B-Instruct`, so
-  the lane resolves to the E2EE transport. If a later vision model is named
-  that is not in `ALLOWLIST`, the provider refuses it before any request and
-  the lane fails closed rather than sending the image in clear.
+- **The vision lane's model is allowlisted.** `Qwen/Qwen3-VL-30B-A3B-Instruct`
+  is the third id, so a vision request the plugin handles is a chat completion
+  with an image content part inside `encrypted_request` (v4 encrypts the whole
+  body) and is covered end to end; the tenant template pins
+  `auxiliary.vision.provider: near-e2ee` and `auxiliary.vision.model:
+  Qwen/Qwen3-VL-30B-A3B-Instruct`. While the plugin is present, a vision model
+  outside `ALLOWLIST` raises in `chat.completions.create` before any request.
+  **Allowlisting the model is not the same as the lane failing closed when the
+  plugin is unavailable:** the pin's vision branch then walks the aggregator
+  order (§6.2) — the measured behaviour, the controls and the guard card are
+  there.
 
 ### 4.4 The SDK pin and where it is installed
 
@@ -532,15 +575,33 @@ ALLOWLIST = (
   version.
 - **General Hermes user:** `hermes plugins install
   Odile-AI/odile/plugins/model-providers/near-e2ee` clones the subdirectory
-  (`hermes_cli/plugins_cmd.py:320`) and the install consent gate reads
-  `python_dependencies` (`hermes_cli/plugins_cmd_install.py:135`;
-  `pm/plugin_declarations.py:148`) and installs the pinned wheel into Hermes's
-  own Python environment after consent (`--yes-deps` for a headless install).
-  Declining leaves the plugin installed but disabled — no plaintext, no E2EE.
+  (`hermes_cli/plugins_cmd.py:320` `_resolve_git_url`) **flat** into
+  `$HERMES_HOME/plugins/near-e2ee/` — the pin's own comment: "`hermes plugins
+  install` clones a plugin — flat, one directory per plugin, NOT under
+  `model-providers/`" (`providers/__init__.py:554-558`). Discovery imports a
+  flat directory that declares `kind: model-provider` too (`_scan_home_layer`,
+  `:607-632`). A model-provider plugin is default-on
+  (`hermes_cli/plugins_cmd.py:920` `_default_on`), so
+  `publish_plugin(require_consent=True)` runs `_install_plugin_python_deps`
+  before publication (`hermes_cli/plugins_transaction.py:29-43`), which reads
+  `python_dependencies` (`pm/plugin_declarations.py:148`) and installs the
+  pinned wheel into Hermes's own Python environment after consent (`hermes
+  plugins install --yes-deps …` for a headless run). **A decline — or a
+  headless run without `--yes-deps` — aborts the install:** it raises
+  `PluginOperationError("Install declined: … Nothing was installed.")` before
+  publication (`plugins_transaction.py:36-43`); nothing is installed, and the
+  user retries with `--yes-deps`. `--no-deps` is refused outright for an
+  active model-provider with Python dependencies
+  (`hermes_cli/plugins_cmd_install.py:588-598`). The plugin's README carries
+  the `--yes-deps` line, the general-user caveat from §6.2 (no "every lane is
+  E2EE" claim for the vision lane until the guard lands), and a plain warning
+  never to set `auxiliary.vision.base_url` (it downgrades the provider to
+  `custom`, §6.2).
 - **Odile tenant:** the signed installer embeds
   `plugins/model-providers/near-e2ee/{plugin.yaml,__init__.py,README.md}` with
   sha256 pins (parity checked by `--self-test`), writes them to
-  `$HERMES_HOME/plugins/model-providers/near-e2ee/`, and installs
+  `$HERMES_HOME/plugins/model-providers/near-e2ee/` (both destinations are
+  discovered; this is the installer's own write), and installs
   `nearai-inference-sdk==0.5.0` into the Hermes Python environment that runs
   the gateway (ODL-1084 resolves the interpreter the way Hermes's own launcher
   does and records the path and `pip show` output in its evidence; Hermes
@@ -597,7 +658,8 @@ the near-e2ee async view, not an `AsyncOpenAI`.
 
 ## 5. The fail-closed rules and the test for each
 
-Each row is a rule the builder implements and a test that can fail. "Before any
+Each row is a rule a builder implements and a test that can fail (A1–C1 are
+ODL-1083's; V1a is ODL-1084's; V1b is the guard card's, red on the pin). "Before any
 request" means before the SDK is called and before any socket is opened. The
 receipt rule in one sentence: **no assistant text and no tool-call delta before
 `verify_response()` returns `signature_kind == "provider_tee"` for the bytes
@@ -610,11 +672,12 @@ the enclave ran.**
 | R1 | No text and no tool-call delta before the receipt verifies | non-stream: verify before returning; stream: buffer all chunks, verify, then yield in order; `signature_kind == "provider_tee"` required | a fake SDK stream with text + `tool_calls` deltas: assert nothing is yielded until `verify_response` resolves, and the chunk order after; `signature_kind="gateway"` raises and yields zero chunks; a raising `verify_response` yields zero chunks; a missing receipt raises |
 | R2 | Stream end is authenticated | truncated stream / missing `encrypted_end` / `chunk_count` mismatch / `encrypted_abort` raises; zero chunks emitted | fake SDK raises mid-stream or on end: `list(create(stream=True))` raises and the partial buffer never reaches Hermes |
 | R3 | No plaintext fallback | `strict_client is True`; `create_client` errors propagate; the adapter builds no OpenAI/httpx client; the async view is the plugin's, not `AsyncOpenAI` | profile field assert; mirror `test_provider_client_seam.py` through `create_openai_client` and `_api_key_profile_supplied_client`; assert `_to_async_client(client, model)[0]` is `NearE2eeAsyncClient`; assert no `openai.AsyncOpenAI` / `openai.OpenAI` instantiated (patch) |
-| F1 | In-process only | under `plugins.isolation: host` the profile is refused; the provider is then unknown and raises, and the tenant config has no fallback chain | assert `_host_unsupported_reason(profile)` is the non-None string; a config with `model.provider: near-e2ee` and no fallback raises `AuthError` (`Unknown provider 'near-e2ee'`) rather than building a client |
+| F1 | In-process only | under `plugins.isolation: host` the profile is refused; the main/text lane then raises `AuthError` (`Unknown provider 'near-e2ee'`) and the tenant config has no fallback chain; the vision lane in that state is V1b — on a tenant the walk finds no aggregator credential and ends in `AuxiliaryClientUnavailable`, and the guard makes it raise by code | assert `_host_unsupported_reason(profile)` is the non-None string; a config with `model.provider: near-e2ee` and no fallback raises `AuthError` (`Unknown provider 'near-e2ee'`) rather than building a client on the main lane; V1b covers the vision lane |
 | U1 | Audio transcription and image edits refused | the client has explicit refusal methods on `audio.transcriptions.create`, `images.edits.create`, `images.generations.create`, `embeddings.create`, `completions.create` raising a clear error naming the endpoint and "E2EE v4 does not cover audio transcription or image edits" (v4 rejects multipart uploads with 400); no request is attempted | assert each raises before any SDK call; the message names the endpoint and the reason |
 | S1 | SDK version and base URL | `create_client` raises when the installed SDK is not `0.5.0`, when `api_key` is empty, or when `base_url` is not `https://cloud-api.near.ai/v1` | patch `importlib.metadata.version` / pass a wrong `base_url` / empty key: raises |
 | E1 | `reasoning_effort` never reaches NEAR's vLLM | top-level and `extra_body` keys removed before the SDK call | fake SDK captures kwargs: no `reasoning_effort`; Hermes-style kwargs with `reasoning_effort="high"` produce 200-shaped call |
-| V1 | All lanes resolve to `near-e2ee` | config keys in §6.1; an un-pinned `auto` route is a failure of the card | test renders `TENANT_CONFIG_TEMPLATE` / reads `templates/config.yaml` and asserts the keys; a YAML read asserts no `custom_providers` Near AI entry, no `fallback_providers`, `model.provider == "near-e2ee"`, and `auxiliary.<task>.provider == "near-e2ee"` for every task in the list |
+| V1a | All lanes pinned and the tenant env carries no aggregator credential (ODL-1084) | config keys in §6.1; an un-pinned `auto` route or an aggregator credential in the tenant env is a failure of the card | render `TENANT_CONFIG_TEMPLATE` / read `templates/config.yaml` and assert the keys: no `custom_providers` Near AI entry, no `fallback_providers`, no `auxiliary.vision.base_url`, `model.provider == "near-e2ee"`, `auxiliary.<task>.provider == "near-e2ee"` for every task in the list; and the tenant env the installer writes/updates carries no `OPENROUTER_API_KEY`, no `DEEPINFRA_API_KEY` and no Nous auth (`$HERMES_HOME/auth.json`) |
+| V1b | An explicit vision provider never walks the aggregator order (the guard card; **red today**) | with `OPENROUTER_API_KEY` set in the env and `near-e2ee` unavailable (plugin absent from a scratch `HERMES_HOME`, or no NEAR key), `call_llm(task="vision")` / `_resolve_call_client` **raises** `AuxiliaryClientUnavailable` — no OpenRouter client, no request | `tests/test_vision_no_auto_fallback.py` against the pinned checkout, the `tests/test_cron_resume_after_restart.py` pattern (skip when the checkout is absent): scratch `HERMES_HOME` with the §6.1 keys, plugin absent, `OPENROUTER_API_KEY` set — **red on the pin** `8c27bbbb…` (returns `openai.OpenAI` at `https://openrouter.ai/api/v1/`, measured §13), **green once the guard card's re-pin lands**; also `auxiliary.vision.provider: auto` still walks and a configured `auxiliary.vision.fallback_chain` is honoured |
 | C1 | No secret, prompt or reply in logs | the adapter logs only model id, stream flag, status class, `signature_kind`, chunk count, elapsed | `assertLogs` around a success and a failure: no key, no prompt text, no reply text, no `authorization` |
 
 ---
@@ -705,27 +768,105 @@ plugins:
   may already have run would be billed twice. The plugin itself never retries
   (§4.2); the config removes Hermes's retry on the auxiliary lane for the same
   reason.
-- **No `fallback_providers`, no `fallback_model`, no other provider's key**
-  in the tenant environment — so no fallback chain exists for
+- **No `fallback_providers`, no `fallback_model`, no other provider's key —
+  and no aggregator credential** (`OPENROUTER_API_KEY`, `DEEPINFRA_API_KEY`,
+  Nous auth in `$HERMES_HOME/auth.json`) — in the tenant environment or the
+  env file the installer writes. No fallback chain exists for
   `resolve_runtime_with_fallback` (`hermes_cli/runtime_provider.py:1474`) to
-  walk.
+  walk, and the pin's vision auto-walk (§6.2) finds no aggregator to end in.
+  `--self-test` and V1a assert the absence; this is the tenant's half of the
+  vision control until the guard card lands.
+- **`auxiliary.vision.base_url` is never written** — a task `base_url`
+  downgrades the plugin provider to `custom` and builds a plain
+  `openai.OpenAI` client to `cloud-api.near.ai/v1` (§6.2); V1a asserts the
+  key is absent.
 - **`plugins.enabled: []` stays** (the list the general plugin manager owns)
   and `plugins.disabled` stays empty: model-provider plugins are discovered by
   `providers/__init__.py` and vetoed only by `plugins.disabled`
   (`providers/__init__.py:642`), not by `plugins.enabled`.
 
-### 6.2 Why `auto` is not enough
+### 6.2 Why `auto` is not enough — and the one lane the pin does not fail closed
 
 `auxiliary.<task>.provider` defaults to `"auto"`, which is a sentinel: it walks
 to the main provider first, then configured fallbacks, then the discovery chain
 (`_try_discovery_chain`, `auxiliary_client.py:4378`), and for vision the
 aggregator order `_VISION_AUTO_PROVIDER_ORDER = ("openrouter", "nous",
-"deepinfra")` (`:5250`, `_vision_auto_route` `:5379`). On a tenant with no other
-key that walk ends with nothing; on a general Hermes user who has an OpenRouter
-key, or on any machine where the main provider errors, an un-pinned vision or
-auxiliary call can send the prompt or the image to a provider outside the
-enclave in clear. Pinning every task to `near-e2ee` is what makes "every lane
-is E2EE" a config fact rather than an inference from the main route.
+"deepinfra")` (`:5250`, `_vision_auto_route` `:5379`). Pinning every task to
+`near-e2ee` (`§6.1`) is what makes the config explicit — but the pin behaves
+differently on the text tasks and on vision when the pinned provider yields no
+client.
+
+**Text auxiliary tasks (`task != "vision"`).** An explicit provider with no
+client consults only `auxiliary.<task>.fallback_chain` and then raises
+`AuxiliaryClientUnavailable` (`agent/auxiliary_client.py:7139-7155`); there is
+no aggregator walk. With every task pinned to `near-e2ee` and no
+`fallback_chain` / `fallback_providers` written (§6.1), the text lane fails
+closed.
+
+**The vision lane is different in the pin — measured 2026-12-25 at the
+installer's pin (`HERMES_COMMIT = 8c27bbbb…`, `odile/v1.0.6`).**
+`_resolve_call_client` (`:7109`) on its vision branch (`:7118-7131`) calls
+`resolve_vision_provider_client(provider=resolved_provider, …)` and, when that
+returns `client is None` with `resolved_provider != "auto"` and no
+`resolved_base_url`, **calls `resolve_vision_provider_client(provider="auto",
+…)`** — `_vision_auto_route` (`:5379`) tries the main provider, then
+`_VISION_AUTO_PROVIDER_ORDER = ("openrouter", "nous", "deepinfra")` (`:5250`)
+through `_resolve_strict_vision_backend` (`:5293`), which needs only
+`OPENROUTER_API_KEY` / Nous auth / `DEEPINFRA_API_KEY`. `client is None` is
+reachable in two cases: (a) the plugin is unavailable — absent,
+`plugins.disabled`, `plugins.isolation: host` — so `near-e2ee` is unknown
+(`_resolve_registry_branch` returns `(None, None)`, `:5114-5118`); (b) the
+profile is registered but no NEAR key resolves (`_resolve_api_key_branch`:
+`if not api_key: return None, None`, `:5037-5040`). Reproduced at the pin with
+only the §6.1 keys, the plugin absent and `OPENROUTER_API_KEY` set:
+
+```
+Vision provider near-e2ee unavailable, falling back to auto vision backends
+ROUTE effective_provider='openrouter' client=OpenAI base_url=URL('https://openrouter.ai/api/v1/') model='Qwen/Qwen3-VL-30B-A3B-Instruct'
+```
+
+**So the pin alone does not make the vision lane fail closed.** What holds,
+and what does not:
+
+- **On an Odile tenant** the posture is two parts: (a)
+  `auxiliary.vision.provider: near-e2ee` + `auxiliary.vision.model:
+  Qwen/Qwen3-VL-30B-A3B-Instruct`, and (b) **no aggregator credential in the
+  tenant's Hermes environment** — the installer writes none (§6.1) and
+  `--self-test` / V1a assert the absence. With no aggregator credential the
+  walk finds nothing and the call ends in `AuxiliaryClientUnavailable`; the
+  image is not sent. Stated as what it is: an environment control asserted by
+  the installer, not a property of the pin.
+- **On a general Hermes user's machine** — the audience of `hermes plugins
+  install` — the same config with `OPENROUTER_API_KEY`, Nous auth or
+  `DEEPINFRA_API_KEY` present **does send the image to the aggregator in
+  clear** (measured above). Until the guard lands, the plugin README carries
+  the caveat and "every lane is E2EE" is **not** claimed for the vision lane
+  on a general install.
+- **The real control is the Hermes-side guard — card `t_931413f9`** (E1,
+  assignee builder; depends on this ADR and is linked as a parent of
+  ODL-1084): a fork commit on the newest Hermes release branch (ADR-011 §3.6)
+  that, in `agent/auxiliary_client.py::_resolve_call_client`'s vision branch,
+  replaces the unconditional `resolve_vision_provider_client(provider="auto",
+  …)` walk with the text branch's rule — an explicit provider with no client
+  consults only `auxiliary.<task>.fallback_chain` (absent in §6.1) and raises
+  `AuxiliaryClientUnavailable`; the `auto` walk stays only for `provider:
+  auto`. It ships with a Hermes test, the repo test V1b (red at the pin, green
+  at the new pin), and the re-pin (`HERMES_COMMIT` in
+  `installer/odile_install.py`, `deploy/image/install-stack.sh`, the
+  `--self-test` pin assertion). After the guard's pin the tenant's and an
+  Odile-fork user's vision lane fails closed by code; upstream Hermes does not
+  carry it and this ADR does not promise it does.
+- **`auxiliary.vision.base_url` is not a remedy and must never be set.**
+  Probed at the pin: a task `base_url` sends `_resolve_task_provider_model`
+  down the `base_url` branch (`:5960-5962`), where
+  `_preserve_provider_with_base_url` (`:5836`) returns False for a plugin
+  provider → `custom`, and the provider builds a plain `openai.OpenAI` client
+  to `https://cloud-api.near.ai/v1` — the pre-E1 plaintext route. V1a asserts
+  the key is absent from the tenant config.
+
+```
+ROUTE effective_provider='custom' client=OpenAI base_url=URL('https://cloud-api.near.ai/v1/') model='Qwen/Qwen3-VL-30B-A3B-Instruct'
+```
 
 ### 6.3 The installer re-run migration (idempotent)
 
@@ -765,11 +906,24 @@ is E2EE" a config fact rather than an inference from the main route.
   `$HERMES_HOME/plugins/model-providers/near-e2ee/`, and installs
   `nearai-inference-sdk==0.5.0` into the Hermes environment; `--self-test`
   checks parity and the pin.
+- The installer writes no aggregator credential and `--self-test` asserts the
+  Hermes env it writes carries no `OPENROUTER_API_KEY`, `DEEPINFRA_API_KEY` or
+  Nous auth (§6.1, V1a) — the tenant half of the vision control until the
+  guard card lands.
+- The release is cut against the **guarded** Hermes pin: the guard card
+  (`t_931413f9`, §7.3) re-pins `HERMES_COMMIT` in `installer/odile_install.py`,
+  the `--self-test` pin assertion (the `("--branch", HERMES_BRANCH,
+  "--commit", HERMES_COMMIT)` check and the `odile/v1.0.6` /
+  `Hermes Agent v1.0.6` string checks) and `deploy/image/install-stack.sh`;
+  ODL-1084 depends on it and cuts the signatures once.
 - `MANAGED_KEYS` / `merge_config` gain the `custom_providers` removal rule
   (§6.3).
 - Every tenant-side byte changes, so the release is re-cut and re-signed:
   `tools/recut_release.py`, `installer/odile_install.py.sig`, `release/`,
   `release/manifest.json` and `odile-verify.pin`.
+- The plugin README (ODL-1083) carries the general-user contract: `--yes-deps`,
+  the §6.2 caveat until the guard's pin lands, and "never set
+  `auxiliary.vision.base_url`".
 - `templates/config.yaml` and `deploy/image/config.yaml` stay byte-identical
   with the embedded template (`--self-test`); `deploy/image/install-stack.sh`
   installs the SDK if the image installs Hermes before the installer runs.
@@ -800,6 +954,16 @@ contract:
   effort). A document naming a non-allowlisted model that somehow verifies is
   still refused at request time by the plugin before any request — the applier
   check is usability, the provider gate is the control.
+- **ODL-957's DoD bullet 5 is re-cut with the same card.** It also pins the
+  TEE-only set *"`models:` names only the pinned model, `discover_models:
+  false`, and `x-no-aliasing: true` under `custom_providers[0]`"* — that block
+  is removed by E1 (§6.1, §6.3). The three items move to the provider profile:
+  `fallback_models` = the allowlist, `supports_model_listing = False` /
+  `discover_models() → None` (no listing), `model_aliases = {}` (§4.1), and
+  `x-no-aliasing: true` is sent by the SDK's v4 request (§3.2, §4.3) — not a
+  config key at all. ODL-957's template-pin DoD item and its byte-compatibility
+  test are re-cut against the E1 template (no `custom_providers`; the profile
+  is the one list).
 - ADR-005 §4.5/§4.6's `custom_providers[0].model` rows are re-cut in the same
   card that lands this (ODL-957's re-cut or a dated correction there).
 
@@ -807,8 +971,17 @@ contract:
 
 - **Unblocks ODL-1083** (the plugin; depends on ODL-1082): it builds the
   directory, the sync client, the allowlist and the tests against §4–§5.
-- **Unblocks ODL-1084** (the tenant; depends on ODL-1082 and ODL-1083): it
-  implements §6–§7.1 and proves a `provider_tee` turn on the bench.
+- **Unblocks ODL-1084** (the tenant; depends on ODL-1082, ODL-1083 and the
+  guard card `t_931413f9`): it implements §6–§7.1, carries V1a, and proves a
+  `provider_tee` turn on the bench.
+- **The vision guard card `t_931413f9`** (E1, builder; depends on this ADR and
+  is a parent of ODL-1084): the Hermes-side guard of §6.2 — a fork commit on
+  the newest release branch that makes an explicit unavailable vision provider
+  raise `AuxiliaryClientUnavailable` instead of walking the aggregator order,
+  its Hermes test, the repo test V1b, and the re-pin (`HERMES_COMMIT`,
+  `deploy/image/install-stack.sh`, the `--self-test` pin assertion). Until it
+  lands, the tenant posture is §6.2's two-part control and the general-user
+  caveat stands.
 - **ODL-1085** (Savio, the sentence) is independent and already open; **ODL-1086**
   (the landing: claims row, MVP corrections, privacy page) depends on both
   ODL-1085 and ODL-1084.
@@ -823,7 +996,7 @@ contract:
 
 | Option | Shape | Cost | Reversibility | Fails closed |
 |---|---|---|---|---|
-| **A — Hermes model-provider plugin** (Product Lead's choice, `t_810794d3`) | one directory in this repo, `kind: model-provider`, `create_client()` → sync adapter over the SDK | L (plugin) + M (installer, release cut, bench probe) + S (this ADR); no daemon, no port, no new credential | one merge: delete the plugin dir, revert `model.provider` to `custom` and restore the `custom_providers` block; for a tenant, a release re-cut and re-sign | yes: `strict_client = True`, allowlist gate, receipt gate, no fallback |
+| **A — Hermes model-provider plugin** (Product Lead's choice, `t_810794d3`) | one directory in this repo, `kind: model-provider`, `create_client()` → sync adapter over the SDK | L (plugin) + M (installer, release cut, bench probe) + S (this ADR) + S (the vision guard card `t_931413f9`: one fork commit and a re-pin); no daemon, no port, no new credential | one merge: delete the plugin dir, revert `model.provider` to `custom` and restore the `custom_providers` block; for a tenant, a release re-cut and re-sign; the guard commit reverts with the pin | yes on the main and text-auxiliary lanes: `strict_client = True`, allowlist gate, receipt gate, no fallback; the vision lane needs the guard (§6.2) |
 | **B — keep the loopback shim** (`near_v4_shim.py` as the product) | a local HTTP server (`aiohttp`) Hermes reaches at loopback; `model.base_url` rewritten to it | the prototype exists; hardening + a second daemon to install, supervise, bind and authenticate on every tenant; the local socket needs its own access control; the template's "no local proxy" becomes false | one merge, but it leaves the daemon, the port and the supervisor behind | yes, if the shim is the only route — but the prototype verifies streaming receipts **after** forwarding tool calls, so it fails R1 until rebuilt |
 | **C — upstream into Hermes core** | a PR to the Hermes repository | unbounded and not our release cycle; Hermes's plugin policy puts vendor integrations in standalone plugins; our pin (`odile/v1.0.6`) has no E2EE and moves forward-only | not ours to reverse | n/a — depends on upstream review and a pin move |
 
@@ -834,7 +1007,7 @@ contract:
 | **Key custody** | the machine generates a per-request client key in its own process; it encrypts to the model enclave key read from the attestation; the NEAR key is the existing one, read from the env var; no Odile key exists in the path; the plugin holds nothing at rest | same key custody for the NEAR key, plus a second local process holding it in memory and a loopback socket to protect; the prototype has no client auth | same as A if it lands, but the code that holds the key is core's and its pin is not ours |
 | **Operator access** | no change: no operator key, no escrow, no grant; the plugin runs as the tenant's own user in the gateway; a support grant still reads the machine, but prompts leave it encrypted | no change at HQ; a new root daemon is one more thing a support grant reads and must know | no change at HQ; no control over upstream policy |
 | **Data path** | machine → `cloud-api.near.ai` (ciphertext + metadata) → model enclave; no Odile service, no second process, no port | machine → loopback (plaintext inside the machine) → shim → NEAR (E2EE) → enclave; an extra local hop and a second network surface | the same as A, later, when and if merged |
-| **Proof** | gateway + model attestations verified before sending; `provider_tee` receipt verified before any text or tool call; allowlist refuses un-attested models before a request; bench probe records it (ODL-1084) | same SDK receipt in principle; today the shim forwards streamed text before verifying and has no allowlist | depends on upstream review and our pin; not testable here |
+| **Proof** | gateway + model attestations verified before sending; `provider_tee` receipt verified before any text or tool call; allowlist refuses un-attested models before a request; bench probe records it (ODL-1084); the pin's vision auto-walk is a measured residual (§6.2) closed by the guard card | same SDK receipt in principle; today the shim forwards streamed text before verifying and has no allowlist | depends on upstream review and our pin; not testable here |
 | **Reboot / failure / support** | reboot: nothing persisted, next call re-attests; failure: no answer, no tool action, no plaintext fallback; lost key: existing recovery/rebuild; support: unchanged path, prompts still E2EE | the daemon must be supervised and restarted, a stopped shim breaks inference, `model.base_url` can drift to loopback; support must debug a second process | not ours to ship or support |
 
 ---
@@ -851,8 +1024,9 @@ contract:
 | ephemeral key stale (`409 stale_model_key`), replica without the key (`503 ephemeral_replica_unavailable`), no ephemeral signers (`503 ephemeral_model_key_unavailable`) | not reachable while the plugin ships the default mode; if a later measured change turns on `model_key_mode="ephemeral"`, the call raises — **no automatic replay, no fallback to the default key mode**; the next call re-attests | default mode shipped; `max_retries=0`; no retry loop in the adapter |
 | Hermes sends `reasoning_effort` | stripped before the SDK call; the request returns 200 | E1; the template keeps `agent.reasoning_effort` |
 | audio transcription or image edit requested | local refusal with a clear message; v4 would answer 400 on multipart anyway; nothing sent | U1 refusal methods; no `audio`/`images` implementation |
-| an auxiliary route would fall back to OpenRouter / Nous / DeepInfra, or `_to_async_client` would rebuild an `AsyncOpenAI` | the pin prevents the walk; the async view prevents the rebuild | §6.1 keys; §4.6 flags; `HERMES_ASYNC_CLIENT` |
-| the plugin is absent, `plugins.disabled` names it, or `plugins.isolation: host` refuses it | `resolve_provider("near-e2ee")` raises `Unknown provider`; no fallback chain exists on the tenant; no request | R3/F1; the template writes no `fallback_providers` |
+| a **text** auxiliary route would fall back to OpenRouter / Nous / DeepInfra, or `_to_async_client` would rebuild an `AsyncOpenAI` | an explicit provider with no client consults only `auxiliary.<task>.fallback_chain` and raises `AuxiliaryClientUnavailable` (`:7139-7155`); every task is pinned and no chain exists; the async view prevents the rebuild | §6.1 keys; §4.6 flags; `HERMES_ASYNC_CLIENT`; V1a |
+| the **vision** lane's pinned provider yields no client (plugin absent / `plugins.disabled` / `isolation: host`, or no NEAR key) | the pin's `_resolve_call_client` walks `provider="auto"` → OpenRouter → Nous → DeepInfra (`:7124-7128`, `:5250`). On a tenant the walk ends in `AuxiliaryClientUnavailable` because the installer writes no aggregator credential (measured); on a general Hermes user with `OPENROUTER_API_KEY` / Nous / DeepInfra auth the image goes to the aggregator in clear (measured: `effective_provider='openrouter'`) | tenant: §6.1 (no aggregator credential, V1a); both: the guard card `t_931413f9` + V1b; meanwhile the README caveat and no "every lane is E2EE" claim for the vision lane on a general install. **Not** `auxiliary.vision.base_url` (downgrades to `custom`, plain OpenAI to `cloud-api.near.ai`) |
+| the plugin is absent, `plugins.disabled` names it, or `plugins.isolation: host` refuses it | main lane: `resolve_provider("near-e2ee")` raises `Unknown provider`, no request; vision lane: the row above | R3/F1; the template writes no `fallback_providers`; §6.2 |
 | SDK version drift, wrong `base_url`, empty `api_key` | `create_client` raises (strict → propagates); no request | S1 |
 | the caller retries a failed turn | the plugin never retries; Hermes's own retry is a new, billable request; a failed receipt may still have been billed — stated, not hidden | `max_retries=0`; `auxiliary.transient_retries: 0`; no auto-replay on 409/503 |
 | timeout or cancellation while buffering | SDK stream closed; raise; zero chunks | `asyncio.wait_for`; drain-discard-raise |
@@ -915,7 +1089,8 @@ ODL-1085, and the landing follows that answer.
   once Savio answers.
 - **Architect's (this ADR):** the provider id, the allowlist, the fail-closed
   rules, the transport flags, the tenant key set, the installer and ODL-957
-  interfaces.
+  interfaces, and the vision-lane control choice (§6.2: the tenant env plus
+  the guard card `t_931413f9`, not `auxiliary.vision.base_url`).
 
 ---
 
@@ -961,6 +1136,30 @@ ODL-1085, and the landing follows that answer.
   (`x-no-aliasing: true`, the v4 headers), `core/e2ee_v4.py` (`encrypted_end`,
   `chunk_count`, `encrypted_abort`), `types/inference_client.py`
   (`VerifiedModelCompletionResult.signature_kind`, `VerifiedGatewayCompletionResult`).
+- Measured, 2026-12-25 (verifier round 1 on `t_83ac8dce`), at the installer's
+  pin `HERMES_COMMIT = 8c27bbbb313d81e103d155748a7186166a96909c` on
+  `odile/v1.0.6` (`agent/auxiliary_client.py` bytes equal to the branch ref
+  `d5b7476554b388074bd440802ccfc9ac4303fbc5`), scratch `HERMES_HOME` with the
+  §6.1 keys, the plugin absent, `OPENROUTER_API_KEY` set:
+  `_resolve_task_provider_model("vision")` → `near-e2ee`,
+  `Qwen/Qwen3-VL-30B-A3B-Instruct`, no base_url; the warning `Vision provider
+  near-e2ee unavailable, falling back to auto vision backends`;
+  `_resolve_call_client("vision", …)` → `effective_provider='openrouter'
+  client=OpenAI base_url=URL('https://openrouter.ai/api/v1/')
+  model='Qwen/Qwen3-VL-30B-A3B-Instruct'`. Adding `auxiliary.vision.base_url:
+  https://cloud-api.near.ai/v1` instead yields `effective_provider='custom'
+  client=OpenAI base_url=URL('https://cloud-api.near.ai/v1/')` — the pre-E1
+  plaintext route. Pinned code read for this: `agent/auxiliary_client.py:7109`
+  `_resolve_call_client`, `:7118-7131` its vision branch, `:5250`
+  `_VISION_AUTO_PROVIDER_ORDER`, `:5379` `_vision_auto_route`, `:5293`
+  `_resolve_strict_vision_backend`, `:5037-5040` the no-key return,
+  `:5114-5118` the unknown-provider return, `:7139-7155` the text branch's
+  explicit-provider raise, `:5836` `_preserve_provider_with_base_url`,
+  `:5960-5962` `_resolve_task_provider_model`; `providers/__init__.py:554-558`
+  (flat install) and `:607-632` `_scan_home_layer`;
+  `hermes_cli/plugins_transaction.py:29-43`;
+  `hermes_cli/plugins_cmd.py:920` `_default_on`;
+  `hermes_cli/plugins_cmd_install.py:588-598`.
 - NEAR's E2EE v4 guides and wire specification:
   https://docs.near.ai/cloud/guides/e2ee-chat-completions ,
   https://near.ai/blog/e2ee-v4-whole-body-encrypted-inference (2026-12-11),
