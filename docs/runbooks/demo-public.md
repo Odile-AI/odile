@@ -8,7 +8,9 @@ reset and no meter. Card: ODL-503; rebuilt on the Nano by ODL-1078.
 
 `https://odile.fyi/judge` was retired on 2026-11-14: ODL-901 answers it with a
 301 to <https://demo.odile.fyi/login>, the address the posted cut prints. The
-judge path is login → the seeded session → `/verify`; `README.md` names the
+judge path is login → the landing (the Hermes dashboard: the sidebar with Chats
+and the pinned `Start here — Odile demo`) → the seeded session → `/verify`;
+`README.md` names the
 login entry and the page prints the verifier line (a tenant run needs
 `--expect`).
 
@@ -1536,3 +1538,24 @@ rebuilt the demo on the paid 1-vCPU Blackbox Nano (invoice abb16fdc) `13474647` 
    Caddy block's comment was re-cut to `odl-69f886` (5,311 B, sha256
    `dc5f432e…`); the deploy installed it and `check_demo_public.py` proved
    installed == live == committed.
+8. **The landing is the dashboard (ODL-1081, 2026-12-25, release `2026.12.25-1`).**
+   Savio, 2026-12-25: "Land on the dashboard." The sign-in landing had been
+   the ODL-1076 chat entry ("Untitled chat" + "Message Odile", `/`), with the
+   dashboard only at `/#/sessions`; `check_demo_public.py` had never asserted
+   the landing. The fork commit `bd3e2cac` on `odile/v1.0.6` makes `/` and the
+   empty hash boot the workspace entry, the tenant pin + signed release were
+   re-cut (`2026.12.25-1`, carrying `webapp.tar.gz`), and the demo tenant was
+   moved in place (installer, Hermes checkout, Webapp, records; the Webapp
+   staged into Caddy's `/assets` root and re-branded). `/` now shows the
+   Hermes dashboard with the sidebar and the pinned `Start here — Odile demo`
+   at 1440, and the workspace dashboard at 390; a fresh load of
+   `#/<session-id>` still boots the slim chat entry and "New chat" is one
+   click. `check_demo_public.py` asserts the landing (1440: the sidebar's
+   Chats row and the seeded session on screen; 390: the dashboard, no chat
+   entry) and prints `PASS (76 passed, 0 failed)`; `deploy_demo_public.py`
+   printed `demo public: PASS`; `./odile-verify https://demo.odile.fyi
+   --expect 208b3c8d…` prints PASS; `/attestation` still reports `2026.12.24-2`
+   (the booted image) with measurement `208b3c8d…`. The dashboard first route
+   is over the P1 budget of 21 December 2026 and `docs/benchmarks/p1-first-route.json`
+   still names the previous pin (evidence:
+   `docs/ops/evidence/ODL-1081/README.md`; numbers in `install.md` §12.6).
