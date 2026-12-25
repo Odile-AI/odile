@@ -5,6 +5,15 @@
 new dated row; it may not rewrite or delete an existing row's bytes. These
 tests drive the check over a throwaway git repository so the base and head
 trees are real commits, not mocked files.
+
+The live-tree test asks git about *this* checkout under `clean_env()`, which
+blanks global config: the tool carries `-c safe.directory=<checkout>` so a
+checkout written by another user (CI's runner) is still read. Two environment
+conditions are a named skip with the reason printed, never a pass and never
+`2 == 0`: git cannot read the checkout (rc 128 — dubious ownership or not a
+git repository), or the checkout carries no base ref (CI's pull_request
+checkout is a shallow, detached merge commit with neither origin/main nor
+main; the tool exits 2 with `no base ref` there).
 """
 
 from __future__ import annotations
@@ -17,6 +26,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "tools" / "claims_history_check.py"
@@ -47,6 +57,56 @@ def clean_env() -> dict[str, str]:
     env["GIT_AUTHOR_NAME"] = env["GIT_COMMITTER_NAME"] = "Claims History Fixture"
     env["GIT_AUTHOR_EMAIL"] = env["GIT_COMMITTER_EMAIL"] = "claims-history@odile.fyi"
     return env
+
+
+def checkout_git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """Ask git about `root` with the hermetic env and trust scoped to it.
+
+    A checkout written by the CI runner's user and read as root answers
+    ``fatal: detected dubious ownership`` (128) unless it is trusted, and
+    `clean_env()` blanks the global config that would carry that trust. So the
+    trust rides on the command line — for this checkout alone, never `*` — the
+    same scope the tool carries.
+    """
+    return subprocess.run(
+        ("git", "-c", f"safe.directory={root}", *args),
+        cwd=root,
+        capture_output=True,
+        text=True,
+        env=clean_env(),
+    )
+
+
+def live_tree_skip_reason(root: Path) -> str | None:
+    """Named reason the live-tree test cannot run here, or None.
+
+    Two environment conditions, neither a verdict on the deck:
+
+    1. git cannot read the checkout — a 128 (``dubious ownership`` / ``not a
+       git repository``) is git having no answer about the tree.
+    2. the checkout carries no base ref — neither `origin/main` nor `main`
+       resolves. A CI `pull_request` checkout is a shallow, detached merge
+       commit with no base ref, and the tool's default base exits 2 there
+       (`no base ref: ...`), the same exit code as an unreadable checkout.
+
+    The live-tree test prints this line and skips; it never passes on it and
+    never asserts `2 == 0`.
+    """
+    probe = checkout_git(root, "rev-parse", "--show-toplevel")
+    if probe.returncode != 0:
+        detail = " ".join((probe.stderr or probe.stdout).split()) or "no output"
+        return f"git cannot read the checkout at {root} (rc {probe.returncode}): {detail}"
+    for ref in ("origin/main", "main"):
+        resolved = checkout_git(
+            root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"
+        )
+        if resolved.returncode == 0:
+            return None
+    return (
+        f"the checkout at {root} has no base ref to compare against "
+        f"(origin/main and main do not resolve; shallow or detached checkout); "
+        f"pass --base <ref>"
+    )
 
 
 class Fixture:
@@ -308,7 +368,20 @@ class ClaimsHistoryTests(unittest.TestCase):
     def test_the_live_tree_at_head_passes(self) -> None:
         # No refs: --head is HEAD and the base is the default merge-base with
         # origin/main (falling back to main), the same path the card's
-        # live-tree evidence runs.
+        # live-tree evidence runs. The tool carries
+        # `git -c safe.directory=<checkout>`, so the runner-owned checkout CI
+        # reads as root is still read; `clean_env()` keeps
+        # GIT_CONFIG_GLOBAL=/dev/null so a developer's config cannot answer
+        # for the tree. Two environment conditions are a named skip with the
+        # reason printed, never a silent pass and never `2 == 0`: git cannot
+        # read the checkout (rc 128: dubious ownership / not a git
+        # repository), or the checkout carries no base ref (CI's pull_request
+        # checkout is a shallow, detached merge commit; the tool exits 2 with
+        # `no base ref`).
+        reason = live_tree_skip_reason(ROOT)
+        if reason is not None:
+            print(f"test_claims_history: skip: {reason}", flush=True)
+            self.skipTest(reason)
         result = subprocess.run(
             (sys.executable, str(TOOL)),
             cwd=ROOT,
@@ -319,6 +392,80 @@ class ClaimsHistoryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("claims history check: OK", result.stdout)
         self.assertRegex(result.stdout, r"\(\d+ dated rows identical to (origin/main|main)")
+
+
+class ForeignOwnedCheckoutTests(unittest.TestCase):
+    """The CI failure: the runner writes the checkout, root reads it."""
+
+    def test_the_tool_reads_a_checkout_owned_by_another_uid(self) -> None:
+        if os.geteuid() != 0:
+            self.skipTest("needs root to hand a fixture to another uid")
+        fixture = Fixture()
+        self.addCleanup(fixture.cleanup)
+        chowned = subprocess.run(
+            ("chown", "-R", "65534:65534", str(fixture.path)),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(chowned.returncode, 0, chowned.stderr)
+        result = subprocess.run(
+            (sys.executable, str(TOOL), "--base", fixture.base, "--head", "HEAD"),
+            cwd=fixture.path,
+            capture_output=True,
+            text=True,
+            env=clean_env(),
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("claims history check: OK", result.stdout)
+
+
+class SkipReasonTests(unittest.TestCase):
+    """Environment conditions are a named skip, never `2 == 0`."""
+
+    def test_a_checkout_git_cannot_read_yields_a_named_reason(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="claims-history-unreadable-") as temp:
+            repo = Path(temp) / "repo"
+            repo.mkdir()
+            (repo / ".git").write_text(
+                "gitdir: /nonexistent/claims-history\n", encoding="utf-8"
+            )
+            reason = live_tree_skip_reason(repo)
+        self.assertIsNotNone(reason)
+        self.assertIn("rc 128", reason)
+        self.assertIn(str(repo), reason)
+        self.assertIn("not a git repository", reason)
+
+    def test_a_checkout_with_no_base_ref_yields_a_named_reason(self) -> None:
+        # CI's pull_request checkout: a shallow, detached merge commit with no
+        # origin/main and no main — the tool's default base exits 2 there.
+        fixture = Fixture(branch="trunk")
+        self.addCleanup(fixture.cleanup)
+        reason = live_tree_skip_reason(fixture.path)
+        self.assertIsNotNone(reason)
+        self.assertIn("no base ref", reason)
+        self.assertIn("origin/main", reason)
+        self.assertIn("main", reason)
+
+    def test_a_readable_checkout_with_a_base_has_no_skip_reason(self) -> None:
+        fixture = Fixture()
+        self.addCleanup(fixture.cleanup)
+        self.assertIsNone(live_tree_skip_reason(fixture.path))
+
+    def test_the_probe_trusts_this_checkout_and_stays_hermetic(self) -> None:
+        with mock.patch("subprocess.run") as spawn:
+            spawn.return_value = subprocess.CompletedProcess(
+                ["git"], 0, str(ROOT) + "\n", ""
+            )
+            checkout_git(ROOT, "rev-parse", "--show-toplevel")
+        command, kwargs = spawn.call_args[0][0], spawn.call_args[1]
+        self.assertEqual(
+            command,
+            ("git", "-c", f"safe.directory={ROOT}", "rev-parse", "--show-toplevel"),
+        )
+        self.assertEqual(kwargs["cwd"], ROOT)
+        self.assertEqual(kwargs["env"]["GIT_CONFIG_GLOBAL"], os.devnull)
+        self.assertEqual(kwargs["env"]["GIT_CONFIG_NOSYSTEM"], "1")
+        self.assertNotIn("safe.directory=*", command)
 
 
 if __name__ == "__main__":
