@@ -31,6 +31,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -143,8 +144,15 @@ case ${1:-} in
     -p)
         shift 2
         case ${1:-} in
-            pause|resume)
-                echo "▶️  Hermes ${1}d"
+            pause)
+                mkdir -p "${HQ_UPGRADE_HERMES_HOME:?}"
+                printf '{"reason":"fixture"}\n' >"${HQ_UPGRADE_HERMES_HOME:?}/ESTOP"
+                echo "⏸️  Hermes paused"
+                exit 0
+                ;;
+            resume)
+                rm -f "${HQ_UPGRADE_HERMES_HOME:?}/ESTOP"
+                echo "▶️  Hermes resumed"
                 exit 0
                 ;;
             send)
@@ -189,7 +197,30 @@ FAKE_SYSTEMD_RUN = r"""#!/usr/bin/env bash
 set -u
 STATE="${FAKE_STATE:?}"
 printf 'systemd-run %s\n' "$*" >>"$STATE/order.log"
-exec /bin/bash "${@: -2}"
+# The ESTOP watchdog is a transient unit of its own: the real runner schedules
+# it at once and returns, so the fake records the call and returns too.
+case " $* " in
+    *" --estop-watch "*)
+        [ -f "$STATE/watchdog-fails" ] && exit 1
+        exit 0
+        ;;
+esac
+if [ -f "$STATE/runner-fails" ]; then
+    echo "systemd-run: refused (fixture)" >&2
+    exit 1
+fi
+envs=()
+args=()
+while [ $# -gt 0 ]; do
+    case $1 in
+        --setenv=*) envs+=("${1#--setenv=}"); shift ;;
+        --user|--collect|--wait|--pipe) shift ;;
+        --unit=*|--description=*|--property=*|--working-directory=*) shift ;;
+        *) args+=("$1"); shift ;;
+    esac
+done
+for kv in "${envs[@]}"; do export "$kv"; done
+exec "${args[@]}"
 """
 
 RESTART_WINDOW = r"""#!/usr/bin/python3
@@ -208,10 +239,16 @@ sys.exit(rc)
 FAKE_CHECKER = r"""#!/usr/bin/python3
 import os
 import sys
+import time
 
 state = os.environ["FAKE_STATE"]
 with open(os.path.join(state, "checker.log"), "a", encoding="utf-8") as handle:
     handle.write(" ".join(sys.argv[1:]) + "\n")
+delay = os.path.join(state, "checker.sleep")
+if os.path.exists(delay):
+    with open(os.path.join(state, "checker.started"), "w", encoding="utf-8") as handle:
+        handle.write(str(os.getpid()))
+    time.sleep(float(open(delay, encoding="utf-8").read().strip() or "0.3"))
 path = os.path.join(state, "checker.rc")
 sys.exit(int(open(path, encoding="utf-8").read().strip()) if os.path.exists(path) else 0)
 """
@@ -293,6 +330,14 @@ class Fixture:
         checker.write_text(FAKE_CHECKER, encoding="utf-8")
         checker.chmod(0o755)
         (self.state / "board.rc").write_text("0\n", encoding="utf-8")
+        self.outside_cgroup = self.state / "cgroup.outside"
+        self.gateway_cgroup = self.state / "cgroup.gateway"
+        self.outside_cgroup.write_text(
+            "0::/user.slice/user-0.slice/user@0.service/app.slice/ssh.service\n",
+            encoding="utf-8")
+        self.gateway_cgroup.write_text(
+            "0::/user.slice/user-0.slice/user@0.service/app.slice/hermes-gateway.service\n",
+            encoding="utf-8")
 
     def add_release(self, tag: str, files: dict[str, str]) -> str:
         """A new upstream tag the fork does not contain yet (the upgrade path)."""
@@ -322,6 +367,10 @@ class Fixture:
         except OSError:
             return []
 
+    def restarts(self) -> list[str]:
+        """The gateway/serve restart calls, without the ESTOP watchdog."""
+        return [line for line in self.order() if line.startswith("systemctl ")]
+
     def matrix(self) -> str:
         try:
             return (self.state / "matrix.out").read_text(encoding="utf-8")
@@ -346,6 +395,7 @@ class Fixture:
             "HQ_UPGRADE_BOARD_SYNC": str(self.state / "no-board-sync.py"),
             "HQ_UPGRADE_CHECKER": str(self.state / "check_takeover.py"),
             "HQ_UPGRADE_MATRIX_TARGET": "matrix:!fixture-room",
+            "HQ_UPGRADE_CGROUP_FILE": str(self.outside_cgroup),
             "HQ_UPGRADE_POLL_INTERVAL": "0.05",
             "HQ_UPGRADE_GATEWAY_TIMEOUT": "5",
             "HQ_UPGRADE_SERVE_TIMEOUT": "5",
@@ -891,7 +941,8 @@ class LandingTests(FixtureCase):
         done = self.fx.run("--release", "v1.0.1")
         self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
         self.assertIn("FAIL checker", done.stdout)
-        self.assertEqual(self.fx.order(), [])
+        self.assertEqual(self.fx.restarts(), [])
+        self.assertFalse((self.fx.hermes_home / "ESTOP").exists())
         self.assertIn("checker", self.fx.matrix())
 
     def test_the_matrix_room_comes_from_the_host_route_when_no_target_is_given(self) -> None:
@@ -925,7 +976,7 @@ class LandingTests(FixtureCase):
         self.fx.health_at(self.fx.head)
         done = self.fx.run("--release", "v1.0.1")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertEqual(self.fx.order(), [])
+        self.assertEqual(self.fx.restarts(), [])
         self.assertIn("no restart", done.stdout)
 
     def test_serve_failing_to_report_head_is_exit_4_and_one_matrix_line(self) -> None:
@@ -969,6 +1020,230 @@ class LandingTests(FixtureCase):
                          self.fx.branch)
         self.assertNotEqual(git("rev-parse", "HEAD", cwd=self.fx.checkout),
                             self.fx.tag_contained)
+
+
+# --------------------------------------------------------------------------- detach and ESTOP safety (ODL-1091)
+
+
+class DetachTests(FixtureCase):
+    """A --release started inside the gateway's cgroup must not die with the
+    gateway it restarts: it re-execs in a transient user unit before pausing, or
+    refuses before setting ESTOP. Out of the cgroup it still runs in place; a
+    dry run never detaches."""
+
+    def test_a_landing_from_the_gateway_cgroup_re_execs_detached_before_pausing(self) -> None:
+        self.fx.health_at("a" * 40)
+        done = self.fx.run("--release", "v1.0.1",
+                           HQ_UPGRADE_CGROUP_FILE=str(self.fx.gateway_cgroup))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        detach = [line for line in self.fx.order()
+                  if "--unit=odile-hq-upgrade-" in line and "-land --collect" in line]
+        self.assertEqual(len(detach), 1, self.fx.order())
+        self.assertIn("--setenv=HQ_UPGRADE_DETACHED=1", detach[0])
+        self.assertIn("== detach:", done.stdout)
+        self.assertLess(done.stdout.index("== detach:"), done.stdout.index("== pause dispatch"))
+        log = self.fx.log_text()
+        self.assertIn("== pause dispatch", log)
+        self.assertIn("== resume dispatch", log)
+        self.assertIn("landed: v1.0.1", log)
+        self.assertFalse((self.fx.hermes_home / "ESTOP").exists())
+        self.assertEqual(len(self.fx.restarts()), 2)
+
+    def test_a_landing_that_cannot_detach_refuses_before_estop(self) -> None:
+        (self.fx.state / "runner-fails").write_text("1\n", encoding="utf-8")
+        self.fx.health_at(self.fx.head)
+        done = self.fx.run("--release", "v1.0.1",
+                           HQ_UPGRADE_CGROUP_FILE=str(self.fx.gateway_cgroup))
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn("REFUSE detach", done.stdout)
+        self.assertIn("was not set", done.stdout)
+        self.assertFalse((self.fx.hermes_home / "ESTOP").exists())
+        self.assertEqual(self.fx.restarts(), [])
+        hermes_log = self.fx.state / "hermes.log"
+        self.assertFalse(hermes_log.exists() and "-p default pause" in hermes_log.read_text())
+
+    def test_a_landing_from_outside_the_gateway_cgroup_runs_in_place(self) -> None:
+        self.fx.health_at("a" * 40)
+        done = self.fx.run("--release", "v1.0.1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertNotIn("== detach:", done.stdout)
+        self.assertFalse(any("-land --collect" in line and "--unit=odile-hq-upgrade-" in line
+                             for line in self.fx.order()))
+
+    def test_an_already_detached_landing_does_not_detach_again(self) -> None:
+        self.fx.health_at("a" * 40)
+        done = self.fx.run("--release", "v1.0.1",
+                           HQ_UPGRADE_CGROUP_FILE=str(self.fx.gateway_cgroup),
+                           HQ_UPGRADE_DETACHED="1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertNotIn("== detach:", done.stdout)
+        self.assertIn("== pause dispatch", self.fx.log_text())
+        self.assertFalse((self.fx.hermes_home / "ESTOP").exists())
+
+    def test_a_dry_run_inside_the_gateway_cgroup_never_detaches(self) -> None:
+        self.fx.health_at(self.fx.head)
+        done = self.fx.run("--check", HQ_UPGRADE_CGROUP_FILE=str(self.fx.gateway_cgroup))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertNotIn("== detach:", done.stdout)
+        self.assertEqual(self.fx.restarts(), [])
+
+    def test_a_sigterm_to_the_caller_does_not_stop_the_detached_landing(self) -> None:
+        self.fx.health_at("a" * 40)
+        (self.fx.state / "checker.sleep").write_text("0.5\n", encoding="utf-8")
+        env = self.fx.env(HQ_UPGRADE_CGROUP_FILE=str(self.fx.gateway_cgroup))
+        caller = subprocess.Popen(
+            ("/bin/bash", str(TOOL), "--release", "v1.0.1"),
+            cwd=str(self.fx.root), env=env, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True)
+        started = self.fx.state / "checker.started"
+        try:
+            deadline = time.time() + 10
+            while time.time() < deadline and not started.exists():
+                time.sleep(0.02)
+            self.assertTrue(started.exists(), "the detached landing did not start")
+            self.assertTrue((self.fx.hermes_home / "ESTOP").exists())
+            caller.terminate()
+            caller.communicate(timeout=10)  # the caller dies; the unit does not
+            self.assertEqual(caller.returncode, -15)
+            deadline = time.time() + 20
+            while time.time() < deadline and "landed: v1.0.1" not in self.fx.log_text():
+                time.sleep(0.05)
+        finally:
+            if caller.poll() is None:
+                caller.kill()
+                caller.wait()
+        log = self.fx.log_text()
+        self.assertIn("== pause dispatch", log)
+        self.assertIn("== resume dispatch", log)
+        self.assertIn("landed: v1.0.1", log)
+        self.assertFalse((self.fx.hermes_home / "ESTOP").exists())
+        self.assertEqual(self.fx.gateway.commit(), self.fx.head)
+        self.assertEqual(self.fx.serve.commit(), self.fx.head)
+        self.assertEqual(len(self.fx.restarts()), 2)
+
+
+class EstopSafetyTests(FixtureCase):
+    """No exit path leaves ESTOP set: the landing arms an outside watchdog
+    before pausing, its own exit/signal trap resumes, and the watchdog clears
+    or names a stale sentinel when the landing is gone."""
+
+    def estop(self) -> Path:
+        return self.fx.hermes_home / "ESTOP"
+
+    def test_the_estop_watchdog_is_armed_before_pause(self) -> None:
+        self.fx.health_at("a" * 40)
+        done = self.fx.run("--release", "v1.0.1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        log = self.fx.log_text()
+        self.assertLess(log.index("== estop watchdog:"), log.index("== pause dispatch"))
+        watch = [line for line in self.fx.order()
+                 if "--estop-watch" in line and "-estop-watch" in line]
+        self.assertEqual(len(watch), 1, self.fx.order())
+        self.assertFalse(self.estop().exists())
+
+    def test_a_watchdog_that_cannot_be_armed_refuses_before_estop(self) -> None:
+        (self.fx.state / "watchdog-fails").write_text("1\n", encoding="utf-8")
+        self.fx.health_at("a" * 40)
+        done = self.fx.run("--release", "v1.0.1")
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn("REFUSE watchdog", done.stdout)
+        self.assertFalse(self.estop().exists())
+        self.assertEqual(self.fx.restarts(), [])
+        hermes_log = self.fx.state / "hermes.log"
+        self.assertFalse(hermes_log.exists() and "-p default pause" in hermes_log.read_text())
+
+    def test_the_watchdog_resumes_and_names_a_stale_estop(self) -> None:
+        self.estop().write_text('{"reason":"fixture"}\n', encoding="utf-8")
+        landing_file = self.fx.state / "landing.pid"
+        landing_file.write_text(f"{dead_pid()}\n", encoding="utf-8")
+        done = self.fx.run_with(
+            ("--estop-watch", str(landing_file), "odile-hq-upgrade-test-land",
+             str(self.fx.logs / "x.log")),
+            {"HQ_UPGRADE_WATCHDOG_POLL": "0.02", "HQ_UPGRADE_WATCHDOG_CAP": "2",
+             "HQ_UPGRADE_WATCHDOG_ALERT_AFTER": "9999"})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertFalse(self.estop().exists())
+        self.assertFalse(landing_file.exists())
+        calls = (self.fx.state / "hermes.log").read_text(encoding="utf-8").splitlines()
+        self.assertIn("-p default resume", calls)
+        sent = [line for line in calls if " send -t " in line]
+        self.assertEqual(len(sent), 1, calls)
+        self.assertIn("watchdog", sent[0])
+        self.assertIn("ESTOP", sent[0])
+        self.assertIn("resumed by the watchdog", self.fx.matrix())
+
+    def test_the_watchdog_names_a_landing_that_holds_estop_past_the_threshold(self) -> None:
+        self.estop().write_text('{"reason":"fixture"}\n', encoding="utf-8")
+        landing_file = self.fx.state / "landing.pid"
+        landing_file.write_text(f"{os.getpid()}\n", encoding="utf-8")
+        env = self.fx.env(HQ_UPGRADE_WATCHDOG_POLL="0.05",
+                          HQ_UPGRADE_WATCHDOG_CAP="3",
+                          HQ_UPGRADE_WATCHDOG_ALERT_AFTER="0")
+        proc = subprocess.Popen(
+            ("/bin/bash", str(TOOL), "--estop-watch", str(landing_file),
+             "odile-hq-upgrade-test-land", str(self.fx.logs / "x.log")),
+            cwd=str(self.fx.root), env=env, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True)
+        try:
+            deadline = time.time() + 5
+            while time.time() < deadline and "still holding" not in self.fx.matrix():
+                time.sleep(0.05)
+            self.assertIn("still holding", self.fx.matrix(),
+                          "the watchdog must name a landing that holds ESTOP")
+            self.assertTrue(self.estop().exists(),
+                            "naming a live landing must not lift its pause")
+            landing_file.unlink()
+            out, _ = proc.communicate(timeout=15)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        self.assertEqual(proc.returncode, 0, out)
+        self.assertFalse(self.estop().exists())
+        self.assertIn("resumed by the watchdog", self.fx.matrix())
+
+    def test_the_watchdog_does_not_lift_the_pause_under_a_live_landing(self) -> None:
+        self.estop().write_text('{"reason":"fixture"}\n', encoding="utf-8")
+        landing_file = self.fx.state / "landing.pid"
+        landing_file.write_text(f"{os.getpid()}\n", encoding="utf-8")
+        done = self.fx.run_with(
+            ("--estop-watch", str(landing_file), "odile-hq-upgrade-test-land",
+             str(self.fx.logs / "x.log")),
+            {"HQ_UPGRADE_WATCHDOG_POLL": "0.05", "HQ_UPGRADE_WATCHDOG_CAP": "1",
+             "HQ_UPGRADE_WATCHDOG_ALERT_AFTER": "0"})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertTrue(self.estop().exists(),
+                        "a watchdog cap must not resume under a live landing")
+        calls = (self.fx.state / "hermes.log").read_text(encoding="utf-8").splitlines()
+        self.assertNotIn("-p default resume", calls)
+        self.assertIn("still holding", self.fx.matrix())
+
+    def test_a_sigterm_mid_landing_resumes_dispatch_and_removes_estop(self) -> None:
+        self.fx.health_at("a" * 40)
+        (self.fx.state / "checker.sleep").write_text("0.4\n", encoding="utf-8")
+        proc = subprocess.Popen(
+            ("/bin/bash", str(TOOL), "--release", "v1.0.1"),
+            cwd=str(self.fx.root), env=self.fx.env(), stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True)
+        started = self.fx.state / "checker.started"
+        try:
+            deadline = time.time() + 10
+            while time.time() < deadline and not started.exists():
+                time.sleep(0.02)
+            self.assertTrue(started.exists(), "the tree checker did not start")
+            self.assertTrue(self.estop().exists(), "pause must have written the sentinel")
+            proc.terminate()
+            out, _ = proc.communicate(timeout=20)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        self.assertEqual(proc.returncode, 143, out)
+        self.assertFalse(self.estop().exists())
+        self.assertIn("resume dispatch", out)
+        calls = (self.fx.state / "hermes.log").read_text(encoding="utf-8").splitlines()
+        self.assertIn("-p default resume", calls)
+        self.assertIn("INTERRUPTED", self.fx.matrix())
 
 
 if __name__ == "__main__":
