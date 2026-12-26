@@ -60,6 +60,7 @@ import tarfile
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime, timezone
@@ -138,6 +139,49 @@ SESSION_ID = "local-" + hashlib.sha256(
                 str(uuid.uuid5(uuid.NAMESPACE_URL, "odile-demo:start-here:v1"))],
                separators=(",", ":")).encode()
 ).hexdigest()
+
+#: The seeded session's published title: the judge's first row in the dashboard
+#: sidebar (ODL-1081). The landing is the Hermes dashboard when this row is on
+#: screen; the slim chat entry ("Untitled chat" + "Message Odile") has no
+#: sidebar at all.
+SEED_TITLE = "Start here — Odile demo"
+#: The Chrome binary the landing probe drives. HQ's browser tool ships one; a
+#: host with another passes `--browser PATH` or sets ODILE_BROWSER. The probe
+#: is the only browser use in this check and runs only with --password-file.
+LANDING_CHROME = "/root/.hermes/tools/chromium-1208/chrome-linux64/chrome"
+#: Read on the signed-in landing: which renderer entry painted, and which of
+#: the dashboard's landmarks are on screen. `__SEED__` is the seed title as a
+#: JSON string, substituted before the script is evaluated.
+LANDING_JS = """() => {
+  const visible = (el) => {
+    if (!el) return false
+    if (el.checkVisibility && !el.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) return false
+    const rect = el.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return false
+    if (rect.bottom <= 0 || rect.right <= 0) return false
+    return rect.top < window.innerHeight && rect.left < window.innerWidth
+  }
+  const seedTitle = __SEED__
+  const seed = [...document.querySelectorAll('button')]
+    .find(el => el.getAttribute('aria-label') === seedTitle)
+  const chatEntry = document.querySelector('.odl-chat, [data-slot="chat-thread"], .odl-composer-input')
+  const composer = document.querySelector('[data-slot="composer-rich-input"]')
+  const title = document.querySelector('.odl-chat-title')
+  return {
+    url: location.href,
+    title: document.title,
+    chatEntry: Boolean(chatEntry),
+    chatEntryTitle: title ? (title.textContent || '').trim() : '',
+    navChats: [...document.querySelectorAll('[aria-label="Chats"]')].some(visible),
+    seedPresent: Boolean(seed),
+    seedTitle: seed ? (seed.textContent || '').trim() : '',
+    seedVisible: visible(seed),
+    newChat: Boolean(document.querySelector('.portal-new-session-label')),
+    composer: visible(composer),
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }
+}"""
 
 PASSED = 0
 FAILED = 0
@@ -288,6 +332,133 @@ def run_page_command(command: str, *, timeout: int = 240) -> tuple[int, str]:
         result = subprocess.run(["/bin/sh", "-c", command], cwd=tmp,
                                 capture_output=True, text=True, timeout=timeout)
     return result.returncode, result.stdout + result.stderr
+
+
+def landing_problem(snap: dict, *, require_seed_on_screen: bool = True) -> str:
+    """Why the signed-in landing is not the Hermes dashboard; '' when it is.
+
+    ODL-1081: after sign-in `/` is the Hermes dashboard — the workspace
+    entry, with the sidebar's Chats row and the pinned seeded session on
+    screen — not the slim chat entry (ODL-1076's "Untitled chat" + "Message
+    Odile" composer, which has no sidebar). A snapshot is the dict LANDING_JS
+    returns. At 390 the sidebar is a sheet behind the menu button, so only
+    the dashboard itself is required on screen (`require_seed_on_screen`).
+    """
+    if not isinstance(snap, dict):
+        return "no landing snapshot"
+    if snap.get("chatEntry"):
+        return (f"the landing is the slim chat entry (title {snap.get('chatEntryTitle')!r}), "
+                "not the dashboard")
+    url = str(snap.get("url") or "")
+    fragment = urllib.parse.urlsplit(url).fragment
+    if fragment not in ("", "/"):
+        return f"the landing is #{fragment}, not /"
+    if not snap.get("composer"):
+        return "the dashboard's composer is not on screen"
+    if not require_seed_on_screen:
+        return ""
+    if not snap.get("navChats"):
+        return "the sidebar's Chats row is not on screen"
+    if not snap.get("seedVisible") or SEED_TITLE not in str(snap.get("seedTitle") or ""):
+        return (f"the seeded session {SEED_TITLE!r} is not on screen "
+                f"(row present={snap.get('seedPresent')}, title={snap.get('seedTitle')!r})")
+    return ""
+
+
+def browser_path(explicit: str = "") -> str:
+    """The Chrome binary the landing probe drives, or '' when none is found."""
+    for candidate in (explicit, os.environ.get("ODILE_BROWSER", ""), LANDING_CHROME):
+        if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
+            return candidate
+    return ""
+
+
+def landing_snapshots(base: str, *, browser: str = "", timeout_ms: int = 120000) -> dict:
+    """Sign in as a judge in a browser and read the landing at 1440 and 390.
+
+    One session and one sign-in, through the login page's own form — the
+    judge's path — then the page it lands on. The 390 reading is the same
+    session resized (a second sign-in would count against the gateway's
+    per-IP sign-in limit). Returns {"desktop": snapshot, "phone": snapshot}.
+    """
+    path = browser_path(browser)
+    if not path:
+        raise RuntimeError(
+            "no Chrome binary for the landing probe: pass --browser PATH or set "
+            f"ODILE_BROWSER (looked for {LANDING_CHROME})")
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as exc:
+        raise RuntimeError(f"the landing probe needs playwright in this python: {exc}") from None
+    script = LANDING_JS.replace("__SEED__", json.dumps(SEED_TITLE))
+    settle = ('() => document.querySelector('
+              "'.odl-chat, [data-slot=\"composer-rich-input\"]') !== null")
+    seed_wait = ("(seed) => [...document.querySelectorAll('button')]"
+                 ".some(el => el.getAttribute('aria-label') === seed)")
+    with sync_playwright() as play:
+        chromium = play.chromium.launch(executable_path=path, headless=True,
+                                        args=["--no-sandbox", "--disable-dev-shm-usage"])
+        try:
+            context = chromium.new_context(viewport={"width": 1440, "height": 900})
+            page = context.new_page()
+            page.goto(base + "/login", wait_until="load", timeout=timeout_ms)
+            page.click('button[aria-label="Sign in"]')
+            page.wait_for_function("() => !location.pathname.startsWith('/login')",
+                                   timeout=timeout_ms)
+            page.wait_for_function(settle, timeout=timeout_ms)
+            try:
+                page.wait_for_function(seed_wait, arg=SEED_TITLE, timeout=30000)
+            except Exception:  # noqa: BLE001 — the snapshot records what painted
+                pass
+            page.wait_for_timeout(3000)
+            desktop = page.evaluate(script)
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.reload(wait_until="load", timeout=timeout_ms)
+            page.wait_for_function(settle, timeout=timeout_ms)
+            page.wait_for_timeout(3000)
+            phone = page.evaluate(script)
+        finally:
+            chromium.close()
+    return {"desktop": desktop, "phone": phone}
+
+
+def self_test() -> int:
+    """The landing assertion over recorded snapshots; no network, no browser."""
+    failures = 0
+
+    def check_(ok: bool, label: str) -> None:
+        nonlocal failures
+        print(("ok   " if ok else "FAIL ") + label)
+        failures += 0 if ok else 1
+
+    dashboard = {"url": "https://demo.odile.fyi/", "title": "Odile", "chatEntry": False,
+                 "chatEntryTitle": "", "navChats": True, "seedPresent": True,
+                 "seedTitle": SEED_TITLE, "seedVisible": True, "newChat": True,
+                 "composer": True, "width": 1440, "height": 900}
+    check_(landing_problem(dashboard) == "",
+           "a dashboard landing with the sidebar's Chats row and the pinned seed on screen passes")
+    chat = dict(dashboard, chatEntry=True, chatEntryTitle="Untitled chat", navChats=False,
+                seedPresent=False, seedTitle="", seedVisible=False, newChat=False)
+    check_("chat entry" in landing_problem(chat),
+           "the slim chat entry landing fails and names the chat entry")
+    off_screen = dict(dashboard, seedVisible=False)
+    check_("seeded session" in landing_problem(off_screen),
+           "a dashboard whose seeded session is off screen fails")
+    no_nav = dict(dashboard, navChats=False)
+    check_("Chats" in landing_problem(no_nav),
+           "a dashboard whose sidebar Chats row is not on screen fails")
+    check_("seeded session" in landing_problem(dict(dashboard, seedPresent=False, seedTitle="")),
+           "a dashboard missing the seed row fails")
+    check_("composer" in landing_problem(dict(dashboard, composer=False)),
+           "a dashboard whose composer is not on screen fails")
+    check_("not /" in landing_problem(dict(dashboard, url="https://demo.odile.fyi/#/settings")),
+           "a landing that navigated to another route fails")
+    check_("not the dashboard" in landing_problem(dict(chat, composer=True, url="https://demo.odile.fyi/")),
+           "390: the chat entry fails even where no sidebar row is required")
+    phone_ok = dict(dashboard, navChats=False, seedVisible=False, width=390, height=844)
+    check_(landing_problem(phone_ok, require_seed_on_screen=False) == "",
+           "390: the dashboard passes with its sidebar behind the menu button")
+    return 0 if failures == 0 else 1
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -543,6 +714,24 @@ def public_checks(password: str, target: str = DEFAULT_DNS) -> str:
               f"GET /api/sessions -> {code}, the seeded session is listed with its messages "
               f"({seed_row.get('id', '-')[:20]}…, {seed_row.get('message_count')} messages, "
               f"title {seed_row.get('title')!r})")
+
+        print("== the landing (signed in, a browser)")
+        try:
+            snaps = landing_snapshots(DEMO)
+        except Exception as exc:  # noqa: BLE001 — the row names what failed
+            check(False, f"the signed-in landing in a browser: {exc}")
+        else:
+            desktop = snaps.get("desktop") or {}
+            problem = landing_problem(desktop)
+            check(problem == "",
+                  "the signed-in landing at 1440 is the Hermes dashboard — the sidebar's "
+                  f"Chats row and the pinned {SEED_TITLE!r} on screen, not the chat entry"
+                  + (f" — {problem}" if problem else ""))
+            phone = snaps.get("phone") or {}
+            problem = landing_problem(phone, require_seed_on_screen=False)
+            check(problem == "",
+                  "the signed-in landing at 390 is the dashboard too (its sidebar is behind "
+                  "the menu button)" + (f" — {problem}" if problem else ""))
 
     print("== writes reach Hermes (the block has no mutation matcher)")
     if cookie:
@@ -1206,7 +1395,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--console-server", default="",
                         help="the Servury server id whose serial console runs the sudo "
                              f"(default: the one in {serial_console.SERVER_ID_FILE})")
+    parser.add_argument("--browser", default="",
+                        help="the Chrome binary for the signed-in landing probe "
+                             f"(default: $ODILE_BROWSER, then {LANDING_CHROME})")
+    parser.add_argument("--self-test", action="store_true",
+                        help="run the landing assertion's own checks; no network, no browser")
     args = parser.parse_args(argv)
+
+    if args.self_test:
+        return self_test()
 
     password = (Path(args.password_file).read_text(encoding="utf-8").strip()
                 if args.password_file else "")
@@ -1232,6 +1429,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _check(args, password: str) -> int:
+    if getattr(args, "browser", ""):
+        os.environ["ODILE_BROWSER"] = args.browser
     cookie = public_checks(password, args.target)
     if password:
         try:

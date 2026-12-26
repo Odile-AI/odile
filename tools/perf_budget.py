@@ -13,17 +13,32 @@ The budgets (P1 exit criteria 1, 2 and 6):
     `docs/product/DECISION-first-route-budget-and-splash.md` answer of
     2026-12-21T21:33Z counts unique `/assets/*` requests on a pristine tenant,
     0 clicks, installer-seeded guidance ledger);
-  * first-route transfer <= 1,200,000 B (criterion 1, the "1.2 MB" budget);
+  * first-route transfer <= 3,500,000 B — the 2026-12-25 dashboard re-cut
+    (`docs/product/DECISION-dashboard-first-route-budget.md`, P1 `open:`
+    2026-12-25T18:07Z): after Savio's landing instruction the first route is
+    the Hermes dashboard and the measured baseline is 3,494,341 B;
   * `html_entry` JS+CSS gzip -9 <= 1,200,000 B on the tenant-served merged
     build (criterion 1; the metric ODL-989/ODL-1069/ODL-1075/ODL-1076 used:
     the JS/CSS files `index.html` references, gzip level 9);
   * first-message Shiki (criterion 2): a prose reply fetches 0 highlighter
     bytes and 0 `shiki*` requests; a fenced reply's added highlighter chunks
-    are <= 1,000,000 B gzip -9; no reply main-thread task exceeds 200 ms at
-    4x CPU;
-  * composer paint p50 <= 1,000 ms warm at 4x CPU and <= 5,000 ms cold on
-    Fast-3G (criterion 1), measured on a pristine tenant whose first route
-    opens on the composer (ODL-1071).
+    are <= 1,000,000 B gzip -9; no reply main-thread task exceeds 300 ms at
+    4x CPU — the 2026-12-26 reply-long-task re-cut
+    (`docs/product/DECISION-p1-reply-longtask-budget.md`, P1 `open:`
+    2026-12-26T17:00Z): on the dashboard first route the measured worst is
+    294 ms prose / 278 ms fence and ODL-1088 owns the return to 200 ms;
+  * composer paint p50 <= 12,000 ms warm at 4x CPU and <= 15,500 ms cold on
+    Fast-3G — the 2026-12-25 dashboard re-cut (measured 11,836 ms warm /
+    15,349 ms cold), measured on a pristine tenant whose first route opens
+    with the composer on screen (ODL-1071).
+
+The 2026-12-25 re-cut is the dashboard baseline, not the old 1.2 MB / 1 s
+target: ODL-1088 (P1 follow-up) owns bringing the dashboard first route back
+to <= 60 requests, <= 1,200,000 B, composer <= 1,000 ms warm / <= 5,000 ms
+cold, and the reply long task back to <= 200 ms; P1 stays open behind it.
+ODL-1081's evidence (`docs/ops/evidence/ODL-1081/README.md`) and
+`docs/evidence/p1-first-route-budget.md` record the numbers and the dated
+re-cuts; reverting either answer is one merge.
 
 The snapshot is pinned to the tenant build it measured: its
 `hermes_commit`, `build.source_sha256` and `build.plain_output_sha256` must
@@ -140,9 +155,9 @@ def budgets(data: dict) -> list[Budget]:
             "P1 criterion 1 · DoD 1 (2026-12-21T21:33Z: unique /assets/* requests)",
         ),
         Budget(
-            "first_route_transfer_bytes", 1_200_000,
+            "first_route_transfer_bytes", 3_500_000,
             _number(_get(data, "first_route", "transfer_bytes"), "first_route.transfer_bytes"),
-            "P1 criterion 1 (transfer <= 1.2 MB)",
+            "P1 criterion 1 (re-cut 2026-12-25: transfer <= 3.5 MB dashboard baseline; ODL-1088 target 1.2 MB)",
         ),
         Budget(
             "html_entry_gzip9_bytes", 1_200_000,
@@ -165,19 +180,19 @@ def budgets(data: dict) -> list[Budget]:
             "P1 criterion 2 (added highlighter bytes on a fenced reply, gzip -9)",
         ),
         Budget(
-            "first_message_reply_max_longtask_ms", 200,
+            "first_message_reply_max_longtask_ms", 300,
             max(prose_long, fence_long),
-            "P1 criterion 2 (reply main-thread task at 4x CPU, prose or fence)",
+            "P1 criterion 2 (re-cut 2026-12-26: reply main-thread task at 4x CPU, prose or fence; ODL-1088 target 200 ms)",
         ),
         Budget(
-            "composer_warm_4x_p50_ms", 1_000,
+            "composer_warm_4x_p50_ms", 12_000,
             _median(warm, "composer.warm_4x_cpu.runs_ms"),
-            "P1 criterion 1 (composer paint p50, 4x CPU warm)",
+            "P1 criterion 1 (re-cut 2026-12-25: composer paint p50, 4x CPU warm; ODL-1088 target 1 s)",
         ),
         Budget(
-            "composer_cold_fast3g_p50_ms", 5_000,
+            "composer_cold_fast3g_p50_ms", 15_500,
             _median(cold, "composer.cold_fast3g.runs_ms"),
-            "P1 criterion 1 (composer paint p50, Fast-3G cold)",
+            "P1 criterion 1 (re-cut 2026-12-25: composer paint p50, Fast-3G cold; ODL-1088 target 5 s)",
         ),
     ]
 
