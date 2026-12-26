@@ -76,7 +76,7 @@ def write_fixture(directory: str, data: dict) -> Path:
 # sets, so a budget added to the tool without a fixture here reds the suite.
 BREACH: dict[str, tuple[tuple[str, ...], object]] = {
     "first_route_assets": (("first_route", "unique_assets"), 61),
-    "first_route_transfer_bytes": (("first_route", "transfer_bytes"), 1_200_001),
+    "first_route_transfer_bytes": (("first_route", "transfer_bytes"), 3_500_001),
     "html_entry_gzip9_bytes": (("html_entry", "gzip9_bytes"), 1_200_001),
     "first_message_prose_highlighter_gzip9_bytes": (
         ("first_message", "prose", "new_highlighter_gzip9_bytes"), 1),
@@ -85,9 +85,9 @@ BREACH: dict[str, tuple[tuple[str, ...], object]] = {
     "first_message_fence_highlighter_gzip9_bytes": (
         ("first_message", "fence", "new_highlighter_gzip9_bytes"), 1_000_001),
     "first_message_reply_max_longtask_ms": (
-        ("first_message", "fence", "reply_max_longtask_ms"), 201),
-    "composer_warm_4x_p50_ms": (("composer", "warm_4x_cpu", "runs_ms"), [1001, 1002, 1003]),
-    "composer_cold_fast3g_p50_ms": (("composer", "cold_fast3g", "runs_ms"), [5001, 5002, 5003]),
+        ("first_message", "fence", "reply_max_longtask_ms"), 301),
+    "composer_warm_4x_p50_ms": (("composer", "warm_4x_cpu", "runs_ms"), [12001, 12002, 12003]),
+    "composer_cold_fast3g_p50_ms": (("composer", "cold_fast3g", "runs_ms"), [15501, 15502, 15503]),
 }
 
 
@@ -109,15 +109,15 @@ class TheCommittedSnapshotPasses(unittest.TestCase):
         # Every value exactly at its limit: `<=` is inclusive.
         data = load_snapshot()
         set_path(data, ("first_route", "unique_assets"), 60)
-        set_path(data, ("first_route", "transfer_bytes"), 1_200_000)
+        set_path(data, ("first_route", "transfer_bytes"), 3_500_000)
         set_path(data, ("html_entry", "gzip9_bytes"), 1_200_000)
         set_path(data, ("first_message", "prose", "new_highlighter_gzip9_bytes"), 0)
         set_path(data, ("first_message", "prose", "shiki_requests"), 0)
         set_path(data, ("first_message", "fence", "new_highlighter_gzip9_bytes"), 1_000_000)
-        set_path(data, ("first_message", "prose", "reply_max_longtask_ms"), 200)
-        set_path(data, ("first_message", "fence", "reply_max_longtask_ms"), 200)
-        set_path(data, ("composer", "warm_4x_cpu", "runs_ms"), [700, 1000, 1000, 900, 800])
-        set_path(data, ("composer", "cold_fast3g", "runs_ms"), [4000, 5000, 5000])
+        set_path(data, ("first_message", "prose", "reply_max_longtask_ms"), 300)
+        set_path(data, ("first_message", "fence", "reply_max_longtask_ms"), 300)
+        set_path(data, ("composer", "warm_4x_cpu", "runs_ms"), [11000, 12000, 12000, 11000, 11500])
+        set_path(data, ("composer", "cold_fast3g", "runs_ms"), [15000, 15500, 15500])
         with tempfile.TemporaryDirectory() as tmp:
             result = run_tool("--snapshot", str(write_fixture(tmp, data)))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -152,23 +152,23 @@ class TheMedianIsWhatTheComposerBudgetsRead(unittest.TestCase):
         # Warm: one 5000 ms run beside four fast ones — the median (990) is
         # what the row scores, so a single slow run does not red the gate.
         set_path(data, ("composer", "warm_4x_cpu", "runs_ms"), [900, 950, 1000, 990, 5000])
-        # Cold: the median (5200) is over the limit while the slowest is 5400,
+        # Cold: the median (15600) is over the limit while the slowest is 15800,
         # so the FAIL row must print the median, not the maximum.
-        set_path(data, ("composer", "cold_fast3g", "runs_ms"), [5100, 5200, 5400])
+        set_path(data, ("composer", "cold_fast3g", "runs_ms"), [15100, 15600, 15800])
         with tempfile.TemporaryDirectory() as tmp:
             path = write_fixture(tmp, data)
             result = run_tool("--snapshot", str(path))
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             self.assertRegex(result.stdout, r"(?m)^  ok\s+composer_warm_4x_p50_ms\s+990\s")
-            self.assertRegex(result.stdout, r"(?m)^  FAIL\s+composer_cold_fast3g_p50_ms\s+5200\s",
-                             "the cold budget must read the median run (5200), not the slowest (5400)")
+            self.assertRegex(result.stdout, r"(?m)^  FAIL\s+composer_cold_fast3g_p50_ms\s+15600\s",
+                             "the cold budget must read the median run (15600), not the slowest (15800)")
             # And with a fast cold median it passes, even though the slowest
-            # run is over the limit (4 runs: median = mean(1900, 1900) = 1900).
-            set_path(data, ("composer", "cold_fast3g", "runs_ms"), [1800, 1900, 1900, 5200])
+            # run is over the limit (4 runs: median = mean(15400, 15400) = 15400).
+            set_path(data, ("composer", "cold_fast3g", "runs_ms"), [15000, 15400, 15400, 16000])
             path.write_text(json.dumps(data), encoding="utf-8")
             result = run_tool("--snapshot", str(path))
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertRegex(result.stdout, r"(?m)^  ok\s+composer_cold_fast3g_p50_ms\s+1900\s")
+            self.assertRegex(result.stdout, r"(?m)^  ok\s+composer_cold_fast3g_p50_ms\s+15400\s")
             self.assertIn("perf-budget: PASS", result.stdout)
 
 

@@ -1135,7 +1135,12 @@ Hermes checkout, Webapp, records), the Webapp staged into Caddy's `/assets`
 root and re-branded, and `deploy_demo_public.py` re-asserted the surface.
 `/attestation` still reports the boot release `2026.12.24-2` and measurement
 `208b3c8d…`; `./odile-verify https://demo.odile.fyi --expect 208b3c8d…` prints
-PASS. The dashboard first route is over the P1 budget of 21 December 2026
-(43 / 246 unique `/assets/*`, 3.49 MB / 2.21 MB, composer 11.8 s / 7.4 s warm
-at 4× CPU; `docs/runbooks/install.md` §12.6): `docs/benchmarks/p1-first-route.json`
-still names the previous pin and the Product Lead re-cuts the criterion.
+PASS. The Product Lead re-cut P1 criterion 1 on 2026-12-25T18:07Z for the
+dashboard first route (43 unique `/assets/*`, 3,494,341 B transfer, `html_entry`
+gzip -9 770,317 B, composer 11,836 ms warm at 4× CPU / 15,349 ms cold Fast-3G
+on the merged build; the installer plain build is 246 / 2,214,678 B / 7,431 ms
+/ 20,439 ms; `docs/runbooks/install.md` §12.6) and criterion-2's reply
+long-task budget to 300 ms on 2026-12-26T17:00Z (measured worst 294 ms prose /
+278 ms fence): `docs/benchmarks/p1-first-route.json` is re-measured at pin
+`bd3e2cac` with limits 60 / 3,500,000 B / 1,200,000 B / 12,000 ms / 15,500 ms
+/ 300 ms, and ODL-1088 owns re-tightening both.
