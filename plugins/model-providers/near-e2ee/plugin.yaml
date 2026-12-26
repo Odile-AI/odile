@@ -1,0 +1,7 @@
+name: near-e2ee
+kind: model-provider
+version: 1.0.0
+description: NEAR AI — E2EE v4 chat completions encrypted to the TEE-attested model enclave
+author: Odile
+python_dependencies:
+  - "nearai-inference-sdk>=0.5.0,<0.6"
