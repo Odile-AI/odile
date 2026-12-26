@@ -856,6 +856,7 @@ and what does not:
   `--self-test` pin assertion). After the guard's pin the tenant's and an
   Odile-fork user's vision lane fails closed by code; upstream Hermes does not
   carry it and this ADR does not promise it does.
+
 - **`auxiliary.vision.base_url` is not a remedy and must never be set.**
   Probed at the pin: a task `base_url` sends `_resolve_task_provider_model`
   down the `base_url` branch (`:5960-5962`), where
@@ -867,6 +868,20 @@ and what does not:
 ```
 ROUTE effective_provider='custom' client=OpenAI base_url=URL('https://cloud-api.near.ai/v1/') model='Qwen/Qwen3-VL-30B-A3B-Instruct'
 ```
+
+**Dated note, 2026-12-26 — the guard landed (card `t_931413f9`).** Fork commit
+`eb1bc390c3882b63c3059910f2ef18a4f9c8c024` on `odile/v1.0.6` (parent
+`bd3e2cacecf7754ae5c2ba0d514647d2a8ec732a`) is the tenant pin: `HERMES_COMMIT`
+in `installer/odile_install.py` (with the `--self-test` pin assertion naming
+it), `deploy/image/install-stack.sh` and `deploy/image/bench.py`, cut as
+release `2026.12.26-1` (committed, not deployed). Measured at the pin: with the
+plugin absent and `OPENROUTER_API_KEY` set, an explicit
+`auxiliary.vision.provider` raises `AuxiliaryClientUnavailable` and builds no
+OpenRouter client; `provider: auto` still walks; a configured
+`auxiliary.vision.fallback_chain` is honoured (Hermes-side test 5 passed; V1b
+`tests/test_vision_no_auto_fallback.py` red at the pre-guard pin `8c27bbbb`,
+green at `eb1bc390`). On this pin the explicit vision lane fails closed by code;
+the general-user caveat above described the previous pin.
 
 ### 6.3 The installer re-run migration (idempotent)
 
@@ -981,7 +996,16 @@ contract:
   its Hermes test, the repo test V1b, and the re-pin (`HERMES_COMMIT`,
   `deploy/image/install-stack.sh`, the `--self-test` pin assertion). Until it
   lands, the tenant posture is §6.2's two-part control and the general-user
-  caveat stands.
+  caveat stands. **Dated note, 2026-12-26:** it landed — fork commit
+  `eb1bc390c3882b63c3059910f2ef18a4f9c8c024` on `odile/v1.0.6` (parent
+  `bd3e2cacecf7754ae5c2ba0d514647d2a8ec732a`), the tenant pin in
+  `installer/odile_install.py` (its `--self-test` pin assertion names the
+  commit), `deploy/image/install-stack.sh` and `deploy/image/bench.py`,
+  release `2026.12.26-1` committed. V1b (`tests/test_vision_no_auto_fallback.py`)
+  is red at the pre-guard pin `8c27bbbb` and green at `eb1bc390`, and the
+  Hermes-side test passes at the fork commit. The tenant posture is §6.2's
+  two-part control plus the code guard; ODL-1084 is unblocked to cut the
+  tenant release once against this pin.
 - **ODL-1085** (Savio, the sentence) is independent and already open; **ODL-1086**
   (the landing: claims row, MVP corrections, privacy page) depends on both
   ODL-1085 and ODL-1084.

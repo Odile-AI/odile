@@ -3,14 +3,14 @@
   "budget_set": "p1-first-route-v2",
   "measured_at": "2026-12-25",
   "measured_at_utc": {
-    "first_route_and_composer": "2026-12-25 morning, fork head bd3e2cac, before the 09:30Z release 2026.12.25-1 cut (raw probes in docs/ops/evidence/ODL-1081/raw/)",
+    "first_route_and_composer": "2026-12-25 morning, fork head bd3e2cac, before the 09:30Z release 2026.12.25-1 cut (raw probes in docs/ops/evidence/ODL-1081/raw/); re-pinned 2026-12-26 to eb1bc390 by ODL-931413f9, whose guard commit touches no Webapp byte (build hashes unchanged), so the same build's measurement carries forward",
     "criterion_2": "2026-12-25T18:19:33Z..18:37:35Z (13 runs; raw in docs/ops/evidence/ODL-1081/raw/measure-dash-*.json)"
   },
-  "card": "ODL-1081 (t_641a959e) \u2014 P1 budget re-cut by the Product Lead 2026-12-25T18:07Z",
+  "card": "ODL-1081 (t_641a959e) — P1 budget re-cut by the Product Lead 2026-12-25T18:07Z; pin moved to eb1bc390 by ODL-931413f9 (t_931413f9) 2026-12-26 on the identical Webapp build",
   "surface": "tenant-served merged image build at / (dashboard first route: workspace entry, pristine tenant with installer-seeded guidance ledger, display.skin odile, brand splice; 0 clicks; Caddy 2.6.2 precompressed br+gzip over the staged assets). The installer plain build (246 unique /assets/*, 2,214,678 B) is a different shape and not this snapshot.",
-  "release_id": "2026.12.25-1",
+  "release_id": "2026.12.26-1",
   "hermes_branch": "odile/v1.0.6",
-  "hermes_commit": "bd3e2cacecf7754ae5c2ba0d514647d2a8ec732a",
+  "hermes_commit": "eb1bc390c3882b63c3059910f2ef18a4f9c8c024",
   "build": {
     "source_sha256": "a03caef661d3cc108aa369b5ad0c237ab801fa08f033bfdc9da6dad77242829e",
     "plain_output_sha256": "9f64313650ec5bc462e7f40a60cc225fef5578916dcd7724b46b7573c8ddc2e3",
@@ -145,7 +145,7 @@
     "brotli9_bytes": 1265918
   },
   "first_message": {
-    "note": "criterion-2 re-measured on the dashboard first route at bd3e2cac (merged build; scratch HERMES_HOME with the installer guidance ledger; 390x844; CDP CPU 4x; scripted provider). reply_max_longtask_ms is the worst observed run; per-run lists are below. The measured runs breach the old 200 ms budget (prose 294 ms / fence 278 ms worst); the Product Lead re-cut it to 300 ms at 4x CPU on 2026-12-26T17:00Z (docs/product/DECISION-p1-reply-longtask-budget.md, decision A) with ODL-1088 owning the return to 200 ms.",
+    "note": "criterion-2 re-measured on the dashboard first route at bd3e2cac (re-pinned to eb1bc390 2026-12-26 with the same Webapp build hashes; merged build; scratch HERMES_HOME with the installer guidance ledger; 390x844; CDP CPU 4x; scripted provider). reply_max_longtask_ms is the worst observed run; per-run lists are below. The measured runs breach the old 200 ms budget (prose 294 ms / fence 278 ms worst); the Product Lead re-cut it to 300 ms at 4x CPU on 2026-12-26T17:00Z (docs/product/DECISION-p1-reply-longtask-budget.md, decision A) with ODL-1088 owning the return to 200 ms.",
     "prose": {
       "new_highlighter_gzip9_bytes": 0,
       "shiki_requests": 0,
@@ -242,7 +242,7 @@
     }
   },
   "handset_leg": {
-    "status": "NOT MET \u2014 waived",
+    "status": "NOT MET — waived",
     "waiver": "P1 open: 2026-12-21 (ODL-389): no handset named; the recorded waiver stands in place of the installed-PWA launch. Device models, OS versions and network: none named."
   },
   "budget_recut": {
@@ -258,5 +258,5 @@
     },
     "unchanged": "criterion-2 highlighter budgets (prose highlighter 0 B / 0 shiki requests; fence highlighter <= 1,000,000 B); ODL-1088 owns re-tightening the dashboard first route to <= 60 / 1,200,000 B / 1,000 ms warm / 5,000 ms cold and the reply long task back to <= 200 ms"
   },
-  "remeasured_by": "ODL-1081 (t_641a959e) dashboard landing + P1 budget re-cuts; criterion-2 re-run 2026-12-25T18:19-18:37Z; reply long-task limit re-cut 2026-12-26 (t_905c3422)"
+  "remeasured_by": "ODL-1081 (t_641a959e) dashboard landing + P1 budget re-cuts; criterion-2 re-run 2026-12-25T18:19-18:37Z; reply long-task limit re-cut 2026-12-26 (t_905c3422); re-pinned 2026-12-26 by ODL-931413f9 (t_931413f9) to eb1bc390 — the guard commit changes only agent/auxiliary_client.py and tests/agent/test_auxiliary_vision_no_auto_fallback.py, so source_sha256 a03caef6… and plain_output_sha256 9f643136… are identical at the two pins and these measured numbers are that build's"
 }

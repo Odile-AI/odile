@@ -1,8 +1,8 @@
 #!/usr/bin/python3
 """V1b — an explicit vision provider never walks the auto vision aggregator order.
 
-ADR-013 §5 / §6.2 (card t_931413f9). At the tenant pin ``8c27bbbb31`` the vision
-branch of ``agent/auxiliary_client.py::_resolve_call_client`` falls back to
+ADR-013 §5 / §6.2 (card t_931413f9). At the pre-guard pin ``8c27bbbb31`` the
+vision branch of ``agent/auxiliary_client.py::_resolve_call_client`` falls back to
 ``resolve_vision_provider_client(provider="auto", …)`` whenever the pinned
 provider yields no client. With ``OPENROUTER_API_KEY`` set in the environment
 and the ``near-e2ee`` plugin absent (no ``plugins/`` directory in a scratch
@@ -20,9 +20,10 @@ subprocess with a scratch ``HERMES_HOME`` carrying the ADR §6.1 keys, no
 * ``auxiliary.vision.provider: auto`` still walks and resolves OpenRouter;
 * a configured ``auxiliary.vision.fallback_chain`` is honoured.
 
-**Red at the pin ``8c27bbbb…``** (the explicit cases return an OpenRouter client
-or the wrong route label) and **green at the guarded pin** — the commit the
-installer's ``HERMES_COMMIT`` names once the fork guard lands.
+**Red at the pre-guard pin ``8c27bbbb…``** (the explicit cases return an
+OpenRouter client or the wrong route label) and **green at the guarded pin**
+``eb1bc390c3…`` on ``odile/v1.0.6`` — the commit the installer's
+``HERMES_COMMIT`` names since the re-pin (card t_931413f9).
 
 ``CHECKOUT`` follows ``tests/test_cron_resume_after_restart.py``: the
 ``HERMES_CHECKOUT`` environment variable, defaulting to the live checkout
