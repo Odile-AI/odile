@@ -157,12 +157,16 @@ INSTALLER_PATH = Path(os.path.abspath(__file__))
 # and 1,976 ms cold) and 8c27bbbb31 (ODL-1076 follow-up: the chat entry's
 # :root defaults paint BRAND.md's core palette — --paper #EADFC4, --card
 # #F2E9D4, --ink #1C1813, --soft #4A4136, --error #6E2A2A, --edge
-# rgba(28,24,19,.55) — not the retired v0 paper) and bd3e2cacec (ODL-1081:
+# rgba(28,24,19,.55) — not the retired v0 paper), bd3e2cacec (ODL-1081:
 # the Webapp's first route — the empty hash, `/`, the new-chat route — boots
 # the workspace entry, the Hermes dashboard with the sidebar and its sessions;
 # the slim chat entry serves a single-segment session id; the Webapp build
-# preloads the workspace main for the first route); this pin follows the branch
-# head.
+# preloads the workspace main for the first route) and eb1bc390c3 (ODL-931413f9,
+# card t_931413f9: the vision auxiliary lane fails closed — an explicit
+# unavailable vision provider raises AuxiliaryClientUnavailable instead of
+# walking the auto vision backend order; a configured
+# auxiliary.vision.fallback_chain is honoured and provider: auto keeps the auto
+# walk); this pin follows the branch head.
 # install.sh refuses a pin that is not
 # an ancestor of the branch it clones, so the pin names the fork, its branch
 # and the commit — the three travel together.
@@ -170,7 +174,7 @@ INSTALLER_PATH = Path(os.path.abspath(__file__))
 # stays the run-time assertion, and v1.0.6+N.g<sha> starts with it.
 HERMES_REPO_URL = "https://github.com/Odile-AI/hermes-agent.git"
 HERMES_BRANCH = "odile/v1.0.6"
-HERMES_COMMIT = "bd3e2cacecf7754ae5c2ba0d514647d2a8ec732a"
+HERMES_COMMIT = "eb1bc390c3882b63c3059910f2ef18a4f9c8c024"
 HERMES_VERSION_PREFIX = "Hermes Agent v1.0.6"
 INSTALLER_URL = "https://hermes-agent.nousresearch.com/install.sh"
 # The install script is the one third-party program this installer executes, and
@@ -20751,7 +20755,7 @@ def self_test() -> int:
                  == ("--branch", HERMES_BRANCH, "--commit", HERMES_COMMIT)
                  and HERMES_REPO_URL == "https://github.com/Odile-AI/hermes-agent.git"
                  and HERMES_BRANCH == "odile/v1.0.6"
-                 and re.fullmatch(r"[0-9a-f]{40}", HERMES_COMMIT) is not None
+                 and HERMES_COMMIT == "eb1bc390c3882b63c3059910f2ef18a4f9c8c024"
                  and HERMES_VERSION_PREFIX == "Hermes Agent v1.0.6",
                  " ".join(layout.installer_args[:4]))
         desired = render_tenant_config(layout, seed)

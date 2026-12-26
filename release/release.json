@@ -1,32 +1,27 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "af4a7ce3f089a8ecee5467f2c5271da037b7f00e497b96d3792853f4645910d6",
-      "size": 1905009,
+      "sha256": "a7b9bfb0ad5074a05c7963a6cf94dc1b0bf62d3d03e66a67290c726c4cd72247",
+      "size": 1905328,
       "url": "odile_install.py"
     },
     "skills": {
       "sha256": "3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f",
       "size": 875921,
       "url": "skills.tar.gz"
-    },
-    "webapp": {
-      "sha256": "cb8c71fbe757d05395172a8e7e422eed853ec0b81f324c879993258c56eee36b",
-      "size": 18399617,
-      "url": "webapp.tar.gz"
     }
   },
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-25T09:30:00Z",
+  "generated_at": "2026-12-26T21:12:00Z",
   "manifest": {
-    "sha256": "176a1d1e2baca278e1297b9376014eebb9758e4fcf3b013c809558c2cf44584d",
+    "sha256": "b809ec3157111b977a6b5fc6ce1f2e689be3138ca466600268b7374a12757cee",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.25-1 cut at 2026-12-25T09:30:00Z for ODL-1081 (card t_641a959e): the tenant Hermes pin on odile/v1.0.6 advances from commit 8c27bbbb313d81e103d155748a7186166a96909c to fork head commit bd3e2cacecf7754ae5c2ba0d514647d2a8ec732a, whose Webapp first route is the Hermes dashboard \u2014 the workspace entry with the sidebar, Chats and the pinned seeded session \u2014 instead of the slim chat entry of ODL-1076; a single-segment session id keeps the slim chat entry and a new chat is the dashboard's New chat (one click, /). A fresh-root install at the pin builds sourceHash a03caef661d3cc108aa369b5ad0c237ab801fa08f033bfdc9da6dad77242829e and outputHash 9f64313650ec5bc462e7f40a60cc225fef5578916dcd7724b46b7573c8ddc2e3 with 47 skill rows and 9 package rows unchanged from 2026.12.24-2. Artifacts: installer sha256 af4a7ce3f089a8ecee5467f2c5271da037b7f00e497b96d3792853f4645910d6 (1905009 bytes); skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875921 bytes); manifest sha256 176a1d1e2baca278e1297b9376014eebb9758e4fcf3b013c809558c2cf44584d (51748 bytes); webapp.tar.gz sha256 cb8c71fbe757d05395172a8e7e422eed853ec0b81f324c879993258c56eee36b (18399617 bytes, the optional Webapp bundle artifact, because the Hermes commit moves the Webapp build, so odile-update apply can move a tenant in place). No approved sentence, page, price, access model, provider or public template sentence moved.",
+  "notes": "Release 2026.12.26-1 cut at 2026-12-26T21:12:00Z for ODL-931413f9 (card t_931413f9): the tenant Hermes pin on odile/v1.0.6 advances from fork head commit bd3e2cacecf7754ae5c2ba0d514647d2a8ec732a to eb1bc390c3882b63c3059910f2ef18a4f9c8c024, which guards the vision auxiliary lane: an explicit vision provider that yields no client raises AuxiliaryClientUnavailable instead of walking the auto vision backends (openrouter, nous, deepinfra), a configured auxiliary.vision.fallback_chain is honoured, and provider auto keeps the auto walk; the Webapp build is byte-identical at the two pins (sourceHash a03caef661d3cc108aa369b5ad0c237ab801fa08f033bfdc9da6dad77242829e, outputHash 9f64313650ec5bc462e7f40a60cc225fef5578916dcd7724b46b7573c8ddc2e3) with 47 skill rows and 9 package rows unchanged from 2026.12.25-1, so no webapp artifact is carried. Artifacts: installer sha256 a7b9bfb0ad5074a05c7963a6cf94dc1b0bf62d3d03e66a67290c726c4cd72247 (1905328 bytes); skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875921 bytes); manifest sha256 b809ec3157111b977a6b5fc6ce1f2e689be3138ca466600268b7374a12757cee (51748 bytes). No approved sentence, page, price, access model, provider or public template sentence moved.",
   "product": "odile",
-  "release": "2026.12.25-1",
+  "release": "2026.12.26-1",
   "schema": 1
 }
