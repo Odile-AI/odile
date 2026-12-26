@@ -355,7 +355,7 @@ attached to the ready email (`templates/recovery-kit.md`). The commands are:
 
 ```sh
 curl -fsSLO https://odile.fyi/odile-verify.tar.gz
-echo 'fa563753a1448ef820e9c8aa3c2e10bb37929faed63dcc8f3374d9e871a30230  odile-verify.tar.gz' | sha256sum -c -
+echo 'd72e995744190879773f6ed4e14f9592c2eab99efc03b96e42bf96525b0606fd  odile-verify.tar.gz' | sha256sum -c -
 tar xzf odile-verify.tar.gz
 cd odile-verify && ./odile-verify --expect <measurement from your recovery kit> https://<slug>.odile.fyi
 ```
@@ -1107,3 +1107,40 @@ value and needs no transaction.
 | The TCB floor covers SNP SPL only; microcode is not floored | security | when AMD publishes a new advisory |
 | `openssl` and the Python interpreter are trusted binaries | security | base image review |
 | The served `release` and `cmdline` are machine-reported; a root shell can edit them | security | every release |
+
+### Release 2026.12.25-1 — the dashboard first route (ODL-1081, card `t_641a959e`)
+
+Cut 25 December 2026 at 09:30:00Z on fork head commit
+`bd3e2cacecf7754ae5c2ba0d514647d2a8ec732a` (branch `odile/v1.0.6`, parent
+`8c27bbbb313d81e103d155748a7186166a96909c`): `/` and the empty hash boot the
+workspace entry — the Hermes dashboard with the sidebar, Chats and the pinned
+`Start here — Odile demo` — and a single-segment session id keeps the ODL-1076
+chat entry (`apps/desktop/src/lib/first-route.ts`,
+`apps/desktop/scripts/preload-main-bundle.mjs`; 2 vitest files, 9 tests).
+Fresh-root sim 28/28 at the pin (run 1 installed from the pinned install.sh
+72,258 B `4ce214a9…`; run 2 launcher line `Hermes Agent v1.0.6+45.gbd3e2ca
+(2026.9.24) · upstream 774a456f · local bd3e2cac (+12850 carried commits)`).
+Artifacts: installer `af4a7ce3f089a8ecee5467f2c5271da037b7f00e497b96d3792853f4645910d6`
+(1,905,009 B), manifest `176a1d1e2baca278e1297b9376014eebb9758e4fcf3b013c809558c2cf44584d`
+(51,748 B), `skills.tar.gz` `3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f`
+(875,921 B), `webapp.tar.gz` `cb8c71fbe757d05395172a8e7e422eed853ec0b81f324c879993258c56eee36b`
+(18,399,617 B — the optional bundle artifact, because the Hermes commit moves
+the Webapp build), `release.json` `3a1e4abfb55a7da49db2fd290ab876f4c1238f91c7e98fde298d012af24bb1c0`
+(2,298 B), pin `2d5625244cf208a7d778ce63a2787daea695338f312b9e86ca83be5e484f1886`
+(3,775 B). The verifier bundle is `d72e995744190879773f6ed4e14f9592c2eab99efc03b96e42bf96525b0606fd`
+(20,742 B); §4.4's line above checks it. The live demo tenant was moved in place
+with `odile_update.py apply` from
+`https://odile.fyi/releases/release-2026.12.25-1/release.json` (installer,
+Hermes checkout, Webapp, records), the Webapp staged into Caddy's `/assets`
+root and re-branded, and `deploy_demo_public.py` re-asserted the surface.
+`/attestation` still reports the boot release `2026.12.24-2` and measurement
+`208b3c8d…`; `./odile-verify https://demo.odile.fyi --expect 208b3c8d…` prints
+PASS. The Product Lead re-cut P1 criterion 1 on 2026-12-25T18:07Z for the
+dashboard first route (43 unique `/assets/*`, 3,494,341 B transfer, `html_entry`
+gzip -9 770,317 B, composer 11,836 ms warm at 4× CPU / 15,349 ms cold Fast-3G
+on the merged build; the installer plain build is 246 / 2,214,678 B / 7,431 ms
+/ 20,439 ms; `docs/runbooks/install.md` §12.6) and criterion-2's reply
+long-task budget to 300 ms on 2026-12-26T17:00Z (measured worst 294 ms prose /
+278 ms fence): `docs/benchmarks/p1-first-route.json` is re-measured at pin
+`bd3e2cac` with limits 60 / 3,500,000 B / 1,200,000 B / 12,000 ms / 15,500 ms
+/ 300 ms, and ODL-1088 owns re-tightening both.

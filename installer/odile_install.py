@@ -157,7 +157,11 @@ INSTALLER_PATH = Path(os.path.abspath(__file__))
 # and 1,976 ms cold) and 8c27bbbb31 (ODL-1076 follow-up: the chat entry's
 # :root defaults paint BRAND.md's core palette — --paper #EADFC4, --card
 # #F2E9D4, --ink #1C1813, --soft #4A4136, --error #6E2A2A, --edge
-# rgba(28,24,19,.55) — not the retired v0 paper); this pin follows the branch
+# rgba(28,24,19,.55) — not the retired v0 paper) and bd3e2cacec (ODL-1081:
+# the Webapp's first route — the empty hash, `/`, the new-chat route — boots
+# the workspace entry, the Hermes dashboard with the sidebar and its sessions;
+# the slim chat entry serves a single-segment session id; the Webapp build
+# preloads the workspace main for the first route); this pin follows the branch
 # head.
 # install.sh refuses a pin that is not
 # an ancestor of the branch it clones, so the pin names the fork, its branch
@@ -166,7 +170,7 @@ INSTALLER_PATH = Path(os.path.abspath(__file__))
 # stays the run-time assertion, and v1.0.6+N.g<sha> starts with it.
 HERMES_REPO_URL = "https://github.com/Odile-AI/hermes-agent.git"
 HERMES_BRANCH = "odile/v1.0.6"
-HERMES_COMMIT = "8c27bbbb313d81e103d155748a7186166a96909c"
+HERMES_COMMIT = "bd3e2cacecf7754ae5c2ba0d514647d2a8ec732a"
 HERMES_VERSION_PREFIX = "Hermes Agent v1.0.6"
 INSTALLER_URL = "https://hermes-agent.nousresearch.com/install.sh"
 # The install script is the one third-party program this installer executes, and
