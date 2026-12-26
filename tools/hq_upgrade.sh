@@ -9,7 +9,9 @@
 #   * a live board (`tools/restart_window.py --for update` non-zero);
 #   * a live `hermes update` marker/lock/claim (a pid that `ps -p` proves alive);
 #   * `--force` — the wrapper never passes it anywhere, and never receives it;
-#   * a checkout that is not the newest `odile/v*` fork branch, a detached HEAD,
+#   * a checkout that is not the newest `odile/v*` fork branch, a detached HEAD
+#     (except a release tag a local `odile/v*` branch already contains: that is
+#     `hermes update`'s landing, and the wrapper switches back onto the branch),
 #     or a dirty tree.
 #
 # What it never does: run `hermes update`, check out the release tag, detach
@@ -85,6 +87,7 @@ check=0
 tail_present=0
 head=""
 branch=""
+recovered=""
 
 # `hermes update` and a worker shell can export a git environment that points
 # somewhere else; the checkout is named explicitly, so drop it.
@@ -153,8 +156,34 @@ preflight() {
         { say "REFUSE checkout: $CHECKOUT is not a git worktree"; return 2; }
     head=$(git_head) && [ -n "$head" ] ||
         { say "REFUSE checkout: $CHECKOUT has no HEAD"; return 2; }
-    branch=$(git_ symbolic-ref --quiet --short HEAD 2>/dev/null) && [ -n "$branch" ] ||
-        { say "REFUSE detached HEAD $head: HQ runs the fork branch, never a commit"; return 2; }
+    recovered=""
+    branch=$(git_ symbolic-ref --quiet --short HEAD 2>/dev/null) && [ -n "$branch" ] || branch=""
+    if [ -z "$branch" ]; then
+        # `hermes update` finishes by checking out the release tag detached. When a
+        # local fork branch already contains that release, that branch is where HQ
+        # belongs: switching back onto it is the forward move, not a downgrade.
+        # Any other detached HEAD is refused — a release no local branch contains
+        # is a rebase card's job, and a detach at a fork tip is a finding.
+        local tag_sha=""
+        if [ -n "$release" ]; then
+            tag_sha=$(git_ rev-parse --verify --quiet "refs/tags/$release^{commit}" 2>/dev/null) || tag_sha=""
+        fi
+        if [ -n "$tag_sha" ] && [ "$head" = "$tag_sha" ]; then
+            recovered=$(branch_containing "$tag_sha") || recovered=""
+        fi
+        if [ -z "$recovered" ]; then
+            say "REFUSE detached HEAD $head: HQ runs the fork branch, never a commit"
+            return 2
+        fi
+        local newest
+        newest=$(newest_local_branch)
+        if [ "$recovered" != "$newest" ]; then
+            say "REFUSE detached HEAD $head: $recovered contains $release but the newest fork branch is $newest — switching back would be a downgrade"
+            return 2
+        fi
+        branch=$recovered
+        say "detached release HEAD $head is contained in $branch"
+    fi
     case $branch in
         odile/*) ;;
         *) say "REFUSE branch $branch: HQ runs an odile/v* fork branch"; return 2 ;;
@@ -171,6 +200,19 @@ preflight() {
 
 newest_local_branch() {
     git_ for-each-ref --sort=-v:refname --format='%(refname:short)' 'refs/heads/odile/v*' | head -n 1
+}
+
+# The newest local odile/v* branch whose history already contains $1, if any.
+branch_containing() {
+    local commit=$1 ref
+    while IFS= read -r ref; do
+        [ -n "$ref" ] || continue
+        git_ merge-base --is-ancestor "$commit" "$ref" 2>/dev/null && {
+            printf '%s\n' "${ref#refs/heads/}"
+            return 0
+        }
+    done < <(git_ for-each-ref --sort=-v:refname --format='%(refname)' 'refs/heads/odile/v*')
+    return 1
 }
 
 # Run after the release tree is resolved: with a landing there is one switch to
@@ -997,6 +1039,21 @@ main() {
     fi
     lock_gate || return $?
     pending_gate
+
+    if [ -n "$recovered" ]; then
+        if [ "$check" -eq 1 ]; then
+            say "recover: a dry run switches nothing; --release $release switches HQ onto $recovered"
+        else
+            say "== recover: switch $branch $head -> $recovered ($(now))"
+            if ! git_ checkout --quiet "$recovered" 2>&1; then
+                say "REFUSE recover: git checkout $recovered failed; the tree did not stay clean"
+                return 2
+            fi
+            branch=$recovered
+            head=$(git_head)
+            say "recover: HQ is on $branch $head, which contains $release"
+        fi
+    fi
 
     landable=0
     land_mode=""; land_source=""; land_branch=""; land_ref=""; land_why=""; land_blocked=""
