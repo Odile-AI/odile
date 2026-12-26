@@ -1,7 +1,7 @@
 {
   "schema": 2,
-  "provision_release": "2026.12.26-1",
-  "provision_release_sha256": "756945f3c47ae69e80d8a73263381ef34d4adba4d4630f47abfb5a75d16f5522",
+  "provision_release": "2026.12.26-2",
+  "provision_release_sha256": "45b6754bb08df28f952602fd1003672bd3d137e578be87f5b6f7d57d036ea16a",
   "measurement": "e99728efbbf23ae517bde68b7667448aa98ed8905e48cddae037ff1742cd10f3116f98b3ece36aad2e4c8b9e72643fbc",
   "report_version": 5,
   "policy": "0x30000",

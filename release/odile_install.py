@@ -166,7 +166,13 @@ INSTALLER_PATH = Path(os.path.abspath(__file__))
 # unavailable vision provider raises AuxiliaryClientUnavailable instead of
 # walking the auto vision backend order; a configured
 # auxiliary.vision.fallback_chain is honoured and provider: auto keeps the auto
-# walk); this pin follows the branch head.
+# walk), 16673eab25 (ODL-1088: the Webapp's first route — the empty hash,
+# `/`, the new-chat route — boots a slim dashboard entry: the global nav rail,
+# the Chats panel with its pinned sessions and the composer over the chat
+# entry's gateway/session engine, instead of the workspace entry; a
+# single-segment session id keeps the slim chat entry and every other route
+# keeps the workspace entry; first route 8 /assets/*, 436,924 B, composer p50
+# 454 ms warm / 2,070 ms cold); this pin follows the branch head.
 # install.sh refuses a pin that is not
 # an ancestor of the branch it clones, so the pin names the fork, its branch
 # and the commit — the three travel together.
@@ -174,7 +180,7 @@ INSTALLER_PATH = Path(os.path.abspath(__file__))
 # stays the run-time assertion, and v1.0.6+N.g<sha> starts with it.
 HERMES_REPO_URL = "https://github.com/Odile-AI/hermes-agent.git"
 HERMES_BRANCH = "odile/v1.0.6"
-HERMES_COMMIT = "eb1bc390c3882b63c3059910f2ef18a4f9c8c024"
+HERMES_COMMIT = "16673eab25036d2ac24740c532082e381fe146dd"
 HERMES_VERSION_PREFIX = "Hermes Agent v1.0.6"
 INSTALLER_URL = "https://hermes-agent.nousresearch.com/install.sh"
 # The install script is the one third-party program this installer executes, and
@@ -20755,7 +20761,7 @@ def self_test() -> int:
                  == ("--branch", HERMES_BRANCH, "--commit", HERMES_COMMIT)
                  and HERMES_REPO_URL == "https://github.com/Odile-AI/hermes-agent.git"
                  and HERMES_BRANCH == "odile/v1.0.6"
-                 and HERMES_COMMIT == "eb1bc390c3882b63c3059910f2ef18a4f9c8c024"
+                 and HERMES_COMMIT == "16673eab25036d2ac24740c532082e381fe146dd"
                  and HERMES_VERSION_PREFIX == "Hermes Agent v1.0.6",
                  " ".join(layout.installer_args[:4]))
         desired = render_tenant_config(layout, seed)

@@ -1,27 +1,32 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "a7b9bfb0ad5074a05c7963a6cf94dc1b0bf62d3d03e66a67290c726c4cd72247",
-      "size": 1905328,
+      "sha256": "590ea68323631647c889c61f0823f3f2afb201e63fe8a3cdc5efd64eb7ac6082",
+      "size": 1905804,
       "url": "odile_install.py"
     },
     "skills": {
       "sha256": "3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f",
       "size": 875921,
       "url": "skills.tar.gz"
+    },
+    "webapp": {
+      "sha256": "1ae5131ea783261b731a867b40e40553734aa2e5baae8b232f0161cbba2092d3",
+      "size": 18406262,
+      "url": "webapp.tar.gz"
     }
   },
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-26T21:12:00Z",
+  "generated_at": "2026-12-26T21:53:00Z",
   "manifest": {
-    "sha256": "b809ec3157111b977a6b5fc6ce1f2e689be3138ca466600268b7374a12757cee",
+    "sha256": "03ed3ecaa60a1178399eabfeef847e6a0aeea9c64e4d42ed5d2a944faedf2dbc",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.26-1 cut at 2026-12-26T21:12:00Z for ODL-931413f9 (card t_931413f9): the tenant Hermes pin on odile/v1.0.6 advances from fork head commit bd3e2cacecf7754ae5c2ba0d514647d2a8ec732a to eb1bc390c3882b63c3059910f2ef18a4f9c8c024, which guards the vision auxiliary lane: an explicit vision provider that yields no client raises AuxiliaryClientUnavailable instead of walking the auto vision backends (openrouter, nous, deepinfra), a configured auxiliary.vision.fallback_chain is honoured, and provider auto keeps the auto walk; the Webapp build is byte-identical at the two pins (sourceHash a03caef661d3cc108aa369b5ad0c237ab801fa08f033bfdc9da6dad77242829e, outputHash 9f64313650ec5bc462e7f40a60cc225fef5578916dcd7724b46b7573c8ddc2e3) with 47 skill rows and 9 package rows unchanged from 2026.12.25-1, so no webapp artifact is carried. Artifacts: installer sha256 a7b9bfb0ad5074a05c7963a6cf94dc1b0bf62d3d03e66a67290c726c4cd72247 (1905328 bytes); skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875921 bytes); manifest sha256 b809ec3157111b977a6b5fc6ce1f2e689be3138ca466600268b7374a12757cee (51748 bytes). No approved sentence, page, price, access model, provider or public template sentence moved.",
+  "notes": "Release 2026.12.26-2 cut at 2026-12-26T21:53:00Z for ODL-1088 (card t_a76e05e7): the tenant Hermes pin on odile/v1.0.6 advances from fork commit eb1bc390c3882b63c3059910f2ef18a4f9c8c024 (release 2026.12.26-1) to fork head commit 16673eab25036d2ac24740c532082e381fe146dd, whose Webapp first route boots a slim dashboard entry \u2014 the global nav rail, the Chats panel with the pinned seeded session and the composer over the chat entry's gateway/session engine \u2014 instead of the workspace module graph; the dashboard is still the first screen (Savio, 2026-12-25) and every session route still boots the workspace entry. Tenant-served merged build at the pin: 8 unique /assets/*, 436,924 B transfer, html_entry gzip-9 101,868 B, composer p50 454 ms warm at 4x CPU / 2,070 ms cold Fast-3G, first-message reply main-thread task 80 ms worst prose / 0 ms worst fence; the P1 limits are back to 60 assets / 1,200,000 B / 1,200,000 B / 1,000 ms / 5,000 ms / 200 ms (the Product Lead's 2026-12-25 and 2026-12-26 re-cuts are superseded). Fresh-root install at the pin: 47 skill rows and 9 package rows unchanged from 2026.12.26-1; webapp.tar.gz is carried because the Hermes commit moves the Webapp build (source 0b0216f2\u2026 / output 1db67159\u2026). Artifacts: installer sha256 590ea68323631647c889c61f0823f3f2afb201e63fe8a3cdc5efd64eb7ac6082 (1,905,804 B); skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875,921 B); manifest sha256 03ed3ecaa60a1178399eabfeef847e6a0aeea9c64e4d42ed5d2a944faedf2dbc (51,748 B); webapp.tar.gz sha256 1ae5131ea783261b731a867b40e40553734aa2e5baae8b232f0161cbba2092d3 (18,406,262 B). No approved sentence, page, price, access model, provider or public template sentence moved.",
   "product": "odile",
-  "release": "2026.12.26-1",
+  "release": "2026.12.26-2",
   "schema": 1
 }

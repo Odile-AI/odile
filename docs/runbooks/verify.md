@@ -355,7 +355,7 @@ attached to the ready email (`templates/recovery-kit.md`). The commands are:
 
 ```sh
 curl -fsSLO https://odile.fyi/odile-verify.tar.gz
-echo '1db4713ae6efa429f27ab414ede48dcc1dcf66bd3231a504feccfd5102a94f3e  odile-verify.tar.gz' | sha256sum -c -
+echo 'b7c9c244cf73fb890075a4c80809825023ed482f33bd24c047a96cbaef183ca5  odile-verify.tar.gz' | sha256sum -c -
 tar xzf odile-verify.tar.gz
 cd odile-verify && ./odile-verify --expect <measurement from your recovery kit> https://<slug>.odile.fyi
 ```
@@ -1170,3 +1170,37 @@ manifest `b809ec3157111b977a6b5fc6ce1f2e689be3138ca466600268b7374a12757cee`
 §4.4's line above checks it. Committed, not deployed: the live demo tenant
 stays on `2026.12.25-1` until ODL-1084 cuts and moves the tenant onto the
 guarded pin with the `near-e2ee` plugin.
+
+### Release 2026.12.26-2 — slim dashboard first route under the phone budget (ODL-1088, card `t_a76e05e7`)
+
+The tenant Hermes pin on `odile/v1.0.6` advances from fork head commit
+`eb1bc390c3882b63c3059910f2ef18a4f9c8c024` to fork head commit
+`16673eab25036d2ac24740c532082e381fe146dd`, whose Webapp first route (`/`, the
+empty hash, the new-chat route) boots a slim dashboard entry: the global nav
+rail, the Chats panel with the pinned seeded session and the composer over the
+chat entry's gateway/session engine, without the workspace module graph; a
+single-segment session id keeps the slim chat entry and every other route keeps
+the workspace entry. The dashboard is still the first screen (sidebar, Chats,
+the pinned `Start here — Odile demo` session), and the signed-in landing at
+1440 and 390 passes `check_demo_public.py`. Fresh-root sim 28/28 at the pin (run
+2 `tenant: same`, 0 writes; launcher line `Hermes Agent v1.0.6+47.g16673ea
+(2026.9.24) · upstream 774a456f · local 16673eab (+12852 carried commits)`). The
+Webapp build moves (source `0b0216f2…`, plain output `1db67159…`), so
+`webapp.tar.gz` is carried: `1ae5131ea783261b731a867b40e40553734aa2e5baae8b232f0161cbba2092d3`
+(18,406,262 B). Artifacts: installer
+`590ea68323631647c889c61f0823f3f2afb201e63fe8a3cdc5efd64eb7ac6082` (1,905,804 B),
+manifest `03ed3ecaa60a1178399eabfeef847e6a0aeea9c64e4d42ed5d2a944faedf2dbc`
+(51,748 B), `skills.tar.gz`
+`3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f` (875,921 B),
+`release.json` `45b6754bb08df28f952602fd1003672bd3d137e578be87f5b6f7d57d036ea16a`
+(2,602 B), pin `97d6c4b9c0111e55e39fb8303013e7214b66a2ac459924a983dea59efc7809fe`
+(3,775 B); `tools/recut_release.py --check` is rc=0 with the four signatures
+verifying. The verifier bundle is
+`b7c9c244cf73fb890075a4c80809825023ed482f33bd24c047a96cbaef183ca5` (20,743 B);
+§4.4's line above checks it. The tenant-served merged image build at the pin
+measures 8 unique `/assets/*`, 436,924 B transfer, `html_entry` gzip -9
+101,868 B, composer p50 454 ms warm at 4× CPU / 2,070 ms cold Fast-3G,
+first-message reply main-thread task 80 ms worst prose / 0 ms worst fence; the
+P1 limits are restored to 60 assets / 1,200,000 B transfer / 1,200,000 B entry
+gzip-9 / 1,000 ms warm / 5,000 ms cold / 200 ms reply long task, superseding
+the Product Lead's 2026-12-25 and 2026-12-26 re-cuts.
