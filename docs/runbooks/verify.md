@@ -355,7 +355,7 @@ attached to the ready email (`templates/recovery-kit.md`). The commands are:
 
 ```sh
 curl -fsSLO https://odile.fyi/odile-verify.tar.gz
-echo 'd72e995744190879773f6ed4e14f9592c2eab99efc03b96e42bf96525b0606fd  odile-verify.tar.gz' | sha256sum -c -
+echo '1db4713ae6efa429f27ab414ede48dcc1dcf66bd3231a504feccfd5102a94f3e  odile-verify.tar.gz' | sha256sum -c -
 tar xzf odile-verify.tar.gz
 cd odile-verify && ./odile-verify --expect <measurement from your recovery kit> https://<slug>.odile.fyi
 ```
@@ -1144,3 +1144,29 @@ long-task budget to 300 ms on 2026-12-26T17:00Z (measured worst 294 ms prose /
 278 ms fence): `docs/benchmarks/p1-first-route.json` is re-measured at pin
 `bd3e2cac` with limits 60 / 3,500,000 B / 1,200,000 B / 12,000 ms / 15,500 ms
 / 300 ms, and ODL-1088 owns re-tightening both.
+
+### Release 2026.12.26-1 — the vision guard pin (ODL-931413f9, card `t_931413f9`)
+
+Cut 26 December 2026 at 21:12:00Z on fork head commit
+`eb1bc390c3882b63c3059910f2ef18a4f9c8c024` (branch `odile/v1.0.6`, parent
+`bd3e2cacecf7754ae5c2ba0d514647d2a8ec732a`): `agent/auxiliary_client.py`'s
+vision branch raises `AuxiliaryClientUnavailable` for an explicit provider that
+yields no client instead of walking the auto vision backends (openrouter, nous,
+deepinfra); a configured `auxiliary.vision.fallback_chain` is honoured and
+`provider: auto` keeps the auto walk (`tests/agent/test_auxiliary_vision_no_auto_fallback.py`,
+5 passed; V1b `tests/test_vision_no_auto_fallback.py` red at the pre-guard pin
+`8c27bbbb…`, green here). Fresh-root sim 28/28 at the pin (run 2 launcher line
+`Hermes Agent v1.0.6+46.geb1bc39 (2026.9.24) · upstream 774a456f · local
+eb1bc390 (+12851 carried commits)`). The Webapp build is byte-identical to
+2026.12.25-1 (`a03caef6…` source / `9f643136…` plain output), so no
+`webapp.tar.gz` is carried. Artifacts: installer
+`a7b9bfb0ad5074a05c7963a6cf94dc1b0bf62d3d03e66a67290c726c4cd72247` (1,905,328 B),
+manifest `b809ec3157111b977a6b5fc6ce1f2e689be3138ca466600268b7374a12757cee`
+(51,748 B), `skills.tar.gz` `3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f`
+(875,921 B), `release.json` `756945f3c47ae69e80d8a73263381ef34d4adba4d4630f47abfb5a75d16f5522`
+(1,941 B), pin `2cfff1e8deb06ce39e2a65a8d92f2152b97b8f3140676e5efc826e55f2ca2e8e`
+(3,775 B). The verifier bundle is
+`1db4713ae6efa429f27ab414ede48dcc1dcf66bd3231a504feccfd5102a94f3e` (20,741 B);
+§4.4's line above checks it. Committed, not deployed: the live demo tenant
+stays on `2026.12.25-1` until ODL-1084 cuts and moves the tenant onto the
+guarded pin with the `near-e2ee` plugin.
