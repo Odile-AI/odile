@@ -856,6 +856,19 @@ class Flow(unittest.TestCase):
                          "the served manifest is not the one the release names")
         for name, spec in sorted(document["artifacts"].items()):
             with self.subTest(artifact=name):
+                source = os.path.join(ROOT, "release", spec["url"])
+                if not os.path.exists(source):
+                    # `webapp.tar.gz` is a build product (`.gitignore`): a cut
+                    # that moves the bundle names it and publishes it in the
+                    # archive, but no checkout carries the 18 MB file. The
+                    # byte-for-byte test above skips it the same way; a missing
+                    # core artifact is caught by CORE_RELEASE_FILES there, and
+                    # tests/test_update_release.py cuts the tarball itself.
+                    self.assertEqual(name, "webapp",
+                                     "%s is named by the release but absent from release/" % name)
+                    res, _ = self.request("/" + spec["url"], raw=True)
+                    self.assertEqual(res.status, 404, name)
+                    continue
                 res, body = self.request("/" + spec["url"], raw=True)
                 self.assertEqual(res.status, 200, name)
                 self.assertEqual(len(body), spec["size"], name)

@@ -22,8 +22,11 @@ The budgets (P1 exit criteria 1, 2 and 6):
     the JS/CSS files `index.html` references, gzip level 9);
   * first-message Shiki (criterion 2): a prose reply fetches 0 highlighter
     bytes and 0 `shiki*` requests; a fenced reply's added highlighter chunks
-    are <= 1,000,000 B gzip -9; no reply main-thread task exceeds 200 ms at
-    4x CPU;
+    are <= 1,000,000 B gzip -9; no reply main-thread task exceeds 300 ms at
+    4x CPU — the 2026-12-26 reply-long-task re-cut
+    (`docs/product/DECISION-p1-reply-longtask-budget.md`, P1 `open:`
+    2026-12-26T17:00Z): on the dashboard first route the measured worst is
+    294 ms prose / 278 ms fence and ODL-1088 owns the return to 200 ms;
   * composer paint p50 <= 12,000 ms warm at 4x CPU and <= 15,500 ms cold on
     Fast-3G — the 2026-12-25 dashboard re-cut (measured 11,836 ms warm /
     15,349 ms cold), measured on a pristine tenant whose first route opens
@@ -32,9 +35,10 @@ The budgets (P1 exit criteria 1, 2 and 6):
 The 2026-12-25 re-cut is the dashboard baseline, not the old 1.2 MB / 1 s
 target: ODL-1088 (P1 follow-up) owns bringing the dashboard first route back
 to <= 60 requests, <= 1,200,000 B, composer <= 1,000 ms warm / <= 5,000 ms
-cold, and P1 stays open behind it. ODL-1081's evidence
-(`docs/ops/evidence/ODL-1081/README.md`) records the numbers and the dated
-re-cut; reverting the answer is one merge.
+cold, and the reply long task back to <= 200 ms; P1 stays open behind it.
+ODL-1081's evidence (`docs/ops/evidence/ODL-1081/README.md`) and
+`docs/evidence/p1-first-route-budget.md` record the numbers and the dated
+re-cuts; reverting either answer is one merge.
 
 The snapshot is pinned to the tenant build it measured: its
 `hermes_commit`, `build.source_sha256` and `build.plain_output_sha256` must
@@ -176,9 +180,9 @@ def budgets(data: dict) -> list[Budget]:
             "P1 criterion 2 (added highlighter bytes on a fenced reply, gzip -9)",
         ),
         Budget(
-            "first_message_reply_max_longtask_ms", 200,
+            "first_message_reply_max_longtask_ms", 300,
             max(prose_long, fence_long),
-            "P1 criterion 2 (reply main-thread task at 4x CPU, prose or fence)",
+            "P1 criterion 2 (re-cut 2026-12-26: reply main-thread task at 4x CPU, prose or fence; ODL-1088 target 200 ms)",
         ),
         Budget(
             "composer_warm_4x_p50_ms", 12_000,

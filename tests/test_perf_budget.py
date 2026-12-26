@@ -85,7 +85,7 @@ BREACH: dict[str, tuple[tuple[str, ...], object]] = {
     "first_message_fence_highlighter_gzip9_bytes": (
         ("first_message", "fence", "new_highlighter_gzip9_bytes"), 1_000_001),
     "first_message_reply_max_longtask_ms": (
-        ("first_message", "fence", "reply_max_longtask_ms"), 201),
+        ("first_message", "fence", "reply_max_longtask_ms"), 301),
     "composer_warm_4x_p50_ms": (("composer", "warm_4x_cpu", "runs_ms"), [12001, 12002, 12003]),
     "composer_cold_fast3g_p50_ms": (("composer", "cold_fast3g", "runs_ms"), [15501, 15502, 15503]),
 }
@@ -114,8 +114,8 @@ class TheCommittedSnapshotPasses(unittest.TestCase):
         set_path(data, ("first_message", "prose", "new_highlighter_gzip9_bytes"), 0)
         set_path(data, ("first_message", "prose", "shiki_requests"), 0)
         set_path(data, ("first_message", "fence", "new_highlighter_gzip9_bytes"), 1_000_000)
-        set_path(data, ("first_message", "prose", "reply_max_longtask_ms"), 200)
-        set_path(data, ("first_message", "fence", "reply_max_longtask_ms"), 200)
+        set_path(data, ("first_message", "prose", "reply_max_longtask_ms"), 300)
+        set_path(data, ("first_message", "fence", "reply_max_longtask_ms"), 300)
         set_path(data, ("composer", "warm_4x_cpu", "runs_ms"), [11000, 12000, 12000, 11000, 11500])
         set_path(data, ("composer", "cold_fast3g", "runs_ms"), [15000, 15500, 15500])
         with tempfile.TemporaryDirectory() as tmp:

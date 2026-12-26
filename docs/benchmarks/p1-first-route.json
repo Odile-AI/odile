@@ -145,7 +145,7 @@
     "brotli9_bytes": 1265918
   },
   "first_message": {
-    "note": "criterion-2 re-measured on the dashboard first route at bd3e2cac (merged build; scratch HERMES_HOME with the installer guidance ledger; 390x844; CDP CPU 4x; scripted provider). reply_max_longtask_ms is the worst observed run; per-run lists are below. The budget is unchanged at 200 ms (Product Lead 2026-12-25T18:07Z: do not move another budget) and the measured runs breach it.",
+    "note": "criterion-2 re-measured on the dashboard first route at bd3e2cac (merged build; scratch HERMES_HOME with the installer guidance ledger; 390x844; CDP CPU 4x; scripted provider). reply_max_longtask_ms is the worst observed run; per-run lists are below. The measured runs breach the old 200 ms budget (prose 294 ms / fence 278 ms worst); the Product Lead re-cut it to 300 ms at 4x CPU on 2026-12-26T17:00Z (docs/product/DECISION-p1-reply-longtask-budget.md, decision A) with ODL-1088 owning the return to 200 ms.",
     "prose": {
       "new_highlighter_gzip9_bytes": 0,
       "shiki_requests": 0,
@@ -246,16 +246,17 @@
     "waiver": "P1 open: 2026-12-21 (ODL-389): no handset named; the recorded waiver stands in place of the installed-PWA launch. Device models, OS versions and network: none named."
   },
   "budget_recut": {
-    "date": "2026-12-25",
-    "authority": "Product Lead, ODL-1081 (t_641a959e), P1 open: 2026-12-25T18:07Z; docs/product/DECISION-dashboard-first-route-budget.md",
+    "date": "2026-12-25 (criterion 1); 2026-12-26 (criterion 2 reply long-task)",
+    "authority": "Product Lead, ODL-1081 (t_641a959e / t_905c3422): docs/product/DECISION-dashboard-first-route-budget.md (2026-12-25T18:07Z) and docs/product/DECISION-p1-reply-longtask-budget.md (2026-12-26T17:00Z)",
     "limits": {
       "first_route_assets": 60,
       "first_route_transfer_bytes": 3500000,
       "html_entry_gzip9_bytes": 1200000,
       "composer_warm_4x_p50_ms": 12000,
-      "composer_cold_fast3g_p50_ms": 15500
+      "composer_cold_fast3g_p50_ms": 15500,
+      "first_message_reply_max_longtask_ms": 300
     },
-    "unchanged": "criterion-2 first-message budgets (prose highlighter 0 B / 0 shiki requests; fence highlighter <= 1,000,000 B; reply max longtask <= 200 ms); ODL-1088 owns re-tightening the dashboard first route to <= 60 / 1,200,000 B / 1,000 ms warm / 5,000 ms cold"
+    "unchanged": "criterion-2 highlighter budgets (prose highlighter 0 B / 0 shiki requests; fence highlighter <= 1,000,000 B); ODL-1088 owns re-tightening the dashboard first route to <= 60 / 1,200,000 B / 1,000 ms warm / 5,000 ms cold and the reply long task back to <= 200 ms"
   },
-  "remeasured_by": "ODL-1081 (t_641a959e) dashboard landing + P1 budget re-cut; criterion-2 re-run 2026-12-25T18:19-18:37Z"
+  "remeasured_by": "ODL-1081 (t_641a959e) dashboard landing + P1 budget re-cuts; criterion-2 re-run 2026-12-25T18:19-18:37Z; reply long-task limit re-cut 2026-12-26 (t_905c3422)"
 }
