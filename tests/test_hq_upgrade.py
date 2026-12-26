@@ -1202,6 +1202,22 @@ class EstopSafetyTests(FixtureCase):
         self.assertFalse(self.estop().exists())
         self.assertIn("resumed by the watchdog", self.fx.matrix())
 
+    def test_the_watchdog_does_not_lift_the_pause_under_a_live_landing(self) -> None:
+        self.estop().write_text('{"reason":"fixture"}\n', encoding="utf-8")
+        landing_file = self.fx.state / "landing.pid"
+        landing_file.write_text(f"{os.getpid()}\n", encoding="utf-8")
+        done = self.fx.run_with(
+            ("--estop-watch", str(landing_file), "odile-hq-upgrade-test-land",
+             str(self.fx.logs / "x.log")),
+            {"HQ_UPGRADE_WATCHDOG_POLL": "0.05", "HQ_UPGRADE_WATCHDOG_CAP": "1",
+             "HQ_UPGRADE_WATCHDOG_ALERT_AFTER": "0"})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertTrue(self.estop().exists(),
+                        "a watchdog cap must not resume under a live landing")
+        calls = (self.fx.state / "hermes.log").read_text(encoding="utf-8").splitlines()
+        self.assertNotIn("-p default resume", calls)
+        self.assertIn("still holding", self.fx.matrix())
+
     def test_a_sigterm_mid_landing_resumes_dispatch_and_removes_estop(self) -> None:
         self.fx.health_at("a" * 40)
         (self.fx.state / "checker.sleep").write_text("0.4\n", encoding="utf-8")

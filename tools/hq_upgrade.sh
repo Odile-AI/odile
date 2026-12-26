@@ -181,7 +181,9 @@ estop_watch() {
     started=$(date +%s)
     watch_note "watching $landing_unit (landing file $landing_file, log $landing_log)"
     while :; do
-        [ -e "$landing_file" ] || break
+        if [ ! -e "$landing_file" ]; then
+            break
+        fi
         pid=$(tr -dc '0-9' <"$landing_file" 2>/dev/null | head -c 32)
         if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
             watch_note "landing pid $pid is gone"
@@ -194,7 +196,12 @@ estop_watch() {
             matrix_line "HQ upgrade landing $landing_unit is still holding $estop set after ${elapsed}s — dispatch is paused (log: $landing_log)"
             alerted=1
         fi
-        [ "$now" -ge "$(( started + WATCHDOG_CAP ))" ] && break
+        if [ "$now" -ge "$(( started + WATCHDOG_CAP ))" ]; then
+            # Still alive at the cap: it has been named (above); do not lift the
+            # pause under a live landing — the landing's own exit trap resumes.
+            watch_note "watchdog cap reached while $landing_unit is still alive; leaving $estop to the landing"
+            return 0
+        fi
         sleep "$WATCHDOG_POLL"
     done
     if [ -e "$estop" ]; then
