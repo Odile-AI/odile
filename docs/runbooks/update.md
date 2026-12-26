@@ -54,8 +54,14 @@ branch that already contains the release can be landed.
    the checkout flock is free), and the log keeps its bytes before and its
    absence after. An owed `source-completion-pending` tail is reported by
    `--check` and finished/cleared by `--release` before any restart.
-3. **Checkout gate.** Clean tree, on the newest `odile/v*` branch. A detached
-   HEAD, a dirty tree or an older fork branch refuses.
+3. **Checkout gate.** Clean tree, on the newest `odile/v*` branch. A dirty tree or
+   an older fork branch refuses. A detached HEAD refuses too, with one recovery:
+   when `--release` names a tag HQ is detached at and a local `odile/v*` branch
+   already contains that tag — the state `hermes update` leaves, a release tag
+   checked out detached — the wrapper switches back onto the newest branch
+   before the landing (`--check` reports the recovery and switches nothing). A
+   release no local branch contains is still `staged, rebase needed`: a rebase
+   card's job.
 4. **Containment.** `git merge-base --is-ancestor <release> <branch>`. If false,
    the wrapper clones the checkout into `/var/tmp/odile-hq-<tag>`, attempts the
    merge there, records `STAGE-REPORT.txt` (merge rc and the conflict list) and

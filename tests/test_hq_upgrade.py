@@ -769,6 +769,82 @@ class ReleaseMoveTests(FixtureCase):
                         "dispatch is resumed before the CoS is told")
 
 
+class DetachedReleaseRecoveryTests(FixtureCase):
+    """`hermes update` leaves the checkout detached at the release tag. When a local
+    fork branch already contains that release, that branch is where HQ belongs —
+    the wrapper switches back onto it before the landing, and a dry run says so
+    without moving anything. Any other detached HEAD still refuses.
+    """
+
+    SETTLE = "upstream v1.0.3 re-cut the boot sweep\n"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.fx.add_release("v1.0.3", {"tests/settle.txt": self.SETTLE})
+
+    def stage_and_resolve(self) -> str:
+        self.fx.health_at("a" * 40)
+        self.assertEqual(self.fx.run("--release", "v1.0.3").returncode, 3)
+        stage = self.fx.stage_root / "odile-hq-v1.0.3"
+        (stage / "tests" / "settle.txt").write_text("resolved by the rebase card\n", encoding="utf-8")
+        git("add", "tests/settle.txt", cwd=stage)
+        git("-c", "user.name=Rebase", "-c", "user.email=rebase@example.invalid",
+            "commit", "-q", "--no-edit", cwd=stage)
+        return git("rev-parse", "HEAD", cwd=stage)
+
+    def local_branch_for_release(self, new_head: str) -> None:
+        stage = self.fx.stage_root / "odile-hq-v1.0.3"
+        git("fetch", "-q", str(stage), "stage/v1.0.3:refs/heads/odile/v1.0.3", cwd=self.fx.checkout)
+        shutil.rmtree(stage)  # only the local branch carries the merge now
+
+    def detach_at_release(self) -> str:
+        tag = git("rev-parse", "v1.0.3^{commit}", cwd=self.fx.checkout)
+        git("checkout", "-q", "--detach", tag, cwd=self.fx.checkout)
+        self.fx.health_at(tag)
+        return tag
+
+    def test_release_recovers_a_detached_release_head_onto_the_branch(self) -> None:
+        new_head = self.stage_and_resolve()
+        self.local_branch_for_release(new_head)
+        self.detach_at_release()
+        done = self.fx.run("--release", "v1.0.3")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("detached release HEAD", done.stdout)
+        self.assertIn("recover: HQ is on odile/v1.0.3", done.stdout)
+        self.assertEqual(git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.fx.checkout), "odile/v1.0.3")
+        self.assertEqual(git("rev-parse", "HEAD", cwd=self.fx.checkout), new_head)
+        self.assertEqual(self.fx.gateway.commit(), new_head)
+        self.assertEqual(self.fx.serve.commit(), new_head)
+
+    def test_check_reports_a_recoverable_detached_release_without_moving_hq(self) -> None:
+        new_head = self.stage_and_resolve()
+        self.local_branch_for_release(new_head)
+        self.detach_at_release()
+        done = self.fx.run("--check", "--release", "v1.0.3")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("recover: a dry run switches nothing", done.stdout)
+        self.assertEqual(git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.fx.checkout), "HEAD")
+        self.assertEqual(self.fx.order(), [], "a dry run restarts nothing")
+
+    def test_a_detached_release_head_no_local_branch_contains_is_refused(self) -> None:
+        git("fetch", "-q", "origin", "refs/tags/v1.0.3:refs/tags/v1.0.3", cwd=self.fx.checkout)
+        self.detach_at_release()
+        done = self.fx.run("--release", "v1.0.3")
+        self.assert_refused(done, "detached HEAD")
+        self.assertEqual(git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.fx.checkout), "HEAD")
+
+    def test_recovery_refuses_when_the_containing_branch_is_not_the_newest(self) -> None:
+        new_head = self.stage_and_resolve()
+        self.local_branch_for_release(new_head)
+        git("branch", "odile/v9.0.0", self.fx.head, cwd=self.fx.checkout)
+        self.detach_at_release()
+        done = self.fx.run("--release", "v1.0.3")
+        self.assert_refused(done, "detached HEAD")
+        self.assertIn("newest fork branch is odile/v9.0.0", done.stdout)
+        self.assertEqual(git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.fx.checkout), "HEAD")
+        self.assertEqual(self.fx.order(), [])
+
+
 # --------------------------------------------------------------------------- landing
 
 
