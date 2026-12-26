@@ -94,6 +94,45 @@ branch that already contains the release can be landed.
    the CoS room gets one Matrix line: `HQ upgrade landed: …` or
    `HQ upgrade FAILED: …`.
 
+### From an agent or cron session (ODL-1091)
+
+`tools/hq_upgrade.sh --release vX` is safe to invoke unchanged from any seat or
+cron session, including one running inside `hermes-gateway.service`'s cgroup.
+When the caller is inside that cgroup the wrapper does not land in the caller:
+before it pauses dispatch it re-execs the whole landing in a transient user unit
+(`odile-hq-upgrade-<stamp>-land`) outside the cgroup with `systemd-run --user`,
+passing the caller's environment (`--setenv`), working directory and the same
+`/var/log/odile/hq-upgrade-<stamp>.log`, and waits for the unit's exit code. If
+the caller is killed (the gateway restart, a SIGTERM, a cron session torn down)
+the landing keeps running to `resume dispatch` and its health check; the log is
+written by the unit itself, not through the caller's pipe. If the transient unit
+cannot be started the wrapper refuses with exit 2 before it writes
+`/root/.hermes/ESTOP` — the board is never paused by a landing that cannot
+outlive its caller. `--check` never detaches (it restarts nothing and writes no
+sentinel). Outside the gateway cgroup the wrapper runs in place, as before.
+
+The ODL-1090 landing used a hand-written driver in a transient unit
+(`/var/tmp/odile-1090-land/driver.sh`, log
+`/var/log/odile/odile-1090-land-driver.log`) to get the wrapper outside the
+gateway cgroup; that driver is retired. The wrapper now does that itself, and
+nothing in the procedure changes: the invocation is still
+`tools/hq_upgrade.sh --release vX` from the checkout (or `--check` first).
+
+### No exit path leaves dispatch paused
+
+Every landing arms an outside watchdog before `pause_board`
+(`odile-hq-upgrade-<stamp>-estop-watch`, a transient user unit of its own,
+`--estop-watch`). The landing's exit/signal trap resumes dispatch on any exit
+after the pause that did not reach `resume_board` (normal return, a failure,
+SIGTERM/SIGINT/SIGHUP) and sends the `INTERRUPTED` Matrix line. If the landing
+process disappears without reaching that trap (SIGKILL, a killed unit), the
+watchdog notices the landing's pid is gone, runs `hermes -p default resume`,
+and names the stale `/root/.hermes/ESTOP` in the CoS room (and in
+`/var/log/odile/.hq-upgrade-estop-watch.log`); while a landing is still alive
+with the sentinel set, the watchdog names the hold at 15 minutes. The watchdog
+is armed before the sentinel is written; if it cannot be started the landing
+refuses with exit 2 and dispatch is not paused.
+
 ### The CoS runbook
 
 1. `tools/hq_upgrade.sh --check` (add `--release vX` if the release is known).

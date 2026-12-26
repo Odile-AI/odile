@@ -42,15 +42,28 @@
 # Every run writes /var/log/odile/hq-upgrade-<UTC>.log and the CoS gets one
 # Matrix line (success or failure). Nothing here reads a secret.
 #
+# A landing started from a process inside the gateway's cgroup (an agent seat, a
+# cron pulse, a worker shell) would be killed by the gateway restart it triggers:
+# before pausing it re-execs itself in a transient user unit outside that cgroup
+# and the caller only waits for it (ODL-1091). When the transient unit cannot be
+# started it refuses before writing `/root/.hermes/ESTOP`. A landing that pauses
+# dispatch arms an outside watchdog (`--estop-watch`, a separate transient unit)
+# that clears, or names within 15 minutes, an ESTOP left behind by a landing
+# that could not finish; the landing's own EXIT/signal trap resumes as well.
+#
 # The fixture knobs (HQ_UPGRADE_*) exist so tests/test_hq_upgrade.py can drive
 # every branch in a temporary git repo without touching the live install.
 
 set -uo pipefail
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+SELF=$SCRIPT_DIR/$(basename -- "$0")
 
 CHECKOUT=${HQ_UPGRADE_CHECKOUT:-/root/.hermes/hermes-agent}
 HERMES_HOME=${HQ_UPGRADE_HERMES_HOME:-/root/.hermes}
+# The detached unit starts with a bare environment, so name the home the
+# wrapper uses to the hermes CLI subprocesses explicitly.
+export HERMES_HOME
 HERMES_BIN=${HQ_UPGRADE_HERMES_BIN:-$CHECKOUT/.hermes/bin/hermes}
 GATEWAY_URL=${HQ_UPGRADE_GATEWAY_URL:-http://127.0.0.1:9120/api/health}
 SERVE_URL=${HQ_UPGRADE_SERVE_URL:-http://127.0.0.1:9119/api/health}
@@ -77,6 +90,12 @@ DISPATCHER_TIMEOUT=${HQ_UPGRADE_DISPATCHER_TIMEOUT:-90}
 FETCH_TIMEOUT=${HQ_UPGRADE_FETCH_TIMEOUT:-90}
 REBASE_CARD=${HQ_UPGRADE_REBASE_CARD:-}
 GATEWAY_LOG=${HQ_UPGRADE_GATEWAY_LOG:-$HERMES_HOME/logs/gateway.log}
+CGROUP_FILE=${HQ_UPGRADE_CGROUP_FILE:-/proc/self/cgroup}
+DETACHED=${HQ_UPGRADE_DETACHED:-0}
+ESTOP_FILE=${HQ_UPGRADE_ESTOP_FILE:-$HERMES_HOME/ESTOP}
+WATCHDOG_POLL=${HQ_UPGRADE_WATCHDOG_POLL:-5}
+WATCHDOG_ALERT_AFTER=${HQ_UPGRADE_WATCHDOG_ALERT_AFTER:-900}
+WATCHDOG_CAP=${HQ_UPGRADE_WATCHDOG_CAP:-3600}
 CANARY_PROMPT='Reply with exactly: OK'
 
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
@@ -88,6 +107,12 @@ tail_present=0
 head=""
 branch=""
 recovered=""
+landing_paused=0
+landing_resumed=0
+LANDING_FILE=""
+estop_watch_mode=0
+estop_watch_args=()
+ORIGINAL_ARGS=("$@")
 
 # `hermes update` and a worker shell can export a git environment that points
 # somewhere else; the checkout is named explicitly, so drop it.
@@ -97,6 +122,192 @@ export GIT_TERMINAL_PROMPT=0
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 say() { printf '%s\n' "$*"; }
 git_() { git -C "$CHECKOUT" "$@"; }
+
+# --------------------------------------------------------------------------- detach and watchdog (ODL-1091)
+
+# True when this process shares the gateway unit's cgroup: an agent seat, a
+# cron pulse or a worker shell. A landing started there would be killed by the
+# gateway restart it triggers, so it must run in a transient unit outside it.
+in_gateway_cgroup() {
+    local line
+    [ -r "$CGROUP_FILE" ] || return 1
+    while IFS= read -r line; do
+        case $line in
+            *"/$GATEWAY_UNIT"|*"/$GATEWAY_UNIT/"*) return 0 ;;
+        esac
+    done <"$CGROUP_FILE"
+    return 1
+}
+
+# The caller's environment, passed explicitly to a transient unit: systemd-run
+# --user does not inherit it, and the HQ_UPGRADE_* fixture knobs must reach the
+# detached landing and the watchdog.
+env_setenv_args() {
+    local name
+    while IFS= read -r name; do
+        case $name in
+            HQ_UPGRADE_*|PATH|HOME|LANG|LC_ALL|LC_CTYPE|USER|LOGNAME|SHELL|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS|TMPDIR|HERMES_KANBAN_DB|HERMES_KANBAN_HOME|HERMES_KANBAN_BOARD)
+                printf '%s\n' "--setenv=$name=${!name}" ;;
+        esac
+    done < <(compgen -e)
+}
+
+# Run one command with the user manager's bus named the way the rest of this
+# script names it, so a cron/agent shell without them still detaches.
+runner_env() {
+    XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} \
+    DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus} "$@"
+}
+
+watch_note() {
+    local line
+    line="$(now) estop-watch: $*"
+    printf '%s\n' "$line"
+    printf '%s\n' "$line" >>"$LOG_DIR/.hq-upgrade-estop-watch.log" 2>/dev/null || true
+}
+
+# The outside watchdog: a transient unit (not the landing's, not the gateway's)
+# that clears, or names within 15 minutes, an ESTOP left behind by a landing
+# that could not finish. It polls the landing's pid file; while the landing is
+# alive past the alert threshold it names the hold, and when the landing is
+# gone with the sentinel still present it resumes dispatch and says so.
+estop_watch() {
+    local landing_file=${1:-} landing_unit=${2:-} landing_log=${3:-}
+    local estop=$ESTOP_FILE started now pid elapsed alerted=0
+    if [ -z "$landing_file" ]; then
+        watch_note "no landing file given"
+        return 2
+    fi
+    started=$(date +%s)
+    watch_note "watching $landing_unit (landing file $landing_file, log $landing_log)"
+    while :; do
+        [ -e "$landing_file" ] || break
+        pid=$(tr -dc '0-9' <"$landing_file" 2>/dev/null | head -c 32)
+        if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+            watch_note "landing pid $pid is gone"
+            break
+        fi
+        now=$(date +%s)
+        elapsed=$(( now - started ))
+        if [ "$alerted" -eq 0 ] && [ "$elapsed" -ge "$WATCHDOG_ALERT_AFTER" ] && [ -e "$estop" ]; then
+            watch_note "landing $landing_unit still holds $estop after ${elapsed}s"
+            matrix_line "HQ upgrade landing $landing_unit is still holding $estop set after ${elapsed}s — dispatch is paused (log: $landing_log)"
+            alerted=1
+        fi
+        [ "$now" -ge "$(( started + WATCHDOG_CAP ))" ] && break
+        sleep "$WATCHDOG_POLL"
+    done
+    if [ -e "$estop" ]; then
+        watch_note "landing $landing_unit ended with $estop still set; resuming dispatch"
+        "$HERMES_BIN" -p default resume >/dev/null 2>&1 || watch_note "resume exited $?"
+        matrix_line "HQ upgrade watchdog: landing $landing_unit is gone and $estop was still set; dispatch resumed by the watchdog (log: $landing_log)"
+    fi
+    rm -f -- "$landing_file" 2>/dev/null || true
+    return 0
+}
+
+# Started before pause_board in every landing; a failure refuses the landing
+# before ESTOP is written, because a paused board with no outside watcher is
+# the 2026-12-25 failure again.
+arm_estop_watchdog() {
+    local landing_file=$1 landing_unit=$2 watch_unit="odile-hq-upgrade-$STAMP-estop-watch"
+    local -a setenv
+    printf '%s\n' "$$" >"$landing_file" || { say "watchdog: cannot write $landing_file"; return 1; }
+    mapfile -t setenv < <(env_setenv_args)
+    setenv+=("--setenv=HQ_UPGRADE_WATCHDOG_LANDING_FILE=$landing_file")
+    setenv+=("--setenv=HQ_UPGRADE_WATCHDOG_LANDING_UNIT=$landing_unit")
+    setenv+=("--setenv=HQ_UPGRADE_WATCHDOG_LOG=$LOG")
+    say "== estop watchdog: $watch_unit outside the landing cgroup ($(now))"
+    if ! runner_env "$RUNNER" --user --unit="$watch_unit" --collect \
+        --property="WorkingDirectory=$PWD" "${setenv[@]}" \
+        /bin/bash "$SELF" --estop-watch "$landing_file" "$landing_unit" "$LOG"; then
+        say "watchdog: $RUNNER could not start $watch_unit"
+        rm -f -- "$landing_file"
+        return 1
+    fi
+    return 0
+}
+
+# Any exit after pause_board (return, error, SIGTERM/SIGINT/SIGHUP) resumes
+# dispatch: no exit path of the landing is allowed to leave ESTOP set.
+# shellcheck disable=SC2329  # invoked by trap
+landing_exit_trap() {
+    local rc=$?
+    trap - EXIT INT TERM HUP
+    if [ "${landing_paused:-0}" -eq 1 ] && [ "${landing_resumed:-0}" -eq 0 ]; then
+        say "== landing exited with rc=$rc while dispatch was paused; resuming"
+        resume_board
+        matrix_line "HQ upgrade INTERRUPTED: the landing exited with rc=$rc while dispatch was paused; dispatch resumed by the wrapper's exit hook. Log: $LOG"
+    fi
+    if [ -n "${HQ_UPGRADE_RESULT_FILE:-}" ]; then
+        printf '%s\n' "$rc" >"$HQ_UPGRADE_RESULT_FILE" 2>/dev/null || true
+    fi
+    if [ -n "${tee_pid:-}" ]; then
+        exec 1>&- 2>&-
+        wait "$tee_pid" 2>/dev/null || true
+    fi
+    rm -f -- "${LANDING_FILE:-}" 2>/dev/null || true
+    exit "$rc"
+}
+
+# shellcheck disable=SC2329  # invoked by trap
+landing_signal_trap() {
+    local sig=$1
+    say "== landing received SIG$sig ($(now))"
+    case $sig in
+        INT) exit 130 ;;
+        HUP) exit 129 ;;
+        *) exit 143 ;;
+    esac
+}
+
+# A --release started inside the gateway cgroup re-execs itself here: the whole
+# landing runs in a transient user unit outside that cgroup, appends to the same
+# log, and the caller waits for its exit code. If the caller dies (a gateway
+# restart, a SIGTERM) the unit keeps running; if the unit cannot be started the
+# wrapper refuses here, before anything pauses dispatch.
+detach_landing() {
+    local unit="odile-hq-upgrade-$STAMP-land"
+    local result="$LOG_DIR/hq-upgrade-$STAMP.rc"
+    local offset new_size rc msg
+    local -a setenv
+    offset=$(stat -c %s "$LOG" 2>/dev/null || printf '0')
+    mapfile -t setenv < <(env_setenv_args)
+    setenv+=("--setenv=HQ_UPGRADE_DETACHED=1")
+    setenv+=("--setenv=HQ_UPGRADE_LOG_FILE=$LOG")
+    setenv+=("--setenv=HQ_UPGRADE_LANDING_UNIT=$unit")
+    setenv+=("--setenv=HQ_UPGRADE_RESULT_FILE=$result")
+    say "start $(now) pid=$$ mode=land release=${release:-auto}"
+    say "== detach: caller is inside $GATEWAY_UNIT's cgroup; landing re-execs in transient user unit $unit before pausing ($(now))"
+    runner_env "$RUNNER" --user --unit="$unit" --collect --wait \
+        --property="WorkingDirectory=$PWD" "${setenv[@]}" \
+        /bin/bash "$SELF" "${ORIGINAL_ARGS[@]}"
+    rc=$?
+    if [ -s "$result" ]; then
+        rc=$(tr -dc '0-9' <"$result" | head -c 3)
+        rm -f -- "$result"
+        new_size=$(stat -c %s "$LOG" 2>/dev/null || printf '0')
+        if [ "$new_size" -gt "$offset" ]; then
+            tail -c +$((offset + 1)) "$LOG"
+        fi
+        say "log: $LOG"
+        return "$rc"
+    fi
+    new_size=$(stat -c %s "$LOG" 2>/dev/null || printf '0')
+    if [ "$new_size" -gt "$offset" ]; then
+        tail -c +$((offset + 1)) "$LOG"
+        msg="FAILED: detached landing $unit ended without an exit status (rc=$rc); the outside watchdog clears a stale $ESTOP_FILE"
+        say "$msg"
+        printf '%s\n' "$msg" >>"$LOG"
+        say "log: $LOG"
+        return 4
+    fi
+    msg="REFUSE detach: $RUNNER could not start transient unit $unit (rc=$rc); dispatch was not paused and $ESTOP_FILE was not set"
+    say "$msg"
+    printf '%s\n' "$msg" >>"$LOG"
+    say "log: $LOG"
+    return 2
+}
 
 usage() {
     cat <<'EOF'
@@ -130,6 +341,14 @@ while [ $# -gt 0 ]; do
             say "hq_upgrade: --force is refused (docs/runbooks/update.md)"
             exit 2
             ;;
+        --estop-watch)
+            # Internal: the outside watchdog is a separate transient unit started
+            # by arm_estop_watchdog; it is not a user-facing mode.
+            estop_watch_mode=1
+            shift
+            estop_watch_args=("$@")
+            break
+            ;;
         -h|--help)
             usage 0
             ;;
@@ -140,7 +359,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-if [ "$check" -eq 0 ] && [ -z "$release" ]; then
+if [ "$estop_watch_mode" -eq 0 ] && [ "$check" -eq 0 ] && [ -z "$release" ]; then
     say "hq_upgrade: --release <tag> is required unless --check is given"
     usage 2
 fi
@@ -830,6 +1049,7 @@ pause_board() {
 }
 
 resume_board() {
+    landing_resumed=1
     say "== resume dispatch ($(now))"
     local out rc
     out=$("$HERMES_BIN" -p default resume 2>&1)
@@ -973,7 +1193,20 @@ tree_checker() {
 
 land() {
     say "== land $release ($tag_sha) on $branch $head ($(now))"
+    landing_paused=0
+    landing_resumed=0
+    LANDING_FILE=$LOG_DIR/.hq-upgrade-$STAMP.landing
+    LANDING_UNIT=${HQ_UPGRADE_LANDING_UNIT:-local-$$}
+    trap 'landing_exit_trap' EXIT
+    trap 'landing_signal_trap INT' INT
+    trap 'landing_signal_trap TERM' TERM
+    trap 'landing_signal_trap HUP' HUP
+    if ! arm_estop_watchdog "$LANDING_FILE" "$LANDING_UNIT"; then
+        say "REFUSE watchdog: cannot schedule the outside ESTOP watchdog; dispatch was not paused and $ESTOP_FILE was not set"
+        return 2
+    fi
     pause_board
+    landing_paused=1
     if ! tree_checker; then
         fail_land "the tree checker refused the landed tree"
         return 4
@@ -1128,8 +1361,40 @@ main() {
     land || return $?
 }
 
+if [ "$estop_watch_mode" -eq 1 ]; then
+    estop_watch "${estop_watch_args[@]}"
+    exit $?
+fi
+
 mkdir -p "$LOG_DIR" 2>/dev/null || { say "hq_upgrade: cannot create $LOG_DIR"; exit 4; }
-main "$@" 2>&1 | tee -a "$LOG"
-rc=${PIPESTATUS[0]}
+
+if [ -n "${HQ_UPGRADE_LOG_FILE:-}" ]; then
+    # Re-execed by detach_landing: the shared log is our output, written
+    # directly so a dead caller's closed pipe cannot interrupt the landing.
+    LOG=$HQ_UPGRADE_LOG_FILE
+    mkdir -p -- "$(dirname -- "$LOG")" 2>/dev/null || true
+    exec >>"$LOG" 2>&1
+    main "$@"
+    rc=$?
+    if [ -n "${HQ_UPGRADE_RESULT_FILE:-}" ]; then
+        printf '%s\n' "$rc" >"$HQ_UPGRADE_RESULT_FILE" 2>/dev/null || true
+    fi
+    say "log: $LOG"
+    exit "$rc"
+fi
+
+if [ "$DETACHED" != 1 ] && [ "$check" -eq 0 ] && in_gateway_cgroup; then
+    detach_landing
+    exit $?
+fi
+
+exec > >(tee -a "$LOG") 2>&1
+tee_pid=$!
+main "$@"
+rc=$?
 say "log: $LOG"
+if [ -n "${tee_pid:-}" ]; then
+    exec 1>&- 2>&-
+    wait "$tee_pid" 2>/dev/null || true
+fi
 exit "$rc"
