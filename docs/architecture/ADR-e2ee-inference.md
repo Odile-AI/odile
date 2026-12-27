@@ -23,7 +23,7 @@ provider profile).
 **Correction, 27 December 2026 (ODL-1095, recording ODL-1084's shipped
 manifest at the Hermes pin `d654ed7c`).** `plugins/model-providers/near-e2ee/plugin.yaml`
 declares `python_runtime: external`: Hermes installs no Python package for the
-plugin and runs no dependency-consent prompt (`pm/plugin_declarations.py:68`
+plugin and runs no dependency-consent prompt (`pm/plugin_declarations.py:97`
 `PythonDeclaration.external` → `install_requirements == ()`,
 `installs_packages == False`). Without the flag the planner workspace-solves
 `nearai-inference-sdk==0.5.0` against `ruamel.yaml==0.18.16`, disables the
@@ -293,7 +293,7 @@ byte-identical at that commit and at the branch ref
 | `plugins.isolation` | `hermes_cli/config_defaults.py:1672` (`"in_process"`) | default is in-process |
 | host isolation refuses a `create_client` override | `hermes_cli/plugin_host_child.py:704` `_host_unsupported_reason`, message at `:708` | under `isolation: host` the profile is refused; the main lane raises `Unknown provider 'near-e2ee'` (`hermes_cli/auth.py:1596`) — fail closed on the main lane; the vision lane's walk is §6.2 |
 | install by subdirectory | `hermes_cli/plugins_cmd.py:320` `_resolve_git_url` | `hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee` clones the subdirectory **flat** into `$HERMES_HOME/plugins/near-e2ee/` |
-| Python dependency consent gate | `hermes_cli/plugins_transaction.py:29-43` `publish_plugin(require_consent=True)`; `hermes_cli/plugins_cmd.py:920` `_default_on`; `plugins_cmd_install.py:135` `_install_plugin_python_deps`, `:588-598`; `pm/plugin_declarations.py:68` `PythonDeclaration.external`, `:148` `read_python_declaration` (`:196` reads `python_dependencies`) | the hook exists, but the shipped manifest declares `python_runtime: external`: `PythonDeclaration.external` makes `install_requirements == ()` and `installs_packages` False, so `hermes plugins install` asks no dependency question and installs nothing (measured at the pin `d654ed7c`, ODL-1084); the plugin's own SDK gate (§4.2 rule 1) refuses any version but `0.5.0`. **Without the flag** (pre-ODL-1084), a default-on `kind: model-provider` plugin ran the consent gate before publication and honoured `python_dependencies`; a decline (or a headless run without `--yes-deps`) raised `PluginOperationError("Install declined: … Nothing was installed.")`, `--no-deps` was refused, and at the pin `d654ed7c` the planner workspace-solved `nearai-inference-sdk==0.5.0` against `ruamel.yaml==0.18.16`, disabled the plugin and rebuilt a clean venv without the SDK (`Unknown provider 'near-e2ee'`) |
+| Python dependency consent gate | `hermes_cli/plugins_transaction.py:29-43` `publish_plugin(require_consent=True)`; `hermes_cli/plugins_cmd.py:920` `_default_on`; `plugins_cmd_install.py:135` `_install_plugin_python_deps`, `:588-598`; `pm/plugin_declarations.py:97` `PythonDeclaration.external`, `:148` `read_python_declaration` (`:196` reads `python_dependencies`) | the hook exists, but the shipped manifest declares `python_runtime: external`: `PythonDeclaration.external` makes `install_requirements == ()` and `installs_packages` False, so `hermes plugins install` asks no dependency question and installs nothing (measured at the pin `d654ed7c`, ODL-1084); the plugin's own SDK gate (§4.2 rule 1) refuses any version but `0.5.0`. **Without the flag** (pre-ODL-1084), a default-on `kind: model-provider` plugin ran the consent gate before publication and honoured `python_dependencies`; a decline (or a headless run without `--yes-deps`) raised `PluginOperationError("Install declined: … Nothing was installed.")`, `--no-deps` was refused, and at the pin `d654ed7c` the planner workspace-solved `nearai-inference-sdk==0.5.0` against `ruamel.yaml==0.18.16`, disabled the plugin and rebuilt a clean venv without the SDK (`Unknown provider 'near-e2ee'`) |
 | async wrapper | `agent/auxiliary_client.py:4456` `_to_async_client`, `:4699` `_route_client`, `:1824` `_maybe_wrap_anthropic` | a sync client **without** `HERMES_SKIP_TRANSPORT_WRAP` / `HERMES_ASYNC_CLIENT` is rebuilt into a plain `AsyncOpenAI` on an `async_mode=True` auxiliary route — a plaintext leak path (§4.6) |
 | fallback chains | `agent/auxiliary_client.py:4378` `_try_discovery_chain`, `:4402` `_resolve_auto_route`, `:5250` `_VISION_AUTO_PROVIDER_ORDER`, `:5379` `_vision_auto_route`; `hermes_cli/runtime_provider.py:1353` `_openrouter_fallback` | an un-pinned `auto` auxiliary route can walk to OpenRouter / Nous / DeepInfra — which is why §6.1 pins every task |
 | **vision auto-walk (the hole §6.2 closes)** | `agent/auxiliary_client.py:7109` `_resolve_call_client`, vision branch `:7118-7131`; `:5037-5040` the no-key return; `:5114-5118` the unknown-provider return; `:5293` `_resolve_strict_vision_backend` | when the pinned vision provider yields no client (plugin absent / `plugins.disabled` / `isolation: host`, **or** no NEAR key), the branch calls `resolve_vision_provider_client(provider="auto", …)` and walks main → OpenRouter → Nous → DeepInfra; the text branch raises instead (`:7139-7155`). Measured on the pin: with the §6.1 keys and `OPENROUTER_API_KEY` set, the route is `openrouter` (§6.2) |
@@ -429,7 +429,7 @@ wire protocol specification `docs/e2ee.md` in `nearai/inference-proxy`.
 and `python_dependencies: ["nearai-inference-sdk==0.5.0"]` (an exact pin; no
 `pyproject.toml` beside it, so `plugin.yaml` is the one declaration
 `read_python_declaration` reads). **`python_runtime: external` is
-load-bearing:** `pm/plugin_declarations.py:68` (`PythonDeclaration.external`)
+load-bearing:** `pm/plugin_declarations.py:97` (`PythonDeclaration.external`)
 makes `install_requirements == ()` and `installs_packages` False, so Hermes
 installs nothing for the plugin, leaves the Hermes runtime venv alone, and runs
 no Python-dependency consent prompt on `hermes plugins install`. The
@@ -609,7 +609,7 @@ ALLOWLIST = (
   (`_scan_home_layer`, `:607-632`), and Hermes's provider discovery also loads
   a directory at `$HERMES_HOME/plugins/model-providers/near-e2ee/`. It installs
   **with no dependency prompt and no package install**: `PythonDeclaration.external`
-  (`pm/plugin_declarations.py:68`) makes `install_requirements == ()` and
+  (`pm/plugin_declarations.py:97`) makes `install_requirements == ()` and
   `installs_packages` False, so the consent gate does not run. The user installs
   the pinned SDK into the Hermes runtime environment **before the first turn** —
   the exact step ODL-1084's plugin README states:
