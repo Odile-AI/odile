@@ -1128,7 +1128,7 @@ Artifacts: installer `af4a7ce3f089a8ecee5467f2c5271da037b7f00e497b96d3792853f464
 the Webapp build), `release.json` `3a1e4abfb55a7da49db2fd290ab876f4c1238f91c7e98fde298d012af24bb1c0`
 (2,298 B), pin `2d5625244cf208a7d778ce63a2787daea695338f312b9e86ca83be5e484f1886`
 (3,775 B). The verifier bundle is `d72e995744190879773f6ed4e14f9592c2eab99efc03b96e42bf96525b0606fd`
-(20,741 B); §4.4's line above checks it. The live demo tenant was moved in place
+(20,742 B); §4.4's line above checks it. The live demo tenant was moved in place
 with `odile_update.py apply` from
 `https://odile.fyi/releases/release-2026.12.25-1/release.json` (installer,
 Hermes checkout, Webapp, records), the Webapp staged into Caddy's `/assets`
