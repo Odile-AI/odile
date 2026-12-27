@@ -48,7 +48,12 @@ What it owns, each step idempotent and printed as `same` / `write` / `restart`:
      as a placeholder (t_27f378cc; the state stays the first-visit service's
      file, and a missing one is a `warn` row, never invented);
   5. the one seeded "Start here — Odile demo" session in the tenant's
-     state.db — written only when the row is absent, never rewritten;
+     state.db — written when the row is absent; its content (messages, title,
+     flags, receipt) is never rewritten — the one thing a later apply migrates
+     is a stale persisted model route (`sessions.model` and the
+     `gateway_runtime`/top-level route keys, plus the `billing_provider` /
+     `billing_base_url` columns when the row carries them) to `near-e2ee` /
+     the pinned model;
   6. the seed's one boot step, `odile-start-here.service`: a oneshot that runs
      *this installed program* with `--session-only` after the image's first
      boot and the release setup, so a reboot cannot leave the demo without its
@@ -60,9 +65,10 @@ the seed's later turns, title and flags, the config's own turn and session
 settings, the meter's unit. A deploy changes none of them (ODL-503 follow-up,
 t_ee5aac66: Savio, 2026-11-13, "they are free to make changes, can see past
 sessions, no unexpected reverts / locks / deletes … simply that this is a
-shared instance"). The boot writes the seed only when its row is absent
-(`--session-only`); nothing re-asserts the owner's config at boot, and the
-machine keeps the state its owner leaves. The `/verify` lede (step 0) is
+shared instance"). The boot writes the seed when its row is absent, or
+migrates a stale persisted model route on an existing row (`--session-only`);
+nothing re-asserts the owner's config at boot, and the machine keeps the
+state its owner leaves. The `/verify` lede (step 0) is
 demo-only and is the deploy's write; `odile-release-setup.service` converges
 once, so no boot rewrites it afterwards.
 
@@ -324,6 +330,21 @@ SESSION_PROMPT = "Start here — what is this, and what should I try first?"
 #: re-seeded demo session). Only the seed's own tombstone is ever touched.
 RETIRED_PREFIX = "gateway.retired_session.v1."
 SESSION_MODEL = NEAR_MODEL
+#: The persisted route every seeded turn must resolve to (t_569719c1). A
+#: pre-E1 row froze `provider: custom` and the old model in
+#: `model_config.gateway_runtime`; Hermes's `resume_route` reads that nested
+#: object before config.yaml, so `migrate_seed_route` rewrites the route in
+#: place and keeps every other part of the row.
+MANAGED_ROUTE = {"provider": PROVIDER_NAME, "base_url": NEAR_BASE_URL,
+                 "model": SESSION_MODEL}
+#: The `sessions` billing columns are the third persisted route shape Hermes's
+#: `resume_route` reads (`gateway_runtime(model_config, billing_provider,
+#: billing_base_url)`): a non-bare `billing_provider` fills a missing
+#: top-level provider, and the bare `custom` bucket with `billing_base_url`
+#: surfaces that endpoint. A seed row carrying either column non-empty must
+#: name the managed route there too (t_569719c1 review nit).
+MANAGED_BILLING = {"billing_provider": PROVIDER_NAME,
+                   "billing_base_url": NEAR_BASE_URL}
 RECEIPT_PREFIX = "gateway.local_policy.v1:"
 #: The lineage row a legacy-bound receipt needs (hermes_state_local_migration
 #: .legacy_lineage_root): the id, profile, principal and legacy id must match
@@ -1418,6 +1439,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY, source TEXT NOT NULL, created_source TEXT,
     user_id TEXT, session_key TEXT, chat_id TEXT, chat_type TEXT,
     display_name TEXT, origin_json TEXT, model TEXT, model_config TEXT,
+    billing_provider TEXT, billing_base_url TEXT,
     cwd TEXT, started_at REAL NOT NULL, ended_at REAL, end_reason TEXT,
     message_count INTEGER DEFAULT 0, last_activity_at REAL, title TEXT,
     title_source TEXT, archived INTEGER NOT NULL DEFAULT 0,
@@ -1459,14 +1481,163 @@ def clear_seed_tombstone(con: sqlite3.Connection) -> bool:
     return True
 
 
+def _seed_config(raw: object) -> dict | None:
+    """The seeded row's `model_config` as an object, or None when it is not JSON."""
+    if raw is None or raw == "":
+        return {}
+    try:
+        config = json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError:
+        return None
+    return config if isinstance(config, dict) else None
+
+
+def _seed_columns(con: sqlite3.Connection) -> set[str]:
+    """The columns the state.db's `sessions` table carries."""
+    return {row[1] for row in con.execute("PRAGMA table_info(sessions)")}
+
+
+def _seed_row(con: sqlite3.Connection) -> tuple[object, object, object, object] | None:
+    """The seed row's ``model``, ``model_config`` and billing route columns.
+
+    The minimal ``SCHEMA`` and every real Hermes state.db carry
+    ``billing_provider`` / ``billing_base_url``; a state.db without them
+    still migrates (they read as None).
+    """
+    columns = _seed_columns(con)
+    selected = ["model", "model_config",
+                *(name for name in MANAGED_BILLING if name in columns)]
+    row = con.execute(
+        "SELECT " + ", ".join(selected) + " FROM sessions WHERE id = ?",
+        (SESSION_ID,)).fetchone()
+    if row is None:
+        return None
+    values = dict(zip(selected, row))
+    return (values["model"], values["model_config"],
+            values.get("billing_provider"), values.get("billing_base_url"))
+
+
+def seed_route_problem(model: object, model_config: object,
+                       billing_provider: object = None,
+                       billing_base_url: object = None) -> str:
+    """Why the seed row's persisted route is not the managed one, or ''.
+
+    The seed's `model` column must be ``SESSION_MODEL`` and every key the
+    row's route carries must name the managed route: the nested
+    ``gateway_runtime`` (Hermes's ``resume_route`` reads it before
+    config.yaml), any top-level ``provider``/``base_url``/``model`` keys, and
+    a non-empty ``billing_provider`` / ``billing_base_url`` value (the third
+    persisted route shape ``resume_route`` reads). A row that pins no route
+    resolves from config.yaml and is converged.
+    """
+    if model != SESSION_MODEL:
+        return f"the seed row's model is {model!r}, not {SESSION_MODEL!r}"
+    config = _seed_config(model_config)
+    if config is None:
+        return "the seed row's model_config is not a JSON object"
+    nested = config.get("gateway_runtime")
+    if nested is not None:
+        if not isinstance(nested, dict):
+            return f"the seed route (gateway_runtime) is {nested!r}, not an object"
+        for key, want in MANAGED_ROUTE.items():
+            if nested.get(key) != want:
+                return f"the seed route's {key} is {nested.get(key)!r}, not {want!r}"
+    for key, want in MANAGED_ROUTE.items():
+        if key in config and config.get(key) != want:
+            return f"the seed row's {key} is {config.get(key)!r}, not {want!r}"
+    for (name, want), value in zip(MANAGED_BILLING.items(),
+                                   (billing_provider, billing_base_url)):
+        text = "" if value is None else str(value).strip()
+        if text not in ("", want):
+            return f"the seed row's {name} is {value!r}, not {want!r}"
+    return ""
+
+
+def migrate_seed_route(con: sqlite3.Connection) -> bool:
+    """Rewrite the seed row's persisted route to the managed one, if stale.
+
+    Only `sessions.model` and the route keys move: the ``gateway_runtime``
+    and top-level route keys inside ``sessions.model_config``, and the
+    ``billing_provider`` / ``billing_base_url`` columns when the table
+    carries them and they name a route. The row's title, flags, messages,
+    message count and receipt pointer are untouched. Returns whether this
+    call changed the row, so a second apply reports ``same``.
+    """
+    row = _seed_row(con)
+    if row is None:
+        return False
+    model, raw, billing_provider, billing_base_url = row
+    if seed_route_problem(model, raw, billing_provider, billing_base_url) == "":
+        return False
+    config = _seed_config(raw)
+    if config is None:
+        config = {}
+    nested = config.get("gateway_runtime")
+    if "gateway_runtime" in config and nested is not None:
+        if not isinstance(nested, dict):
+            nested = {}
+        nested = dict(nested)
+        nested.update(MANAGED_ROUTE)
+        config["gateway_runtime"] = nested
+    for key in MANAGED_ROUTE:
+        if key in config:
+            config[key] = MANAGED_ROUTE[key]
+    sets = ["model = ?", "model_config = ?"]
+    params: list[object] = [SESSION_MODEL,
+                            json.dumps(config, separators=(",", ":"))]
+    columns = _seed_columns(con)
+    for name, want, value in (("billing_provider", PROVIDER_NAME, billing_provider),
+                              ("billing_base_url", NEAR_BASE_URL, billing_base_url)):
+        if name in columns and value is not None and str(value).strip() not in ("", want):
+            sets.append(f"{name} = ?")
+            params.append(want)
+    con.execute("UPDATE sessions SET " + ", ".join(sets) + " WHERE id = ?",
+                (*params, SESSION_ID))
+    return True
+
+
+def seed_persisted_route(model_config: object, billing_provider: object = None,
+                         billing_base_url: object = None,
+                         model: object = None) -> dict | None:
+    """The route the seeded row's persisted fields resolve to, or None.
+
+    ``gateway_runtime`` is what Hermes's ``resume_route`` reads first; without
+    it, top-level ``provider``/``base_url``/``model`` keys are reported; a row
+    carrying neither but a billing column route (``billing_provider``, or the
+    bare ``custom`` bucket with ``billing_base_url``) reports that route with
+    the row's ``model`` column. A row carrying no persisted route resolves
+    from config.yaml (None). Only the three route keys are returned so the
+    report stays under the console's 4 KB reply.
+    """
+    config = _seed_config(model_config)
+    if config is None:
+        return {"error": "the seed row's model_config is not a JSON object"}
+    nested = config.get("gateway_runtime")
+    if nested is not None:
+        if not isinstance(nested, dict):
+            return {"error": f"the seed route is {nested!r}, not an object"}
+        source = nested
+    elif any(key in config for key in MANAGED_ROUTE):
+        source = config
+    else:
+        provider = "" if billing_provider is None else str(billing_provider).strip()
+        base_url = "" if billing_base_url is None else str(billing_base_url).strip()
+        if not provider and not base_url:
+            return None
+        return {"provider": provider or None, "base_url": base_url or None,
+                "model": model}
+    return {key: source.get(key) for key in MANAGED_ROUTE}
+
+
 def insert_seed(con: sqlite3.Connection, stamp: float, text: str) -> bool:
     """Write the seed's row and its two messages, only if the row is absent.
 
     An existing seed is the owner's from then on: a judge's later turns, a
-    renamed title, an archived flag, a different message set are all kept. The
-    only rows this function may remove are an orphan message under the seed's
-    id on a fresh insert (a message with no session row has no reader) and the
-    seed's own deletion tombstone.
+    renamed title, an archived flag, a different message set are all kept.
+    The row's persisted model route is the one exception, and
+    ``migrate_seed_route`` owns it. The only rows this function may remove are
+    an orphan message under the seed's id on a fresh insert (a message with no
+    session row has no reader) and the seed's own deletion tombstone.
     """
     row = con.execute("SELECT 1 FROM sessions WHERE id = ?", (SESSION_ID,)).fetchone()
     if row is not None:
@@ -1604,13 +1775,17 @@ def receipt(con: sqlite3.Connection, stamp: float) -> bool:
 
 
 def ensure_session(dry: bool) -> bool:
-    """Write the seed once; leave an existing one exactly as it stands.
+    """Write the seed once; an existing one keeps everything but a stale route.
 
     The tenant starts as the demo, so the first apply writes the seeded
     session. Every later apply — including the boot after a reboot — finds the
     row and changes nothing: not its title, not its pinned/hidden/archived
     flags, not its messages (a judge's turns append to them) and not its
-    receipt.
+    receipt. The one exception is the row's persisted model route: a tenant
+    warm-moved from pre-E1 keeps a frozen `provider: custom` in
+    `model_config.gateway_runtime`, which Hermes reads before config.yaml, so
+    `migrate_seed_route` moves it to the managed route and a second apply
+    reports `same`.
     """
     if not START_HERE.is_file():
         raise SystemExit(f"error: missing {START_HERE}")
@@ -1620,18 +1795,27 @@ def ensure_session(dry: bool) -> bool:
     con = sqlite3.connect(str(STATE_DB), timeout=10)
     try:
         con.executescript(SCHEMA)
-        row = con.execute("SELECT started_at FROM sessions WHERE id = ?",
-                          (SESSION_ID,)).fetchone()
+        row = con.execute("SELECT started_at, model, model_config FROM sessions"
+                          " WHERE id = ?", (SESSION_ID,)).fetchone()
         if row is not None:
+            changed = False
             # The row is the owner's, but a tombstone from a delete-then-
             # re-seed would make it a session that cannot answer: lift it.
             if clear_seed_tombstone(con):
+                changed = True
+                say("would clear" if dry else "clear",
+                    f"{STATE_DB} (the seed's retirement marker; the row and messages are kept)")
+            if migrate_seed_route(con):
+                changed = True
+                say("would move the seeded session route" if dry
+                    else "moved the seeded session route",
+                    f"{STATE_DB} (model {row[1]!r} -> {PROVIDER_NAME!r} / "
+                    f"{SESSION_MODEL!r}; messages, title and flags kept)")
+            if changed:
                 if dry:
                     con.rollback()
                 else:
                     con.commit()
-                say("would clear" if dry else "clear",
-                    f"{STATE_DB} (the seed's retirement marker; the row and messages are kept)")
                 return True
             con.rollback()
             say("same", f"{STATE_DB} (seeded session {SESSION_ID[:20]}…)")
@@ -2028,11 +2212,25 @@ def report(session_id: str = "") -> int:
         con = sqlite3.connect(f"file:{STATE_DB}?mode=ro", uri=True)
         try:
             session_count = con.execute("SELECT count(*) FROM sessions").fetchone()[0]
+            columns = _seed_columns(con)
+            billing = [name for name in MANAGED_BILLING if name in columns]
             row = con.execute(
-                "SELECT id, title, pinned, message_count FROM sessions WHERE id = ?",
-                (SESSION_ID,)).fetchone()
-            session = {"id": row[0], "title": row[1], "pinned": row[2],
-                       "messages": row[3]} if row else None
+                "SELECT id, title, pinned, message_count, model, model_config"
+                + "".join(", " + name for name in billing)
+                + " FROM sessions WHERE id = ?", (SESSION_ID,)).fetchone()
+            if row:
+                values = dict(zip(["id", "title", "pinned", "message_count",
+                                   "model", "model_config", *billing], row))
+                session = {
+                    "id": values["id"], "title": values["title"],
+                    "pinned": values["pinned"], "messages": values["message_count"],
+                    "model": values["model"],
+                    "route": seed_persisted_route(
+                        values["model_config"], values.get("billing_provider"),
+                        values.get("billing_base_url"), values["model"]),
+                }
+            else:
+                session = None
             for record in con.execute(
                     "SELECT id, title, api_call_count, tool_call_count, message_count"
                     " FROM sessions WHERE message_count > 0"
@@ -2248,7 +2446,7 @@ def self_test() -> int:
         check(insert_seed(con, 1000.0, "Welcome.\n") and receipt(con, 1000.0),
               "a fresh state.db gets the seed's row, two messages and its receipt")
         check(not insert_seed(con, 2000.0, "Welcome.\n"),
-              "an existing seed row is never rewritten")
+              "an existing seed row's content is never rewritten")
         check(con.execute("SELECT count(*) FROM messages WHERE session_id = ?",
                           (SESSION_ID,)).fetchone()[0] == 2,
               "the seed keeps exactly its two messages")
@@ -2273,6 +2471,42 @@ def self_test() -> int:
         check(con.execute("SELECT value FROM state_meta WHERE key = ?",
                           (RECEIPT_PREFIX + SESSION_ID,)).fetchone()[0] == receipt_before,
               "the seed's receipt is byte-unchanged")
+        stale_model = "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated"
+        con.execute(
+            "UPDATE sessions SET model = ?, model_config = ? WHERE id = ?",
+            (stale_model,
+             json.dumps({"seeded": True, "gateway_runtime": {
+                 "provider": "custom", "base_url": NEAR_BASE_URL, "model": stale_model}}),
+             SESSION_ID))
+        check(migrate_seed_route(con), "a pre-E1 seeded route is moved to near-e2ee")
+        migrated_model, migrated_config = con.execute(
+            "SELECT model, model_config FROM sessions WHERE id = ?",
+            (SESSION_ID,)).fetchone()
+        migrated_route = json.loads(migrated_config).get("gateway_runtime") or {}
+        check(migrated_model == SESSION_MODEL
+              and migrated_route.get("provider") == PROVIDER_NAME
+              and migrated_route.get("base_url") == NEAR_BASE_URL
+              and migrated_route.get("model") == SESSION_MODEL
+              and json.loads(migrated_config).get("seeded") is True,
+              "the migrated seed row keeps its other model_config keys")
+        check(not migrate_seed_route(con), "a second apply reports the seeded route same")
+        con.execute("UPDATE sessions SET billing_provider = 'custom', billing_base_url = ?"
+                    " WHERE id = ?", (NEAR_BASE_URL, SESSION_ID))
+        check(seed_route_problem(*_seed_row(con)) != "",
+              "a seed row whose billing columns name the custom route is stale")
+        check(migrate_seed_route(con),
+              "a seed row's custom billing route is moved to near-e2ee")
+        check(con.execute("SELECT billing_provider, billing_base_url FROM sessions"
+                          " WHERE id = ?", (SESSION_ID,)).fetchone()
+              == (PROVIDER_NAME, NEAR_BASE_URL),
+              "the migrated seed row's billing columns name near-e2ee")
+        check(not migrate_seed_route(con), "the migrated billing route reports same")
+        check(con.execute("SELECT title, pinned, archived, message_count FROM sessions"
+                          " WHERE id = ?", (SESSION_ID,)).fetchone()
+              == ("a judge renamed this", 0, 1, 5)
+              and con.execute("SELECT count(*) FROM messages WHERE session_id = ?",
+                              (SESSION_ID,)).fetchone()[0] == 3,
+              "moving the seeded route keeps the title, flags and messages")
         tombstone = RETIRED_PREFIX + SESSION_ID
         con.execute("INSERT INTO state_meta (key, value) VALUES (?, ?)",
                     (tombstone, '{"retired_at": 1, "own": true}'))
@@ -2467,7 +2701,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.session_only:
         # The boot step's one action: no password, no config, no Caddy. The
         # seed is written only when its row is absent; an existing one — with
-        # a judge's later turns, title and flags — is the owner's.
+        # a judge's later turns, title and flags — is the owner's, except a
+        # frozen pre-E1 model route, which the apply migrates.
         dry = not args.write or args.dry_run
         ensure_session(dry)
         if dry:

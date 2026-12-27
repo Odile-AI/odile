@@ -93,6 +93,12 @@ TENANT_STATE_DB = "/home/tenant/.hermes/state.db"
 PASSWORD_REMOTE = "/run/odile-demo-secret"
 NEAR_BASE_URL = "https://cloud-api.near.ai/v1"
 NEAR_KEY_ENV = "HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY"
+#: The route the demo's model block names (ODL-1084) and the seeded row must
+#: resolve to (t_569719c1): the in-process near-e2ee provider and its model.
+#: A seeded session frozen on the pre-E1 `custom` route fails the check.
+NEAR_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1214"
+PROVIDER_NAME = "near-e2ee"
+SESSION_MODEL = NEAR_MODEL
 COMMITTED_BLOCK = HERE.parent / "caddy" / "demo-tenant-site.caddy"
 #: The demo machine's /verify lede (ODL-503 finding 1), one committed file.
 VERIFY_LEDE = HERE / "verify-lede.html"
@@ -458,6 +464,19 @@ def self_test() -> int:
     phone_ok = dict(dashboard, navChats=False, seedVisible=False, width=390, height=844)
     check_(landing_problem(phone_ok, require_seed_on_screen=False) == "",
            "390: the dashboard passes with its sidebar behind the menu button")
+    check_(seed_route_problem({"model": SESSION_MODEL, "route": None}) == "",
+           "a seeded row with no frozen route passes the route assertion")
+    check_("custom" in seed_route_problem({
+        "model": SESSION_MODEL,
+        "route": {"provider": "custom", "base_url": NEAR_BASE_URL, "model": SESSION_MODEL}}),
+        "a seeded row frozen on the custom route fails the route assertion")
+    check_(seed_route_problem({
+        "model": SESSION_MODEL,
+        "route": {"provider": PROVIDER_NAME, "base_url": None, "model": SESSION_MODEL}}) == "",
+        "a route that names near-e2ee without a base_url takes the provider row's endpoint")
+    check_("custom" in seed_resume_problem({
+        "info": {"provider": "custom", "model": SESSION_MODEL}}),
+        "a resumed seed on the custom route fails the resume assertion")
     return 0 if failures == 0 else 1
 
 
@@ -852,6 +871,56 @@ def no_demo_units(console) -> None:
           f"no {DEMO_UNIT_GLOB} timer: {timers.strip()!r}")
 
 
+def seed_route_problem(session: dict) -> str:
+    """Why the seeded row's persisted route is off near-e2ee/<model>, or ''.
+
+    The row's `model` column must be ``SESSION_MODEL`` and, when `--report`
+    reports a pinned route (the nested ``gateway_runtime`` Hermes reads before
+    config.yaml, else top-level route keys, else the billing columns), it
+    must name ``PROVIDER_NAME`` at Near AI with that model. A route that
+    omits `base_url` takes the provider row's endpoint, asserted beside this
+    check. A row that pins no route resolves from config.yaml, whose provider
+    row is asserted beside this check, and the resumed session's own `info`
+    is asserted in `seed_turn_check`.
+    """
+    if not isinstance(session, dict):
+        return f"the seed report is not an object: {session!r}"
+    model = session.get("model")
+    if model != SESSION_MODEL:
+        return f"the seed row's model is {model!r}, not {SESSION_MODEL!r}"
+    route = session.get("route")
+    if route is None:
+        return ""
+    if not isinstance(route, dict):
+        return f"the seed row's persisted route is not an object: {route!r}"
+    for key, want in (("provider", PROVIDER_NAME), ("base_url", NEAR_BASE_URL),
+                      ("model", SESSION_MODEL)):
+        value = route.get(key)
+        if value == want:
+            continue
+        if key == "base_url" and value in (None, ""):
+            continue
+        return f"the seed route's {key} is {value!r}, not {want!r}"
+    return ""
+
+
+def seed_resume_problem(result: dict) -> str:
+    """Why the resumed seed's own info is off near-e2ee/<model>, or ''.
+
+    `session.resume` returns the route the gateway actually resolved for the
+    seeded session (`info.provider` / `info.model`); a row left on the frozen
+    pre-E1 `custom` route shows up here even when every new session and
+    config.yaml are near-e2ee.
+    """
+    info = result.get("info") if isinstance(result, dict) else None
+    if not isinstance(info, dict):
+        return "session.resume carried no info object"
+    for key, want in (("provider", PROVIDER_NAME), ("model", SESSION_MODEL)):
+        if info.get(key) != want:
+            return f"the resumed seed's {key} is {info.get(key)!r}, not {want!r}"
+    return ""
+
+
 def tenant_checks(console, password: str = "") -> tenant_console.Console:
     print("== tenant settings")
     state, console = tenant_state(console, password)
@@ -924,6 +993,11 @@ def tenant_checks(console, password: str = "") -> tenant_console.Console:
     # the first two messages are the seed's.
     check(session.get("id") == SESSION_ID and (session.get("messages") or 0) >= 2,
           f"the seeded session is the constant id with its messages: {json.dumps(session)}")
+    route_problem = seed_route_problem(session)
+    check(route_problem == "",
+          f"the seeded session's persisted route is {PROVIDER_NAME} / {SESSION_MODEL}: "
+          f"model={session.get('model')!r} route={json.dumps(session.get('route'))}"
+          + (f" — {route_problem}" if route_problem else ""))
 
     print("== no boot re-assert, no demo timer")
     no_demo_units(console)
@@ -949,6 +1023,12 @@ def seed_turn_check(console, password: str) -> tenant_console.Console:
     check(reply.get("error") is None and len(texts) >= 2
           and texts[0].startswith("Start here") and texts[1].startswith("Welcome."),
           f"session.resume returns the seed's two messages ({len(texts)} in the transcript)")
+    info = result.get("info") if isinstance(result.get("info"), dict) else {}
+    resume_problem = seed_resume_problem(result)
+    check(reply.get("error") is None and resume_problem == "",
+          f"the resumed seed resolves to {PROVIDER_NAME} / {SESSION_MODEL}: "
+          f"provider={info.get('provider')!r} model={info.get('model')!r}"
+          + (f" — {resume_problem}" if resume_problem else ""))
     marker = "seed-" + secrets.token_hex(4)
     submitted = client.call("prompt.submit", {
         "session_id": SESSION_ID, "text": f"Reply with exactly: {marker}",

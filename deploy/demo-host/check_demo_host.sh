@@ -1615,8 +1615,9 @@ case "$FIELDS" in
     *"lede=True/False rollback=True"*) ok "the tenant's /verify carries the demo lede, with the release page kept" ;;
     *) bad "the /verify lede is not the demo's: $FIELDS" ;;
 esac
-# The seed is written once and never rewritten (t_ee5aac66): it must exist
-# with its two messages; its title, pinned flag and later turns are the
+# The seed's content is written once and never rewritten (t_ee5aac66); a
+# stale persisted model route is migrated by the apply (t_569719c1). It must
+# exist with its two messages; its title, pinned flag and later turns are the
 # owner's, so they are not asserted here.
 case "$FIELDS" in
     *" seed_ok=True"*) ok "the seeded session is present with its messages" ;;
