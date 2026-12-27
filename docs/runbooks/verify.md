@@ -355,7 +355,7 @@ attached to the ready email (`templates/recovery-kit.md`). The commands are:
 
 ```sh
 curl -fsSLO https://odile.fyi/odile-verify.tar.gz
-echo 'b89f643b05bb87f1e9841ab653ee41c8d57d5d425dc450bcb910de1308e0e86d  odile-verify.tar.gz' | sha256sum -c -
+echo '7170a06e1b421c04592ea0ecacd3de6f9cfeced5b3c4b8221defd33308ba8275  odile-verify.tar.gz' | sha256sum -c -
 tar xzf odile-verify.tar.gz
 cd odile-verify && ./odile-verify --expect <measurement from your recovery kit> https://<slug>.odile.fyi
 ```
@@ -1128,7 +1128,7 @@ Artifacts: installer `af4a7ce3f089a8ecee5467f2c5271da037b7f00e497b96d3792853f464
 the Webapp build), `release.json` `3a1e4abfb55a7da49db2fd290ab876f4c1238f91c7e98fde298d012af24bb1c0`
 (2,298 B), pin `2d5625244cf208a7d778ce63a2787daea695338f312b9e86ca83be5e484f1886`
 (3,775 B). The verifier bundle is `d72e995744190879773f6ed4e14f9592c2eab99efc03b96e42bf96525b0606fd`
-(20,742 B); §4.4's line above checks it. The live demo tenant was moved in place
+(20,741 B); §4.4's line above checks it. The live demo tenant was moved in place
 with `odile_update.py apply` from
 `https://odile.fyi/releases/release-2026.12.25-1/release.json` (installer,
 Hermes checkout, Webapp, records), the Webapp staged into Caddy's `/assets`
@@ -1250,3 +1250,5 @@ verifying. The verifier bundle is
 `provider_tee` receipt; a non-allowlisted model and an audio transcription
 request were refused with zero HTTP requests; the fresh tenant signs in with
 the unchanged 302/401/200 gate.
+
+**Re-cut, 27 December 2026 (`t_151ba55a`, the ODL-1084 follow-up).** The same release id `2026.12.27-1` was re-cut at `2026-12-27T20:35:44Z` for the tenant clock guard: the image carries `systemd-timesyncd` from the pinned Debian 13 snapshot (`deploy/image/timesyncd.conf`; NTP `time.cloudflare.com`, `0.debian.pool.ntp.org`, `1.debian.pool.ntp.org`; unit enabled) and the signed installer checks the clock before the smoke turn against SNTP, or the seed origin's HTTP `Date` when NTP is unreachable, refusing outside -0.25 s to +3.0 s naming the clock and stepping a root install to +0.5 s ahead when behind or outside tolerance (`docs/runbooks/install.md` §4c). The fresh-root sim (`installer/sim_tenant.py --root /var/tmp/odile-t_151ba55a/sim --user odile151 --port 9197 --seed-port 8095 --reset --apply`) passed 30/30 (run 2 `tenant: same`, 0 writes) and its smoke turn logged `signature_kind=provider_tee`; a 3.86 s-behind process clock failed the near-e2ee SDK check with `gpu.jwt_verification_failed: not_yet_valid`, the installer stepped it to +0.5 s ahead and the smoke turn then verified, while the unprivileged installer refused a +120 s reference naming the clock (119.61 s behind). Artifacts now: installer `ce5ff90b2ed99d64af010421d9ae39afe3c4edaf065b7fc5452f57fb1b858fda` (1,975,976 B), manifest `74bfcad036438cc2fd718a5e1ef17c48ccf4bca9456bfee8e8021a1505adea4e` (52,787 B), `skills.tar.gz` `3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f` (875,921 B, unchanged), `release.json` `ef15919633d635d2a50ad13a064b2c91dfff43e9478458bade07da0864f6b757` (3,329 B), pin `bd567d9c7550a8fb7c450af8a141ff25d52f3ebad710ac0858b9c60414ad5a4f` (3,775 B); `tools/recut_release.py --check` is rc=0 with the four signatures verifying. The verifier bundle is now `7170a06e1b421c04592ea0ecacd3de6f9cfeced5b3c4b8221defd33308ba8275` (20,741 B); §4.4's line above checks it. No approved sentence moved; `web/` is untouched.

@@ -590,6 +590,8 @@ def main(argv: list[str] | None = None) -> int:
         if first.returncode != 0:
             return 1
         expect("the first run provisioned", "tenant: provisioned" in first.stdout)
+        expect("the first run checked the clock against a reference",
+               re.search(r"^(?:ok|set)\s+clock", first.stdout, re.M) is not None)
         module = load_installer()
         assert_login(module, root, args.user, args.port)
         assert_export_program(root)
@@ -601,6 +603,8 @@ def main(argv: list[str] | None = None) -> int:
         expect("the second run exits 0", second.returncode == 0,
                second.stderr.strip().splitlines()[-1] if second.stderr.strip() else "")
         expect("the second run prints `tenant: same`", "tenant: same" in second.stdout)
+        expect("the second run reads the clock within tolerance",
+               re.search(r"^ok\s+clock", second.stdout, re.M) is not None)
         writes = re.findall(r"^(?:create|write|build|install|start|restart|rewrite|chmod|enable)\b",
                             second.stdout, re.M)
         expect("the second run changes nothing", not writes, f"{len(writes)} write line(s)")

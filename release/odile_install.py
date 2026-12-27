@@ -54,8 +54,15 @@ The tenant flow
 3. exchange the setup token + instance id at https://odile.fyi/seed for the
    signed seed (ODL-204), cache it at /etc/odile/seed.json (0600) and verify
    the response signature before parsing a field;
-4. write the sign-in into the tenant .env before the Webapp's first boot:
-   under ``--first-visit`` it is the verifier the signed seed carries
+3a. check the machine's clock against a trusted reference before the smoke turn
+   — NTP (`time.cloudflare.com`, then `pool.ntp.org`), or the seed origin's
+   HTTP `Date` when UDP 123 is blocked. A root install steps the clock to
+   0.5 s ahead when it is behind the reference or outside the tolerance
+   (−0.25 s … +3.0 s); an unprivileged run outside it refuses naming the clock
+   (ODL-1084 follow-up: the near-e2ee NVIDIA attestation JWT verifies `nbf`
+   and `iat` with PyJWT leeway 0, so a clock behind the reference fails
+   `not_yet_valid`);
+4. write the sign-in into the tenant .env before the Webapp's first boot: under ``--first-visit`` it is the verifier the signed seed carries
    (``sign_in_hash``) — the password chosen at registration, B-once — and on a
    classic install with no seed it is asked for here (16+ characters, or
    generate 32 and print it once) and hashed with scrypt; the plaintext never
@@ -97,6 +104,7 @@ import ast
 import base64
 import contextlib
 import dataclasses
+import email.utils
 import getpass
 import glob
 import grp
@@ -17293,6 +17301,203 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+# --------------------------------------------------------------------------
+# the clock: a tenant behind the reference breaks the NVIDIA attestation JWT
+
+# nearai-inference-sdk 0.5.0 verifies NVIDIA NRAS's overall-attestation JWT
+# with PyJWT's default leeway of 0: `nbf > now` and `iat > now` both raise
+# ImmatureSignatureError, which the plugin surfaces as `not_yet_valid`
+# (measured 2026-12-27 on the live demo tenant, 3.86 s behind HQ). The
+# reference is NTP (SNTP, UDP 123), or the seed origin's HTTP `Date` header
+# when NTP is unreachable. The Date header is truncated to the second, so a
+# step clears the whole reference second before adding the margin.
+CLOCK_TOLERANCE_BEHIND_S = 0.25
+CLOCK_TOLERANCE_AHEAD_S = 3.0
+CLOCK_STEP_AHEAD_S = 0.5
+CLOCK_NTP_SERVERS = ("time.cloudflare.com", "pool.ntp.org")
+CLOCK_TIMEOUT_S = 3.0
+
+
+def clock_in_tolerance(offset: float) -> bool:
+    """True when a clock the installer cannot step may still be used.
+
+    `offset` is local minus reference: negative is a clock behind.
+    """
+    return -CLOCK_TOLERANCE_BEHIND_S <= offset <= CLOCK_TOLERANCE_AHEAD_S
+
+
+def clock_needs_step(offset: float) -> bool:
+    """True unless the clock is at least a quarter-second ahead.
+
+    A root install steps a clock that is behind (or less than 0.25 s ahead)
+    or more than three seconds ahead; an unprivileged install accepts the
+    documented tolerance when the step is refused.
+    """
+    return offset < CLOCK_TOLERANCE_BEHIND_S or offset > CLOCK_TOLERANCE_AHEAD_S
+
+
+def _iso_epoch(epoch: float) -> str:
+    return datetime.fromtimestamp(epoch, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _ntp_timestamp(data: bytes, offset: int) -> float:
+    """An NTP 64-bit timestamp (seconds since 1900 + fraction) as epoch seconds."""
+    seconds = int.from_bytes(data[offset:offset + 4], "big")
+    fraction = int.from_bytes(data[offset + 4:offset + 8], "big")
+    return (seconds - 2208988800) + fraction / 2 ** 32
+
+
+def sntp_query(server: str, timeout: float = CLOCK_TIMEOUT_S, *,
+               now=time.time, port: int = 123) -> tuple[float, float]:
+    """One SNTP v3 query; return (local - reference seconds, round trip).
+
+    A positive offset means the local clock is ahead of the server; a
+    negative one is a clock behind the reference.
+    """
+    address = socket.getaddrinfo(server, port, socket.AF_INET, socket.SOCK_DGRAM)[0][4]
+    request = b"\x1b" + b"\x00" * 47  # LI=0, VN=3, mode=3 (client)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(timeout)
+        t1 = now()
+        sock.sendto(request, address)
+        data, _ = sock.recvfrom(48)
+        t4 = now()
+    if len(data) < 48:
+        raise ValueError(f"short SNTP reply from {server}")
+    t2 = _ntp_timestamp(data, 32)
+    t3 = _ntp_timestamp(data, 40)
+    if t2 <= 0 or t3 <= 0:
+        raise ValueError(f"SNTP reply from {server} carries no transmit timestamp")
+    offset = ((t1 - t2) + (t4 - t3)) / 2.0
+    rtt = (t4 - t1) - (t3 - t2)
+    return offset, max(rtt, 0.0)
+
+
+def http_date_offset(url: str, timeout: float = CLOCK_TIMEOUT_S, *,
+                     now=time.time) -> tuple[float, str]:
+    """Return (local - header second, header) from one HEAD's Date header.
+
+    The header is truncated to the whole second, so the offset is only good
+    to the second; the caller clears the reference second when it steps.
+    """
+    t0 = now()
+    request = urllib.request.Request(
+        url, method="HEAD", headers={"User-Agent": "odile-install"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310 — http(s) checked by caller
+            header = response.headers.get("Date")
+    except urllib.error.HTTPError as exc:
+        header = exc.headers.get("Date") if exc.headers is not None else None
+        exc.close()
+    t1 = now()
+    if not header:
+        raise ValueError(f"no Date header from {url}")
+    stamp = email.utils.parsedate_to_datetime(header)
+    if stamp is None:
+        raise ValueError(f"unparsable Date header from {url}: {header!r}")
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return ((t0 + t1) / 2.0 - stamp.timestamp()), header
+
+
+def _origin(url: str) -> str:
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        raise ValueError(f"not an http(s) URL: {url!r}")
+    return f"{parts.scheme}://{parts.netloc}"
+
+
+def clock_reference(reference_url: str | None, seed_url: str,
+                    ntp_servers: tuple[str, ...] = CLOCK_NTP_SERVERS,
+                    timeout: float = CLOCK_TIMEOUT_S) -> tuple[float, str, bool]:
+    """Measure local minus reference; returns (offset, label, truncated).
+
+    Explicit `reference_url` (an operator override or a test) is asked for
+    its HTTP Date; otherwise SNTP first, then the seed origin's `/health`
+    Date header.
+    """
+    if reference_url:
+        offset, header = http_date_offset(reference_url, timeout)
+        return offset, f"HTTP Date {reference_url} ({header})", True
+    errors: list[str] = []
+    for server in ntp_servers:
+        try:
+            offset, _ = sntp_query(server, timeout)
+            return offset, f"NTP {server}", False
+        except (OSError, ValueError) as exc:
+            errors.append(f"{server}: {exc}")
+    try:
+        url = _origin(seed_url) + "/health"
+        offset, header = http_date_offset(url, timeout)
+        return offset, f"HTTP Date {url} ({header})", True
+    except (OSError, ValueError) as exc:
+        errors.append(f"seed origin: {exc}")
+    raise SystemExit("error: the clock could not be checked: no reference answered ("
+                     + "; ".join(errors) + ")")
+
+
+def set_system_clock(epoch: float) -> None:
+    """Step the system clock to `epoch`; needs root (CAP_SYS_TIME)."""
+    if hasattr(time, "clock_settime"):
+        time.clock_settime(time.CLOCK_REALTIME, epoch)
+        return
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(epoch))
+    result = run(["date", "-u", "-s", stamp], check=False)
+    if result.returncode != 0:
+        raise OSError(result.returncode, (result.stderr or result.stdout).strip())
+
+
+def ensure_clock(layout: Layout, seed_url: str, dry: bool,
+                 reference_url: str | None = None, *,
+                 query=None, now=time.time,
+                 set_clock=set_system_clock) -> bool:
+    """Assert the clock against a trusted reference before the smoke turn.
+
+    Returns True only when the system clock was stepped. A root install steps
+    to +0.5 s ahead of the reference when it is behind or outside tolerance;
+    an unprivileged run outside the tolerance refuses with the clock named.
+    """
+    if dry:
+        print(f"would check  the clock against a trusted reference (NTP, else the seed origin's "
+              f"HTTP Date) with tolerance -{CLOCK_TOLERANCE_BEHIND_S:g} s to "
+              f"+{CLOCK_TOLERANCE_AHEAD_S:g} s")
+        return False
+    measure = query or (lambda: clock_reference(reference_url, seed_url))
+    offset, label, from_date = measure()
+    local = now()
+    local_iso = _iso_epoch(local)
+    reference_iso = _iso_epoch(local - offset)
+    relation = (f"{abs(offset):.2f} s behind" if offset < 0
+                else f"{abs(offset):.2f} s ahead of")
+    window = (f"-{CLOCK_TOLERANCE_BEHIND_S:g} s to +{CLOCK_TOLERANCE_AHEAD_S:g} s")
+    if not clock_needs_step(offset):
+        print(f"ok           clock: local {local_iso} vs {label}: offset {offset:+.2f} s, "
+              f"within {window}")
+        return False
+    # A step lands half a second ahead of the reference; a truncated Date
+    # header first clears its whole second, so the clock is never behind it.
+    target = local - offset + CLOCK_STEP_AHEAD_S + (1.0 if from_date else 0.0)
+    try:
+        set_clock(target)
+    except (PermissionError, OSError) as exc:
+        if layout.mode != "tenant" and clock_in_tolerance(offset):
+            print(f"ok           clock: local {local_iso} vs {label}: offset {offset:+.2f} s, "
+                  f"within {window} (not stepped: {exc})")
+            return False
+        raise SystemExit(
+            f"error: the clock is {relation} the reference {label} "
+            f"(local {local_iso}, reference {reference_iso}); the tolerance is {window}.\n"
+            "       A clock behind the reference makes the NVIDIA attestation JWT fail "
+            "`not_yet_valid` (nearai-inference-sdk 0.5.0, PyJWT nbf/iat, leeway 0).\n"
+            f"       The installer cannot set the system clock here ({exc}); set it "
+            "(for example timedatectl set-time, or enable systemd-timesyncd) and re-run; "
+            "refused before the smoke turn."
+        ) from None
+    print(f"set          clock {local_iso} -> {_iso_epoch(target)} "
+          f"({relation} the reference {label}; stepped to +{CLOCK_STEP_AHEAD_S:g} s ahead)")
+    return True
+
+
 def _chown(path: str | Path, uid: int, gid: int) -> None:
     """chown, tolerating an unprivileged owner setting its own ids."""
     try:
@@ -23926,6 +24131,42 @@ def self_test() -> int:
         else:
             print("skip  certificate fingerprint: openssl req failed")
 
+        # the clock guard (ODL-1084 follow-up): a clock behind the reference
+        # fails PyJWT's zero-leeway nbf/iat check on the NVIDIA attestation JWT.
+        check.ok("the clock tolerance is -0.25 s to +3.0 s and a behind clock steps",
+                 clock_in_tolerance(-0.25) and clock_in_tolerance(3.0)
+                 and not clock_in_tolerance(-0.26)
+                 and clock_needs_step(-3.86) and clock_needs_step(0.10)
+                 and not clock_needs_step(0.50))
+        stepped_targets: list[float] = []
+        clock_out = io.StringIO()
+        with contextlib.redirect_stdout(clock_out):
+            stepped = ensure_clock(
+                tenant, "https://odile.fyi/seed", False,
+                query=lambda: (-3.86, "NTP time.cloudflare.com", False),
+                now=lambda: 1000.0, set_clock=stepped_targets.append)
+        check.ok("a tenant clock 3.86 s behind is stepped to 0.5 s ahead",
+                 stepped and len(stepped_targets) == 1
+                 and abs(stepped_targets[0] - 1004.36) < 1e-6
+                 and "3.86 s behind" in clock_out.getvalue(),
+                 f"target {stepped_targets[0] if stepped_targets else 'none'}")
+
+        def _no_permission(target: float) -> None:
+            raise PermissionError(1, "Operation not permitted")
+
+        clock_refusal = ""
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                ensure_clock(
+                    layout, "https://odile.fyi/seed", False,
+                    query=lambda: (-3.86, "NTP time.cloudflare.com", False),
+                    now=lambda: 1000.0, set_clock=_no_permission)
+        except SystemExit as exc:
+            clock_refusal = str(exc)
+        check.ok("an unprivileged clock 3.86 s behind refuses naming the clock",
+                 "clock" in clock_refusal and "3.86 s behind" in clock_refusal
+                 and "tolerance" in clock_refusal)
+
     return check.summary()
 
 
@@ -23993,6 +24234,10 @@ def build_parser() -> argparse.ArgumentParser:
                              f"(default: the seed endpoint's host, "
                              f"<seed origin>/heartbeat; production is {HEARTBEAT_URL})")
     parser.add_argument("--public-url", help="override the Webapp public URL")
+    parser.add_argument("--clock-reference",
+                        help="an HTTP URL whose Date header is the clock reference "
+                             "(default: NTP time.cloudflare.com / pool.ntp.org, else the "
+                             "seed origin's /health Date)")
     parser.add_argument("--hermes-commit", default=HERMES_COMMIT, help="pinned Hermes commit")
     parser.add_argument("--no-tmux", action="store_true", help="run the long install inline")
     parser.add_argument("--force-smoke", action="store_true", help="run the paid smoke turn again")
@@ -24051,6 +24296,9 @@ def dry_run(args: argparse.Namespace) -> int:
     seed_url = args.seed_url or (SCRATCH_SEED_URL if layout.mode == "scratch" else DEFAULT_SEED_URL)
     heartbeat_url = args.heartbeat_url or heartbeat_url_for(seed_url)
     print(f"would fetch  seed from {seed_url}")
+    print(f"would check  the clock against a trusted reference (NTP, else the seed origin's "
+          f"HTTP Date) with tolerance -{CLOCK_TOLERANCE_BEHIND_S:g} s to "
+          f"+{CLOCK_TOLERANCE_AHEAD_S:g} s")
     print(f"would use    site {site_name(layout, slug)} (heartbeat {heartbeat_url})")
     if layout.mode == "tenant":
         print(f"would install OS packages from the pinned snapshot {OS_SNAPSHOT} "
@@ -24246,6 +24494,13 @@ def tenant_main(args: argparse.Namespace) -> int:
     heartbeat_url = args.heartbeat_url or heartbeat_url_for(seed_url)
     print(f"seed         {slug} · instance {seed['instance_id']} · model {seed['model']}")
     print(f"site         {site_name(layout, slug)} (heartbeat {heartbeat_url})")
+
+    # Before anything is installed or restarted: a tenant clock behind the
+    # reference makes the NVIDIA attestation JWT fail `not_yet_valid` and the
+    # smoke turn's provider calls retry. A root install steps the clock 0.5 s
+    # ahead; an unprivileged run outside the tolerance refuses here.
+    changed |= ensure_clock(layout, seed_url, args.dry_run,
+                            getattr(args, "clock_reference", None))
 
     changed |= ensure_packages(layout, args.dry_run)
     changed |= ensure_user(layout, args.dry_run)
