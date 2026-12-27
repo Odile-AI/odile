@@ -1,27 +1,32 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "a7b9bfb0ad5074a05c7963a6cf94dc1b0bf62d3d03e66a67290c726c4cd72247",
-      "size": 1905328,
+      "sha256": "986fe25e882f4161a4bdfeabe0fc5f8c5e07707eb4017473f0616ebeb396faa2",
+      "size": 1906615,
       "url": "odile_install.py"
     },
     "skills": {
       "sha256": "3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f",
       "size": 875921,
       "url": "skills.tar.gz"
+    },
+    "webapp": {
+      "sha256": "36d1d11ca7a85f5d63e9b91f1c341de2ae725e37cb96b872dd9c8d0d13756aca",
+      "size": 18406090,
+      "url": "webapp.tar.gz"
     }
   },
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-26T21:12:00Z",
+  "generated_at": "2026-12-27T00:02:00Z",
   "manifest": {
-    "sha256": "b809ec3157111b977a6b5fc6ce1f2e689be3138ca466600268b7374a12757cee",
+    "sha256": "c0366210106e420cb2b1afd451ad4c9cde4a885175654a6393bfec8ffddd6239",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.26-1 cut at 2026-12-26T21:12:00Z for ODL-931413f9 (card t_931413f9): the tenant Hermes pin on odile/v1.0.6 advances from fork head commit bd3e2cacecf7754ae5c2ba0d514647d2a8ec732a to eb1bc390c3882b63c3059910f2ef18a4f9c8c024, which guards the vision auxiliary lane: an explicit vision provider that yields no client raises AuxiliaryClientUnavailable instead of walking the auto vision backends (openrouter, nous, deepinfra), a configured auxiliary.vision.fallback_chain is honoured, and provider auto keeps the auto walk; the Webapp build is byte-identical at the two pins (sourceHash a03caef661d3cc108aa369b5ad0c237ab801fa08f033bfdc9da6dad77242829e, outputHash 9f64313650ec5bc462e7f40a60cc225fef5578916dcd7724b46b7573c8ddc2e3) with 47 skill rows and 9 package rows unchanged from 2026.12.25-1, so no webapp artifact is carried. Artifacts: installer sha256 a7b9bfb0ad5074a05c7963a6cf94dc1b0bf62d3d03e66a67290c726c4cd72247 (1905328 bytes); skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875921 bytes); manifest sha256 b809ec3157111b977a6b5fc6ce1f2e689be3138ca466600268b7374a12757cee (51748 bytes). No approved sentence, page, price, access model, provider or public template sentence moved.",
+  "notes": "Release 2026.12.26-4 cut at 2026-12-27T00:02:00Z for ODL-1088 (card t_a76e05e7): the tenant Hermes pin on odile/v1.0.6 advances from fork commit 667e05b4a643a190d175a24a9d6bffb1c129accf (the card's brand round, release 2026.12.26-3) to fork commit d654ed7cc60942cda64b76f2de542096498b9bdb, which stores the chat entry's lazy MarkdownRow component as a state value rather than passing it bare to the state setter, so clicking the pinned session resumes the 28-message seed instead of a blank chat; it carries the brand round's eight Must fixes on the slim dashboard entry (Odile wordmark and one h1, 44 px targets, 'Ask Odile' as both visible hint and accessible name, a full-width phone drawer with its own close control, Escape and a focus trap, every nav row routed to the workspace entry, the phone handoff hidden at <=1023, the two unused vendor font preloads dropped). Tenant-served merged image build at the pin: 6 unique /assets/*, 169,393 B transfer, html_entry gzip-9 101,888 B, composer p50 463 ms warm at 4x CPU / 1,108 ms cold Fast-3G, first-message reply main-thread task 65 ms worst prose / 64 ms worst fence; P1 limits 60 / 1,200,000 B / 1,200,000 B / 1,000 ms / 5,000 ms / 200 ms. Fresh-root sim at the pin: 47 skill rows and 9 package rows unchanged from 2026.12.26-3; webapp.tar.gz is carried because the Hermes commit moves the Webapp build (source b89ab442\u2026 / output e438467a\u2026). Artifacts: installer sha256 986fe25e882f4161a4bdfeabe0fc5f8c5e07707eb4017473f0616ebeb396faa2 (1,906,615 B); skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875,921 B); manifest sha256 c0366210106e420cb2b1afd451ad4c9cde4a885175654a6393bfec8ffddd6239 (51,748 B); webapp.tar.gz sha256 36d1d11ca7a85f5d63e9b91f1c341de2ae725e37cb96b872dd9c8d0d13756aca (18,406,090 B). No approved sentence, page, price, access model, provider or public template sentence moved.",
   "product": "odile",
-  "release": "2026.12.26-1",
+  "release": "2026.12.26-4",
   "schema": 1
 }

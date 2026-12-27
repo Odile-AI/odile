@@ -355,7 +355,7 @@ attached to the ready email (`templates/recovery-kit.md`). The commands are:
 
 ```sh
 curl -fsSLO https://odile.fyi/odile-verify.tar.gz
-echo '1db4713ae6efa429f27ab414ede48dcc1dcf66bd3231a504feccfd5102a94f3e  odile-verify.tar.gz' | sha256sum -c -
+echo '91a9b987acc6be09015b4f74c2fd3250cd84d23fcd9eb5f43a94d8953ddae31e  odile-verify.tar.gz' | sha256sum -c -
 tar xzf odile-verify.tar.gz
 cd odile-verify && ./odile-verify --expect <measurement from your recovery kit> https://<slug>.odile.fyi
 ```
@@ -1170,3 +1170,44 @@ manifest `b809ec3157111b977a6b5fc6ce1f2e689be3138ca466600268b7374a12757cee`
 §4.4's line above checks it. Committed, not deployed: the live demo tenant
 stays on `2026.12.25-1` until ODL-1084 cuts and moves the tenant onto the
 guarded pin with the `near-e2ee` plugin.
+
+### Release 2026.12.26-4 — slim dashboard first route under the phone budget (ODL-1088, card `t_a76e05e7`)
+
+The tenant Hermes pin on `odile/v1.0.6` advances from fork head commit
+`667e05b4a643a190d175a24a9d6bffb1c129accf` (the card's brand round, release
+`2026.12.26-3`) to fork head commit `d654ed7cc60942cda64b76f2de542096498b9bdb`,
+which adds the session-resume fix (the chat entry's lazy MarkdownRow component
+is stored as a state value, not passed bare to the state setter) on top of the
+brand round's eight Must fixes on the slim dashboard first route: the Odile
+wordmark and one h1, 44 px targets, 'Ask Odile' as both visible hint and
+accessible name, a full-width phone drawer with its own close control, Escape
+and a focus trap, every nav row routed to the workspace entry's own path, the
+phone handoff hidden at <=1023, the unused vendor font preloads dropped, and
+`sessionIdFromHash` stripping leading slashes so a pinned session row resumes
+its seed. The dashboard is still the first screen (sidebar, Chats, the pinned
+`Start here — Odile demo` session), the signed-in landing at 1440 and 390
+passes `check_demo_public.py` (76 passed, 0 failed), and the pinned session
+row opens the 28-message seed (32 rendered transcript rows). Fresh-root sim
+28/28 at the pin (run 2 `tenant: same`, 0 writes; launcher line `Hermes Agent
+v1.0.6+49.gd654ed7 (2026.9.24) · upstream 774a456f · local d654ed7c (+12854
+carried commits)`). The Webapp build moves (source `b89ab442…`, plain output
+`e438467a…`), so `webapp.tar.gz` is carried:
+`36d1d11ca7a85f5d63e9b91f1c341de2ae725e37cb96b872dd9c8d0d13756aca`
+(18,406,090 B). Artifacts: installer
+`986fe25e882f4161a4bdfeabe0fc5f8c5e07707eb4017473f0616ebeb396faa2`
+(1,906,615 B), manifest
+`c0366210106e420cb2b1afd451ad4c9cde4a885175654a6393bfec8ffddd6239`
+(51,748 B), `skills.tar.gz`
+`3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f` (875,921 B),
+`release.json` `385950d089f214608181a2e51480192467b852757349a2269ed2eb75fcf5f794`
+(2,761 B), pin `72a920d9034b0cc3f8c5dd514b192d4ee7137912f69f1885ff7b65b4e58e3278`
+(3,775 B); `tools/recut_release.py --check` is rc=0 with the four signatures
+verifying. The verifier bundle is
+`91a9b987acc6be09015b4f74c2fd3250cd84d23fcd9eb5f43a94d8953ddae31e` (20,741 B);
+§4.4's line above checks it. The tenant-served merged image build at the pin
+measures 6 unique `/assets/*`, 169,393 B transfer, `html_entry` gzip -9
+101,888 B, composer p50 463 ms warm at 4× CPU / 1,108 ms cold Fast-3G,
+first-message reply main-thread task 65 ms worst prose / 64 ms worst fence; the
+P1 limits are restored to 60 assets / 1,200,000 B transfer / 1,200,000 B entry
+gzip-9 / 1,000 ms warm / 5,000 ms cold / 200 ms reply long task, superseding
+the Product Lead's 2026-12-25 and 2026-12-26 re-cuts.

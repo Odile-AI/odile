@@ -76,7 +76,7 @@ EXPECTED_VERSION=${ODILE_HERMES_VERSION:-Hermes Agent v1.0.6}
 # (t_d8979175).
 HERMES_REPO_URL=${ODILE_HERMES_REPO_URL:-https://github.com/Odile-AI/hermes-agent.git}
 HERMES_BRANCH=${ODILE_HERMES_BRANCH:-odile/v1.0.6}
-HERMES_COMMIT=${ODILE_HERMES_COMMIT:-eb1bc390c3882b63c3059910f2ef18a4f9c8c024}
+HERMES_COMMIT=${ODILE_HERMES_COMMIT:-d654ed7cc60942cda64b76f2de542096498b9bdb}
 BENCH_PASSWORD=${ODILE_BENCH_PASSWORD:-odile-bench-not-a-secret}
 WEBAPP_HOST=${ODILE_WEBAPP_HOST:-127.0.0.1}
 WEBAPP_PORT=${ODILE_WEBAPP_PORT:-9130}
@@ -262,10 +262,10 @@ fi
 #
 #   odile-webapp-merge.mjs  rebuilds dist-webapp with the first route's small
 #                           shared chunks merged into one `odile-app` chunk
-#                           (the Webapp's first route is the workspace entry
-#                           src/main.tsx, ODL-1081). Two builds: the first
-#                           tells us the entry's static closure, the second
-#                           groups it.
+#                           (the Webapp's first route is the slim dashboard
+#                           entry src/dashboard-entry.tsx, ODL-1088). Two
+#                           builds: the first tells us the entry's static
+#                           closure, the second groups it.
 #   odile-webapp-stage.mjs  mirrors dist-webapp/assets into
 #                           /usr/local/lib/odile/webapp/assets and writes .br
 #                           and .gz sidecars beside every file. Caddy reads
@@ -344,17 +344,21 @@ function capturePlugin(captured) {
           const parts = m.split(String.fromCharCode(92)).join('/').split('/')
           const leaf = parts[parts.length - 1] || ''
           if (parts[parts.length - 2] !== 'src') continue
-          // ODL-1081: the Webapp's first route is the workspace entry
-          // (src/main.tsx) — the Hermes dashboard. Merge its static closure so
-          // the first route stays as small as the merge can make it; the slim
-          // chat entry (src/chat-entry.tsx) serves a single-segment session id
-          // (ODL-1076) and is the fallback for a build with no workspace entry.
-          if (['main.tsx', 'main.ts', 'main.jsx', 'main.js', 'main.mts', 'main.mjs'].includes(leaf)) {
+          // ODL-1088: the Webapp's first route is the slim dashboard entry
+          // (src/dashboard-entry.tsx) — the dashboard shell (nav rail, Chats
+          // panel with its pinned sessions, composer) without the workspace
+          // module graph. Merge its static closure so the first route stays as
+          // small as the merge can make it; the slim chat entry
+          // (src/chat-entry.tsx, single-segment session id, ODL-1076) and the
+          // workspace entry (src/main.tsx, every other route) are the
+          // fallbacks for a build without the slim dashboard entry.
+          const rank = ['dashboard-entry.tsx', 'dashboard-entry.ts', 'dashboard-entry.jsx', 'dashboard-entry.js', 'dashboard-entry.mts', 'dashboard-entry.mjs'].includes(leaf) ? 0
+            : ['chat-entry.tsx', 'chat-entry.ts', 'chat-entry.jsx', 'chat-entry.js', 'chat-entry.mts', 'chat-entry.mjs'].includes(leaf) ? 1
+            : ['main.tsx', 'main.ts', 'main.jsx', 'main.js', 'main.mts', 'main.mjs'].includes(leaf) ? 2
+            : null
+          if (rank !== null && (captured.rank ?? 3) > rank) {
             captured.main = entry
-            captured.rank = 0
-          } else if (['chat-entry.tsx', 'chat-entry.ts', 'chat-entry.jsx', 'chat-entry.js', 'chat-entry.mts', 'chat-entry.mjs'].includes(leaf) && (captured.rank ?? 2) > 1) {
-            captured.main = entry
-            captured.rank = 1
+            captured.rank = rank
           }
         }
       }
