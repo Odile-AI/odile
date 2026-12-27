@@ -27,8 +27,8 @@ The budgets (P1 exit criteria 1, 2 and 6):
     to 300 ms is superseded, `docs/product/DECISION-p1-reply-longtask-budget.md`
     §3 assigned the return to 200 ms to ODL-1088);
   * composer paint p50 <= 1,000 ms warm at 4x CPU and <= 5,000 ms cold on
-    Fast-3G (criterion 1; restored by ODL-1088, measured 454 ms warm /
-    2,070 ms cold), measured on a pristine tenant whose first route opens
+    Fast-3G (criterion 1; restored by ODL-1088, measured 463 ms warm /
+    1,108 ms cold), measured on a pristine tenant whose first route opens
     with the composer on screen (ODL-1071).
 
 ODL-1088 (P1 follow-up, `docs/ops/evidence/ODL-1088/README.md`,
@@ -36,8 +36,8 @@ ODL-1088 (P1 follow-up, `docs/ops/evidence/ODL-1088/README.md`,
 2026-12-25T18:07Z criterion-1 re-cut (transfer 3,500,000 B / warm 12,000 ms /
 cold 15,500 ms) and 2026-12-26T17:00Z criterion-2 re-cut (reply long task
 300 ms): the slim dashboard first route (src/dashboard-entry.tsx) measures
-8 unique `/assets/*`, 436,924 B transfer, `html_entry` gzip -9 101,868 B,
-composer p50 454 ms warm / 2,070 ms cold and reply worst 80 ms prose / 0 ms
+6 unique `/assets/*`, 169,393 B transfer, `html_entry` gzip -9 101,888 B,
+composer p50 463 ms warm / 1,108 ms cold and reply worst 65 ms prose / 64 ms
 fence, so the committed P1 targets are the limits again and P1's re-cut
 `open:` notes are superseded by this card. The 2026-12-25/26 decisions remain
 in `docs/product/DECISION-dashboard-first-route-budget.md` and

@@ -23,7 +23,7 @@ subprocess with a scratch ``HERMES_HOME`` carrying the ADR §6.1 keys, no
 **Red at the pre-guard pin ``8c27bbbb…``** (the explicit cases return an
 OpenRouter client or the wrong route label) and **green at the guarded pin**
 ``eb1bc390c3…`` on ``odile/v1.0.6`` (the t_931413f9 re-pin) and at the later
-pin the installer's ``HERMES_COMMIT`` names now (``16673eab25…``, ODL-1088).
+pin the installer's ``HERMES_COMMIT`` names now (``d654ed7cc6…``, ODL-1088).
 
 ``CHECKOUT`` follows ``tests/test_cron_resume_after_restart.py``: the
 ``HERMES_CHECKOUT`` environment variable, defaulting to the live checkout

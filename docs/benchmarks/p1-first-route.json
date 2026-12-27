@@ -3,19 +3,19 @@
   "budget_set": "p1-first-route-v2",
   "measured_at": "2026-12-26",
   "measured_at_utc": {
-    "first_route_and_composer": "2026-12-26 evening UTC, fork head 16673eab25, tenant-state merged image build served behind Caddy 2.6.2 (raw probes in /var/tmp/odile-ODL-1088/raw during the run; durable copies in docs/ops/evidence/ODL-1088/raw/)",
-    "criterion_2": "2026-12-26 evening UTC (7 prose runs, 6 fence runs; raw measure-dash-{prose,fence}-r*.json in docs/ops/evidence/ODL-1088/raw/)"
+    "first_route_and_composer": "2026-12-26 late evening UTC, fork head d654ed7cc6 (ODL-1088 brand round + resume fix), tenant-state merged image build served behind Caddy 2.6.2 (raw probes in /var/tmp/odile-ODL-1088/raw during the run; durable copies in docs/ops/evidence/ODL-1088/raw/)",
+    "criterion_2": "2026-12-26 late evening UTC (3 prose runs, 3 fence runs; raw measure-final-{prose,fence}-r*.json in docs/ops/evidence/ODL-1088/raw/)"
   },
-  "card": "ODL-1088 (t_a76e05e7) — P1 follow-up: the slim dashboard first route back under the phone budget; supersedes the Product Lead's 2026-12-25 criterion-1 and 2026-12-26 criterion-2 re-cuts",
-  "surface": "tenant-served merged image build at / : the slim dashboard first route (src/dashboard-entry.tsx — global nav rail, Chats panel with the pinned seeded session, composer), pristine tenant with the installer-seeded guidance ledger, display.skin odile, brand splice, 0 clicks; Caddy 2.6.2 precompressed br+gzip over the staged assets. The installer plain build is a different shape and not this snapshot.",
-  "release_id": "2026.12.26-2",
+  "card": "ODL-1088 (t_a76e05e7) \u2014 P1 follow-up: the slim dashboard first route back under the phone budget; supersedes the Product Lead's 2026-12-25 criterion-1 and 2026-12-26 criterion-2 re-cuts",
+  "surface": "tenant-served merged image build at / : the slim dashboard first route (src/dashboard-entry.tsx \u2014 global nav rail, Chats panel with the pinned seeded session, composer), pristine tenant with the installer-seeded guidance ledger, display.skin odile, brand splice, 0 clicks; Caddy 2.6.2 precompressed br+gzip over the staged assets. The installer plain build is a different shape and not this snapshot.",
+  "release_id": "2026.12.26-4",
   "hermes_branch": "odile/v1.0.6",
-  "hermes_commit": "16673eab25036d2ac24740c532082e381fe146dd",
+  "hermes_commit": "d654ed7cc60942cda64b76f2de542096498b9bdb",
   "build": {
-    "source_sha256": "0b0216f2ca87f6edae2502294cc748e616b2d685adfbef9f1cddeec761cde715",
-    "plain_output_sha256": "1db67159906711b0963abf7102536e0100ca303c0b2db87d6b3b76e8eafdcc74",
-    "merged_output_sha256": "04b6582c1b408a901af01263b688338d8df117cbb60b44b4e1436a68438f31d4",
-    "merge": "odile-webapp-merge: main=assets/dashboard-entry-_41IGwYa.js closure=7 selected_chunks=5 selected_modules=20"
+    "source_sha256": "b89ab4422c7c80c5cff703de3f2677a20f7c2a78f851e2e30f0ff65518e17556",
+    "plain_output_sha256": "e438467ade8db5b1b57135b5bc4d3881e3e841dc2c61819e5804919bfec0c0be",
+    "merged_output_sha256": "826ed4b107a2f087cbc9dc57ebf284b94245aff7a6a861e13b542fb397cb727b",
+    "merge": "odile-webapp-merge: main=assets/dashboard-entry-Bml7wfnp.js closure=7 selected_chunks=5 selected_modules=20"
   },
   "environment": {
     "host": "Linux 6.12.115+deb13.1-amd64 x86_64, 6 vCPU, shared (host shared with a sibling card's suite during part of the criterion-2 re-measurement)",
@@ -34,54 +34,52 @@
     "composer_visible": true,
     "composer_on_screen": true,
     "title": "Odile",
-    "unique_assets": 8,
+    "unique_assets": 6,
     "asset_list": [
-      "/assets/MonaSans-CXU_jRqF.ttf",
-      "/assets/Oswald-Btv4ouYq.ttf",
-      "/assets/dashboard-entry-Cj1Kfwqb.js",
-      "/assets/dashboard-entry-ns-TJZR0.css",
-      "/assets/index-CKgt1b-j.js",
-      "/assets/odile-app-DVaL5xLC.js",
+      "/assets/dashboard-entry-C9w8Yy9g.css",
+      "/assets/dashboard-entry-CEnv3iM1.js",
+      "/assets/index-CPl7vbo4.js",
+      "/assets/odile-app-BvUk4RNn.js",
       "/assets/rolldown-runtime-DLMaRju-.js",
-      "/assets/vendor-react-DfQxBzul.js"
+      "/assets/vendor-react-DFa8ZE9M.js"
     ],
-    "total_resources": 13,
-    "transfer_bytes": 436924,
-    "js_transfer_bytes": 118505,
+    "total_resources": 11,
+    "transfer_bytes": 169393,
+    "js_transfer_bytes": 118411,
     "forbidden_assets": [],
     "pref_bytes_unchanged": true,
     "pref_guidance_unchanged": true,
-    "pref_note": "the slim dashboard entry writes its UI keys to browser localStorage (the brand script) and does not rewrite ui-preferences.json; the guidance ledger value is unchanged (the same numbers under --throttle fast3g: 8 unique /assets/*, 436,924 B)"
+    "pref_note": "the slim dashboard entry writes its UI keys to browser localStorage (the brand script) and does not rewrite ui-preferences.json; the guidance ledger value is unchanged (the same numbers under --throttle fast3g: 6 unique /assets/*, 169,393 B). The two unused vendor font preloads (Oswald.ttf, MonaSans.ttf) left the first route with the ODL-1088 brand round (index.html no longer preloads them; the workspace sheet loads them on demand)."
   },
   "html_entry": {
     "definition": "JS+CSS files referenced by index.html on the tenant-served merged build, gzip level 9",
     "files": 5,
-    "raw_bytes": 317116,
-    "gzip9_bytes": 101868,
+    "raw_bytes": 317424,
+    "gzip9_bytes": 101888,
     "rows": [
       {
-        "path": "assets/vendor-react-DfQxBzul.js",
+        "path": "assets/vendor-react-DFa8ZE9M.js",
         "raw_bytes": 279524,
         "gzip9_bytes": 86918,
         "brotli9_bytes": 81528
       },
       {
-        "path": "assets/index-CKgt1b-j.js",
+        "path": "assets/index-CPl7vbo4.js",
         "raw_bytes": 14341,
-        "gzip9_bytes": 7047,
-        "brotli9_bytes": 6347
+        "gzip9_bytes": 7056,
+        "brotli9_bytes": 6353
       },
       {
-        "path": "assets/dashboard-entry-Cj1Kfwqb.js",
-        "raw_bytes": 13712,
-        "gzip9_bytes": 5153,
-        "brotli9_bytes": 4914
+        "path": "assets/dashboard-entry-CEnv3iM1.js",
+        "raw_bytes": 13185,
+        "gzip9_bytes": 5023,
+        "brotli9_bytes": 4817
       },
       {
-        "path": "assets/dashboard-entry-ns-TJZR0.css",
-        "raw_bytes": 8571,
-        "gzip9_bytes": 2219,
-        "brotli9_bytes": 2041
+        "path": "assets/dashboard-entry-C9w8Yy9g.css",
+        "raw_bytes": 9406,
+        "gzip9_bytes": 2360,
+        "brotli9_bytes": 2181
       },
       {
         "path": "assets/rolldown-runtime-DLMaRju-.js",
@@ -93,51 +91,43 @@
   },
   "first_route_closure": {
     "files": 3,
-    "raw_bytes": 93028,
-    "gzip9_bytes": 32750,
-    "brotli9_bytes": 30563
+    "raw_bytes": 93038,
+    "gzip9_bytes": 32757,
+    "brotli9_bytes": 30566
   },
   "first_message": {
-    "note": "criterion-2 re-measured on the slim dashboard first route at fork head 16673eab (merged build; scratch HERMES_HOME with the installer guidance ledger; 390x844; CDP CPU 4x; scripted provider). reply_max_longtask_ms is the worst observed run; per-run lists are below. Prose worst 80 ms / fence worst 0 ms, within the restored 200 ms budget; prose 0 highlighter bytes and 0 shiki* requests; fence highlighter 118,493 B gzip -9 <= 1,000,000 B.",
+    "note": "criterion-2 re-measured on the slim dashboard first route at fork head d654ed7c (merged build; scratch HERMES_HOME with the installer guidance ledger; 390x844; CDP CPU 4x; scripted provider). reply_max_longtask_ms is the worst observed run; per-run lists are below. Prose worst 65 ms / fence worst 64 ms, within the restored 200 ms budget; prose 0 highlighter bytes and 0 shiki* requests; fence highlighter 118,496 B gzip -9 <= 1,000,000 B.",
     "prose": {
       "new_highlighter_gzip9_bytes": 0,
       "shiki_requests": 0,
       "shiki_nodes": 0,
-      "reply_max_longtask_ms": 80,
-      "boot_max_longtask_ms": 87,
-      "composer_visible_ms": 641,
+      "reply_max_longtask_ms": 65,
+      "boot_max_longtask_ms": 112,
+      "composer_visible_ms": 801.1,
       "reply_longtask_runs_ms": [
-        64,
-        51,
-        63,
-        67,
-        80,
-        52,
-        0
+        50,
+        57,
+        65
       ],
       "boot_longtask_runs_ms": [
-        71,
-        81,
-        87,
-        72,
-        83,
-        86,
-        82
+        68,
+        101,
+        112
       ],
       "new_assets_total": 10
     },
     "fence": {
-      "new_highlighter_gzip9_bytes": 118493,
+      "new_highlighter_gzip9_bytes": 118496,
       "shiki_requests": 3,
       "shiki_urls": [
-        "assets/shiki-block-C7uUTjls.js",
+        "assets/shiki-block-C7vX3eHg.js",
         "assets/shiki-config-SlWVHBP0.js",
-        "assets/shiki-plain-B1CjdyAp.js"
+        "assets/shiki-plain-D5hca3tC.js"
       ],
       "shiki_nodes": 1,
-      "reply_max_longtask_ms": 0,
-      "boot_max_longtask_ms": 86,
-      "composer_visible_ms": 591.4,
+      "reply_max_longtask_ms": 64,
+      "boot_max_longtask_ms": 97,
+      "composer_visible_ms": 726.0,
       "highlighted_spans": 60,
       "highlighter_assets": [
         {
@@ -146,14 +136,14 @@
           "gzip9_bytes": 117084
         },
         {
-          "path": "assets/shiki-plain-B1CjdyAp.js",
+          "path": "assets/shiki-plain-D5hca3tC.js",
           "raw_bytes": 1357,
-          "gzip9_bytes": 673
+          "gzip9_bytes": 674
         },
         {
-          "path": "assets/shiki-block-C7uUTjls.js",
+          "path": "assets/shiki-block-C7vX3eHg.js",
           "raw_bytes": 978,
-          "gzip9_bytes": 599
+          "gzip9_bytes": 601
         },
         {
           "path": "assets/shiki-config-SlWVHBP0.js",
@@ -162,20 +152,14 @@
         }
       ],
       "reply_longtask_runs_ms": [
-        0,
-        0,
-        0,
-        0,
+        64,
         0,
         0
       ],
       "boot_longtask_runs_ms": [
-        60,
-        81,
-        77,
-        66,
-        86,
-        73
+        80,
+        97,
+        83
       ],
       "new_assets_total": 14
     }
@@ -183,37 +167,37 @@
   "composer": {
     "warm_4x_cpu": {
       "runs_ms": [
-        411,
-        469,
-        466,
-        454,
-        359
+        553,
+        433,
+        551,
+        388,
+        463
       ],
       "fcp_ms": [
-        420,
-        480,
-        476,
-        464,
-        368
+        568,
+        448,
+        560,
+        404,
+        472
       ],
       "longtask_max_ms": [
-        86,
-        96,
-        98,
-        86,
-        90
+        90,
+        81,
+        90,
+        73,
+        86
       ]
     },
     "cold_fast3g": {
       "runs_ms": [
-        2076,
-        2069,
-        2070
+        1108,
+        1128,
+        1101
       ],
       "fcp_ms": [
-        2084,
-        2080,
-        2076
+        1120,
+        1136,
+        1112
       ],
       "longtask_max_ms": [
         0,
@@ -223,7 +207,7 @@
     }
   },
   "handset_leg": {
-    "status": "NOT MET — waived",
+    "status": "NOT MET \u2014 waived",
     "waiver": "P1 open: 2026-12-21 (ODL-389): no handset named; the recorded waiver stands in place of the installed-PWA launch. Device models, OS versions and network: none named."
   },
   "budget_recut": {
@@ -240,5 +224,5 @@
     "supersedes": "the 2026-12-25T18:07Z re-cut (transfer 3,500,000 B / warm 12,000 ms / cold 15,500 ms) and the 2026-12-26T17:00Z re-cut (reply main-thread task 300 ms): the committed P1 targets are restored on the slim dashboard first route",
     "unchanged": "criterion-2 highlighter budgets (prose highlighter 0 B / 0 shiki requests; fence highlighter <= 1,000,000 B)"
   },
-  "remeasured_by": "ODL-1088 (t_a76e05e7) — slim dashboard first route (src/dashboard-entry.tsx) and P1 budget re-tightening; measured on the tenant-served merged image build at fork commit 16673eab"
+  "remeasured_by": "ODL-1088 (t_a76e05e7) \u2014 slim dashboard first route (src/dashboard-entry.tsx) and P1 budget re-tightening; measured on the tenant-served merged image build at fork commit d654ed7c"
 }
