@@ -355,7 +355,7 @@ attached to the ready email (`templates/recovery-kit.md`). The commands are:
 
 ```sh
 curl -fsSLO https://odile.fyi/odile-verify.tar.gz
-echo '91a9b987acc6be09015b4f74c2fd3250cd84d23fcd9eb5f43a94d8953ddae31e  odile-verify.tar.gz' | sha256sum -c -
+echo 'b89f643b05bb87f1e9841ab653ee41c8d57d5d425dc450bcb910de1308e0e86d  odile-verify.tar.gz' | sha256sum -c -
 tar xzf odile-verify.tar.gz
 cd odile-verify && ./odile-verify --expect <measurement from your recovery kit> https://<slug>.odile.fyi
 ```
@@ -1211,3 +1211,42 @@ first-message reply main-thread task 65 ms worst prose / 64 ms worst fence; the
 P1 limits are restored to 60 assets / 1,200,000 B transfer / 1,200,000 B entry
 gzip-9 / 1,000 ms warm / 5,000 ms cold / 200 ms reply long task, superseding
 the Product Lead's 2026-12-25 and 2026-12-26 re-cuts.
+
+### Release 2026.12.27-1 — the tenant on `near-e2ee` (ODL-1084, card `t_1e18f105`)
+
+Cut 27 December 2026 at 18:32:00Z. The Hermes commit pin is unchanged at
+commit `d654ed7cc60942cda64b76f2de542096498b9bdb` (branch `odile/v1.0.6`). The
+signed installer embeds
+`plugins/model-providers/near-e2ee/{plugin.yaml,__init__.py,README.md}` with
+sha256 pins, writes them to
+`$HERMES_HOME/plugins/model-providers/near-e2ee/` and installs
+`nearai-inference-sdk==0.5.0` into the Hermes dependency venv named by
+`installs/<key>/facts.json`; the tenant config names `model.provider: near-e2ee`
+with the pinned model, carries no `custom_providers` plaintext route, pins all
+19 auxiliary tasks to `near-e2ee` with `transient_retries: 0` and no
+`auxiliary.*.base_url`; the plugin manifest declares `python_runtime: external`
+so Hermes's plugin manager leaves the installer-managed SDK alone.
+`HERMES_INSTALL_SHA256` re-pins to the live install script's sha256
+3ed57075cda8a8301b3f39347852db0dbaad6fdd9c2f3c92c8719fd7b93cb084 (74,213 B;
+output rendering only). Fresh-root sim 28/28 (run 2 `tenant: same`, 0 writes).
+Artifacts: installer
+`c9cfeb0940bf89923ee4a74b6fdef3e67ac65b3637f38b2c3691e4cb54f4bb40`
+(1,963,642 B), manifest
+`362368bcd59a93fa4e82c1cc18c628f742ffac3e9de55cc23938c0446ae999d2`
+(52,787 B), `skills.tar.gz`
+`3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f` (875,921 B),
+`webapp.tar.gz` `36d1d11ca7a85f5d63e9b91f1c341de2ae725e37cb96b872dd9c8d0d13756aca`
+(18,406,090 B, unchanged), `release.json`
+`68b2c3fda387475eb16ee9ae6063860398445854e0764457f3b81f733263d179` (3,059 B),
+pin `0dbdcb893827eca822db4e7d4e4fa84408468aa89f4c7c5eb2946555276ef5bb`
+(3,775 B); `tools/recut_release.py --check` is rc=0 with the four signatures
+verifying. The verifier bundle is
+`b89f643b05bb87f1e9841ab653ee41c8d57d5d425dc450bcb910de1308e0e86d` (20,745 B);
+§4.4's line above checks it. Bench probe on the fresh-root tenant
+(`docs/ops/evidence/ODL-1084/README.md`): a streaming chat turn answered
+`bench-e2ee-ok` with outer request keys exactly `encrypted_request` / `model` /
+`stream` and a `provider_tee` receipt; the auxiliary vision lane resolved
+`near-e2ee` (`NearE2eeClient`) and its image request was E2EE with a
+`provider_tee` receipt; a non-allowlisted model and an audio transcription
+request were refused with zero HTTP requests; the fresh tenant signs in with
+the unchanged 302/401/200 gate.

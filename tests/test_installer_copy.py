@@ -489,6 +489,80 @@ class TenantProviderRouteTest(TempRoot):
         source = INSTALLER.read_text(encoding="utf-8")
         self.assertNotIn("auth.json", source)
 
+    def test_the_plugin_manifest_keeps_hermes_out_of_its_python_runtime(self) -> None:
+        # Measured on the pinned Hermes (d654ed7c): python_dependencies alone
+        # makes PM workspace-solve nearai-inference-sdk==0.5.0 against
+        # ruamel.yaml 0.18.16, disable the plugin and rebuild a venv without
+        # the SDK (`Unknown provider 'near-e2ee'`). python_runtime: external
+        # tells Hermes the signed installer owns this runtime (ADR-013 §4.4).
+        text = (ROOT / "plugins" / "model-providers" / "near-e2ee" / "plugin.yaml").read_text(
+            encoding="utf-8")
+        self.assertIn("python_runtime: external\n", text)
+        self.assertIn("  - nearai-inference-sdk==0.5.0\n", text)
+        embedded = {name: body for name, _pin, body in self.mod.NEAR_E2EE_PLUGIN_FILES}
+        self.assertIn("python_runtime: external\n", embedded["plugin.yaml"])
+
+    def test_the_plugin_readme_gives_the_general_user_sdk_step(self) -> None:
+        text = (ROOT / "plugins" / "model-providers" / "near-e2ee" / "README.md").read_text(
+            encoding="utf-8")
+        self.assertIn('--python "$VENV/bin/python" nearai-inference-sdk==0.5.0', text)
+        self.assertIn("hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee\n",
+                      text)
+        self.assertNotIn("--yes-deps", text)
+        embedded = {name: body for name, _pin, body in self.mod.NEAR_E2EE_PLUGIN_FILES}
+        self.assertEqual(embedded["README.md"], text)
+
+
+class SmokeTurnKeyEnvTest(TempRoot):
+    """The smoke chat gets the same environment the agent unit reads.
+
+    The near-e2ee provider (like the pre-E1 custom_providers key_env row) reads
+    the tenant key from the process environment; odile-agent.service gets it
+    from EnvironmentFile=/etc/odile/key.env, and the standalone `hermes chat`
+    smoke turn needs the same variable or the provider answers no credential.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.mod = load_module(INSTALLER, "odile_install_smoke_env")
+        self.layout = tenant_layout_for(self.mod, self.tmp / "root")
+        self.layout.etc.mkdir(parents=True, exist_ok=True)
+        self.layout.key_env.write_text(
+            "HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY=near-fixture-key\n", encoding="utf-8")
+        self.layout.workspace.mkdir(parents=True, exist_ok=True)
+
+    def test_the_smoke_turn_carries_the_key_env(self) -> None:
+        seen: dict = {}
+
+        def fake_as_user(layout, command, **kwargs):
+            seen["extra_env"] = kwargs.get("extra_env")
+            (layout.workspace / "smoke.txt").write_text("odile-smoke-ok\n", encoding="utf-8")
+            return subprocess.CompletedProcess(command, 0, stdout="odile-smoke-ok\n", stderr="")
+
+        out = io.StringIO()
+        with mock.patch.object(self.mod, "as_user", fake_as_user), \
+                mock.patch.object(self.mod, "ensure_cron_smoke", lambda layout: True), \
+                contextlib.redirect_stdout(out):
+            self.assertTrue(self.mod.run_smoke(self.layout, "tenant", None, False))
+        self.assertEqual(seen["extra_env"].get("HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY"),
+                         "near-fixture-key")
+
+    def test_no_key_file_means_no_extra_env(self) -> None:
+        self.layout.key_env.unlink()
+        seen: dict = {}
+
+        def fake_as_user(layout, command, **kwargs):
+            seen["extra_env"] = kwargs.get("extra_env")
+            (layout.workspace / "smoke.txt").write_text("odile-smoke-ok\n", encoding="utf-8")
+            return subprocess.CompletedProcess(command, 0, stdout="odile-smoke-ok\n", stderr="")
+
+        out = io.StringIO()
+        with mock.patch.object(self.mod, "as_user", fake_as_user), \
+                mock.patch.object(self.mod, "ensure_cron_smoke", lambda layout: True), \
+                contextlib.redirect_stdout(out):
+            self.assertTrue(self.mod.run_smoke(self.layout, "tenant", None, False))
+        self.assertEqual(seen["extra_env"], {})
+
 
 class OptionalUnitToleranceTest(TempRoot):
     """A failed report must not stop the agent restart that makes config live."""

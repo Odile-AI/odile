@@ -200,13 +200,15 @@ INSTALLER_URL = "https://hermes-agent.nousresearch.com/install.sh"
 # hashes the fetched bytes and refuses before `bash` when they differ. A bump is
 # deliberate: fetch the script, sha256sum it, update this value, re-run
 # --self-test, re-sign the installer (docs/runbooks/install.md §7) and commit
-# the new bytes and the signature together. Re-measured 2026-12-21 with the
-# v1.0.6 pin (ADR-011 §3.7): the served script is now 72,258 B
-# (4ce214a9…), three hunks past the 71,922 B copy carried by odile/v1.0.6
-# (`scripts/install.sh`) — it narrows the install log's umask and refuses a
-# symlinked log, and rewords two diagnostics (no new command, URL, `eval` or
-# privilege). The fetch-diff-update cycle is this constant's own rule.
-HERMES_INSTALL_SHA256 = "4ce214a9ab9b862c1c950f2fa7fc5cb7d8da4e62fae82e3f775e82ce8ed0265c"
+# the new bytes and the signature together. Re-measured 2026-12-27 with the
+# v1.0.6 pin (ADR-011 §3.7, ODL-1084): the served script is now 74,213 B
+# (3ed57075…), 1,955 B past the 72,258 B copy of 2026-12-21
+# (4ce214a9…), and the diff is output rendering only — a `terminal_output`
+# helper, redraw-aware status-line splitting through `tr`, `git fetch
+# --progress` and a blob pre-fetch (`fetch_checkout_blobs`) for blobless
+# checkouts. No new command, URL, `eval` or privilege. The fetch-diff-update
+# cycle is this constant's own rule.
+HERMES_INSTALL_SHA256 = "3ed57075cda8a8301b3f39347852db0dbaad6fdd9c2f3c92c8719fd7b93cb084"
 
 DEFAULT_SEED_URL = "https://odile.fyi/seed"
 SCRATCH_SEED_URL = "http://127.0.0.1:8081/seed"
@@ -14928,9 +14930,10 @@ Brief emails go out through our own mail server at mail.odile.fyi; it carries th
 NEAR_E2EE_PLUGIN_FILES: tuple[tuple[str, str, str], ...] = (
     (
         "plugin.yaml",
-        "c2235eea2797aa097ab97b7f1a08eb7e3ba3ab947820cd70f8d2e1c948ddc9e3",
+        "598b4d1b3bf44f335f05d6f1cd0bb52f33b6857ead69e7901c36ecae3d2c3c47",
         r'''name: near-e2ee
 kind: model-provider
+python_runtime: external
 version: 1.0.0
 description: NEAR AI — E2EE v4 chat completions encrypted to the TEE-attested model enclave
 author: Odile
@@ -15634,7 +15637,7 @@ register_provider(PROFILE)
     ),
     (
         "README.md",
-        "f6b272024d087dc613e31a3882a00cebd9978242d8e1ae099b7bb5899e259ddc",
+        "c6bf4834e1a64ca8354e0edfa8f84dcc8b7301ae672d2b9895982edc88ac6d12",
         r'''# near-e2ee — NEAR AI E2EE v4 inference provider for Hermes
 
 `near-e2ee` is a Hermes **model-provider plugin** (`kind: model-provider`). It
@@ -15653,25 +15656,33 @@ proxy, no new service and no new credential. The upstream contract is
 
 ## Install
 
-Any Hermes user can install it from this repository's plugin subdirectory:
+The plugin sets `python_runtime: external` in `plugin.yaml`: Hermes installs no
+Python package for it and runs no dependency-consent prompt. For a general
+Hermes install, install the pinned SDK into the Hermes runtime environment
+first, then install the plugin from this repository's plugin subdirectory:
 
 ```sh
-hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee --yes-deps
+# the Hermes dependency venv (`hermes doctor` prints it as
+# `Runtime venv staged (...)`):
+VENV="$(hermes doctor | sed -n 's/.*Runtime venv staged (\([^)]*\)).*/\1/p')"
+"$HERMES_HOME/tools/uv-0.13.5-linux-x64/uv" pip install --no-config --no-cache \
+    --python "$VENV/bin/python" nearai-inference-sdk==0.5.0
+hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee
 ```
 
-- `hermes plugins install` clones the subdirectory flat into
-  `$HERMES_HOME/plugins/near-e2ee/`. Hermes's provider discovery also loads a
-  directory placed at `$HERMES_HOME/plugins/model-providers/near-e2ee/`.
-- A model-provider plugin is default-on, so Hermes's Python-dependency consent
-  gate runs. It reads `python_dependencies` from `plugin.yaml`, which pins
-  **`nearai-inference-sdk==0.5.0`** exactly. Interactive installs ask for
-  consent; a headless run needs `--yes-deps`. Declining (or a headless run
-  without `--yes-deps`) aborts the install and nothing is installed;
-  `--no-deps` is refused for an active model-provider with dependencies.
-- The wheel requires Python ≥ 3.12 and pulls a wide dependency set
+- `nearai-inference-sdk==0.5.0` is the exact pin in `plugin.yaml`
+  (`python_dependencies`) and the version the plugin's runtime gate requires.
+  The wheel requires Python ≥ 3.12 and pulls a wide dependency set
   (`cryptography`, `pyhpke`, `dcap-qvl`, `sigstore`, `wasmtime`, `eth-account`,
   `openai`, `anthropic`, `httpx`, …). It is installed once per machine, not per
-  request.
+  request. On an Odile tenant the signed installer does this step itself, into
+  the Hermes dependency venv `$HERMES_HOME/installs/<key>/facts.json` names.
+- `hermes plugins install` clones the subdirectory flat into
+  `$HERMES_HOME/plugins/near-e2ee/`. Hermes's provider discovery also loads a
+  directory placed at `$HERMES_HOME/plugins/model-providers/near-e2ee/` (the
+  path the Odile installer writes). Because the manifest declares
+  `python_runtime: external`, Hermes installs nothing and asks no dependency
+  question; the SDK step above is the only package install.
 - The plugin refuses to run against any installed SDK version other than
   `0.5.0`, both at `create_client()` and at request time.
 
@@ -15835,6 +15846,7 @@ uncovered-endpoint refusal, `strict_client`, transport-wrap flags,
 `reasoning_effort` removal and the log-content rule.
 ''',
     ),
+
 )
 
 TENANT_CONFIG_TEMPLATE = """\
@@ -21773,7 +21785,16 @@ def run_smoke(layout: Layout, username: str, password: str | None, dry: bool,
         return False
 
     smoke_file = layout.workspace / "smoke.txt"
-    result = as_user(layout, smoke_chat_command(layout), cwd=layout.workspace, timeout=600)
+    # The agent unit reads /etc/odile/key.env through EnvironmentFile=; a
+    # standalone `hermes chat` process has no such file, and the near-e2ee
+    # provider (like the old custom key_env row) needs the key in its
+    # environment. Give the smoke turn exactly the unit's environment and
+    # nothing more.
+    smoke_env: dict[str, str] = {}
+    if layout.key_env.is_file():
+        smoke_env = env_values(layout.key_env.read_text(encoding="utf-8"))
+    result = as_user(layout, smoke_chat_command(layout), cwd=layout.workspace,
+                     timeout=600, extra_env=smoke_env)
     answer = result.stdout.strip()
     content = smoke_file.read_text(encoding="utf-8") if smoke_file.is_file() else ""
     chat_ok = result.returncode == 0 and "odile-smoke-ok" in content

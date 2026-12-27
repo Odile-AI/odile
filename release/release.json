@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "986fe25e882f4161a4bdfeabe0fc5f8c5e07707eb4017473f0616ebeb396faa2",
-      "size": 1906615,
+      "sha256": "c9cfeb0940bf89923ee4a74b6fdef3e67ac65b3637f38b2c3691e4cb54f4bb40",
+      "size": 1963642,
       "url": "odile_install.py"
     },
     "skills": {
@@ -19,14 +19,14 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-27T00:02:00Z",
+  "generated_at": "2026-12-27T18:32:00Z",
   "manifest": {
-    "sha256": "c0366210106e420cb2b1afd451ad4c9cde4a885175654a6393bfec8ffddd6239",
+    "sha256": "362368bcd59a93fa4e82c1cc18c628f742ffac3e9de55cc23938c0446ae999d2",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.26-4 cut at 2026-12-27T00:02:00Z for ODL-1088 (card t_a76e05e7): the tenant Hermes pin on odile/v1.0.6 advances from fork commit 667e05b4a643a190d175a24a9d6bffb1c129accf (the card's brand round, release 2026.12.26-3) to fork commit d654ed7cc60942cda64b76f2de542096498b9bdb, which stores the chat entry's lazy MarkdownRow component as a state value rather than passing it bare to the state setter, so clicking the pinned session resumes the 28-message seed instead of a blank chat; it carries the brand round's eight Must fixes on the slim dashboard entry (Odile wordmark and one h1, 44 px targets, 'Ask Odile' as both visible hint and accessible name, a full-width phone drawer with its own close control, Escape and a focus trap, every nav row routed to the workspace entry, the phone handoff hidden at <=1023, the two unused vendor font preloads dropped). Tenant-served merged image build at the pin: 6 unique /assets/*, 169,393 B transfer, html_entry gzip-9 101,888 B, composer p50 463 ms warm at 4x CPU / 1,108 ms cold Fast-3G, first-message reply main-thread task 65 ms worst prose / 64 ms worst fence; P1 limits 60 / 1,200,000 B / 1,200,000 B / 1,000 ms / 5,000 ms / 200 ms. Fresh-root sim at the pin: 47 skill rows and 9 package rows unchanged from 2026.12.26-3; webapp.tar.gz is carried because the Hermes commit moves the Webapp build (source b89ab442\u2026 / output e438467a\u2026). Artifacts: installer sha256 986fe25e882f4161a4bdfeabe0fc5f8c5e07707eb4017473f0616ebeb396faa2 (1,906,615 B); skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875,921 B); manifest sha256 c0366210106e420cb2b1afd451ad4c9cde4a885175654a6393bfec8ffddd6239 (51,748 B); webapp.tar.gz sha256 36d1d11ca7a85f5d63e9b91f1c341de2ae725e37cb96b872dd9c8d0d13756aca (18,406,090 B). No approved sentence, page, price, access model, provider or public template sentence moved.",
+  "notes": "Release 2026.12.27-1 cut at 2026-12-27T18:32:00Z for ODL-1084 (card t_1e18f105): the tenant routes inference through the in-process near-e2ee Hermes model-provider plugin. The signed installer embeds plugins/model-providers/near-e2ee/{plugin.yaml,__init__.py,README.md} with sha256 pins, writes them to $HERMES_HOME/plugins/model-providers/near-e2ee/, and installs nearai-inference-sdk==0.5.0 into the Hermes dependency venv named by installs/<key>/facts.json (plugin.yaml declares python_runtime: external so Hermes's plugin manager leaves the installer-managed SDK alone); the tenant config template names model.provider near-e2ee with the pinned model, removes the custom_providers Near AI plaintext route, pins all 19 auxiliary tasks to near-e2ee with transient_retries 0 and no auxiliary base_url, and the installer drops custom_providers and any auxiliary.<task>.base_url on a pre-E1 tenant re-run. HERMES_INSTALL_SHA256 is re-pinned to the live vendor install.sh sha256 3ed57075cda8a8301b3f39347852db0dbaad6fdd9c2f3c92c8719fd7b93cb084 (74,213 bytes; the previous 72,258-byte 2026-12-21 pin is refused by the live host; the diff is output rendering only, no new command, URL, eval or privilege). The Hermes commit pin is unchanged at d654ed7cc60942cda64b76f2de542096498b9bdb. Manifest rebuilt from the fresh-root sim at the pin (28/28, run 2 same): 47 skill rows and 9 package rows unchanged; hermes.install_script_sha256 moves to the new install pin and hermes.python_packages gains nearai-inference-sdk==0.5.0 and its dependencies (with ruamel-yaml 0.18.16 to 0.19.1 and httpcore2/httpx2 2.15.1 to 2.18.2). Artifacts: installer sha256 c9cfeb0940bf89923ee4a74b6fdef3e67ac65b3637f38b2c3691e4cb54f4bb40 (1,963,642 B); skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875,921 B); manifest sha256 362368bcd59a93fa4e82c1cc18c628f742ffac3e9de55cc23938c0446ae999d2 (52,787 B); webapp.tar.gz sha256 36d1d11ca7a85f5d63e9b91f1c341de2ae725e37cb96b872dd9c8d0d13756aca (18,406,090 B) carried unchanged from 2026.12.26-4 because the Hermes commit and Webapp build did not move. No approved sentence, page, price, access model, provider or public template sentence moved.",
   "product": "odile",
-  "release": "2026.12.26-4",
+  "release": "2026.12.27-1",
   "schema": 1
 }
