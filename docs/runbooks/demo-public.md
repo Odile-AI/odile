@@ -324,13 +324,15 @@ id, `close_sessions()` / `session_scope()` deletes each and proves the `GET`
 404), and `docs/ops/OPERATING.md` § *Demo host — a test leaves no session* is
 the rule.
 
-The provider row's **label** is owned here too: the release installer's one
-run writes `name: Odile Meter`, so `apply_demo_public.py` renames the row to
-`Near AI` and re-points it at `https://cloud-api.near.ai/v1` in both shapes
-Hermes accepts (the installer's `custom_providers:` list and the normalised
-`custom_providers: []` + `providers:` map). It validates the YAML before every
-write; `--report` prints the row the machine actually uses, and
-`check_demo_public.py` fails on any other label or route.
+The provider row is **owned here too**: since ODL-1084 the tenant config's
+model block names the in-process `near-e2ee` Hermes model-provider plugin
+(`model.provider: near-e2ee`, `model.base_url: https://cloud-api.near.ai/v1`)
+and there is no `custom_providers` row. `apply_demo_public.py` sets the
+provider name, drops the retired plaintext `custom_providers` / `providers`
+Near AI row (and the receipt snapshot's) on sight, and validates the YAML
+before every write; `--report` prints the provider the machine actually uses
+(`model.provider` and `model.base_url`), and `check_demo_public.py` fails on
+any other label or route.
 
 ### What a judge can reach on this machine
 
@@ -820,10 +822,12 @@ Two state rows make the resume work, both written by the apply:
   minted under; the HQ template's copy routed inference at
   `http://127.0.0.1:8011/v1` (the HQ meter), so a resumed turn on this machine
   failed with `APIConnectionError … base_url=http://127.0.0.1:8011/v1`. The
-  apply re-points that snapshot at Near AI and renames its provider row to
-  `Near AI`; it carries no turn or session limit (the demo sets none).
+  apply re-points that snapshot at Near AI (`https://cloud-api.near.ai/v1`)
+  and sets its provider to `near-e2ee`, dropping the retired `custom_providers`
+  row; it carries no turn or session limit (the demo sets none).
   `apply_demo_public.py --self-test` asserts no `8011` survives, that the
-  row's name is the demo's, and that the snapshot carries no cap.
+  snapshot's provider is the demo's (`near-e2ee`), and that the snapshot
+  carries no cap.
 
 `check_demo_public.py` always proves the judge's first action: it resumes the
 seed as `judge`, submits a prompt and reads the marker back out of the
@@ -838,7 +842,7 @@ transcript.
 | Signed-in screenshots | `deploy/demo-host/evidence/odl-503-login-1440.png`, `odl-503-login-390.png` (the committed and live page, t_9896a577's artwork build, 94a22b03…), `odl-503-signed-in-1440.png`, `odl-503-signed-in-390.png` (the pinned "Start here — Odile demo" transcript with the check's turn); the judge page: `odl-503-judge-1440.png`, `odl-503-judge-390.png` |
 | The gate, measured | `odl-503-check-2026-11-13T2238.txt`: PASS 43/43 at the rebased head (base `87a0f75`) — the 302, the judge sign-in, the seed's reply, the write probes (422 / 422 / 401, control 200), the two Caddy hashes, `/verify` = `/attestation`; earlier `odl-503-check-2026-11-13T1709.txt` was PASS 43/43; `odl-503-deploy-2026-11-13T1706.txt`: PASS, installed == live == committed |
 | The tenant's own report | `https://demo.odile.fyi/verify`, measurement `9f01725afd71968f74e6dec5…`, equal to `/attestation`'s |
-| The provider row | `odl-503-tenant-report-2026-11-13T1710.json`: `Near AI` at `https://cloud-api.near.ai/v1`, key env `HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY` |
+| The provider row | `odl-503-tenant-report-2026-11-13T1710.json`: `Near AI` at `https://cloud-api.near.ai/v1`, key env `HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY` (superseded 2026-12-27 by ODL-1084: the config now names `model.provider: near-e2ee` and the `custom_providers` row is retired) |
 | Fallback | `./deploy/demo-host/create_dns.py --target 203.0.113.139` (see §5: the HQ copy is retired) |
 
 ### Evidence for finding 1 (2026-11-14)

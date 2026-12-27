@@ -858,8 +858,8 @@ def tenant_checks(console, password: str = "") -> tenant_console.Console:
     config = state.get("config") or {}
     check(bool(config.get("near_ai_direct")), "the model route is Near AI direct")
     provider = state.get("provider") or {}
-    check(provider.get("name") == "Near AI",
-          f"the provider row is named Near AI: {provider.get('name')!r}")
+    check(provider.get("name") == "near-e2ee",
+          f"the provider row names near-e2ee: {provider.get('name')!r}")
     check(provider.get("base_url") == NEAR_BASE_URL,
           f"the provider row routes at Near AI: {provider.get('base_url')!r}")
     check(provider.get("key_env") == NEAR_KEY_ENV,

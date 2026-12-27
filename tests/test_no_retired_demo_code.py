@@ -501,13 +501,15 @@ class ScopeTests(unittest.TestCase):
 class TenantShapeTests(unittest.TestCase):
     """The shipped tenant profile points at NEAR AI, with no meter surface."""
 
-    def test_the_template_routes_inference_straight_to_near_ai(self) -> None:
+    def test_the_template_routes_inference_through_near_e2ee(self) -> None:
+        # ODL-1084 / ADR-013: the tenant template names the near-e2ee Hermes
+        # model-provider plugin and keeps no plaintext `custom` route.
         text = (ROOT / "templates" / "config.yaml").read_text(encoding="utf-8")
-        for line in ("name: Near AI",
-                     "base_url: https://cloud-api.near.ai/v1",
-                     "key_env: HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY"):
-            with self.subTest(line=line):
-                self.assertIn(line, text)
+        self.assertIn('provider: "near-e2ee"', text)
+        self.assertIn("base_url: \"https://cloud-api.near.ai/v1\"", text)
+        self.assertNotIn("custom_providers", text)
+        self.assertNotIn("name: Near AI", text)
+        self.assertNotIn("key_env:", text)
         # The installer's own self-test spells this as replace("parameter", "")
         # so a future word like "parameter" cannot satisfy the scan by accident.
         self.assertNotIn("meter", text.replace("parameter", "").lower(),

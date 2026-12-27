@@ -8,7 +8,7 @@
   },
   "card": "ODL-1088 (t_a76e05e7) \u2014 P1 follow-up: the slim dashboard first route back under the phone budget; supersedes the Product Lead's 2026-12-25 criterion-1 and 2026-12-26 criterion-2 re-cuts",
   "surface": "tenant-served merged image build at / : the slim dashboard first route (src/dashboard-entry.tsx \u2014 global nav rail, Chats panel with the pinned seeded session, composer), pristine tenant with the installer-seeded guidance ledger, display.skin odile, brand splice, 0 clicks; Caddy 2.6.2 precompressed br+gzip over the staged assets. The installer plain build is a different shape and not this snapshot.",
-  "release_id": "2026.12.26-4",
+  "release_id": "2026.12.27-1",
   "hermes_branch": "odile/v1.0.6",
   "hermes_commit": "d654ed7cc60942cda64b76f2de542096498b9bdb",
   "build": {

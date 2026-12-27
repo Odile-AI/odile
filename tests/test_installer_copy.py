@@ -71,6 +71,27 @@ def tenant_layout_for(module, root: Path, public_url: str = "https://odl-test.od
                                  public_url=public_url)
 
 
+def old_model_block(model: str = "deepseek-ai/DeepSeek-V4.1-Flash-1214") -> list[str]:
+    """The pre-E1 model block: plain `custom` provider at NEAR AI's endpoint."""
+    return [
+        "model:",
+        f'  default: "{model}"',
+        '  provider: "custom"',
+        '  base_url: "https://cloud-api.near.ai/v1"',
+    ]
+
+
+def old_custom_providers_block(model: str = "deepseek-ai/DeepSeek-V4.1-Flash-1214") -> list[str]:
+    """The pre-E1 plaintext route the installer wrote (ODL-1084 retires it)."""
+    return [
+        "custom_providers:",
+        "  - name: Near AI",
+        "    base_url: https://cloud-api.near.ai/v1",
+        "    key_env: HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY",
+        f"    model: {model}",
+    ]
+
+
 def settings_of(module, block: list[str]) -> list[str]:
     """The block's setting lines, flattened past their indentation."""
     return [module.setting_line(line).strip() for line in module.settings(block)]
@@ -138,17 +159,28 @@ class TenantConfigTrustedHostTest(TempRoot):
         text = self.mod.render_tenant_config(
             self.layout, {"slug": "odl-test", "instance_id": "i-test"})
         self.assertIn('  default: "deepseek-ai/DeepSeek-V4.1-Flash-1214"\n', text)
-        self.assertIn("    model: deepseek-ai/DeepSeek-V4.1-Flash-1214\n", text)
+        self.assertIn('  provider: "near-e2ee"\n', text)
+        self.assertIn('    model: "Qwen/Qwen3-VL-30B-A3B-Instruct"\n', text)
+        self.assertNotIn("custom_providers", text)
+
+    def old_five_block(self, keys: tuple[str, ...] = ("model", "agent", "webapp", "onboarding")) -> str:
+        lines = [*self.preamble, "_config_version: 52"]
+        for key in keys:
+            if key == "model":
+                lines += old_model_block()
+            elif key == "custom_providers":
+                lines += old_custom_providers_block()
+            else:
+                lines += self.blocks[key]
+        return "\n".join(lines)
 
     def test_a_five_block_tenant_gains_the_block_and_keeps_its_own(self) -> None:
         # The config this program wrote before this card: five managed blocks,
         # the display skin, and one key Hermes or the owner added.
-        order = ("model", "agent", "custom_providers", "webapp", "onboarding")
-        old = "\n".join(
-            [*self.preamble, "_config_version: 52",
-             *[line for key in order for line in self.blocks[key]],
-             *self.blocks["display"],
-             "telegram:", "  bot_token: owner-value", ""])
+        old = self.old_five_block(("model", "agent", "custom_providers", "webapp", "onboarding"))
+        lines = old.splitlines()
+        lines += ["", "display:", "  skin: odile", "telegram:", "  bot_token: owner-value", ""]
+        old = "\n".join(lines)
         merged = self.mod.merge_config(old, self.text)
         self.assertIsNotNone(merged, "the upgrade read as converged and wrote nothing")
         _, blocks = self.mod.split_blocks(merged)
@@ -157,13 +189,12 @@ class TenantConfigTrustedHostTest(TempRoot):
         self.assertIn("_config_version: 52", merged)
         self.assertIn("  bot_token: owner-value", merged)
         self.assertIn("display:\n  skin: odile", merged)
+        self.assertNotIn("custom_providers", merged)
+        self.assertIn("provider: near-e2ee", settings_of(self.mod, blocks["model"]))
 
     def test_an_owner_dashboard_block_keeps_its_keys(self) -> None:
-        order = ("model", "agent", "custom_providers", "webapp", "onboarding")
-        old = "\n".join(
-            [*self.preamble, "_config_version: 52",
-             *[line for key in order for line in self.blocks[key]],
-             "dashboard:", "  basic_auth:", "    username: owner", ""])
+        old = self.old_five_block(("model", "agent", "custom_providers", "webapp", "onboarding"))
+        old += "\ndashboard:\n  basic_auth:\n    username: owner\n"
         merged = self.mod.merge_config(old, self.text)
         self.assertIsNotNone(merged)
         _, blocks = self.mod.split_blocks(merged)
@@ -171,12 +202,10 @@ class TenantConfigTrustedHostTest(TempRoot):
                       settings_of(self.mod, blocks["dashboard"]))
         self.assertIn("  basic_auth:", merged)
         self.assertIn("    username: owner", merged)
+        self.assertNotIn("custom_providers", merged)
 
     def test_the_upgrade_converges_on_the_second_read(self) -> None:
-        order = ("model", "agent", "custom_providers", "webapp", "onboarding")
-        old = "\n".join(
-            [*self.preamble, "_config_version: 52",
-             *[line for key in order for line in self.blocks[key]], ""])
+        old = self.old_five_block(("model", "agent", "custom_providers", "webapp", "onboarding"))
         merged = self.mod.merge_config(old, self.text)
         self.assertIsNotNone(merged)
         self.assertIsNone(self.mod.merge_config(merged, self.text))
@@ -210,7 +239,13 @@ class TenantAuxiliaryVisionTest(TempRoot):
         """The config this program wrote before this card: six blocks, no auxiliary."""
         order = ("model", "agent", "custom_providers", "dashboard", "webapp", "onboarding")
         lines = [*self.preamble, "_config_version: 52"]
-        lines += [line for key in order for line in self.blocks[key]]
+        for key in order:
+            if key == "model":
+                lines += old_model_block()
+            elif key == "custom_providers":
+                lines += old_custom_providers_block()
+            else:
+                lines += self.blocks[key]
         lines += self.blocks["display"]
         if auxiliary:
             lines += auxiliary.splitlines()
@@ -221,12 +256,27 @@ class TenantAuxiliaryVisionTest(TempRoot):
         self.assertIn(f"model: {self.VISION}",
                       settings_of(self.mod, self.blocks["auxiliary"]))
 
-    def test_the_block_carries_the_vision_pin_and_nothing_the_retired_plugin(self) -> None:
-        # The retired renderer's narration pin went with the plugin (ODL-1040);
-        # the vision pin is the block's only setting.
-        self.assertEqual(settings_of(self.mod, self.blocks["auxiliary"]),
-                         ["auxiliary:", "vision:", f"model: {self.VISION}"])
+    def test_the_block_pins_every_auxiliary_task_to_near_e2ee(self) -> None:
+        # ADR-013 §6.1: an explicit provider on every task fails closed instead
+        # of walking a fallback chain; transient_retries is 0; no task carries
+        # a base_url (which would downgrade the plugin to custom + OpenAI).
+        tasks = ("vision", "compression", "approval", "review", "mcp",
+                 "title_generation", "memory_query_rewrite", "tts_audio_tags",
+                 "voice_chat", "triage_specifier", "kanban_decomposer",
+                 "profile_describer", "goal_judge", "group_router", "curator",
+                 "monitor", "background_review", "moa_reference", "moa_aggregator")
+        flat = settings_of(self.mod, self.blocks["auxiliary"])
+        self.assertIn("transient_retries: 0", flat)
+        self.assertEqual(flat.count("provider: near-e2ee"), len(tasks))
+        for task in tasks:
+            self.assertIn(f"{task}:", flat, f"auxiliary task {task} is not pinned")
+        self.assertIn(f"model: {self.VISION}", flat)
         self.assertNotIn("hermes_mini_narration", self.text)
+        lines = self.blocks["auxiliary"]
+        paths = self.mod.line_paths(lines)
+        self.assertFalse(any(path and path.startswith("auxiliary.")
+                             and path.endswith(".base_url")
+                             for path in paths))
 
     def test_auxiliary_is_a_managed_block(self) -> None:
         self.assertIn("auxiliary", self.mod.MANAGED_KEYS)
@@ -250,7 +300,7 @@ class TenantAuxiliaryVisionTest(TempRoot):
         listed = [line.split("*")[1].strip().split()[0]
                   for line in self.text.splitlines() if line.startswith("#   * ")]
         self.assertEqual(sorted(listed), sorted(self.mod.MANAGED_KEYS))
-        self.assertIn("Eight managed blocks", self.text)
+        self.assertIn("Seven managed blocks", self.text)
 
     def test_a_six_block_tenant_gains_the_pin_and_keeps_compression(self) -> None:
         old = self.six_block_tenant(
@@ -259,7 +309,9 @@ class TenantAuxiliaryVisionTest(TempRoot):
         merged = self.mod.merge_config(old, self.text)
         self.assertIsNotNone(merged, "the upgrade read as converged and wrote nothing")
         _, blocks = self.mod.split_blocks(merged)
-        self.assertIn(f"model: {self.VISION}", settings_of(self.mod, blocks["auxiliary"]))
+        flat = settings_of(self.mod, blocks["auxiliary"])
+        self.assertIn(f"model: {self.VISION}", flat)
+        self.assertIn("provider: near-e2ee", flat)
         self.assertIn("  compression:", merged)
         self.assertIn("    enabled: true", merged)
         # `compression.model` sits at the same depth as `vision.model`: the
@@ -267,6 +319,7 @@ class TenantAuxiliaryVisionTest(TempRoot):
         self.assertIn("    model: vendor/compress-1", merged)
         self.assertIn("_config_version: 52", merged)
         self.assertEqual(merged.count("auxiliary:"), 1)
+        self.assertNotIn("custom_providers", merged)
         self.assertIsNone(self.mod.merge_config(merged, self.text),
                           "the upgrade does not converge on the second read")
 
@@ -283,6 +336,231 @@ class TenantAuxiliaryVisionTest(TempRoot):
         self.assertEqual(vision, [self.VISION])
         self.assertNotIn("claude-haiku", merged)
         self.assertIn("    enabled: true", merged)
+
+
+class TenantProviderRouteTest(TempRoot):
+    """ODL-1084: the tenant template routes through the near-e2ee plugin.
+
+    The plaintext `custom` provider + `custom_providers` "Near AI" block is
+    gone; every lane is pinned to near-e2ee; the pre-E1 shape merges to the
+    new one and drops the plaintext route (ADR-013 §6.3); the installer
+    embeds the plugin tree and resolves the Hermes dependency venv by the
+    launcher's own rule.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.mod = load_module(INSTALLER, "odile_install_provider_route")
+        self.layout = tenant_layout_for(self.mod, self.tmp / "root")
+        self.seed = {"slug": "odl-test", "instance_id": "i-test",
+                     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214"}
+        self.text = self.mod.render_tenant_config(self.layout, self.seed)
+        self.preamble, self.blocks = self.mod.split_blocks(self.text)
+
+    def test_the_model_block_names_near_e2ee_and_no_custom_providers(self) -> None:
+        flat = settings_of(self.mod, self.blocks["model"])
+        self.assertIn("provider: near-e2ee", flat)
+        self.assertIn("default: deepseek-ai/DeepSeek-V4.1-Flash-1214", flat)
+        self.assertIn("base_url: https://cloud-api.near.ai/v1", flat)
+        self.assertNotIn("custom_providers", self.blocks)
+        self.assertNotIn("custom_providers", self.text)
+        self.assertNotIn("fallback_providers", self.text)
+        self.assertNotIn("fallback_model", self.text)
+        self.assertNotIn("- name: Near AI", self.text)
+        self.assertNotIn("key_env:", self.text)
+        self.assertIn("no local proxy", self.text)
+        self.assertIn("provider_tee receipt", self.text)
+
+    def test_an_old_tenant_merges_to_e1_and_drops_the_plaintext_route(self) -> None:
+        old = "\n".join([
+            *self.preamble,
+            "_config_version: 52",
+            *old_model_block(),
+            *self.blocks["agent"],
+            *old_custom_providers_block(),
+            *self.blocks["dashboard"],
+            *self.blocks["webapp"],
+            *self.blocks["onboarding"],
+            "auxiliary:",
+            "  vision:",
+            "    base_url: https://cloud-api.near.ai/v1",
+            '    model: "Qwen/Qwen3-VL-30B-A3B-Instruct"',
+            *self.blocks["plugins"],
+            *self.blocks["display"],
+            "owner_key: kept",
+            "",
+        ])
+        merged = self.mod.merge_config(old, self.text)
+        self.assertIsNotNone(merged)
+        self.assertNotIn("custom_providers", merged)
+        self.assertNotIn("name: Near AI", merged)
+        self.assertIn('provider: "near-e2ee"', merged)
+        self.assertIn("owner_key: kept", merged)
+        _, blocks = self.mod.split_blocks(merged)
+        self.assertIn("provider: near-e2ee", settings_of(self.mod, blocks["model"]))
+        aux = settings_of(self.mod, blocks["auxiliary"])
+        self.assertEqual(aux.count("provider: near-e2ee"), 19)
+        self.assertFalse(any(line.startswith("base_url:") for line in aux))
+        self.assertIsNone(self.mod.merge_config(merged, self.text))
+
+    def test_a_drifted_e1_provider_is_rewritten_and_owner_keys_survive(self) -> None:
+        drifted = self.text.replace('  provider: "near-e2ee"', '  provider: "custom"')
+        drifted = drifted.replace('  base_url: "https://cloud-api.near.ai/v1"\n',
+                                  '  base_url: "https://cloud-api.near.ai/v1"\n'
+                                  '  models:\n    x/y: {}\n', 1)
+        merged = self.mod.merge_config(drifted, self.text)
+        self.assertIsNotNone(merged)
+        self.assertIn('  provider: "near-e2ee"', merged)
+        self.assertIn("  models:", merged)
+        self.assertIsNone(self.mod.merge_config(merged, self.text))
+
+    def test_the_installer_embeds_the_plugin_tree_byte_for_byte(self) -> None:
+        expected = {"plugin.yaml", "__init__.py", "README.md"}
+        self.assertEqual({name for name, _pin, _text in self.mod.NEAR_E2EE_PLUGIN_FILES}, expected)
+        for name, pin, text in self.mod.NEAR_E2EE_PLUGIN_FILES:
+            source = (ROOT / "plugins" / "model-providers" / "near-e2ee" / name).read_bytes()
+            self.assertEqual(source, text.encode("utf-8"), name)
+            self.assertEqual(hashlib.sha256(source).hexdigest(), pin, name)
+
+    def test_the_plugin_is_written_under_hermes_home_and_converges(self) -> None:
+        layout = self.layout
+        self.assertTrue(self.mod.ensure_near_e2ee_plugin(layout, False))
+        target = layout.hermes_home / "plugins" / "model-providers" / "near-e2ee"
+        for name, pin, text in self.mod.NEAR_E2EE_PLUGIN_FILES:
+            data = (target / name).read_bytes()
+            self.assertEqual(data, text.encode("utf-8"))
+            self.assertEqual(hashlib.sha256(data).hexdigest(), pin)
+            self.assertEqual((target / name).stat().st_mode & 0o777, 0o644)
+        layout.hermes_home.chmod(0o755)
+        self.assertFalse(self.mod.ensure_near_e2ee_plugin(layout, False),
+                         "a converged write must read `same`")
+
+    def _fake_hermes_env(self, layout) -> "Path":
+        state = self.mod.hermes_install_state_dir(layout)
+        env = state / "environments" / "gen-1" / "venv"
+        env.mkdir(parents=True)
+        (env / "pyvenv.cfg").write_text("version_info = 3.14.9\n", encoding="utf-8")
+        (state / "facts.json").write_text(json.dumps({
+            "schema": 1, "packages": {"venv": {"environment": str(env)}}}),
+            encoding="utf-8")
+        return env
+
+    def test_the_dependency_venv_is_the_one_hermes_selects(self) -> None:
+        layout = self.layout
+        convoy = layout.install_dir
+        convoy.mkdir(parents=True)
+        env = self._fake_hermes_env(layout)
+        state = self.mod.hermes_install_state_dir(layout)
+        self.assertEqual(state.name, hashlib.sha256(
+            os.path.realpath(str(convoy)).encode("utf-8")).hexdigest()[:16])
+        self.assertEqual(self.mod.hermes_dependency_venv(layout), env.resolve())
+        uv_dir = layout.hermes_home / "tools" / "uv-0.13.5-linux-x64"
+        uv_dir.mkdir(parents=True)
+        (uv_dir / "uv").write_text("#!/bin/sh\n", encoding="utf-8")
+        (uv_dir / "uv").chmod(0o755)
+        self.assertEqual(self.mod.hermes_uv(layout), uv_dir / "uv")
+
+    def test_a_missing_facts_record_is_refused_loudly(self) -> None:
+        with self.assertRaises(SystemExit) as ctx:
+            self.mod.hermes_dependency_venv(self.layout)
+        self.assertIn("facts.json", str(ctx.exception))
+
+    def test_an_environment_outside_the_state_dir_is_refused(self) -> None:
+        layout = self.layout
+        state = self.mod.hermes_install_state_dir(layout)
+        outside = self.tmp / "elsewhere" / "venv"
+        outside.mkdir(parents=True)
+        (outside / "pyvenv.cfg").write_text("version_info = 3.14.9\n", encoding="utf-8")
+        state.mkdir(parents=True)
+        (state / "facts.json").write_text(json.dumps({
+            "schema": 1, "packages": {"venv": {"environment": str(outside)}}}),
+            encoding="utf-8")
+        with self.assertRaises(SystemExit) as ctx:
+            self.mod.hermes_dependency_venv(layout)
+        self.assertIn("outside", str(ctx.exception))
+
+    def test_the_installer_writes_no_aggregator_key_or_nous_auth(self) -> None:
+        env_text = self.mod.render_env("tenant", "scrypt$1$2$3$c2FsdA==$ZGtraw==", "ab" * 48)
+        for forbidden in ("OPENROUTER_API_KEY", "DEEPINFRA_API_KEY"):
+            self.assertNotIn(forbidden, env_text)
+            self.assertNotIn(forbidden, self.text)
+        self.assertNotIn("fallback_providers", self.text)
+        source = INSTALLER.read_text(encoding="utf-8")
+        self.assertNotIn("auth.json", source)
+
+    def test_the_plugin_manifest_keeps_hermes_out_of_its_python_runtime(self) -> None:
+        # Measured on the pinned Hermes (d654ed7c): python_dependencies alone
+        # makes PM workspace-solve nearai-inference-sdk==0.5.0 against
+        # ruamel.yaml 0.18.16, disable the plugin and rebuild a venv without
+        # the SDK (`Unknown provider 'near-e2ee'`). python_runtime: external
+        # tells Hermes the signed installer owns this runtime (ADR-013 §4.4).
+        text = (ROOT / "plugins" / "model-providers" / "near-e2ee" / "plugin.yaml").read_text(
+            encoding="utf-8")
+        self.assertIn("python_runtime: external\n", text)
+        self.assertIn("  - nearai-inference-sdk==0.5.0\n", text)
+        embedded = {name: body for name, _pin, body in self.mod.NEAR_E2EE_PLUGIN_FILES}
+        self.assertIn("python_runtime: external\n", embedded["plugin.yaml"])
+
+    def test_the_plugin_readme_gives_the_general_user_sdk_step(self) -> None:
+        text = (ROOT / "plugins" / "model-providers" / "near-e2ee" / "README.md").read_text(
+            encoding="utf-8")
+        self.assertIn('--python "$VENV/bin/python" nearai-inference-sdk==0.5.0', text)
+        self.assertIn("hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee\n",
+                      text)
+        self.assertNotIn("--yes-deps", text)
+        embedded = {name: body for name, _pin, body in self.mod.NEAR_E2EE_PLUGIN_FILES}
+        self.assertEqual(embedded["README.md"], text)
+
+
+class SmokeTurnKeyEnvTest(TempRoot):
+    """The smoke chat gets the same environment the agent unit reads.
+
+    The near-e2ee provider (like the pre-E1 custom_providers key_env row) reads
+    the tenant key from the process environment; odile-agent.service gets it
+    from EnvironmentFile=/etc/odile/key.env, and the standalone `hermes chat`
+    smoke turn needs the same variable or the provider answers no credential.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.mod = load_module(INSTALLER, "odile_install_smoke_env")
+        self.layout = tenant_layout_for(self.mod, self.tmp / "root")
+        self.layout.etc.mkdir(parents=True, exist_ok=True)
+        self.layout.key_env.write_text(
+            "HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY=near-fixture-key\n", encoding="utf-8")
+        self.layout.workspace.mkdir(parents=True, exist_ok=True)
+
+    def test_the_smoke_turn_carries_the_key_env(self) -> None:
+        seen: dict = {}
+
+        def fake_as_user(layout, command, **kwargs):
+            seen["extra_env"] = kwargs.get("extra_env")
+            (layout.workspace / "smoke.txt").write_text("odile-smoke-ok\n", encoding="utf-8")
+            return subprocess.CompletedProcess(command, 0, stdout="odile-smoke-ok\n", stderr="")
+
+        out = io.StringIO()
+        with mock.patch.object(self.mod, "as_user", fake_as_user), \
+                mock.patch.object(self.mod, "ensure_cron_smoke", lambda layout: True), \
+                contextlib.redirect_stdout(out):
+            self.assertTrue(self.mod.run_smoke(self.layout, "tenant", None, False))
+        self.assertEqual(seen["extra_env"].get("HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY"),
+                         "near-fixture-key")
+
+    def test_no_key_file_means_no_extra_env(self) -> None:
+        self.layout.key_env.unlink()
+        seen: dict = {}
+
+        def fake_as_user(layout, command, **kwargs):
+            seen["extra_env"] = kwargs.get("extra_env")
+            (layout.workspace / "smoke.txt").write_text("odile-smoke-ok\n", encoding="utf-8")
+            return subprocess.CompletedProcess(command, 0, stdout="odile-smoke-ok\n", stderr="")
+
+        out = io.StringIO()
+        with mock.patch.object(self.mod, "as_user", fake_as_user), \
+                mock.patch.object(self.mod, "ensure_cron_smoke", lambda layout: True), \
+                contextlib.redirect_stdout(out):
+            self.assertTrue(self.mod.run_smoke(self.layout, "tenant", None, False))
+        self.assertEqual(seen["extra_env"], {})
 
 
 class OptionalUnitToleranceTest(TempRoot):

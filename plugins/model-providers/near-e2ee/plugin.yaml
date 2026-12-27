@@ -1,5 +1,6 @@
 name: near-e2ee
 kind: model-provider
+python_runtime: external
 version: 1.0.0
 description: NEAR AI — E2EE v4 chat completions encrypted to the TEE-attested model enclave
 author: Odile

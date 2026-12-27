@@ -16,25 +16,33 @@ proxy, no new service and no new credential. The upstream contract is
 
 ## Install
 
-Any Hermes user can install it from this repository's plugin subdirectory:
+The plugin sets `python_runtime: external` in `plugin.yaml`: Hermes installs no
+Python package for it and runs no dependency-consent prompt. For a general
+Hermes install, install the pinned SDK into the Hermes runtime environment
+first, then install the plugin from this repository's plugin subdirectory:
 
 ```sh
-hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee --yes-deps
+# the Hermes dependency venv (`hermes doctor` prints it as
+# `Runtime venv staged (...)`):
+VENV="$(hermes doctor | sed -n 's/.*Runtime venv staged (\([^)]*\)).*/\1/p')"
+"$HERMES_HOME/tools/uv-0.13.5-linux-x64/uv" pip install --no-config --no-cache \
+    --python "$VENV/bin/python" nearai-inference-sdk==0.5.0
+hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee
 ```
 
-- `hermes plugins install` clones the subdirectory flat into
-  `$HERMES_HOME/plugins/near-e2ee/`. Hermes's provider discovery also loads a
-  directory placed at `$HERMES_HOME/plugins/model-providers/near-e2ee/`.
-- A model-provider plugin is default-on, so Hermes's Python-dependency consent
-  gate runs. It reads `python_dependencies` from `plugin.yaml`, which pins
-  **`nearai-inference-sdk==0.5.0`** exactly. Interactive installs ask for
-  consent; a headless run needs `--yes-deps`. Declining (or a headless run
-  without `--yes-deps`) aborts the install and nothing is installed;
-  `--no-deps` is refused for an active model-provider with dependencies.
-- The wheel requires Python ≥ 3.12 and pulls a wide dependency set
+- `nearai-inference-sdk==0.5.0` is the exact pin in `plugin.yaml`
+  (`python_dependencies`) and the version the plugin's runtime gate requires.
+  The wheel requires Python ≥ 3.12 and pulls a wide dependency set
   (`cryptography`, `pyhpke`, `dcap-qvl`, `sigstore`, `wasmtime`, `eth-account`,
   `openai`, `anthropic`, `httpx`, …). It is installed once per machine, not per
-  request.
+  request. On an Odile tenant the signed installer does this step itself, into
+  the Hermes dependency venv `$HERMES_HOME/installs/<key>/facts.json` names.
+- `hermes plugins install` clones the subdirectory flat into
+  `$HERMES_HOME/plugins/near-e2ee/`. Hermes's provider discovery also loads a
+  directory placed at `$HERMES_HOME/plugins/model-providers/near-e2ee/` (the
+  path the Odile installer writes). Because the manifest declares
+  `python_runtime: external`, Hermes installs nothing and asks no dependency
+  question; the SDK step above is the only package install.
 - The plugin refuses to run against any installed SDK version other than
   `0.5.0`, both at `create_client()` and at request time.
 

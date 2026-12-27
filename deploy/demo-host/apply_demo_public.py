@@ -269,12 +269,11 @@ DEMO_PUBLIC_URL = "https://demo.odile.fyi"
 NEAR_BASE_URL = "https://cloud-api.near.ai/v1"
 NEAR_KEY_ENV = "HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY"
 NEAR_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1214"
-#: The label the demo's provider row carries. The release installer writes
-#: "Near AI" on every boot (`installer/odile_install.py`), so this program
-#: owns the name in both shapes Hermes accepts: the installer's
-#: `custom_providers:` list and Hermes's normalised `custom_providers: []` +
-#: `providers:` map. The check reads it back and fails on any other label.
-PROVIDER_NAME = "Near AI"
+#: The provider the demo's model block names (ODL-1084, ADR-013): the
+#: in-process near-e2ee Hermes model-provider plugin. The old plain
+#: `custom_providers` "Near AI" row is retired; this program drops it on sight
+#: and the report reads the model block the gateway actually resolves.
+PROVIDER_NAME = "near-e2ee"
 #: The Webapp's console banner, found appended to files a concurrent writer
 #: touched on 2026-11-13 (`/etc/caddy/Caddyfile`, `config.yaml`). It is neither
 #: Caddy syntax nor a setting; the demo's writers remove it on sight.
@@ -1063,73 +1062,50 @@ def provider_entry(text: str) -> tuple[list[str], tuple[int, int] | None, str]:
 
 
 def provider_row(text: str) -> dict[str, str]:
-    """The row the demo's inference actually uses, as the report prints it."""
-    lines, entry, where = provider_entry(text)
-    if entry is None:
+    """The provider row the demo's inference actually uses, as the report prints it.
+
+    Since ODL-1084 the model block names the near-e2ee Hermes provider plugin;
+    there is no `custom_providers` route. The key is still the machine's one
+    NEAR key, read by the agent unit through EnvironmentFile=.
+    """
+    lines = text.splitlines()
+    span = _top_span(lines, "model")
+    if span is None:
         return {"where": "", "name": "", "base_url": "", "key_env": ""}
-    start, end = entry
+    start, end = span
 
     def value(names: tuple[str, ...]) -> str:
         _, raw = _field_line(lines, start, end, names)
         return raw.strip().strip('"').strip("'")
 
-    return {"where": where, "name": value(("name",)),
-            "base_url": value(("base_url", "url", "api")),
-            "key_env": value(("key_env", "api_key_env"))}
+    return {"where": "model", "name": value(("provider",)),
+            "base_url": value(("base_url",)), "key_env": NEAR_KEY_ENV}
 
 
-def tune_providers(text: str) -> tuple[str, list[str]]:
-    """Own the provider row in both shapes: the list and the `[]` + map.
+def drop_custom_route(text: str) -> tuple[str, list[str]]:
+    """Drop the retired plaintext route: `custom_providers` and any demo row in `providers`.
 
-    The release installer and Hermes's Settings rewrite may store the row
-    either as a `custom_providers:` list or as `custom_providers: []` with the
-    same endpoint in `providers:`. Both are edited in place, and a missing row
-    is written as a proper list — never as indented children under an inline
-    `[]`, which is not YAML (the bug this function was re-cut for; measured on
-    the live shape 2026-11-13).
+    A pre-E1 tenant config carries a `custom_providers` "Near AI" row (or
+    Hermes's normalised `providers:` map row); leaving it would leave a plain
+    OpenAI route reachable by config drift. Both shapes are removed in place;
+    every other key is kept.
     """
-    lines, entry, where = provider_entry(text)
     changed: list[str] = []
-    if entry is None:
-        span = _top_span(lines, "custom_providers")
-        if span is not None and _inline_flow(lines[span[0]]) in ("[]", "[ ]"):
-            lines[span[0]:span[0] + 1] = [
-                "custom_providers:",
-                f"  - name: {PROVIDER_NAME}",
-                f"    base_url: {NEAR_BASE_URL}",
-                f"    key_env: {NEAR_KEY_ENV}",
-                f"    model: {NEAR_MODEL}",
-            ]
-            return "\n".join(lines).rstrip("\n") + "\n", ["custom_providers"]
-        if span is not None:
-            lines[span[0] + 1:span[0] + 1] = [
-                f"  - name: {PROVIDER_NAME}",
-                f"    base_url: {NEAR_BASE_URL}",
-                f"    key_env: {NEAR_KEY_ENV}",
-                f"    model: {NEAR_MODEL}",
-            ]
-            return "\n".join(lines).rstrip("\n") + "\n", ["custom_providers"]
-        lines += ["", "custom_providers:", f"  - name: {PROVIDER_NAME}",
-                  f"    base_url: {NEAR_BASE_URL}", f"    key_env: {NEAR_KEY_ENV}",
-                  f"    model: {NEAR_MODEL}"]
-        return "\n".join(lines).rstrip("\n") + "\n", ["custom_providers"]
-    start, end = entry
-    url_index, _ = _field_line(lines, start, end, ("base_url", "url", "api"))
-    url_name = "base_url"
-    if url_index is not None:
-        probe = lines[url_index].strip()
-        probe = probe[2:] if probe.startswith("- ") else probe
-        url_name = probe.split(":", 1)[0].strip()
-    indent = _field_indent(lines[start])
-    if _set_field(lines, start, end, ("name",), PROVIDER_NAME, indent):
-        changed.append(f"{where}.name")
-    if _set_field(lines, start, end, (url_name,), NEAR_BASE_URL, indent):
-        changed.append(f"{where}.{url_name}")
-    if _set_field(lines, start, end, ("key_env", "api_key_env"), NEAR_KEY_ENV, indent):
-        changed.append(f"{where}.key_env")
-    if _set_field(lines, start, end, ("model",), NEAR_MODEL, indent):
-        changed.append(f"{where}.model")
-    return "\n".join(lines).rstrip("\n") + "\n", changed
+    lines = text.splitlines()
+    spans = _blocks(lines)
+    for key, start, end in spans:
+        if key == "custom_providers":
+            del lines[start:end]
+            changed.append("custom_providers")
+            break
+    text = "\n".join(lines).rstrip("\n") + "\n"
+    lines, entry, where = provider_entry(text)
+    if entry is not None and where == "providers":
+        start, end = entry
+        del lines[start:end + 1]
+        text = "\n".join(lines).rstrip("\n") + "\n"
+        changed.append("providers")
+    return text, changed
 
 
 def strip_console_residue(text: str) -> tuple[str, bool]:
@@ -1185,14 +1161,14 @@ def tune_config(text: str) -> tuple[str, list[str]]:
     for block, child, value in (
         ("model", "default", f'"{NEAR_MODEL}"'),
         ("model", "base_url", NEAR_BASE_URL),
-        ("model", "provider", "custom"),
+        ("model", "provider", PROVIDER_NAME),
         ("webapp", "public_url", f'"{DEMO_PUBLIC_URL}"'),
     ):
         text, edited = set_child(text, block, child, value)
         if edited:
             changed.append(f"{block}.{child}")
-    text, provider_changed = tune_providers(text)
-    changed.extend(provider_changed)
+    text, route_changed = drop_custom_route(text)
+    changed.extend(route_changed)
     return text, changed
 
 
@@ -1205,7 +1181,7 @@ def ensure_config(dry: bool) -> bool:
     if problem:
         raise SystemExit(f"error: refusing to write {CONFIG_FILE}: {problem}")
     if updated == current:
-        say("same", f"{CONFIG_FILE} (Near AI direct, provider {PROVIDER_NAME!r})")
+        say("same", f"{CONFIG_FILE} (provider {PROVIDER_NAME!r}, E2EE v4)")
         return False
     say("would write" if dry else "write",
         f"{CONFIG_FILE} ({', '.join(changed)})")
@@ -1578,23 +1554,21 @@ def rendered_receipt(stamp: float) -> dict:
     model = config.setdefault("model", {})
     model["default"] = NEAR_MODEL
     model["base_url"] = NEAR_BASE_URL
-    model["provider"] = "custom"
-    for provider in config.get("custom_providers") or []:
-        if isinstance(provider, dict):
-            provider["name"] = PROVIDER_NAME
-            provider["base_url"] = NEAR_BASE_URL
-            provider["key_env"] = NEAR_KEY_ENV
-            provider["model"] = NEAR_MODEL
+    model["provider"] = PROVIDER_NAME
+    # Keep the template's key set, with no plaintext route left inside it:
+    # the old `custom_providers` "Odile meter" row and any `providers` row
+    # pointing at NEAR AI's plain endpoint are dropped from the snapshot.
+    if "custom_providers" in config:
+        config["custom_providers"] = []
     providers_map = config.get("providers")
     if isinstance(providers_map, dict):
-        for provider in providers_map.values():
-            if isinstance(provider, dict):
-                provider["name"] = PROVIDER_NAME
-                provider["base_url"] = NEAR_BASE_URL
-                if "api" in provider:
-                    provider["api"] = NEAR_BASE_URL
-                provider["key_env"] = NEAR_KEY_ENV
-                provider["model"] = NEAR_MODEL
+        for key in [name for name, row in providers_map.items()
+                    if isinstance(row, dict)
+                    and (row.get("name") == "Near AI"
+                         or row.get("base_url") == NEAR_BASE_URL
+                         or row.get("api") == NEAR_BASE_URL
+                         or row.get("key_env") == NEAR_KEY_ENV)]:
+            providers_map.pop(key, None)
     webapp = config.get("webapp")
     if isinstance(webapp, dict):
         webapp["public_url"] = DEMO_PUBLIC_URL
@@ -2152,14 +2126,13 @@ def self_test() -> int:
         "  port: 9130\n"
     )
     tuned, changed = tune_config(sample)
-    check("base_url: https://cloud-api.near.ai/v1" in tuned, "the model route moves to Near AI")
+    check("base_url: https://cloud-api.near.ai/v1" in tuned, "the model route is NEAR AI")
     check(f'  default: "{NEAR_MODEL}"' in tuned
-          and f"    model: {NEAR_MODEL}\n" in tuned,
-          "model.default and the provider row name the demo's model pin")
-    check("key_env: HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY" in tuned,
-          "the provider names the one key")
-    check("name: Near AI" in tuned,
-          "the provider row is renamed to Near AI")
+          and (f"  provider: \"{PROVIDER_NAME}\"" in tuned
+               or f"  provider: {PROVIDER_NAME}\n" in tuned),
+          "model.default and model.provider name the demo's model and the near-e2ee provider")
+    check("custom_providers:" not in tuned and "Old Provider" not in tuned,
+          "the retired plaintext custom_providers row is removed")
     bare = ("model:\n  provider: custom\n"
             "agent:\n  reasoning_effort: high\n"
             "custom_providers:\n  - name: Old Provider\n"
@@ -2178,65 +2151,61 @@ def self_test() -> int:
                 if line and not line.startswith((" ", "\t", "#")) and ":" in line}
 
     check(agent_block(tuned_bare) == agent_block(bare)
-          and top_keys(tuned_bare) == top_keys(bare),
-          "a config without limits gains none (the demo sets no cap of its own)")
+          and top_keys(tuned_bare) == top_keys(bare) - {"custom_providers"},
+          "a config without limits gains none and loses only custom_providers")
     check('public_url: "https://demo.odile.fyi"' in tuned,
           "the Webapp's public_url is the demo host (the Host-header gate)")
     check("extra_key: kept" in tuned and "port: 9130" in tuned,
           "keys this program does not own are kept")
     check(set(changed) == {"model.default", "model.base_url", "model.provider",
-                           "custom_providers.name", "custom_providers.base_url",
-                           "custom_providers.key_env", "custom_providers.model",
-                           "webapp.public_url"},
-          "every managed setting is reported once")
+                           "custom_providers", "webapp.public_url"},
+          f"every managed setting is reported once: {sorted(changed)}")
     check(config_problem(tuned) == "",
           "the tuned installer shape parses, with no inline-block corruption")
     again, changed_again = tune_config(tuned)
     check(again == tuned and changed_again == [], "a tuned config is converged")
 
-    owner = ("_config_version: 52\nmodel:\n  provider: custom\n"
+    owner = ("_config_version: 52\nmodel:\n  provider: near-e2ee\n"
              "  base_url: https://cloud-api.near.ai/v1\n"
              f'  default: "{NEAR_MODEL}"\n'
              "agent:\n  reasoning_effort: low\n"
-             "custom_providers:\n  - name: Near AI\n"
-             "    base_url: https://cloud-api.near.ai/v1\n"
-             "    key_env: HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY\n"
-             f"    model: {NEAR_MODEL}\n"
              "webapp:\n  public_url: \"https://demo.odile.fyi\"\n"
              "max_agents: 4\n")
     kept, kept_changed = tune_config(owner)
     check(kept == owner and kept_changed == [],
           "a config the owner tuned (its own keys included) is left byte-identical")
 
-
     normalised = (
         "_config_version: 52\n"
         "model:\n"
-        "  provider: custom\n"
+        "  provider: \"custom\"\n"
         "  base_url: http://127.0.0.1:8099/v1\n"
         "custom_providers: []\n"
         "providers:\n"
         "  old-provider:\n"
         "    api: http://127.0.0.1:8099/v1\n"
-        "    name: Old Provider\n"
+        "    name: Near AI\n"
+        "    base_url: https://cloud-api.near.ai/v1\n"
+        "    key_env: HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY\n"
         "webapp:\n"
         "  port: 9130\n"
     )
     tuned_normalised, changed_normalised = tune_config(normalised)
-    check("custom_providers: []" in tuned_normalised,
-          "a normalised config keeps its empty custom_providers list")
-    check("name: Near AI" in tuned_normalised
-          and "api: https://cloud-api.near.ai/v1" in tuned_normalised,
-          "the providers map row is renamed and re-pointed")
+    check("custom_providers:" not in tuned_normalised,
+          "a normalised config drops the retired custom_providers list")
+    check("name: Near AI" not in tuned_normalised
+          and "old-provider" not in tuned_normalised,
+          "the providers map Near AI row is dropped, not re-pointed")
     check(config_problem(tuned_normalised) == "",
           "the tuned normalised shape parses (no indented children under [])")
     row = provider_row(tuned_normalised)
-    check(row["where"] == "providers" and row["name"] == PROVIDER_NAME
+    check(row["where"] == "model" and row["name"] == PROVIDER_NAME
           and row["base_url"] == NEAR_BASE_URL and row["key_env"] == NEAR_KEY_ENV,
-          "the report names the row the machine actually uses")
-    check({"providers.name", "providers.api", "providers.key_env"}
-          <= set(changed_normalised),
-          "every normalised-shape edit is reported")
+          "the report names the model provider the machine actually uses")
+    check(set(changed_normalised) == {"model.default", "model.base_url",
+                                      "model.provider", "custom_providers",
+                                      "providers", "webapp.public_url"},
+          f"every normalised-shape edit is reported: {sorted(changed_normalised)}")
     again_normalised, changed_normalised_again = tune_config(tuned_normalised)
     check(again_normalised == tuned_normalised and changed_normalised_again == [],
           "a tuned normalised config is converged")
@@ -2257,12 +2226,13 @@ def self_test() -> int:
     frozen = json.loads(seeded["policy"]["config_json"])
     check(frozen["model"]["base_url"] == NEAR_BASE_URL
           and frozen["model"]["default"] == NEAR_MODEL
-          and all(row.get("name") == PROVIDER_NAME
-                  and row.get("base_url") == NEAR_BASE_URL
-                  and row.get("key_env") == NEAR_KEY_ENV
-                  and row.get("model") == NEAR_MODEL
-                  for row in frozen.get("custom_providers") or []),
-          "the seed's receipt names the Near AI row and routes inference there, not a loopback")
+          and frozen["model"]["provider"] == PROVIDER_NAME
+          and not (frozen.get("custom_providers") or [])
+          and not any(isinstance(row, dict)
+                      and (row.get("base_url") == NEAR_BASE_URL
+                           or row.get("name") == "Near AI")
+                      for row in (frozen.get("providers") or {}).values()),
+          "the seed's receipt routes inference through near-e2ee with no plaintext row")
     check("127.0.0.1:" not in json.dumps(seeded),
           "no loopback URL survives in the seed's receipt")
     template_config = json.loads(json.loads(
