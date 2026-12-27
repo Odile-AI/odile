@@ -20,6 +20,18 @@ guard's test). Three factual corrections ride the same round: §4.4 (a declined
 consent aborts the install; `hermes plugins install` lands flat) and §7.2
 (ODL-957's `models:` / `discover_models` / `x-no-aliasing` items move to the
 provider profile).
+**Correction, 27 December 2026 (ODL-1095, recording ODL-1084's shipped
+manifest at the Hermes pin `d654ed7c`).** `plugins/model-providers/near-e2ee/plugin.yaml`
+declares `python_runtime: external`: Hermes installs no Python package for the
+plugin and runs no dependency-consent prompt (`pm/plugin_declarations.py:97`
+`PythonDeclaration.external` → `install_requirements == ()`,
+`installs_packages == False`). Without the flag the planner workspace-solves
+`nearai-inference-sdk==0.5.0` against `ruamel.yaml==0.18.16`, disables the
+plugin and rebuilds a clean venv without the SDK (`Unknown provider
+'near-e2ee'`); with it `venv_is_current` is True and a `hermes chat` turn
+returns `provider_tee`. §4.1, §4.4 and §7.1 are re-cut; the old §4.4
+consent-gate paragraph is marked superseded, and the plugin's SDK version gate
+(§4.2 rule 1) still refuses any installed version but `0.5.0`.
 **Number:** ADR-013. `docs/architecture/` holds 001–012 (004 `ADR-backup.md`, 005
 `ADR-upgrades-and-model.md`, 006 `ADR-account-credential.md`, 007
 `ADR-007-destroyed-slug.md`, 008 `ADR-008-gateway-single-owner.md`, 009
@@ -93,9 +105,12 @@ claim:
    verifies. The shipped mode is the default KMS-derived model key;
    `model_key_mode="ephemeral"` was measured on
    `deepseek-ai/DeepSeek-V4.1-Flash-1214` and is the documented option, not
-   chosen here (§3.4). The SDK is pinned at **`nearai-inference-sdk==0.5.0`**
-   and installed by Hermes's install consent gate (general user) or by the
-   signed tenant installer (tenant).
+   chosen here (§3.4). The manifest declares `python_runtime: external` so
+   Hermes installs no package for the plugin and leaves the runtime venv alone
+   (§4.1); the SDK is pinned at **`nearai-inference-sdk==0.5.0`** and installed
+   into the Hermes runtime environment by the signed tenant installer (tenant)
+   or by the general Hermes user before the first turn (§4.4). The plugin's own
+   version gate still refuses any installed version but `0.5.0`.
 5. **The allowlist is fixed, with no discovery and no aliasing.** The admitted
    canonical model ids are `deepseek-ai/DeepSeek-V4.1-Flash-1214`,
    `z-ai/glm-5.3-flash` and `Qwen/Qwen3-VL-30B-A3B-Instruct` (measured
@@ -278,7 +293,7 @@ byte-identical at that commit and at the branch ref
 | `plugins.isolation` | `hermes_cli/config_defaults.py:1672` (`"in_process"`) | default is in-process |
 | host isolation refuses a `create_client` override | `hermes_cli/plugin_host_child.py:704` `_host_unsupported_reason`, message at `:708` | under `isolation: host` the profile is refused; the main lane raises `Unknown provider 'near-e2ee'` (`hermes_cli/auth.py:1596`) — fail closed on the main lane; the vision lane's walk is §6.2 |
 | install by subdirectory | `hermes_cli/plugins_cmd.py:320` `_resolve_git_url` | `hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee` clones the subdirectory **flat** into `$HERMES_HOME/plugins/near-e2ee/` |
-| Python dependency consent gate | `hermes_cli/plugins_transaction.py:29-43` `publish_plugin(require_consent=True)`; `hermes_cli/plugins_cmd.py:920` `_default_on`; `plugins_cmd_install.py:135` `_install_plugin_python_deps`, `:588-598`; `pm/plugin_declarations.py:148` `read_python_declaration` (`:196` reads `python_dependencies`) | a `kind: model-provider` plugin is default-on, so the consent gate runs before publication; `python_dependencies` in `plugin.yaml` is honoured at install; a decline (or a headless run without `--yes-deps`) raises `PluginOperationError("Install declined: … Nothing was installed.")` — nothing is installed; `--no-deps` is refused for an active model-provider with dependencies |
+| Python dependency consent gate | `hermes_cli/plugins_transaction.py:29-43` `publish_plugin(require_consent=True)`; `hermes_cli/plugins_cmd.py:920` `_default_on`; `plugins_cmd_install.py:135` `_install_plugin_python_deps`, `:588-598`; `pm/plugin_declarations.py:97` `PythonDeclaration.external`, `:148` `read_python_declaration` (`:196` reads `python_dependencies`) | the hook exists, but the shipped manifest declares `python_runtime: external`: `PythonDeclaration.external` makes `install_requirements == ()` and `installs_packages` False, so `hermes plugins install` asks no dependency question and installs nothing (measured at the pin `d654ed7c`, ODL-1084); the plugin's own SDK gate (§4.2 rule 1) refuses any version but `0.5.0`. **Without the flag** (pre-ODL-1084), a default-on `kind: model-provider` plugin ran the consent gate before publication and honoured `python_dependencies`; a decline (or a headless run without `--yes-deps`) raised `PluginOperationError("Install declined: … Nothing was installed.")`, `--no-deps` was refused, and at the pin `d654ed7c` the planner workspace-solved `nearai-inference-sdk==0.5.0` against `ruamel.yaml==0.18.16`, disabled the plugin and rebuilt a clean venv without the SDK (`Unknown provider 'near-e2ee'`) |
 | async wrapper | `agent/auxiliary_client.py:4456` `_to_async_client`, `:4699` `_route_client`, `:1824` `_maybe_wrap_anthropic` | a sync client **without** `HERMES_SKIP_TRANSPORT_WRAP` / `HERMES_ASYNC_CLIENT` is rebuilt into a plain `AsyncOpenAI` on an `async_mode=True` auxiliary route — a plaintext leak path (§4.6) |
 | fallback chains | `agent/auxiliary_client.py:4378` `_try_discovery_chain`, `:4402` `_resolve_auto_route`, `:5250` `_VISION_AUTO_PROVIDER_ORDER`, `:5379` `_vision_auto_route`; `hermes_cli/runtime_provider.py:1353` `_openrouter_fallback` | an un-pinned `auto` auxiliary route can walk to OpenRouter / Nous / DeepInfra — which is why §6.1 pins every task |
 | **vision auto-walk (the hole §6.2 closes)** | `agent/auxiliary_client.py:7109` `_resolve_call_client`, vision branch `:7118-7131`; `:5037-5040` the no-key return; `:5114-5118` the unknown-provider return; `:5293` `_resolve_strict_vision_backend` | when the pinned vision provider yields no client (plugin absent / `plugins.disabled` / `isolation: host`, **or** no NEAR key), the branch calls `resolve_vision_provider_client(provider="auto", …)` and walks main → OpenRouter → Nous → DeepInfra; the text branch raises instead (`:7139-7155`). Measured on the pin: with the §6.1 keys and `OPENROUTER_API_KEY` set, the route is `openrouter` (§6.2) |
@@ -410,10 +425,22 @@ wire protocol specification `docs/e2ee.md` in `nearai/inference-proxy`.
 ### 4.1 Registration and profile fields
 
 `plugins/model-providers/near-e2ee/` — `plugin.yaml` declares `name: near-e2ee`,
-`kind: model-provider`, `version`, `description`, and
-`python_dependencies: ["nearai-inference-sdk==0.5.0"]` (an exact pin; no
+`kind: model-provider`, `python_runtime: external`, `version`, `description`,
+and `python_dependencies: ["nearai-inference-sdk==0.5.0"]` (an exact pin; no
 `pyproject.toml` beside it, so `plugin.yaml` is the one declaration
-`read_python_declaration` reads). `__init__.py` calls
+`read_python_declaration` reads). **`python_runtime: external` is
+load-bearing:** `pm/plugin_declarations.py:97` (`PythonDeclaration.external`)
+makes `install_requirements == ()` and `installs_packages` False, so Hermes
+installs nothing for the plugin, leaves the Hermes runtime venv alone, and runs
+no Python-dependency consent prompt on `hermes plugins install`. The
+`python_dependencies` pin remains the manifest's statement of what the plugin
+needs; the plugin's own SDK version gate (§4.2 rule 1) still refuses any
+installed version but `0.5.0`, both at `create_client()` and at request time.
+Measured on the pinned Hermes `d654ed7c` (2026-12-27, ODL-1084): without the
+flag the plugin manager workspace-solved `nearai-inference-sdk==0.5.0` against
+`ruamel.yaml==0.18.16`, disabled the plugin and rebuilt a clean venv without the
+SDK (`Unknown provider 'near-e2ee'`); with the flag `venv_is_current` is True
+and a `hermes chat` turn returns `provider_tee`. `__init__.py` calls
 `register_provider(profile)` at import. The directory name, the manifest `name`
 and the profile `name` are all `near-e2ee`.
 
@@ -569,45 +596,78 @@ ALLOWLIST = (
 ### 4.4 The SDK pin and where it is installed
 
 - **Pin:** `nearai-inference-sdk==0.5.0` — exact, because the crypto client's
-  behaviour was measured at that version (and `plugin.yaml`'s
-  `python_dependencies` asks for upper bounds; an exact pin is the tightest
-  one). The plugin's version gate (§4.2 rule 1) refuses any other installed
-  version.
-- **General Hermes user:** `hermes plugins install
-  Odile-AI/odile/plugins/model-providers/near-e2ee` clones the subdirectory
-  (`hermes_cli/plugins_cmd.py:320` `_resolve_git_url`) **flat** into
-  `$HERMES_HOME/plugins/near-e2ee/` — the pin's own comment: "`hermes plugins
-  install` clones a plugin — flat, one directory per plugin, NOT under
-  `model-providers/`" (`providers/__init__.py:554-558`). Discovery imports a
-  flat directory that declares `kind: model-provider` too (`_scan_home_layer`,
-  `:607-632`). A model-provider plugin is default-on
-  (`hermes_cli/plugins_cmd.py:920` `_default_on`), so
-  `publish_plugin(require_consent=True)` runs `_install_plugin_python_deps`
-  before publication (`hermes_cli/plugins_transaction.py:29-43`), which reads
-  `python_dependencies` (`pm/plugin_declarations.py:148`) and installs the
-  pinned wheel into Hermes's own Python environment after consent (`hermes
-  plugins install --yes-deps …` for a headless run). **A decline — or a
-  headless run without `--yes-deps` — aborts the install:** it raises
-  `PluginOperationError("Install declined: … Nothing was installed.")` before
-  publication (`plugins_transaction.py:36-43`); nothing is installed, and the
-  user retries with `--yes-deps`. `--no-deps` is refused outright for an
-  active model-provider with Python dependencies
-  (`hermes_cli/plugins_cmd_install.py:588-598`). The plugin's README carries
-  the `--yes-deps` line, the general-user caveat from §6.2 (no "every lane is
-  E2EE" claim for the vision lane until the guard lands), and a plain warning
-  never to set `auxiliary.vision.base_url` (it downgrades the provider to
-  `custom`, §6.2).
+  behaviour was measured at that version. `plugin.yaml` declares it under
+  `python_dependencies` beside `python_runtime: external`; the plugin's version
+  gate (§4.2 rule 1) refuses any other installed version.
+- **General Hermes user:** the manifest sets `python_runtime: external`, so
+  `hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee`
+  clones the subdirectory (`hermes_cli/plugins_cmd.py:320` `_resolve_git_url`)
+  **flat** into `$HERMES_HOME/plugins/near-e2ee/` — the pin's own comment:
+  "`hermes plugins install` clones a plugin — flat, one directory per plugin,
+  NOT under `model-providers/`" (`providers/__init__.py:554-558`). Discovery
+  imports a flat directory that declares `kind: model-provider` too
+  (`_scan_home_layer`, `:607-632`), and Hermes's provider discovery also loads
+  a directory at `$HERMES_HOME/plugins/model-providers/near-e2ee/`. It installs
+  **with no dependency prompt and no package install**: `PythonDeclaration.external`
+  (`pm/plugin_declarations.py:97`) makes `install_requirements == ()` and
+  `installs_packages` False, so the consent gate does not run. The user installs
+  the pinned SDK into the Hermes runtime environment **before the first turn** —
+  the exact step ODL-1084's plugin README states:
+
+  ```sh
+  # the Hermes dependency venv (`hermes doctor` prints it as
+  # `Runtime venv staged (...)`):
+  VENV="$(hermes doctor | sed -n 's/.*Runtime venv staged (\([^)]*\)).*/\1/p')"
+  "$HERMES_HOME/tools/uv-0.13.5-linux-x64/uv" pip install --no-config --no-cache \
+      --python "$VENV/bin/python" nearai-inference-sdk==0.5.0
+  hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee
+  ```
+
+  That `pip install` is the only package install; it pulls the wheel's wide
+  dependency set (next bullet) once per machine. The README carries this step,
+  the §6.2 general-user vision caveat (no "every lane is E2EE" claim for the
+  vision lane until the guard lands; upstream Hermes does not carry the guard),
+  the in-process note (§4.6), and a plain warning never to set
+  `auxiliary.vision.base_url` (it downgrades the provider to `custom`, §6.2).
+  The plugin refuses to run against any installed SDK version other than
+  `0.5.0`, at `create_client()` and at request time.
+
+  **Superseded 2026-12-27 (ODL-1095):** the paragraph below recorded the
+  pre-ODL-1084 contract, when the manifest carried `python_dependencies` without
+  `python_runtime: external`. On the shipped manifest none of it runs: no
+  `--yes-deps` line exists, no consent prompt is shown and no decline can abort
+  the install.
+
+  > A model-provider plugin is default-on
+  > (`hermes_cli/plugins_cmd.py:920` `_default_on`), so
+  > `publish_plugin(require_consent=True)` runs `_install_plugin_python_deps`
+  > before publication (`hermes_cli/plugins_transaction.py:29-43`), which reads
+  > `python_dependencies` (`pm/plugin_declarations.py:148`) and installs the
+  > pinned wheel into Hermes's own Python environment after consent (`hermes
+  > plugins install --yes-deps …` for a headless run). **A decline — or a
+  > headless run without `--yes-deps` — aborts the install:** it raises
+  > `PluginOperationError("Install declined: … Nothing was installed.")` before
+  > publication (`plugins_transaction.py:36-43`); nothing is installed, and the
+  > user retries with `--yes-deps`. `--no-deps` is refused outright for an
+  > active model-provider with Python dependencies
+  > (`hermes_cli/plugins_cmd_install.py:588-598`). The plugin's README carries
+  > the `--yes-deps` line, the general-user caveat from §6.2 (no "every lane is
+  > E2EE" claim for the vision lane until the guard lands), and a plain warning
+  > never to set `auxiliary.vision.base_url` (it downgrades the provider to
+  > `custom`, §6.2).
 - **Odile tenant:** the signed installer embeds
   `plugins/model-providers/near-e2ee/{plugin.yaml,__init__.py,README.md}` with
   sha256 pins (parity checked by `--self-test`), writes them to
   `$HERMES_HOME/plugins/model-providers/near-e2ee/` (both destinations are
   discovered; this is the installer's own write), and installs
-  `nearai-inference-sdk==0.5.0` into the Hermes Python environment that runs
-  the gateway (ODL-1084 resolves the interpreter the way Hermes's own launcher
-  does and records the path and `pip show` output in its evidence; Hermes
-  never auto-installs `python_dependencies`, so the installer must). The
-  install is idempotent and asserted by the installer's self-test: a
-  converged re-run says `same`.
+  `nearai-inference-sdk==0.5.0` into the Hermes dependency venv the pinned
+  Hermes launcher activates — the environment `installs/<key>/facts.json`
+  names — using the pinned `uv` under `$HERMES_HOME/tools` and verifying the
+  installed version after (ODL-1084's evidence records the path and `pip show`
+  output). The install is idempotent and asserted by the installer's self-test:
+  a converged re-run says `same`. Hermes installs nothing for the plugin
+  (`python_runtime: external`), so the installer is the one place a tenant's SDK
+  comes from.
 - **Cost to state, not hide:** the wheel pulls a wide dependency set
   (`cryptography`, `pyhpke`, `dcap-qvl`, `sigstore`, `wasmtime`, `eth-account`,
   `openai`, `anthropic`, `httpx`/`httpx2` and more per its `METADATA`), and
@@ -917,28 +977,46 @@ the general-user caveat above described the previous pin.
   `plugins:` block (`:14967`) keeps `enabled: []`, `disabled: []` and its
   `merge_plugins_block` behaviour.
 - The installer embeds the plugin tree (`plugin.yaml`, `__init__.py`,
-  `README.md`) with sha256 pins, writes it to
+  `README.md`, including the README's general-user external-runtime SDK step)
+  with sha256 pins, writes it to
   `$HERMES_HOME/plugins/model-providers/near-e2ee/`, and installs
-  `nearai-inference-sdk==0.5.0` into the Hermes environment; `--self-test`
-  checks parity and the pin.
+  `nearai-inference-sdk==0.5.0` into the Hermes dependency venv named by
+  `installs/<key>/facts.json`; `--self-test` checks parity and the pin.
 - The installer writes no aggregator credential and `--self-test` asserts the
   Hermes env it writes carries no `OPENROUTER_API_KEY`, `DEEPINFRA_API_KEY` or
-  Nous auth (§6.1, V1a) — the tenant half of the vision control until the
-  guard card lands.
+  Nous auth (§6.1, V1a) — the tenant half of the vision control; the guard
+  landed 2026-12-26 (§6.2).
 - The release is cut against the **guarded** Hermes pin: the guard card
   (`t_931413f9`, §7.3) re-pins `HERMES_COMMIT` in `installer/odile_install.py`,
   the `--self-test` pin assertion (the `("--branch", HERMES_BRANCH,
   "--commit", HERMES_COMMIT)` check and the `odile/v1.0.6` /
   `Hermes Agent v1.0.6` string checks) and `deploy/image/install-stack.sh`;
   ODL-1084 depends on it and cuts the signatures once.
+  **Dated note, 2026-12-27 (ODL-1084, recorded by ODL-1095):** ODL-1084 landed
+  this and cut release `2026.12.27-1`; the Hermes commit pin stays at
+  `d654ed7cc60942cda64b76f2de542096498b9bdb` (moved by the 2026.12.26-4 cut,
+  unchanged here). `HERMES_INSTALL_SHA256` is re-pinned in the same re-cut to
+  `3ed57075cda8a8301b3f39347852db0dbaad6fdd9c2f3c92c8719fd7b93cb084` (74,213 B;
+  the previous 72,258 B pin was refused by the live host; the diff is output
+  rendering only, no new command, URL, `eval` or privilege). The embedded
+  `plugin.yaml` carries `python_runtime: external` (sha256
+  `598b4d1b3bf44f335f05d6f1cd0bb52f33b6857ead69e7901c36ecae3d2c3c47`), the
+  embedded `README.md` carries the external-runtime SDK step (sha256
+  `c6bf4834e1a64ca8354e0edfa8f84dcc8b7301ae672d2b9895982edc88ac6d12`), and the
+  three plugin file pins live in `NEAR_E2EE_PLUGIN_FILES`; `--self-test` passes
+  parity on all three.
 - `MANAGED_KEYS` / `merge_config` gain the `custom_providers` removal rule
   (§6.3).
 - Every tenant-side byte changes, so the release is re-cut and re-signed:
   `tools/recut_release.py`, `installer/odile_install.py.sig`, `release/`,
   `release/manifest.json` and `odile-verify.pin`.
-- The plugin README (ODL-1083) carries the general-user contract: `--yes-deps`,
-  the §6.2 caveat until the guard's pin lands, and "never set
-  `auxiliary.vision.base_url`".
+- The plugin README (shipped in ODL-1084's re-cut) carries the general-user
+  contract: `python_runtime: external` and the exact SDK install step (the
+  `uv pip install … nearai-inference-sdk==0.5.0` command into the Hermes
+  runtime venv, then `hermes plugins install
+  Odile-AI/odile/plugins/model-providers/near-e2ee`), the §6.2 vision caveat,
+  the in-process note (§4.6), and "never set `auxiliary.vision.base_url`"; it
+  carries no `--yes-deps` line (superseded, §4.4).
 - `templates/config.yaml` and `deploy/image/config.yaml` stay byte-identical
   with the embedded template (`--self-test`); `deploy/image/install-stack.sh`
   installs the SDK if the image installs Hermes before the installer runs.
@@ -1155,6 +1233,20 @@ ODL-1085, and the landing follows that answer.
   `openai/gpt-5.4` on the same endpoint returned HTTP 503 "No provider found
   that supports attestation reports for model: openai/gpt-5.4" and the SDK
   refused the completion.
+- Measured, 2026-12-27 (ODL-1084, recorded by ODL-1095): on the pinned Hermes
+  `d654ed7cc60942cda64b76f2de542096498b9bdb`, the manifest without
+  `python_runtime: external` made the planner workspace-solve
+  `nearai-inference-sdk==0.5.0` against `ruamel.yaml==0.18.16`, disable the
+  plugin and rebuild a clean venv without the SDK (`Unknown provider
+  'near-e2ee'`); with the flag `venv_is_current` is True and a real `hermes chat`
+  turn returns `provider_tee`. Embedded pins: `plugin.yaml`
+  `598b4d1b3bf44f335f05d6f1cd0bb52f33b6857ead69e7901c36ecae3d2c3c47`,
+  `__init__.py` `99bb81a20e0c8a7210b085f9629511463376e3bbfc0c0c6ebe8f72a030e06910`,
+  `README.md` `c6bf4834e1a64ca8354e0edfa8f84dcc8b7301ae672d2b9895982edc88ac6d12`;
+  `HERMES_INSTALL_SHA256`
+  `3ed57075cda8a8301b3f39347852db0dbaad6fdd9c2f3c92c8719fd7b93cb084` (74,213 B).
+  Evidence: `docs/ops/evidence/ODL-1084/README.md`,
+  `docs/ops/evidence/ODL-1095/README.md`.
 - `nearai-inference-sdk` 0.5.0 `METADATA`, `nearai_inference_sdk/core/inference_client.py`
   (`InferenceClient`, `verify_response`, `_send_completion`), `core/e2ee_request.py`
   (`x-no-aliasing: true`, the v4 headers), `core/e2ee_v4.py` (`encrypted_end`,
