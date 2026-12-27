@@ -5,8 +5,9 @@ sessions, no unexpected reverts / locks / deletes, etc.; simply that this is a
 shared instance."*
 
 The apply program is pure Python, so the behaviour is tested here directly:
-the seed is written once and never again, the receipt belongs to the seed, and
-the config's turn and session limits are the owner's (the demo writes none).
+the seed's content is written once and never again (a stale persisted model
+route is migrated on a warm move), the receipt belongs to the seed, and the
+config's turn and session limits are the owner's (the demo writes none).
 The CLI surface is tested too: `--tune` and `--keep-hash` existed only for the
 deleted boot re-assert.
 """
@@ -132,7 +133,11 @@ def provider_verdict(fields: str) -> str:
 
 
 class SeedTests(unittest.TestCase):
-    """The seed is a row plus two messages plus a receipt, written once."""
+    """The seed is a row plus two messages plus a receipt, written once.
+
+    Its title, flags, messages and receipt are the owner's after that; only a
+    stale persisted model route is migrated (SeedRouteMigrationTests).
+    """
 
     def setUp(self) -> None:
         self.module = apply_module()
@@ -2365,6 +2370,34 @@ class SeedRouteMigrationTests(unittest.TestCase):
                          None, "no nested route is invented where there was none")
         self.assertFalse(m.migrate_seed_route(self.con))
 
+    def test_a_custom_billing_route_is_migrated(self) -> None:
+        """Hermes's `resume_route` reads the billing columns as a third route."""
+        m = self.module
+        m.insert_seed(self.con, 1000.0, "Welcome.\n")
+        self.con.execute(
+            "UPDATE sessions SET billing_provider = 'custom', billing_base_url = ?,"
+            " model_config = ? WHERE id = ?",
+            (m.NEAR_BASE_URL, json.dumps({"seeded": True}), m.SESSION_ID))
+        row = m._seed_row(self.con)
+        self.assertIn("billing_provider", m.seed_route_problem(*row),
+                      "a seed row billed to the custom route is stale")
+        self.assertEqual(m.seed_persisted_route(*row[1:], model=m.SESSION_MODEL),
+                         {"provider": "custom", "base_url": m.NEAR_BASE_URL,
+                          "model": m.SESSION_MODEL},
+                         "the report names the custom route the billing columns pin")
+        self.assertTrue(m.migrate_seed_route(self.con))
+        self.assertEqual(
+            self.con.execute("SELECT billing_provider, billing_base_url FROM sessions"
+                             " WHERE id = ?", (m.SESSION_ID,)).fetchone(),
+            (m.PROVIDER_NAME, m.NEAR_BASE_URL),
+            "the billing columns move to near-e2ee / Near AI")
+        self.assertEqual(m.seed_route_problem(*m._seed_row(self.con)), "")
+        self.assertFalse(m.migrate_seed_route(self.con), "a second apply is a no-op")
+        self.assertEqual(
+            self.con.execute("SELECT title, pinned FROM sessions WHERE id = ?",
+                             (m.SESSION_ID,)).fetchone(),
+            (m.SESSION_TITLE, 1), "the seed's title and pinned flag are untouched")
+
 
 class WarmApplySeedRouteTests(unittest.TestCase):
     """`ensure_session` (the apply's seed step) migrates a warm pre-E1 row."""
@@ -2458,6 +2491,37 @@ class WarmApplySeedRouteTests(unittest.TestCase):
         self.assertEqual(model, self.STALE_MODEL)
         self.assertEqual(json.loads(raw)["gateway_runtime"]["provider"], "custom")
 
+    def test_apply_migrates_a_billing_only_custom_seed_route(self) -> None:
+        """A row with no model_config route and billing `custom` is stale."""
+        code, _ = self._run()
+        self.assertEqual(code, 0)
+        con = sqlite3.connect(self.db)
+        try:
+            con.execute(
+                "UPDATE sessions SET billing_provider = 'custom', billing_base_url = ?,"
+                " model_config = ? WHERE id = ?",
+                (self.module.NEAR_BASE_URL, json.dumps({"seeded": True}),
+                 self.module.SESSION_ID))
+            con.commit()
+        finally:
+            con.close()
+        code, out = self._run()
+        self.assertEqual(code, 0)
+        self.assertIn("moved the seeded session route", out)
+        con = sqlite3.connect(self.db)
+        try:
+            row = con.execute(
+                "SELECT model, billing_provider, billing_base_url FROM sessions"
+                " WHERE id = ?", (self.module.SESSION_ID,)).fetchone()
+        finally:
+            con.close()
+        self.assertEqual(row, (self.module.SESSION_MODEL, self.module.PROVIDER_NAME,
+                               self.module.NEAR_BASE_URL))
+        code, out = self._run()
+        self.assertEqual(code, 0)
+        self.assertIn("same", out)
+        self.assertNotIn("moved the seeded session route", out)
+
 
 class CheckSeedRouteTests(unittest.TestCase):
     """check_demo_public.py reds a seed whose resolved route is still `custom`."""
@@ -2492,6 +2556,27 @@ class CheckSeedRouteTests(unittest.TestCase):
                       "model": self.check.SESSION_MODEL}})
         self.assertIn("custom", wrong_provider)
         self.assertIn("near-e2ee", wrong_provider)
+
+    def test_a_billing_derived_custom_route_fails_the_check(self) -> None:
+        apply = apply_module()
+        route = apply.seed_persisted_route(
+            json.dumps({"seeded": True}), "custom", apply.NEAR_BASE_URL,
+            apply.SESSION_MODEL)
+        problem = self.check.seed_route_problem({
+            "model": self.check.SESSION_MODEL, "route": route})
+        self.assertIn("custom", problem)
+        self.assertIn(self.check.PROVIDER_NAME, problem)
+
+    def test_a_route_without_a_base_url_takes_the_provider_row_endpoint(self) -> None:
+        self.assertEqual(self.check.seed_route_problem({
+            "model": self.check.SESSION_MODEL,
+            "route": {"provider": self.check.PROVIDER_NAME, "base_url": None,
+                      "model": self.check.SESSION_MODEL}}), "")
+        self.assertIn("base_url", self.check.seed_route_problem({
+            "model": self.check.SESSION_MODEL,
+            "route": {"provider": self.check.PROVIDER_NAME,
+                      "base_url": "https://elsewhere.example/v1",
+                      "model": self.check.SESSION_MODEL}}))
 
     def test_resume_info_on_custom_fails(self) -> None:
         self.assertIn("custom", self.check.seed_resume_problem({

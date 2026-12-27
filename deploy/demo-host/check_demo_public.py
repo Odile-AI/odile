@@ -470,6 +470,10 @@ def self_test() -> int:
         "model": SESSION_MODEL,
         "route": {"provider": "custom", "base_url": NEAR_BASE_URL, "model": SESSION_MODEL}}),
         "a seeded row frozen on the custom route fails the route assertion")
+    check_(seed_route_problem({
+        "model": SESSION_MODEL,
+        "route": {"provider": PROVIDER_NAME, "base_url": None, "model": SESSION_MODEL}}) == "",
+        "a route that names near-e2ee without a base_url takes the provider row's endpoint")
     check_("custom" in seed_resume_problem({
         "info": {"provider": "custom", "model": SESSION_MODEL}}),
         "a resumed seed on the custom route fails the resume assertion")
@@ -872,10 +876,12 @@ def seed_route_problem(session: dict) -> str:
 
     The row's `model` column must be ``SESSION_MODEL`` and, when `--report`
     reports a pinned route (the nested ``gateway_runtime`` Hermes reads before
-    config.yaml, else top-level route keys), it must name ``PROVIDER_NAME``
-    at Near AI with that model. A row that pins no route resolves from
-    config.yaml, whose provider row is asserted beside this check, and the
-    resumed session's own `info` is asserted in `seed_turn_check`.
+    config.yaml, else top-level route keys, else the billing columns), it
+    must name ``PROVIDER_NAME`` at Near AI with that model. A route that
+    omits `base_url` takes the provider row's endpoint, asserted beside this
+    check. A row that pins no route resolves from config.yaml, whose provider
+    row is asserted beside this check, and the resumed session's own `info`
+    is asserted in `seed_turn_check`.
     """
     if not isinstance(session, dict):
         return f"the seed report is not an object: {session!r}"
@@ -889,8 +895,12 @@ def seed_route_problem(session: dict) -> str:
         return f"the seed row's persisted route is not an object: {route!r}"
     for key, want in (("provider", PROVIDER_NAME), ("base_url", NEAR_BASE_URL),
                       ("model", SESSION_MODEL)):
-        if route.get(key) != want:
-            return f"the seed route's {key} is {route.get(key)!r}, not {want!r}"
+        value = route.get(key)
+        if value == want:
+            continue
+        if key == "base_url" and value in (None, ""):
+            continue
+        return f"the seed route's {key} is {value!r}, not {want!r}"
     return ""
 
 
