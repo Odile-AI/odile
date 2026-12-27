@@ -422,9 +422,32 @@ class TenantProviderRouteTest(TempRoot):
             self.assertEqual(source, text.encode("utf-8"), name)
             self.assertEqual(hashlib.sha256(source).hexdigest(), pin, name)
 
+    def _tenant_lookup(self, absent: bool = False):
+        """Patch `pwd.getpwnam` for the scratch layout's `tenant` user.
+
+        The CI runner has no OS user named `tenant` (run 52165750165); this
+        host does, which is why the gate passed locally. The write test stands
+        the current process's uid/gid in for the absent user; the fail-closed
+        test makes the lookup raise KeyError the way the runner answers.
+        """
+        real = self.mod.pwd.getpwnam
+        if absent:
+            def lookup(name):
+                if name == self.layout.user:
+                    raise KeyError(name)
+                return real(name)
+        else:
+            owner = pwd.struct_passwd(("tenant", "x", os.geteuid(), os.getegid(),
+                                       "", "/", "/usr/sbin/nologin"))
+
+            def lookup(name):
+                return owner if name == self.layout.user else real(name)
+        return mock.patch.object(self.mod.pwd, "getpwnam", side_effect=lookup)
+
     def test_the_plugin_is_written_under_hermes_home_and_converges(self) -> None:
         layout = self.layout
-        self.assertTrue(self.mod.ensure_near_e2ee_plugin(layout, False))
+        with self._tenant_lookup():
+            self.assertTrue(self.mod.ensure_near_e2ee_plugin(layout, False))
         target = layout.hermes_home / "plugins" / "model-providers" / "near-e2ee"
         for name, pin, text in self.mod.NEAR_E2EE_PLUGIN_FILES:
             data = (target / name).read_bytes()
@@ -432,8 +455,17 @@ class TenantProviderRouteTest(TempRoot):
             self.assertEqual(hashlib.sha256(data).hexdigest(), pin)
             self.assertEqual((target / name).stat().st_mode & 0o777, 0o644)
         layout.hermes_home.chmod(0o755)
-        self.assertFalse(self.mod.ensure_near_e2ee_plugin(layout, False),
-                         "a converged write must read `same`")
+        with self._tenant_lookup():
+            self.assertFalse(self.mod.ensure_near_e2ee_plugin(layout, False),
+                             "a converged write must read `same`")
+
+    def test_a_missing_tenant_user_is_refused_without_writing(self) -> None:
+        layout = self.layout
+        target = self.mod.near_e2ee_plugin_target(layout)
+        with self._tenant_lookup(absent=True), self.assertRaises(SystemExit) as ctx:
+            self.mod.ensure_near_e2ee_plugin(layout, False)
+        self.assertEqual(str(ctx.exception), "error: user tenant does not exist")
+        self.assertFalse(target.exists(), "fail-closed: nothing written without the user")
 
     def _fake_hermes_env(self, layout) -> "Path":
         state = self.mod.hermes_install_state_dir(layout)
