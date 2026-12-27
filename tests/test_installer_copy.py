@@ -178,7 +178,6 @@ class TenantConfigTrustedHostTest(TempRoot):
         # The config this program wrote before this card: five managed blocks,
         # the display skin, and one key Hermes or the owner added.
         old = self.old_five_block(("model", "agent", "custom_providers", "webapp", "onboarding"))
-        old = old.replace(self.preamble[0], "\n".join([*self.preamble, "_config_version: 52"]) + "\n" + self.preamble[0], 1) if False else old
         lines = old.splitlines()
         lines += ["", "display:", "  skin: odile", "telegram:", "  bot_token: owner-value", ""]
         old = "\n".join(lines)

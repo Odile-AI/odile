@@ -104,7 +104,28 @@ def meter_verdict(fields: str) -> str:
     script = ("ok() { echo ok; }\n"
               "bad() { echo bad; }\n"
               f"FIELDS={shlex.quote(fields)}\n{block}\nesac\n")
-    out = subprocess.run(["bash", "-c", script], capture_output=True,
+    out = subprocess.run(["/bin/bash", "-c", script], capture_output=True,
+                         text=True, check=True)
+    return out.stdout.strip()
+
+
+def provider_verdict(fields: str) -> str:
+    """The check's provider-row case arm, run against one ``FIELDS`` line.
+
+    Since ODL-1084 the demo's config names the in-process ``near-e2ee``
+    provider, and ``apply_demo_public.py --report`` prints ``model.provider``
+    as the row's name; the arm must accept exactly that label and keep failing
+    the retired ``Near AI`` row (or any other).
+    """
+    text = CHECK_HOST.read_text(encoding="utf-8")
+    hit = text.index('*"provider=near-e2ee')
+    start = text.rindex('case "$FIELDS" in', 0, hit)
+    end = text.index("\nesac", hit)
+    block = text[start:end]
+    script = ("ok() { echo ok; }\n"
+              "bad() { echo bad; }\n"
+              f"FIELDS={shlex.quote(fields)}\n{block}\nesac\n")
+    out = subprocess.run(["/bin/bash", "-c", script], capture_output=True,
                          text=True, check=True)
     return out.stdout.strip()
 
@@ -285,6 +306,33 @@ class HostReportFieldTests(unittest.TestCase):
                        "unit_installed": True}})
         self.assertIn("meter=enabled/active/True", fields)
         self.assertEqual(meter_verdict(fields), "bad")
+
+    def test_an_e1_report_names_near_e2ee_at_the_near_ai_endpoint(self) -> None:
+        """ODL-1084: the provider row's name is ``model.provider`` now."""
+        fields = host_report_fields(
+            {"provider": {"name": "near-e2ee",
+                          "base_url": "https://cloud-api.near.ai/v1"}})
+        self.assertIn("provider=near-e2ee at=https://cloud-api.near.ai/v1", fields)
+        self.assertEqual(provider_verdict(fields), "ok")
+
+    def test_the_retired_near_ai_row_fails_the_provider_arm(self) -> None:
+        fields = host_report_fields(
+            {"provider": {"name": "Near AI",
+                          "base_url": "https://cloud-api.near.ai/v1"}})
+        self.assertIn("provider=Near AI at=", fields)
+        self.assertEqual(provider_verdict(fields), "bad")
+
+    def test_a_custom_provider_on_the_right_route_fails_the_provider_arm(self) -> None:
+        fields = host_report_fields(
+            {"provider": {"name": "custom",
+                          "base_url": "https://cloud-api.near.ai/v1"}})
+        self.assertEqual(provider_verdict(fields), "bad")
+
+    def test_near_e2ee_on_another_route_fails_the_provider_arm(self) -> None:
+        fields = host_report_fields(
+            {"provider": {"name": "near-e2ee",
+                          "base_url": "https://example.invalid/v1"}})
+        self.assertEqual(provider_verdict(fields), "bad")
 
 
 class NoBootReassertTests(unittest.TestCase):

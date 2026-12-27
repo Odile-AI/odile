@@ -1589,7 +1589,7 @@ case "$FIELDS" in
     *) bad "webapp.public_url is not the demo host: $FIELDS" ;;
 esac
 case "$FIELDS" in
-    *"provider=Near AI at=https://cloud-api.near.ai/v1"*) ok "the provider row is Near AI at cloud-api.near.ai" ;;
+    *"provider=near-e2ee at=https://cloud-api.near.ai/v1"*) ok "the provider row is near-e2ee at cloud-api.near.ai" ;;
     *) bad "the provider row is not the demo's: $FIELDS" ;;
 esac
 # t_e237e261 removed the meter product-wide; t_dd815e89 deleted the apply's
