@@ -1,6 +1,6 @@
 # Odile image bench — the tenant profile served on the Webapp port.
 #
-# The same eight managed blocks as the release installer's tenant template
+# The same seven managed blocks as the release installer's tenant template
 # (installer/odile_install.py, TENANT_CONFIG_TEMPLATE), with these bench
 # changes:
 #   * public_url renders from `__PUBLIC_URL__`: install-stack.sh substitutes
@@ -22,17 +22,11 @@
 
 model:
   default: "deepseek-ai/DeepSeek-V4.1-Flash-1214"
-  provider: "custom"
+  provider: "near-e2ee"
   base_url: "https://cloud-api.near.ai/v1"
 
 agent:
   reasoning_effort: "high"
-
-custom_providers:
-  - name: Near AI
-    base_url: https://cloud-api.near.ai/v1
-    key_env: HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY
-    model: deepseek-ai/DeepSeek-V4.1-Flash-1214
 
 # The machine's public name for the dashboard surface (the Webapp reads
 # `webapp.public_url`, not this one — t_d95b8c13). The bench serves no
@@ -55,19 +49,56 @@ onboarding:
   run: false
   profile_build: "off"
 
-# The vision lane's own pin (ODL-341-F1). Without this block the lane rides
-# `model.default` — the text model — and the Webapp on this bench answers an
-# image with an empty description; a Frontier-tier model would take the image
-# out of the enclave. The id is the installer's VISION_MODEL; the self-test
-# reads that constant out of installer/odile_install.py so the two cannot drift.
+# Every auxiliary task is pinned to near-e2ee exactly as on a tenant (ADR-013
+# §6.1). The vision lane's own pin (ODL-341-F1) is the installer's VISION_MODEL;
+# the self-test reads that constant out of installer/odile_install.py so the
+# two cannot drift. Never set auxiliary.<task>.base_url.
 auxiliary:
+  transient_retries: 0
   vision:
+    provider: "near-e2ee"
     model: "Qwen/Qwen3-VL-30B-A3B-Instruct"
+  compression:
+    provider: "near-e2ee"
+  approval:
+    provider: "near-e2ee"
+  review:
+    provider: "near-e2ee"
+  mcp:
+    provider: "near-e2ee"
+  title_generation:
+    provider: "near-e2ee"
+  memory_query_rewrite:
+    provider: "near-e2ee"
+  tts_audio_tags:
+    provider: "near-e2ee"
+  voice_chat:
+    provider: "near-e2ee"
+  triage_specifier:
+    provider: "near-e2ee"
+  kanban_decomposer:
+    provider: "near-e2ee"
+  profile_describer:
+    provider: "near-e2ee"
+  goal_judge:
+    provider: "near-e2ee"
+  group_router:
+    provider: "near-e2ee"
+  curator:
+    provider: "near-e2ee"
+  monitor:
+    provider: "near-e2ee"
+  background_review:
+    provider: "near-e2ee"
+  moa_reference:
+    provider: "near-e2ee"
+  moa_aggregator:
+    provider: "near-e2ee"
 
-# The plugin manager never applies or checks by itself. Hermes is an opt-in
-# loader: the allow-list must name a user plugin or it never loads, and the
-# deny-list wins over it. No plugin ships since ODL-1040 retired the vendored
-# renderer, so the bench keeps the default: nothing allowed, nothing denied.
+# The plugin manager never applies or checks by itself. The near-e2ee model
+# provider is discovered from $HERMES_HOME/plugins/model-providers/near-e2ee/
+# (only plugins.disabled can veto it); both lists stay managed so an owner's
+# own entries survive a re-run.
 plugins:
   auto_apply: false
   auto_update_check_hours: 0

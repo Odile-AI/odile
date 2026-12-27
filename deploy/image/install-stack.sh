@@ -252,6 +252,61 @@ else
 fi
 
 # --------------------------------------------------------------------------
+# 1b. the near-e2ee provider's pinned SDK (ODL-1084)
+#
+# Hermes's plugin loader surfaces `python_dependencies` but never installs
+# them, and the tenant config names model.provider near-e2ee. The signed
+# release installer also installs this into the Hermes dependency venv (the
+# one Hermes's PM recorded in installs/<key>/facts.json, key =
+# sha256(realpath(checkout))[:16]); the image does it here so a bench image
+# that has not run the installer carries the same environment, and the
+# installer's own run then prints `same`.
+
+ensure_near_sdk() {
+    local checkout state facts env uv version
+    checkout=$(realpath "$INSTALL_DIR")
+    state="$HERMES_HOME/installs/$(printf '%s' "$checkout" | sha256sum | cut -d' ' -f1 | cut -c1-16)"
+    facts="$state/facts.json"
+    [ -s "$facts" ] || {
+        echo "install-stack: no Hermes dependency record at $facts; cannot install nearai-inference-sdk==0.5.0" >&2
+        exit 1
+    }
+    env=$(/usr/bin/python3 - "$facts" <<'PYFACTS'
+import json, sys
+facts = json.load(open(sys.argv[1], encoding="utf-8-sig"))
+environment = (facts.get("packages") or {}).get("venv", {}).get("environment")
+if not isinstance(environment, str) or not environment:
+    raise SystemExit("the facts record names no environment")
+print(environment)
+PYFACTS
+    )
+    [ -f "$env/pyvenv.cfg" ] || {
+        echo "install-stack: the Hermes dependency environment is missing: $env" >&2
+        exit 1
+    }
+    version=$(as_tenant "$env/bin/python" -c 'import importlib.metadata as m; print(m.version("nearai-inference-sdk"))' 2>/dev/null || true)
+    if [ "$version" = "0.5.0" ]; then
+        say same "$env (nearai-inference-sdk 0.5.0)"
+        return 0
+    fi
+    uv=$(find "$HERMES_HOME/tools" -maxdepth 2 -path "*/uv-*/uv" -type f -perm -u+x -print 2>/dev/null | sort | tail -n 1)
+    [ -n "$uv" ] || { echo "install-stack: no pinned uv under $HERMES_HOME/tools" >&2; exit 1; }
+    say install "nearai-inference-sdk==0.5.0 into $env (the Hermes dependency environment)"
+    as_tenant env UV_NO_CONFIG=1 UV_NO_PROGRESS=1 "$uv" pip install --no-config --no-cache \
+        --python "$env/bin/python" nearai-inference-sdk==0.5.0 || {
+        echo "install-stack: installing nearai-inference-sdk==0.5.0 failed" >&2
+        exit 1
+    }
+    version=$(as_tenant "$env/bin/python" -c 'import importlib.metadata as m; print(m.version("nearai-inference-sdk"))')
+    [ "$version" = "0.5.0" ] || {
+        echo "install-stack: nearai-inference-sdk $version is not 0.5.0" >&2
+        exit 1
+    }
+    say installed "nearai-inference-sdk 0.5.0 in $env"
+}
+ensure_near_sdk
+
+# --------------------------------------------------------------------------
 # 2a. Webapp static assets for Caddy (ODL-989)
 #
 # `/assets/*` is served by Caddy's file server with precompressed Brotli, so

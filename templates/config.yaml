@@ -6,34 +6,44 @@
 # answer.
 # `--self-test` fails if the embedded copy and this file differ.
 #
-# Eight managed blocks. Everything else in the written file belongs to Hermes
+# Seven managed blocks. Everything else in the written file belongs to Hermes
 # and survives a re-run: the installer merges these blocks in place.
-#   * model            — provider "custom" needs base_url to resolve.
+#   * model            — inference runs through the in-process `near-e2ee`
+#                        Hermes model-provider plugin (E2EE v4, ADR-013): the
+#                        request leaves this machine encrypted to the
+#                        TEE-attested model enclave and no assistant text or
+#                        tool call is returned until the provider_tee receipt
+#                        verifies. There is no local proxy, no daemon and no
+#                        port. base_url is NEAR AI's endpoint for route
+#                        resolution only; the transport is the SDK, which
+#                        refuses any other URL.
 #   * agent            — this model rejects Hermes's default reasoning effort.
-#   * custom_providers — inference goes straight to NEAR AI with this machine's
-#                        own key; there is no local proxy.
 #   * dashboard        — the dashboard surface's public host; the Webapp reads
 #                        webapp.public_url, not this one (t_d95b8c13).
 #   * webapp           — loopback bind, and the public_url the sign-in gate
 #                        checks every Host and Origin against.
 #   * onboarding       — Hermes's own first-run chat is off; Odile's ritual is
 #                        the first run, and no profile-build offer is made.
-#   * auxiliary        — an image is described on the auxiliary lane by a
-#                        vision model in NEAR AI's Private TEE tier, chosen
-#                        because its answer is not eaten by a reasoning phase:
-#                        Qwen3.8-27B, its abliterated variant, GLM-5.3-Flash
-#                        and DeepSeek-V4.1-Flash-1017 read images in the same
-#                        tier (near.ai/pricing, Privacy column). Without this
-#                        pin the lane rides model.default (the text model) and
-#                        returns an empty description, and a Frontier-tier
-#                        model would take the image out of the enclave
-#                        (ODL-341-F1).
+#   * auxiliary        — every auxiliary task is pinned to near-e2ee (no auto
+#                        walk, no fallback chain, no aggregator credential) and
+#                        the image lane uses the Private TEE vision model: a
+#                        vision model chosen because its answer is not eaten by
+#                        a reasoning phase (Qwen3.8-27B, its abliterated
+#                        variant, GLM-5.3-Flash and DeepSeek-V4.1-Flash-1017
+#                        read images in the same tier; near.ai/pricing, Privacy
+#                        column). Without this pin the lane rides model.default
+#                        (the text model) and returns an empty description, and
+#                        a Frontier-tier model would take the image out of the
+#                        enclave (ODL-341-F1). transient_retries is 0 because
+#                        the plugin never retries a request the enclave may
+#                        already have run.
 #   * plugins          — the plugin manager never applies a catalog entry and
-#                        never checks for updates. The one plugin this
-#                        installer used to ship was retired with its renderer
-#                        (ODL-1040); both lists stay managed so an owner's own
-#                        entries survive every re-run, and the retired name is
-#                        dropped from them.
+#                        never checks for updates. The near-e2ee provider plugin
+#                        is discovered from
+#                        $HERMES_HOME/plugins/model-providers/near-e2ee/ (only
+#                        plugins.disabled can veto it). Both lists stay managed
+#                        so an owner's own entries survive every re-run, and
+#                        the retired name is dropped from them.
 #
 # The display block is not managed the same way: it carries the Odile skin
 # (ODL-240), whose file the installer writes beside this config at
@@ -41,17 +51,11 @@
 # display key Hermes or the owner adds.
 model:
   default: "{model}"
-  provider: "custom"
+  provider: "near-e2ee"
   base_url: "https://cloud-api.near.ai/v1"
 
 agent:
   reasoning_effort: "high"
-
-custom_providers:
-  - name: Near AI
-    base_url: https://cloud-api.near.ai/v1
-    key_env: HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY
-    model: {model}
 
 # The public name of this machine. Hermes's Webapp listener reads
 # `webapp.public_url` below, sets its own `listener_public_url` from it and
@@ -79,9 +83,52 @@ onboarding:
   run: false
   profile_build: "off"
 
+# Every auxiliary task is pinned to near-e2ee: an explicit provider with no
+# client fails closed instead of walking a fallback chain, and this machine
+# carries no aggregator credential. `vision.model` is the verified Private TEE
+# vision model. Never set `auxiliary.<task>.base_url`: Hermes downgrades a
+# plugin provider with a task base_url to `custom` and a plain OpenAI client.
 auxiliary:
+  transient_retries: 0
   vision:
+    provider: "near-e2ee"
     model: "{vision_model}"
+  compression:
+    provider: "near-e2ee"
+  approval:
+    provider: "near-e2ee"
+  review:
+    provider: "near-e2ee"
+  mcp:
+    provider: "near-e2ee"
+  title_generation:
+    provider: "near-e2ee"
+  memory_query_rewrite:
+    provider: "near-e2ee"
+  tts_audio_tags:
+    provider: "near-e2ee"
+  voice_chat:
+    provider: "near-e2ee"
+  triage_specifier:
+    provider: "near-e2ee"
+  kanban_decomposer:
+    provider: "near-e2ee"
+  profile_describer:
+    provider: "near-e2ee"
+  goal_judge:
+    provider: "near-e2ee"
+  group_router:
+    provider: "near-e2ee"
+  curator:
+    provider: "near-e2ee"
+  monitor:
+    provider: "near-e2ee"
+  background_review:
+    provider: "near-e2ee"
+  moa_reference:
+    provider: "near-e2ee"
+  moa_aggregator:
+    provider: "near-e2ee"
 
 plugins:
   auto_apply: false

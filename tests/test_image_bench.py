@@ -346,7 +346,9 @@ class TemplateTests(unittest.TestCase):
         managed = re.search(r"MANAGED_KEYS = \((.*?)\)", installer, re.S)
         assert managed is not None, "MANAGED_KEYS is not where this test expects it"
         keys = re.findall(r'"([a-z_]+)"', managed.group(1))
-        self.assertEqual(len(keys), 8, f"the installer's managed set moved: {keys}")
+        self.assertEqual(len(keys), len(set(keys)), f"a duplicate managed key: {keys}")
+        self.assertNotIn("custom_providers", keys,
+                         "the plaintext custom_providers block is retired (ODL-1084)")
         config = (self.IMAGE / "config.yaml").read_text(encoding="utf-8")
         for key in keys:
             self.assertIn(f"\n{key}:\n", config, f"the bench config has no {key} block")
@@ -360,7 +362,8 @@ class TemplateTests(unittest.TestCase):
         pin = re.search(r'^VISION_MODEL = "([^"]+)"', installer, re.M)
         assert pin is not None, "VISION_MODEL is not where this test expects it"
         config = (self.IMAGE / "config.yaml").read_text(encoding="utf-8")
-        self.assertIn(f'auxiliary:\n  vision:\n    model: "{pin.group(1)}"', config)
+        self.assertIn(f'auxiliary:\n  transient_retries: 0\n  vision:\n'
+                      f'    provider: "near-e2ee"\n    model: "{pin.group(1)}"', config)
 
     def test_every_template_placeholder_has_a_substitution(self) -> None:
         # A raw template installed as a unit is a real failure mode: the first

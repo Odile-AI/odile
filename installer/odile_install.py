@@ -409,15 +409,32 @@ BOOT_REPORT_VERSION = 5
 MEASUREMENT_OFFSET = 0x90
 MEASUREMENT_END = 0xC0
 
-MANAGED_KEYS = ("model", "agent", "custom_providers", "dashboard", "webapp", "onboarding",
+MANAGED_KEYS = ("model", "agent", "dashboard", "webapp", "onboarding",
                 "auxiliary", "plugins")
+# ODL-1084: the pre-E1 template wrote a top-level `custom_providers` "Near AI"
+# block (the plain OpenAI route). The E1 template has no such block; a
+# re-run drops the one an older installer wrote and a second run reads `same`.
+REMOVED_MANAGED_KEYS = ("custom_providers",)
 # A config written before the onboarding block existed carries exactly these
 # four; a re-run adds the missing blocks in place instead of replacing the
 # whole file. `dashboard` (t_d95b8c13) and `auxiliary` (ODL-341-F1) are the
 # later additions: a config this program wrote before one of them still carries
 # these four, so the upgrade path below appends what is missing and keeps what
-# Hermes wrote.
+# Hermes wrote. An E1 tenant has no `custom_providers`, so it is recognised by
+# the onboarding signature instead.
 PRE_ONBOARDING_KEYS = ("model", "agent", "custom_providers", "webapp")
+E1_TENANT_KEYS = ("model", "agent", "dashboard", "webapp", "onboarding",
+                  "auxiliary", "plugins")
+# The near-e2ee provider plugin (ODL-1083/ODL-1084) lives in
+# $HERMES_HOME/plugins/model-providers/near-e2ee/; its Python dependency is
+# installed into the Hermes dependency environment the gateway runs on. The
+# SDK version is the exact pin plugin.yaml declares and the plugin's runtime
+# gate requires: a crypto client measured at 0.5.0 does not run another
+# silently.
+NEAR_E2EE_PLUGIN_REL = ("plugins", "model-providers", "near-e2ee")
+NEAR_SDK_PACKAGE = "nearai-inference-sdk"
+NEAR_SDK_VERSION = "0.5.0"
+NEAR_SDK_REQUIREMENT = f"{NEAR_SDK_PACKAGE}=={NEAR_SDK_VERSION}"
 # The vision model the auxiliary lane pins (ODL-341-F1). It is inside NEAR
 # AI's Private TEE tier (text + image, 16K context, $0.15/$0.55 per 1M tokens),
 # and it is chosen for its answer, not because it is alone in the tier:
@@ -14903,6 +14920,923 @@ Brief emails go out through our own mail server at mail.odile.fyi; it carries th
 )
 # END TENANT BUNDLE
 
+# --- plugins/model-providers/near-e2ee/ (embedded byte-for-byte; --self-test parity) ---
+# The signed installer writes the tree to
+# $HERMES_HOME/plugins/model-providers/near-e2ee/ and --self-test re-checks
+# each file's SHA-256 and its parity with the checkout. Change a plugin byte
+# only with a release re-cut (tools/recut_release.py).
+NEAR_E2EE_PLUGIN_FILES: tuple[tuple[str, str, str], ...] = (
+    (
+        "plugin.yaml",
+        "c2235eea2797aa097ab97b7f1a08eb7e3ba3ab947820cd70f8d2e1c948ddc9e3",
+        r'''name: near-e2ee
+kind: model-provider
+version: 1.0.0
+description: NEAR AI — E2EE v4 chat completions encrypted to the TEE-attested model enclave
+author: Odile
+python_dependencies:
+  - nearai-inference-sdk==0.5.0
+''',
+    ),
+    (
+        "__init__.py",
+        "99bb81a20e0c8a7210b085f9629511463376e3bbfc0c0c6ebe8f72a030e06910",
+        r'''"""`near-e2ee` — Hermes model-provider plugin for NEAR AI E2EE v4 inference.
+
+Every chat completion goes through ``nearai-inference-sdk`` v0.5.0's async
+``InferenceClient(e2ee=True, e2ee_version=4, signing_algo="ed25519",
+max_retries=0)``: the SDK verifies the gateway and model TEE attestations
+before sending, encrypts the whole request body to the model enclave, decrypts
+the answer and authenticates stream end. This module adapts that async-only
+client to Hermes's synchronous OpenAI-shaped seam and holds every assistant
+text, reasoning text and tool-call delta in memory until
+``verify_response()`` returns a ``provider_tee`` receipt for the exact
+completion the enclave ran.
+
+Contract: docs/architecture/ADR-e2ee-inference.md (ADR-013).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.metadata
+import logging
+import threading
+import time
+from types import SimpleNamespace
+from typing import Any
+
+from providers import register_provider
+from providers.base import ProviderProfile
+
+log = logging.getLogger("near-e2ee")
+log.addHandler(logging.NullHandler())
+
+PROVIDER_NAME = "near-e2ee"
+BASE_URL = "https://cloud-api.near.ai/v1"
+SDK_PACKAGE = "nearai-inference-sdk"
+SDK_VERSION = "0.5.0"
+
+#: TEE-attested canonical model ids only (measured 2026-12-25, SDK 0.5.0).
+#: Exact string equality; adding an id is a measured code change, never config.
+ALLOWLIST = (
+    "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "z-ai/glm-5.3-flash",
+    "Qwen/Qwen3-VL-30B-A3B-Instruct",
+)
+
+_UNCOVERED_REASON = "E2EE v4 does not cover audio transcription or image edits"
+_REFUSED_ENDPOINTS = (
+    "audio.transcriptions",
+    "images.edits",
+    "images.generations",
+    "embeddings",
+    "completions",
+)
+
+
+class NearE2eeError(RuntimeError):
+    """A fail-closed error from the near-e2ee transport."""
+
+
+class NearE2eeReceiptError(NearE2eeError):
+    """The reply has no verifiable ``provider_tee`` receipt; nothing is returned."""
+
+
+class NearE2eeUnsupportedError(NotImplementedError):
+    """An endpoint E2EE v4 does not cover was requested."""
+
+
+# ── SDK version gate ─────────────────────────────────────────────────────────
+
+
+def _installed_sdk_version() -> str:
+    return importlib.metadata.version(SDK_PACKAGE)
+
+
+def _check_sdk_version() -> None:
+    """A crypto client measured at one version does not run another silently."""
+    try:
+        found = _installed_sdk_version()
+    except importlib.metadata.PackageNotFoundError as exc:
+        raise NearE2eeError(
+            f"near-e2ee requires {SDK_PACKAGE}=={SDK_VERSION}, but it is not installed"
+        ) from exc
+    if found != SDK_VERSION:
+        raise NearE2eeError(
+            f"near-e2ee requires {SDK_PACKAGE}=={SDK_VERSION}, but {found!r} is installed"
+        )
+
+
+def _build_sdk_client(api_key: str) -> Any:
+    """Construct the real SDK client; called on the dedicated event-loop thread."""
+    from nearai_inference_sdk import InferenceClient
+
+    return InferenceClient(
+        api_key=api_key,
+        base_url=BASE_URL,
+        e2ee=True,
+        e2ee_version=4,
+        signing_algo="ed25519",
+        max_retries=0,
+    )
+
+
+# ── one dedicated event-loop thread per process ──────────────────────────────
+
+_LOOP_LOCK = threading.Lock()
+_LOOP_STATE: dict[str, Any] = {"loop": None, "thread": None}
+
+
+def _ensure_loop() -> asyncio.AbstractEventLoop:
+    with _LOOP_LOCK:
+        loop = _LOOP_STATE["loop"]
+        thread = _LOOP_STATE["thread"]
+        if (
+            loop is not None
+            and not loop.is_closed()
+            and thread is not None
+            and thread.is_alive()
+        ):
+            return loop
+        loop = asyncio.new_event_loop()
+        ready = threading.Event()
+
+        def _run() -> None:
+            asyncio.set_event_loop(loop)
+            ready.set()
+            loop.run_forever()
+
+        thread = threading.Thread(target=_run, name="near-e2ee", daemon=True)
+        thread.start()
+        ready.wait()
+        _LOOP_STATE["loop"] = loop
+        _LOOP_STATE["thread"] = thread
+        return loop
+
+
+def _submit_sync(coro_factory):
+    """Run ``coro_factory()`` on the loop thread and block for its result."""
+    loop = _ensure_loop()
+    future = asyncio.run_coroutine_threadsafe(coro_factory(), loop)
+    return future.result()
+
+
+def _submit_future(coro_factory):
+    """Submit ``coro_factory()`` to the loop thread; return the concurrent future."""
+    loop = _ensure_loop()
+    return asyncio.run_coroutine_threadsafe(coro_factory(), loop)
+
+
+# ── validation and request shaping ───────────────────────────────────────────
+
+
+def _validate_model(model: Any) -> str:
+    """Exact allowlist membership, checked before any SDK or network access."""
+    if not isinstance(model, str) or model not in ALLOWLIST:
+        allowed = ", ".join(ALLOWLIST)
+        raise ValueError(
+            f"model {model!r} is not in the near-e2ee TEE-attested allowlist ({allowed})"
+        )
+    return model
+
+
+def _resolve_timeout(call_timeout: Any, default_timeout: Any) -> float | None:
+    """Accept seconds or an httpx.Timeout-shaped object (Hermes passes one).
+
+    An httpx.Timeout carries per-phase limits and cannot be mapped to one
+    whole-call bound exactly; the largest positive phase limit is used so the
+    adapter never cuts a call shorter than Hermes's own read/write allowance.
+    """
+    value = call_timeout if call_timeout is not None else default_timeout
+    if value is None:
+        return None
+    if (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and value > 0
+    ):
+        return float(value)
+    if not isinstance(value, (str, bytes)):
+        parts = [getattr(value, name, None) for name in ("connect", "read", "write", "pool")]
+        numeric = [
+            float(part)
+            for part in parts
+            if isinstance(part, (int, float)) and not isinstance(part, bool) and part > 0
+        ]
+        if numeric:
+            return max(numeric)
+    raise ValueError(
+        f"near-e2ee: timeout must be a positive number of seconds, got {value!r}"
+    )
+
+
+def _prepare_kwargs(kwargs: dict, *, stream: bool) -> dict:
+    """Shape the inner request body: drop reasoning_effort, mark stream."""
+    prepared = dict(kwargs)
+    prepared.pop("reasoning_effort", None)
+    extra_body = prepared.get("extra_body")
+    if isinstance(extra_body, dict):
+        cleaned = {k: v for k, v in extra_body.items() if k != "reasoning_effort"}
+        if cleaned:
+            prepared["extra_body"] = cleaned
+        else:
+            prepared.pop("extra_body", None)
+    prepared["stream"] = bool(stream)
+    return prepared
+
+
+# ── receipt verification and stream cleanup ──────────────────────────────────
+
+
+async def _verify_receipt(sdk: Any, completion_id: str) -> Any:
+    if not completion_id:
+        raise NearE2eeReceiptError(
+            "near-e2ee: response carried no completion id; no receipt to verify"
+        )
+    receipt = await sdk.verify_response(completion_id)
+    kind = getattr(receipt, "signature_kind", None)
+    if kind != "provider_tee":
+        raise NearE2eeReceiptError(
+            f"near-e2ee: receipt for {completion_id} is not a TEE receipt "
+            f"(signature_kind={kind!r}); refusing the reply"
+        )
+    receipt_id = getattr(receipt, "id", None)
+    if receipt_id != completion_id:
+        raise NearE2eeReceiptError(
+            f"near-e2ee: receipt id {receipt_id!r} does not match completion id "
+            f"{completion_id!r}; refusing the reply"
+        )
+    return receipt
+
+
+async def _close_stream(stream: Any) -> None:
+    if stream is None:
+        return
+    aclose = getattr(stream, "aclose", None)
+    if callable(aclose):
+        try:
+            result = aclose()
+            if asyncio.iscoroutine(result) or isinstance(result, asyncio.Future):
+                await result
+        except Exception:
+            pass
+        return
+    close = getattr(stream, "close", None)
+    if callable(close):
+        try:
+            result = close()
+            if asyncio.iscoroutine(result) or isinstance(result, asyncio.Future):
+                await result
+        except Exception:
+            pass
+
+
+# ── refusal resources for endpoints E2EE v4 does not cover ───────────────────
+
+
+def _unsupported_error(endpoint: str) -> NearE2eeUnsupportedError:
+    return NearE2eeUnsupportedError(
+        f"near-e2ee: {endpoint} is not supported; {_UNCOVERED_REASON} "
+        "(NEAR's gateway rejects multipart uploads with HTTP 400). "
+        "near-e2ee serves chat completions only."
+    )
+
+
+class _RefusingResource:
+    def __init__(self, endpoint: str) -> None:
+        self._endpoint = endpoint
+
+    def create(self, **kwargs: Any) -> Any:
+        raise _unsupported_error(self._endpoint)
+
+
+class _AsyncRefusingResource:
+    def __init__(self, endpoint: str) -> None:
+        self._endpoint = endpoint
+
+    async def create(self, **kwargs: Any) -> Any:
+        raise _unsupported_error(self._endpoint)
+
+
+def _refusal_namespace(resource_cls, endpoints: tuple[str, ...]) -> Any:
+    """Nested modules (``audio.transcriptions``) for the refused endpoints."""
+    tree: dict[str, Any] = {}
+    for endpoint in endpoints:
+        parts = endpoint.split(".")
+        node = tree
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        node[parts[-1]] = resource_cls(endpoint)
+
+    def build(mapping: dict[str, Any]) -> SimpleNamespace:
+        return SimpleNamespace(
+            **{
+                key: build(value) if isinstance(value, dict) else value
+                for key, value in mapping.items()
+            }
+        )
+
+    return build(tree)
+
+
+# ── buffered chunk views (nothing is emitted before verify_response) ─────────
+
+
+class _BufferedChunks:
+    """A sync iterator over already-verified chunks; ``close`` drops the rest."""
+
+    def __init__(self, chunks: list[Any]) -> None:
+        self._chunks = list(chunks)
+        self._index = 0
+        self.final_response = None
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self._index >= len(self._chunks):
+            raise StopIteration
+        chunk = self._chunks[self._index]
+        self._index += 1
+        return chunk
+
+    def close(self) -> None:
+        self._chunks = []
+        self._index = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+        return False
+
+
+class _AsyncBufferedChunks:
+    """An async iterator over already-verified chunks."""
+
+    def __init__(self, chunks: list[Any]) -> None:
+        self._inner = _BufferedChunks(chunks)
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        try:
+            return next(self._inner)
+        except StopIteration:
+            raise StopAsyncIteration
+
+    async def aclose(self) -> None:
+        self._inner.close()
+
+    def close(self) -> None:
+        self._inner.close()
+
+
+# ── the sync client Hermes receives ──────────────────────────────────────────
+
+
+class _Completions:
+    def __init__(self, owner: "NearE2eeClient") -> None:
+        self._owner = owner
+
+    def create(self, **kwargs: Any) -> Any:
+        return self._owner._create_sync(kwargs)
+
+
+class _Chat:
+    def __init__(self, owner: "NearE2eeClient") -> None:
+        self.completions = _Completions(owner)
+
+
+class NearE2eeClient:
+    """Synchronous OpenAI-shaped client over the async E2EE v4 SDK.
+
+    ``api_key`` is deliberately not an attribute; the key is passed to the SDK
+    in memory and never appears in repr/str.
+    """
+
+    HERMES_SKIP_TRANSPORT_WRAP = True
+
+    def __init__(self, *, api_key: str, timeout: float | None = None) -> None:
+        self._api_key = api_key
+        self._timeout = timeout
+        self._sdk: Any = None
+        self._closed = False
+        self.base_url = BASE_URL
+        self.chat = _Chat(self)
+        self.audio = SimpleNamespace(
+            transcriptions=_RefusingResource("audio.transcriptions")
+        )
+        self.images = SimpleNamespace(
+            edits=_RefusingResource("images.edits"),
+            generations=_RefusingResource("images.generations"),
+        )
+        self.embeddings = _RefusingResource("embeddings")
+        self.completions = _RefusingResource("completions")
+
+    def __repr__(self) -> str:
+        return f"<NearE2eeClient base_url={self.base_url!r}>"
+
+    __str__ = __repr__
+
+    # -- SDK lifecycle -------------------------------------------------------
+
+    def _sdk_instance(self) -> Any:
+        """Build the SDK lazily, on the event-loop thread, after the gate."""
+        if self._closed:
+            raise NearE2eeError("near-e2ee: client is closed")
+        if self._sdk is None:
+            self._sdk = _build_sdk_client(self._api_key)
+        return self._sdk
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        sdk = self._sdk
+        self._sdk = None
+        if sdk is None:
+            return
+
+        async def _aclose() -> None:
+            aclose = getattr(sdk, "aclose", None)
+            if callable(aclose):
+                result = aclose()
+                if asyncio.iscoroutine(result) or isinstance(result, asyncio.Future):
+                    await result
+                return
+            close = getattr(sdk, "close", None)
+            if callable(close):
+                close()
+
+        future = _submit_future(_aclose)
+        try:
+            future.result(timeout=5)
+        except Exception:
+            pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+        return False
+
+    # -- create --------------------------------------------------------------
+
+    def _create_sync(self, kwargs: dict) -> Any:
+        model = _validate_model(kwargs.get("model"))
+        stream = bool(kwargs.get("stream", False))
+        timeout = _resolve_timeout(kwargs.pop("timeout", None), self._timeout)
+        prepared = _prepare_kwargs(kwargs, stream=stream)
+        prepared["model"] = model
+        if stream:
+            chunks = _submit_sync(lambda: self._stream_verified(prepared, timeout))
+            return _BufferedChunks(chunks)
+        return _submit_sync(lambda: self._complete_verified(prepared, timeout))
+
+    async def _complete_verified(self, body: dict, timeout: float | None) -> Any:
+        start = time.monotonic()
+        model = body.get("model")
+
+        async def run() -> Any:
+            sdk = self._sdk_instance()
+            completion = await sdk.chat.completions.create(**body)
+            completion_id = getattr(completion, "id", None)
+            if not completion_id:
+                raise NearE2eeReceiptError(
+                    "near-e2ee: completion carried no id; no receipt to verify"
+                )
+            await _verify_receipt(sdk, completion_id)
+            return completion
+
+        try:
+            if timeout is not None:
+                completion = await asyncio.wait_for(run(), timeout)
+            else:
+                completion = await run()
+        except asyncio.TimeoutError:
+            log.error(
+                "near-e2ee completion failed model=%s stream=False elapsed=%.2fs",
+                model,
+                time.monotonic() - start,
+            )
+            raise TimeoutError(
+                f"near-e2ee: request timed out after {timeout}s"
+            ) from None
+        except BaseException:
+            log.error(
+                "near-e2ee completion failed model=%s stream=False elapsed=%.2fs",
+                model,
+                time.monotonic() - start,
+            )
+            raise
+        log.info(
+            "near-e2ee completion model=%s stream=False signature_kind=provider_tee elapsed=%.2fs",
+            model,
+            time.monotonic() - start,
+        )
+        return completion
+
+    async def _stream_verified(self, body: dict, timeout: float | None) -> list[Any]:
+        start = time.monotonic()
+        model = body.get("model")
+
+        async def run() -> list[Any]:
+            sdk = self._sdk_instance()
+            stream = await sdk.chat.completions.create(**body)
+            chunks: list[Any] = []
+            completion_id: str | None = None
+            try:
+                async for chunk in stream:
+                    chunk_id = getattr(chunk, "id", None)
+                    if chunk_id:
+                        if completion_id is None:
+                            completion_id = chunk_id
+                        elif chunk_id != completion_id:
+                            raise NearE2eeReceiptError(
+                                f"near-e2ee: chunk id {chunk_id!r} does not match "
+                                f"{completion_id!r}; discarding the stream"
+                            )
+                    chunks.append(chunk)
+            except BaseException:
+                try:
+                    await _close_stream(stream)
+                except BaseException:
+                    pass
+                raise
+            await _close_stream(stream)
+            if not completion_id:
+                raise NearE2eeReceiptError(
+                    "near-e2ee: stream ended without a completion id; no receipt to verify"
+                )
+            await _verify_receipt(sdk, completion_id)
+            return chunks
+
+        try:
+            if timeout is not None:
+                chunks = await asyncio.wait_for(run(), timeout)
+            else:
+                chunks = await run()
+        except asyncio.TimeoutError:
+            log.error(
+                "near-e2ee completion failed model=%s stream=True elapsed=%.2fs",
+                model,
+                time.monotonic() - start,
+            )
+            raise TimeoutError(
+                f"near-e2ee: request timed out after {timeout}s"
+            ) from None
+        except BaseException:
+            log.error(
+                "near-e2ee completion failed model=%s stream=True elapsed=%.2fs",
+                model,
+                time.monotonic() - start,
+            )
+            raise
+        log.info(
+            "near-e2ee completion model=%s stream=True signature_kind=provider_tee "
+            "chunks=%d elapsed=%.2fs",
+            model,
+            len(chunks),
+            time.monotonic() - start,
+        )
+        return chunks
+
+
+# ── the async view Hermes's auxiliary lane receives ──────────────────────────
+
+
+class _AsyncCompletions:
+    def __init__(self, owner: "NearE2eeAsyncClient") -> None:
+        self._owner = owner
+
+    async def create(self, **kwargs: Any) -> Any:
+        return await self._owner._create(kwargs)
+
+
+class _AsyncChat:
+    def __init__(self, owner: "NearE2eeAsyncClient") -> None:
+        self.completions = _AsyncCompletions(owner)
+
+
+class NearE2eeAsyncClient:
+    """Async view over the same sync client; no key, no OpenAI/httpx client."""
+
+    def __init__(self, sync_client: NearE2eeClient) -> None:
+        self._sync = sync_client
+        self.base_url = sync_client.base_url
+        self.chat = _AsyncChat(self)
+        self.audio = SimpleNamespace(
+            transcriptions=_AsyncRefusingResource("audio.transcriptions")
+        )
+        self.images = SimpleNamespace(
+            edits=_AsyncRefusingResource("images.edits"),
+            generations=_AsyncRefusingResource("images.generations"),
+        )
+        self.embeddings = _AsyncRefusingResource("embeddings")
+        self.completions = _AsyncRefusingResource("completions")
+
+    def __repr__(self) -> str:
+        return f"<NearE2eeAsyncClient base_url={self.base_url!r}>"
+
+    __str__ = __repr__
+
+    async def _create(self, kwargs: dict) -> Any:
+        model = _validate_model(kwargs.get("model"))
+        stream = bool(kwargs.get("stream", False))
+        timeout = _resolve_timeout(kwargs.pop("timeout", None), self._sync._timeout)
+        prepared = _prepare_kwargs(kwargs, stream=stream)
+        prepared["model"] = model
+        if stream:
+            chunks = await self._await_loop(
+                lambda: self._sync._stream_verified(prepared, timeout)
+            )
+            return _AsyncBufferedChunks(chunks)
+        return await self._await_loop(
+            lambda: self._sync._complete_verified(prepared, timeout)
+        )
+
+    async def _await_loop(self, coro_factory) -> Any:
+        future = _submit_future(coro_factory)
+        return await asyncio.wrap_future(future)
+
+    def close(self) -> None:
+        self._sync.close()
+
+    async def aclose(self) -> None:
+        self._sync.close()
+
+
+NearE2eeClient.HERMES_ASYNC_CLIENT = NearE2eeAsyncClient
+
+
+# ── create_client and the ProviderProfile ────────────────────────────────────
+
+
+def create_client(**client_kwargs: Any) -> NearE2eeClient:
+    """Create the sync E2EE client from Hermes's ``client_kwargs``.
+
+    Tolerates keys Hermes adds over time; picks ``api_key``, validates
+    ``base_url`` and ``timeout``, gates the SDK version. Always raises on a
+    failure (never returns None) — with ``strict_client`` it propagates.
+    """
+    api_key = client_kwargs.get("api_key")
+    if not isinstance(api_key, str) or not api_key.strip():
+        raise ValueError(
+            "near-e2ee requires a non-empty api_key (set NEAR_AI_API_KEY or "
+            "HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY)"
+        )
+    api_key = api_key.strip()
+
+    base_url = client_kwargs.get("base_url")
+    if base_url is not None:
+        normalized = str(base_url).strip().rstrip("/")
+        if normalized != BASE_URL:
+            raise ValueError(
+                f"near-e2ee only serves {BASE_URL}; refusing base_url={base_url!r}"
+            )
+
+    timeout = _resolve_timeout(client_kwargs.get("timeout"), None)
+    _check_sdk_version()
+    return NearE2eeClient(api_key=api_key, timeout=timeout)
+
+
+class NearE2eeProfile(ProviderProfile):
+    """The Hermes provider profile: E2EE v4 only, in-process, fail closed."""
+
+    def create_client(self, **client_kwargs: Any) -> Any:
+        return create_client(**client_kwargs)
+
+
+PROFILE = NearE2eeProfile(
+    name=PROVIDER_NAME,
+    aliases=(),
+    display_name="NEAR AI (end-to-end encrypted)",
+    description="NEAR AI — E2EE v4 chat completions encrypted to the TEE-attested model enclave",
+    api_mode="chat_completions",
+    auth_type="api_key",
+    env_vars=("NEAR_AI_API_KEY", "HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY"),
+    base_url=BASE_URL,
+    strict_client=True,
+    fallback_models=ALLOWLIST,
+    model_aliases={},
+    supports_model_listing=False,
+    default_aux_model="z-ai/glm-5.3-flash",
+    hidden=False,
+)
+
+register_provider(PROFILE)
+''',
+    ),
+    (
+        "README.md",
+        "f6b272024d087dc613e31a3882a00cebd9978242d8e1ae099b7bb5899e259ddc",
+        r'''# near-e2ee — NEAR AI E2EE v4 inference provider for Hermes
+
+`near-e2ee` is a Hermes **model-provider plugin** (`kind: model-provider`). It
+sends every chat completion through NEAR AI's E2EE v4 protocol using the
+official `nearai-inference-sdk` (`nearai-inference-sdk==0.5.0`): the SDK verifies
+the gateway and model TEE attestations before sending, encrypts the whole
+request body to the model enclave, decrypts the reply and authenticates the
+stream end. The adapter returns nothing to Hermes — no assistant text, no
+reasoning text, no tool-call delta, no `finish_reason` — until
+`verify_response()` reports a `provider_tee` receipt for the exact completion
+the enclave ran.
+
+It runs **in-process** in the agent's own gateway: no daemon, no port, no local
+proxy, no new service and no new credential. The upstream contract is
+`docs/architecture/ADR-e2ee-inference.md` (ADR-013) in the Odile repository.
+
+## Install
+
+Any Hermes user can install it from this repository's plugin subdirectory:
+
+```sh
+hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee --yes-deps
+```
+
+- `hermes plugins install` clones the subdirectory flat into
+  `$HERMES_HOME/plugins/near-e2ee/`. Hermes's provider discovery also loads a
+  directory placed at `$HERMES_HOME/plugins/model-providers/near-e2ee/`.
+- A model-provider plugin is default-on, so Hermes's Python-dependency consent
+  gate runs. It reads `python_dependencies` from `plugin.yaml`, which pins
+  **`nearai-inference-sdk==0.5.0`** exactly. Interactive installs ask for
+  consent; a headless run needs `--yes-deps`. Declining (or a headless run
+  without `--yes-deps`) aborts the install and nothing is installed;
+  `--no-deps` is refused for an active model-provider with dependencies.
+- The wheel requires Python ≥ 3.12 and pulls a wide dependency set
+  (`cryptography`, `pyhpke`, `dcap-qvl`, `sigstore`, `wasmtime`, `eth-account`,
+  `openai`, `anthropic`, `httpx`, …). It is installed once per machine, not per
+  request.
+- The plugin refuses to run against any installed SDK version other than
+  `0.5.0`, both at `create_client()` and at request time.
+
+## Configure
+
+```yaml
+model:
+  default: "deepseek-ai/DeepSeek-V4.1-Flash-1214"
+  provider: "near-e2ee"
+  base_url: "https://cloud-api.near.ai/v1"
+
+auxiliary:
+  transient_retries: 0
+  vision:
+    provider: "near-e2ee"
+    model: "Qwen/Qwen3-VL-30B-A3B-Instruct"
+  # pin every auxiliary task you enable the same way:
+  # compression, approval, review, mcp, title_generation, … → provider: near-e2ee
+```
+
+Put the NEAR API key in the environment as **`NEAR_AI_API_KEY`** (checked
+first) or as **`HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY`** (the variable an
+existing Odile tenant already carries). The plugin holds no key at rest, writes
+no key to disk, and never logs it.
+
+- `base_url` is route resolution only; the transport is the SDK. It must be
+  `https://cloud-api.near.ai/v1` (a trailing slash is accepted). Any other
+  `base_url` is refused by `create_client()` with an error — it cannot redirect
+  the plugin to plaintext.
+- **Allowlist (fixed):** `deepseek-ai/DeepSeek-V4.1-Flash-1214`,
+  `z-ai/glm-5.3-flash`, `Qwen/Qwen3-VL-30B-A3B-Instruct`. These are the
+  canonical ids measured TEE-attested for E2EE v4. A request for any other id
+  raises `ValueError` before any request is sent (the error names the list,
+  not the upstream). Model listing is disabled (`supports_model_listing:
+  False`), discovery returns `None`, `aliases` and `model_aliases` are empty,
+  and `x-no-aliasing: true` is sent by the SDK: configuration or discovery
+  cannot add a model. Adding an id is a code change to `ALLOWLIST` with a fresh
+  measurement of that exact id.
+- **No fallback credentials or chains.** Do not write `fallback_providers`,
+  `fallback_model`, or a second provider's key.
+- **Auxiliary lanes and vision:** pin every `auxiliary.<task>.provider` to
+  `near-e2ee` and set `auxiliary.transient_retries: 0` (a retry would bill a
+  second request). Never set `auxiliary.vision.base_url`: Hermes treats a task
+  `base_url` on a plugin provider by downgrading it to `custom` and building a
+  plain OpenAI client to that URL, which is the unencrypted route.
+  - Text auxiliary tasks with an explicit provider fail closed when the
+    provider yields no client.
+  - **Vision caveat on a general Hermes install:** the pinned Hermes
+    `_resolve_call_client` vision branch falls back to the `auto` vision order
+    (OpenRouter → Nous → DeepInfra) when `near-e2ee` yields no client. If
+    `OPENROUTER_API_KEY`, `DEEPINFRA_API_KEY` or Nous auth is present in the
+    environment, an image can leave to that aggregator in clear until the
+    Hermes-side guard lands. Remove aggregator credentials from the environment
+    and keep the plugin available; on an Odile tenant the installer writes none
+    and the walk ends with `AuxiliaryClientUnavailable`. Do not claim "every
+    lane is E2EE" for the vision lane on a general install before then.
+- `reasoning_effort` is removed before the SDK call — top level and inside
+  `extra_body` — because NEAR's vLLM rejects that field with HTTP 400. No
+  substitute field is sent (a per-model translation needs its own measured
+  probe). Keeping `agent.reasoning_effort: "high"` in config is harmless.
+- **In-process only.** The default `plugins.isolation` is `in_process`. Under
+  `plugins.isolation: host`, Hermes refuses a provider profile that overrides
+  `create_client()` (it cannot ship a live SDK client to the plugin host), so
+  `near-e2ee` is unavailable and the main lane fails closed with an unknown
+  provider rather than falling back to a plain client. Do not run this provider
+  under `isolation: host`.
+
+## What fails closed
+
+- **Allowlist gate:** a model outside the three ids raises before the SDK is
+  touched and before any network I/O.
+- **Receipt gate:** the SDK's `verify_response(completion_id)` must return
+  `signature_kind == "provider_tee"` and the same completion id. A missing
+  receipt, a raising `verify_response()`, a `gateway` receipt or an id mismatch
+  raises and emits zero text and zero tool-call deltas. A stream is drained and
+  authenticated by the SDK first (missing `encrypted_end`, `chunk_count`
+  mismatch, `encrypted_abort`, truncation or a decrypt error raises and discards
+  the buffer), then the receipt is checked, and only then are the buffered
+  chunks replayed in order.
+- **No retry:** `max_retries=0` is passed to the SDK and the adapter never
+  retries. A failed receipt may still be a billed request; retrying is the
+  caller's explicit new request.
+- **`strict_client: True`:** a `create_client()` failure (wrong SDK version,
+  wrong `base_url`, empty key, bad timeout) propagates to Hermes instead of
+  falling back to the standard plain OpenAI client.
+- **Uncovered endpoints:** `audio.transcriptions`, `images.edits`,
+  `images.generations`, `embeddings` and `completions` raise a clear
+  `NotImplementedError` naming the endpoint and "E2EE v4 does not cover audio
+  transcription or image edits". E2EE v4 rejects multipart uploads with HTTP
+  400; no request is attempted. Only chat completions are served.
+- **Timeouts/cancellation:** a `timeout` bounds create, drain and verify; on
+  timeout or cancellation the SDK stream is closed and nothing is emitted.
+- **No plaintext rebuild:** the client declares
+  `HERMES_SKIP_TRANSPORT_WRAP = True` and `HERMES_ASYNC_CLIENT =
+  NearE2eeAsyncClient`; Hermes's auxiliary async wrap returns this plugin's
+  async view instead of constructing an `openai.AsyncOpenAI`. The adapter
+  itself constructs no `openai`/`httpx`/`anthropic` client and never exposes an
+  API key.
+
+## What E2EE v4 hides and what it leaves
+
+E2EE v4 encrypts the whole chat request body — messages, system prompt,
+history, tool definitions, tool results and sampling parameters — to the model
+enclave's attested key, and encrypts the whole reply with a per-execution key.
+The NEAR AI gateway routes ciphertext; it does not read the prompt or the
+reply. The adapter adds nothing to the wire: the request body is the SDK's v4
+envelope (`model`, `stream`, `encrypted_request`) and no prompt, reply or wire
+bytes are written to disk or to a log.
+
+E2EE v4 does **not** hide:
+
+- **Routing metadata:** the outer `model` and `stream`, the outer
+  `encrypted_request` ciphertext and its length, the request headers
+  `X-Encryption-Version`, `X-Signing-Algo`, `X-Client-Pub-Key`,
+  `X-Model-Pub-Key`, `x-no-aliasing`, `X-Key-Mode` when ephemeral mode is on,
+  the `Authorization` header carrying the machine's own NEAR key, and the
+  response's outer `id`, `object`, `created`, `model`, `service_tier` and
+  numeric `usage` fields.
+- **Padded sizes and timing:** Padme padding hides the exact plaintext length
+  only to a bucket (a 256-byte block up to 4 KiB, 256-byte multiples above).
+  Request and response timing, chunk counts and stream duration remain visible;
+  a small prompt and a large prompt are distinguishable, and a conversation's
+  cadence is visible.
+- **Who is talking and when:** the source IP, the time of each request, the API
+  key's identity and the request rate. The gateway can correlate requests to
+  one key.
+- **Replay scope:** replay protection is a cache keyed on the reply key's hash
+  and the request nonce, held in memory per proxy process with a 660 s TTL and
+  a ±300 s timestamp window. It does not span replicas sharing a KMS key.
+- **Key lifetime:** the shipped default mode encrypts to a KMS-derived,
+  long-lived model key whose lifetime spans many executions — there is no
+  per-request forward secrecy, and a later compromise of that key exposes
+  captured requests encrypted to it. NEAR's `model_key_mode="ephemeral"` option
+  (a signer per TEE proxy process, rotated on restart, pinned through
+  `X-Model-Pub-Key`) shrinks the exposure to one live process but is still not
+  per-request forward secrecy. **This plugin ships the default mode**; switching
+  to ephemeral is a constructor change that requires measuring every allowlisted
+  model in that mode plus `409 stale_model_key` / `503 ephemeral_*` handling.
+- **The fact and mode of encryption** (v4 versus plain versus v3) and the error
+  shape on failure.
+- **Prefix-cache isolation is separate from encryption.** The gateway isolates
+  v4 chat traffic per organization by default; this plugin sends no `cache_salt`.
+- **Server-side tools:** the plugin never sends `web_context_search`; Hermes's
+  own function tools travel inside the encrypted envelope.
+
+The adapter's log lines carry only the model id, the stream flag, the
+`signature_kind`, the chunk count and the elapsed time — never the prompt, the
+reply, the key or the header set.
+
+## Tests
+
+```sh
+/usr/bin/python3 -E -m unittest tests.test_near_e2ee_plugin -v
+```
+
+The module is hermetic (no real key, fake SDK) and covers registration and the
+profile fields, chunk shaping for text, reasoning and tool calls, the ordering
+rule (nothing before the verified receipt), receipt failure/missing/mismatch
+and the `gateway` refusal, stream truncation, the allowlist refusal, the
+uncovered-endpoint refusal, `strict_client`, transport-wrap flags,
+`reasoning_effort` removal and the log-content rule.
+''',
+    ),
+)
+
 TENANT_CONFIG_TEMPLATE = """\
 # Odile tenant profile — written by odile-install (ODL-203); never hand-edited.
 #
@@ -14912,34 +15846,44 @@ TENANT_CONFIG_TEMPLATE = """\
 # answer.
 # `--self-test` fails if the embedded copy and this file differ.
 #
-# Eight managed blocks. Everything else in the written file belongs to Hermes
+# Seven managed blocks. Everything else in the written file belongs to Hermes
 # and survives a re-run: the installer merges these blocks in place.
-#   * model            — provider "custom" needs base_url to resolve.
+#   * model            — inference runs through the in-process `near-e2ee`
+#                        Hermes model-provider plugin (E2EE v4, ADR-013): the
+#                        request leaves this machine encrypted to the
+#                        TEE-attested model enclave and no assistant text or
+#                        tool call is returned until the provider_tee receipt
+#                        verifies. There is no local proxy, no daemon and no
+#                        port. base_url is NEAR AI's endpoint for route
+#                        resolution only; the transport is the SDK, which
+#                        refuses any other URL.
 #   * agent            — this model rejects Hermes's default reasoning effort.
-#   * custom_providers — inference goes straight to NEAR AI with this machine's
-#                        own key; there is no local proxy.
 #   * dashboard        — the dashboard surface's public host; the Webapp reads
 #                        webapp.public_url, not this one (t_d95b8c13).
 #   * webapp           — loopback bind, and the public_url the sign-in gate
 #                        checks every Host and Origin against.
 #   * onboarding       — Hermes's own first-run chat is off; Odile's ritual is
 #                        the first run, and no profile-build offer is made.
-#   * auxiliary        — an image is described on the auxiliary lane by a
-#                        vision model in NEAR AI's Private TEE tier, chosen
-#                        because its answer is not eaten by a reasoning phase:
-#                        Qwen3.8-27B, its abliterated variant, GLM-5.3-Flash
-#                        and DeepSeek-V4.1-Flash-1017 read images in the same
-#                        tier (near.ai/pricing, Privacy column). Without this
-#                        pin the lane rides model.default (the text model) and
-#                        returns an empty description, and a Frontier-tier
-#                        model would take the image out of the enclave
-#                        (ODL-341-F1).
+#   * auxiliary        — every auxiliary task is pinned to near-e2ee (no auto
+#                        walk, no fallback chain, no aggregator credential) and
+#                        the image lane uses the Private TEE vision model: a
+#                        vision model chosen because its answer is not eaten by
+#                        a reasoning phase (Qwen3.8-27B, its abliterated
+#                        variant, GLM-5.3-Flash and DeepSeek-V4.1-Flash-1017
+#                        read images in the same tier; near.ai/pricing, Privacy
+#                        column). Without this pin the lane rides model.default
+#                        (the text model) and returns an empty description, and
+#                        a Frontier-tier model would take the image out of the
+#                        enclave (ODL-341-F1). transient_retries is 0 because
+#                        the plugin never retries a request the enclave may
+#                        already have run.
 #   * plugins          — the plugin manager never applies a catalog entry and
-#                        never checks for updates. The one plugin this
-#                        installer used to ship was retired with its renderer
-#                        (ODL-1040); both lists stay managed so an owner's own
-#                        entries survive every re-run, and the retired name is
-#                        dropped from them.
+#                        never checks for updates. The near-e2ee provider plugin
+#                        is discovered from
+#                        $HERMES_HOME/plugins/model-providers/near-e2ee/ (only
+#                        plugins.disabled can veto it). Both lists stay managed
+#                        so an owner's own entries survive every re-run, and
+#                        the retired name is dropped from them.
 #
 # The display block is not managed the same way: it carries the Odile skin
 # (ODL-240), whose file the installer writes beside this config at
@@ -14947,17 +15891,11 @@ TENANT_CONFIG_TEMPLATE = """\
 # display key Hermes or the owner adds.
 model:
   default: "{model}"
-  provider: "custom"
+  provider: "near-e2ee"
   base_url: "https://cloud-api.near.ai/v1"
 
 agent:
   reasoning_effort: "high"
-
-custom_providers:
-  - name: Near AI
-    base_url: https://cloud-api.near.ai/v1
-    key_env: HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY
-    model: {model}
 
 # The public name of this machine. Hermes's Webapp listener reads
 # `webapp.public_url` below, sets its own `listener_public_url` from it and
@@ -14985,9 +15923,52 @@ onboarding:
   run: false
   profile_build: "off"
 
+# Every auxiliary task is pinned to near-e2ee: an explicit provider with no
+# client fails closed instead of walking a fallback chain, and this machine
+# carries no aggregator credential. `vision.model` is the verified Private TEE
+# vision model. Never set `auxiliary.<task>.base_url`: Hermes downgrades a
+# plugin provider with a task base_url to `custom` and a plain OpenAI client.
 auxiliary:
+  transient_retries: 0
   vision:
+    provider: "near-e2ee"
     model: "{vision_model}"
+  compression:
+    provider: "near-e2ee"
+  approval:
+    provider: "near-e2ee"
+  review:
+    provider: "near-e2ee"
+  mcp:
+    provider: "near-e2ee"
+  title_generation:
+    provider: "near-e2ee"
+  memory_query_rewrite:
+    provider: "near-e2ee"
+  tts_audio_tags:
+    provider: "near-e2ee"
+  voice_chat:
+    provider: "near-e2ee"
+  triage_specifier:
+    provider: "near-e2ee"
+  kanban_decomposer:
+    provider: "near-e2ee"
+  profile_describer:
+    provider: "near-e2ee"
+  goal_judge:
+    provider: "near-e2ee"
+  group_router:
+    provider: "near-e2ee"
+  curator:
+    provider: "near-e2ee"
+  monitor:
+    provider: "near-e2ee"
+  background_review:
+    provider: "near-e2ee"
+  moa_reference:
+    provider: "near-e2ee"
+  moa_aggregator:
+    provider: "near-e2ee"
 
 plugins:
   auto_apply: false
@@ -16654,6 +17635,22 @@ def merge_plugins_block(desired: list[str], current: list[str]) -> list[str]:
     return _append_in_block(merged, plugin_list_lines(current))
 
 
+def _drop_aux_base_urls(lines: list[str]) -> list[str]:
+    """Drop every `auxiliary.<task>.base_url` an owner config may carry.
+
+    A task `base_url` on the near-e2ee plugin provider makes Hermes downgrade
+    the provider to `custom` and build a plain OpenAI client to that URL — the
+    plaintext route ADR-013 §6.2 closes. The managed auxiliary block never
+    writes one; a drifted or old config loses it on the merge.
+    """
+    keep: list[str] = []
+    for line, path in zip(lines, line_paths(lines)):
+        if path is not None and path.startswith("auxiliary.") and path.endswith(".base_url"):
+            continue
+        keep.append(line)
+    return keep
+
+
 def merge_config(current: str, desired: str) -> str | None:
     """None when every managed block already matches, else the merged config.
 
@@ -16662,22 +17659,36 @@ def merge_config(current: str, desired: str) -> str | None:
     other top-level blocks (`_config_version` included), merge each managed
     block in place, and append a managed block the file does not have yet —
     that is how an existing tenant gains ``onboarding`` without losing what
-    Hermes or the owner put in the file. Anything else is a fresh install's
-    seeded config, which this program replaces with the template wholesale.
+    Hermes or the owner put in the file. An E1 tenant has no
+    ``custom_providers`` block and is recognised by `E1_TENANT_KEYS`; a
+    re-run drops the retired `custom_providers` block an older installer
+    wrote and any `auxiliary.<task>.base_url` (ODL-1084), and a second run
+    reads `same`. Anything else is a fresh install's seeded config, which
+    this program replaces with the template wholesale.
     """
     current_preamble, current_blocks = split_blocks(current)
     _, desired_blocks = split_blocks(desired)
-    if all(
-        key in current_blocks and block_contains(desired_blocks[key], current_blocks[key])
-        for key in MANAGED_KEYS
-    ):
+    if (not any(key in current_blocks for key in REMOVED_MANAGED_KEYS)
+            and all(
+                key in current_blocks
+                and block_contains(desired_blocks[key], current_blocks[key])
+                for key in MANAGED_KEYS
+            )):
         return None
-    if all(key in current_blocks for key in PRE_ONBOARDING_KEYS):
+    tenant_shaped = (all(key in current_blocks for key in PRE_ONBOARDING_KEYS)
+                     or all(key in current_blocks for key in E1_TENANT_KEYS))
+    if tenant_shaped:
         out: list[str] = list(current_preamble)
         for key, lines in current_blocks.items():
+            if key in REMOVED_MANAGED_KEYS:
+                continue
             if key in MANAGED_KEYS:
-                merged = merge_plugins_block(desired_blocks[key], lines) if key == "plugins" \
-                    else merge_block(desired_blocks[key], lines)
+                if key == "plugins":
+                    merged = merge_plugins_block(desired_blocks[key], lines)
+                else:
+                    merged = merge_block(desired_blocks[key], lines)
+                    if key == "auxiliary":
+                        merged = _drop_aux_base_urls(merged)
                 out.extend(merged)
             else:
                 out.extend(lines)
@@ -18807,6 +19818,155 @@ def ensure_install(layout: Layout, dry: bool) -> bool:
     return True
 
 
+# --------------------------------------------------------------------------
+# near-e2ee provider plugin and its pinned SDK (ODL-1084)
+
+
+def near_e2ee_plugin_target(layout: "Layout") -> Path:
+    """Where the signed installer writes the near-e2ee provider plugin."""
+    return layout.hermes_home.joinpath(*NEAR_E2EE_PLUGIN_REL)
+
+
+def near_e2ee_plugin_bytes() -> list[tuple[str, str, bytes]]:
+    """The embedded plugin files as bytes, each re-checked against its pin."""
+    checked: list[tuple[str, str, bytes]] = []
+    for name, pin, text in NEAR_E2EE_PLUGIN_FILES:
+        data = text.encode("utf-8")
+        digest = sha256(data)
+        if digest != pin:
+            raise SystemExit(
+                f"error: the embedded near-e2ee {name} does not match its pinned hash "
+                f"(got {digest[:12]}, expected {pin[:12]})"
+            )
+        checked.append((name, digest, data))
+    return checked
+
+
+def ensure_near_e2ee_plugin(layout: "Layout", dry: bool) -> bool:
+    """Write the embedded near-e2ee plugin tree to $HERMES_HOME/plugins/model-providers/.
+
+    Idempotent by content: a converged re-run prints `same` and changes nothing.
+    """
+    files = near_e2ee_plugin_bytes()
+    target = near_e2ee_plugin_target(layout)
+    uid, gid = user_ids(layout)
+    changed = False
+    for directory in (layout.hermes_home / "plugins",
+                      layout.hermes_home / "plugins" / "model-providers",
+                      target):
+        changed |= ensure_dir(directory, 0o755, uid, gid, dry)
+    for name, digest, data in files:
+        changed |= ensure_file(target / name, data, 0o644, uid, gid, dry,
+                               detail=f"(sha256 {digest[:12]}…)")
+    return changed
+
+
+def hermes_install_state_dir(layout: "Layout") -> Path:
+    """The PM state directory Hermes itself selects for this checkout.
+
+    Hermes computes ``installs/<key>`` with ``key =
+    sha256(str(Path(checkout).resolve()))[:16]`` (`pm/environments.py`, the
+    pinned odile/v1.0.6); the installer mirrors that so the environment it
+    installs the SDK into is the one the gateway activates at boot.
+    """
+    checkout = os.path.realpath(str(layout.install_dir))
+    return layout.hermes_home / "installs" / sha256(checkout.encode("utf-8"))[:16]
+
+
+def hermes_dependency_venv(layout: "Layout") -> Path:
+    """The dependency venv the pinned Hermes gateway activates (facts.json)."""
+    state = hermes_install_state_dir(layout)
+    facts_path = state / "facts.json"
+    try:
+        facts = json.loads(facts_path.read_text(encoding="utf-8-sig"))
+    except OSError as exc:
+        raise SystemExit(
+            f"error: cannot read the Hermes dependency record {facts_path}: {exc.strerror}"
+        ) from None
+    except ValueError as exc:
+        raise SystemExit(f"error: {facts_path} is not JSON: {exc}") from None
+    try:
+        environment = facts["packages"]["venv"]["environment"]
+    except (KeyError, TypeError):
+        raise SystemExit(f"error: {facts_path} names no dependency environment") from None
+    if not isinstance(environment, str) or not environment.strip():
+        raise SystemExit(f"error: {facts_path} names no dependency environment")
+    venv = Path(environment).resolve()
+    generations = (state / "environments").resolve()
+    if not venv.is_relative_to(generations) or not (venv / "pyvenv.cfg").is_file():
+        raise SystemExit(
+            f"error: the Hermes dependency environment is missing or outside {state}: {venv}"
+        )
+    return venv
+
+
+def hermes_uv(layout: "Layout") -> Path:
+    """The pinned uv binary Hermes installed under $HERMES_HOME/tools."""
+    candidates: list[Path] = []
+    for pattern in ("uv-*/uv", "uv-*/bin/uv"):
+        candidates.extend(sorted((layout.hermes_home / "tools").glob(pattern)))
+    for candidate in candidates:
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return candidate
+    found = shutil.which("uv")
+    if found:
+        return Path(found)
+    raise SystemExit(
+        f"error: no uv binary under {layout.hermes_home}/tools; cannot install "
+        f"{NEAR_SDK_REQUIREMENT}"
+    )
+
+
+def near_sdk_installed_version(layout: "Layout", venv: Path) -> str | None:
+    """The installed nearai-inference-sdk version in `venv`, or None."""
+    python = venv / "bin/python"
+    result = as_user(layout, [
+        str(python), "-c",
+        "import importlib.metadata as m; print(m.version('nearai-inference-sdk'))",
+    ], timeout=120)
+    if result.returncode != 0:
+        return None
+    lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    return lines[-1] if lines else None
+
+
+def ensure_near_e2ee_sdk(layout: "Layout", dry: bool) -> bool:
+    """Install the pinned nearai-inference-sdk into the Hermes dependency venv.
+
+    Hermes's plugin loader surfaces `python_dependencies` but never installs
+    them; the signed installer owns this one dependency. Idempotent: a
+    converged environment prints `same` and changes nothing.
+    """
+    if dry:
+        print(f"would install  {NEAR_SDK_REQUIREMENT} into the Hermes dependency "
+              f"environment under {layout.hermes_home}/installs")
+        return True
+    venv = hermes_dependency_venv(layout)
+    installed = near_sdk_installed_version(layout, venv)
+    if installed == NEAR_SDK_VERSION:
+        print(f"same         {venv} ({NEAR_SDK_PACKAGE} {NEAR_SDK_VERSION})")
+        return False
+    uv = hermes_uv(layout)
+    print(f"install      {NEAR_SDK_REQUIREMENT} into {venv} "
+          "(the Hermes dependency environment)")
+    result = as_user(layout, [
+        str(uv), "pip", "install", "--no-config", "--no-cache",
+        "--python", str(venv / "bin/python"), NEAR_SDK_REQUIREMENT,
+    ], timeout=1800, extra_env={"UV_NO_CONFIG": "1", "UV_NO_PROGRESS": "1"})
+    if result.returncode != 0:
+        tail = "\n".join((result.stderr or result.stdout).strip().splitlines()[-12:])
+        raise SystemExit(
+            f"error: installing {NEAR_SDK_REQUIREMENT} failed ({result.returncode}):\n{tail}"
+        )
+    after = near_sdk_installed_version(layout, venv)
+    if after != NEAR_SDK_VERSION:
+        raise SystemExit(
+            f"error: {NEAR_SDK_REQUIREMENT} install left {after!r} installed in {venv}"
+        )
+    print(f"             {NEAR_SDK_PACKAGE} {after} verified in {venv}")
+    return True
+
+
 def ensure_webapp_build(layout: Layout, dry: bool) -> bool:
     if layout.webapp_bundle.is_file():
         size = sum(p.stat().st_size for p in layout.webapp_bundle.parent.rglob("*") if p.is_file())
@@ -20779,6 +21939,8 @@ def self_test() -> int:
         _, blocks = split_blocks(desired)
         check.ok("the template carries every managed block",
                  all(key in blocks for key in MANAGED_KEYS))
+        check.ok("the template carries no custom_providers block",
+                 "custom_providers" not in blocks and "custom_providers" not in desired)
         check.ok("the template declares the dashboard's public host",
                  "public_url: http://odile-sim.test:9140"
                  in [setting_line(line).strip() for line in settings(blocks["dashboard"])])
@@ -20793,26 +21955,58 @@ def self_test() -> int:
         fallback = render_tenant_config(layout, {})
         check.ok("a seed without a model renders the shipped default",
                  '  default: "deepseek-ai/DeepSeek-V4.1-Flash-1214"\n' in fallback
-                 and "    model: deepseek-ai/DeepSeek-V4.1-Flash-1214\n" in fallback)
+                 and "custom_providers" not in fallback)
         check.ok("current_model falls back to the shipped default",
                  current_model(layout) == "deepseek-ai/DeepSeek-V4.1-Flash-1214")
         check.ok("the model route is directly NEAR AI, not a local proxy",
                  'base_url: "https://cloud-api.near.ai/v1"' in desired
                  and not any(re.search(r"127\.0\.0\.1:\d+/v1", line)
                              for line in desired.splitlines()))
-        check.ok("the custom provider is named Near AI with the per-user key",
-                 "  - name: Near AI\n" in desired
-                 and "    key_env: " + NEAR_KEY_ENV + "\n" in desired
-                 and "    base_url: " + NEAR_BASE_URL + "\n" in desired)
+        model_settings = [setting_line(line).strip() for line in settings(blocks["model"])]
+        check.ok("the model names the near-e2ee provider and the pinned model",
+                 "provider: near-e2ee" in model_settings
+                 and "default: deepseek-ai/DeepSeek-V4.1-Flash-1214" in model_settings,
+                 " ".join(model_settings))
+        check.ok("the template has no fallback chain or custom provider entry",
+                 "custom_providers" not in desired
+                 and "fallback_providers" not in desired
+                 and "fallback_model" not in desired
+                 and "- name: Near AI" not in desired)
+        # ADR-013 §6.1: every auxiliary task is pinned to near-e2ee, the
+        # retry count is 0, and no task carries a base_url (which would
+        # downgrade the plugin provider to custom + plain OpenAI).
+        aux_lines = blocks["auxiliary"]
+        aux_pairs = [(path, setting_line(line).strip())
+                     for line, path in zip(aux_lines, line_paths(aux_lines))
+                     if path is not None]
+        aux_tasks = ("vision", "compression", "approval", "review", "mcp",
+                     "title_generation", "memory_query_rewrite", "tts_audio_tags",
+                     "voice_chat", "triage_specifier", "kanban_decomposer",
+                     "profile_describer", "goal_judge", "group_router", "curator",
+                     "monitor", "background_review", "moa_reference", "moa_aggregator")
+        check.ok("every auxiliary task is pinned to near-e2ee",
+                 all((f"auxiliary.{task}.provider", "provider: near-e2ee") in aux_pairs
+                     for task in aux_tasks)
+                 and ("auxiliary.transient_retries", "transient_retries: 0") in aux_pairs,
+                 ", ".join(task for task in aux_tasks
+                           if (f"auxiliary.{task}.provider", "provider: near-e2ee") not in aux_pairs))
+        check.ok("the auxiliary block writes no base_url",
+                 not any(path.startswith("auxiliary.") and path.endswith(".base_url")
+                         for path, _line in aux_pairs))
+        check.ok("the template pins the Private TEE vision model",
+                 ("auxiliary.vision.model", f"model: {VISION_MODEL}") in aux_pairs,
+                 VISION_MODEL)
         check.ok("the tenant template names no meter",
                  "meter" not in desired.replace("parameter", "").lower())
         check.ok("the tenant template carries no meter_port placeholder",
                  "meter_port" not in desired)
+        check.ok("the tenant config template comments keep no-local-proxy true",
+                 "no local proxy" in desired and "provider_tee receipt" in desired)
         enriched = desired.replace(
-            "    model: deepseek-ai/DeepSeek-V4.1-Flash-1214\n",
-            "    model: deepseek-ai/DeepSeek-V4.1-Flash-1214\n"
-            "    models:\n      x/y: {}\n    models_discovered: true\n",
-        )
+            '  base_url: "https://cloud-api.near.ai/v1"\n',
+            '  base_url: "https://cloud-api.near.ai/v1"\n'
+            "  models:\n    x/y: {}\n  models_discovered: true\n",
+            1)
         check.ok("Hermes's added provider keys still read as converged",
                  merge_config(enriched, desired) is None)
         drifted = enriched.replace("  port: 9140", "  port: 9120")
@@ -20824,65 +22018,197 @@ def self_test() -> int:
         seeded = "_config_version: 52\nmodel:\n  default: something-else\n"
         check.ok("a fresh install's seeded config is replaced whole",
                  merge_config(seeded, desired) == desired)
-        # the four-block tenant this program wrote before onboarding existed;
-        # it already carries the ODL-240 display block, and a re-run must add
-        # onboarding in place without losing display or Hermes's own keys.
-        old_tenant = "_config_version: 52\n" + desired.replace(
-            '\nonboarding:\n  run: false\n  profile_build: "off"\n', "")
-        upgraded = merge_config(old_tenant, desired)
-        check.ok("an existing tenant gains onboarding and keeps its own blocks",
+
+        # The pre-E1 tenant shape: model.provider custom, a custom_providers
+        # "Near AI" block, and an older set of blocks. Migrating it must drop
+        # the plaintext route, pin near-e2ee, keep owner/Hermes keys and read
+        # `same` on the next pass (ODL-1084, ADR-013 §6.3).
+        old_model = [
+            "model:",
+            '  default: "deepseek-ai/DeepSeek-V4.1-Flash-1214"',
+            '  provider: "custom"',
+            f'  base_url: "{NEAR_BASE_URL}"',
+        ]
+        old_custom = [
+            "custom_providers:",
+            "  - name: Near AI",
+            f"    base_url: {NEAR_BASE_URL}",
+            f"    key_env: {NEAR_KEY_ENV}",
+            "    model: deepseek-ai/DeepSeek-V4.1-Flash-1214",
+        ]
+        old_aux = ["auxiliary:", "  vision:", f'    model: "{VISION_MODEL}"']
+
+        def old_tenant_shape(keys, aux=None):
+            chunks: list[str] = ["_config_version: 52"]
+            for key in keys:
+                if key == "model":
+                    chunks.extend(old_model)
+                elif key == "custom_providers":
+                    chunks.extend(old_custom)
+                elif key == "auxiliary":
+                    chunks.extend(aux if aux is not None else old_aux)
+                else:
+                    chunks.extend(blocks[key])
+                chunks.append("")
+            chunks.extend(blocks["display"])
+            return "\n".join(chunks).rstrip("\n") + "\n"
+
+        removed = {"custom_providers"}
+        old_full = old_tenant_shape(("model", "agent", "custom_providers",
+                                     "dashboard", "webapp", "onboarding",
+                                     "auxiliary", "plugins"))
+        upgraded = merge_config(old_full, desired)
+        check.ok("an existing tenant leaves custom_providers and gains near-e2ee",
+                 upgraded is not None
+                 and "custom_providers" not in upgraded
+                 and 'provider: "near-e2ee"' in upgraded
+                 and "name: Near AI" not in upgraded
+                 and 'display:\n  skin: odile' in upgraded
+                 and upgraded.count("onboarding:") == 1
+                 and merge_config(upgraded, desired) is None,
+                 "custom_providers" in (upgraded or ""))
+        pre_onboarding = old_tenant_shape(("model", "agent", "custom_providers",
+                                           "dashboard", "webapp", "auxiliary", "plugins"))
+        upgraded = merge_config(pre_onboarding, desired)
+        check.ok("an existing tenant gains onboarding and loses custom_providers",
                  upgraded is not None
                  and 'onboarding:\n  run: false\n  profile_build: "off"' in upgraded
+                 and "custom_providers" not in upgraded
                  and "display:\n  skin: odile" in upgraded
-                 and upgraded.count("onboarding:") == 1)
-
-        # the five-block tenant this program wrote before the trusted-host block
-        # existed: a re-run must add it in place, not replace the file, and
-        # read `same` on the next pass.
-        order = ("model", "agent", "custom_providers", "webapp", "onboarding")
-        pre_dashboard = "_config_version: 52\n" + "".join(
-            line + "\n" for key in order for line in blocks[key])
+                 and merge_config(upgraded, desired) is None)
+        pre_dashboard = old_tenant_shape(("model", "agent", "custom_providers",
+                                          "webapp", "onboarding", "auxiliary", "plugins"))
         upgraded = merge_config(pre_dashboard, desired)
         check.ok("an existing tenant gains the trusted-host block",
                  upgraded is not None
                  and 'dashboard:\n  public_url: "http://odile-sim.test:9140"' in upgraded
                  and "_config_version: 52" in upgraded
+                 and "custom_providers" not in upgraded
                  and upgraded.count("dashboard:") == 1
                  and merge_config(upgraded, desired) is None)
-
-        # the image lane (ODL-341-F1): an explicit `auxiliary.vision.model` is
-        # what forces Hermes's auxiliary lane and pins the model on it. The
-        # six-block tenant this program wrote before the block existed gains it
-        # in place, keeps whatever Hermes wrote under `auxiliary` (compression),
-        # and a drifted pin is replaced instead of duplicated.
-        aux_settings = [setting_line(line).strip() for line in settings(blocks["auxiliary"])]
-        check.ok("the template pins the Private TEE vision model",
-                 f"model: {VISION_MODEL}" in aux_settings, VISION_MODEL)
-        check.ok("the auxiliary block pins the vision model",
-                 aux_settings == ["auxiliary:", "vision:", f"model: {VISION_MODEL}"],
-                 " ".join(aux_settings))
-        six_block = "_config_version: 52\n" + "".join(
-            line + "\n" for key in order for line in blocks[key]) + (
-            "auxiliary:\n  compression:\n    enabled: true\n"
-            "    model: " + seed["model"] + "\n")
+        compression_aux = ["auxiliary:", "  compression:",
+                           "    enabled: true", f'    model: {seed["model"]}']
+        six_block = old_tenant_shape(("model", "agent", "custom_providers",
+                                      "dashboard", "webapp", "onboarding",
+                                      "auxiliary", "plugins"),
+                                     aux=compression_aux)
         upgraded = merge_config(six_block, desired)
         check.ok("an existing tenant gains the vision pin and keeps compression",
                  upgraded is not None
-                 and f'model: "{VISION_MODEL}"' in upgraded
-                 and "  compression:\n    enabled: true" in upgraded
-                 and f"    model: {seed['model']}" in upgraded
+                 and f'    model: "{VISION_MODEL}"' in upgraded
+                 and "    enabled: true" in upgraded
+                 and f'    model: {seed["model"]}' in upgraded
                  and upgraded.count("auxiliary:") == 1
                  and merge_config(upgraded, desired) is None)
-        frontier = six_block.replace(
-            "auxiliary:\n  compression:\n    enabled: true\n",
-            "auxiliary:\n  vision:\n    model: anthropic/claude-haiku-4-5\n"
-            "  compression:\n    enabled: true\n")
+        frontier_aux = ["auxiliary:", "  vision:",
+                        "    model: anthropic/claude-haiku-4-5",
+                        "  compression:", "    enabled: true"]
+        frontier = old_tenant_shape(("model", "agent", "custom_providers",
+                                     "dashboard", "webapp", "onboarding",
+                                     "auxiliary", "plugins"),
+                                    aux=frontier_aux)
         merged = merge_config(frontier, desired)
         check.ok("a Frontier-tier vision pin is replaced and compression kept",
                  merged is not None
                  and "claude-haiku" not in merged
                  and f'    model: "{VISION_MODEL}"' in merged
-                 and "    enabled: true" in merged)
+                 and "    enabled: true" in merged
+                 and merge_config(merged, desired) is None)
+        base_url_aux = ["auxiliary:", "  vision:",
+                        "    base_url: https://cloud-api.near.ai/v1",
+                        f'    model: "{VISION_MODEL}"']
+        leaked = old_tenant_shape(("model", "agent", "custom_providers",
+                                   "dashboard", "webapp", "onboarding",
+                                   "auxiliary", "plugins"),
+                                  aux=base_url_aux)
+        merged = merge_config(leaked, desired)
+        check.ok("a drifted auxiliary base_url is dropped on the merge",
+                 merged is not None
+                 and not any(re.search(r"^\s+base_url:", line)
+                             for line in split_blocks(merged)[1]["auxiliary"])
+                 and merge_config(merged, desired) is None)
+        drift_e1 = desired.replace('  provider: "near-e2ee"', '  provider: "custom"')
+        merged = merge_config(drift_e1, desired)
+        check.ok("an E1 tenant's drifted provider is rewritten in place",
+                 merged is not None
+                 and '  provider: "near-e2ee"' in merged
+                 and 'display:\n  skin: odile' in merged
+                 and merge_config(merged, desired) is None)
+
+        # the near-e2ee provider plugin and its pinned SDK (ODL-1084)
+        repo_root = Path(__file__).resolve().parent.parent
+        for name, pin, text in NEAR_E2EE_PLUGIN_FILES:
+            data = text.encode("utf-8")
+            check.ok(f"the embedded near-e2ee {name} matches its pinned SHA-256",
+                     sha256(data) == pin, sha256(data)[:12])
+            source = repo_root / "plugins" / "model-providers" / "near-e2ee" / name
+            if source.is_file():
+                check.ok(f"the embedded near-e2ee {name} matches the checkout",
+                         data == source.read_bytes())
+            else:
+                print(f"skip  plugins/model-providers/near-e2ee/{name} is not beside this checkout")
+        plugin_layout = Layout.scratch(root=root / "near-e2ee", user=self_test_user,
+                                       webapp_port=9150,
+                                       public_url="http://odile-sim.test:9150")
+        wrote = ensure_near_e2ee_plugin(plugin_layout, False)
+        target = near_e2ee_plugin_target(plugin_layout)
+        check.ok("the installer writes the near-e2ee plugin tree under HERMES_HOME",
+                 wrote and all((target / name).is_file()
+                               and (target / name).read_bytes() == text.encode("utf-8")
+                               and (target / name).stat().st_mode & 0o777 == 0o644
+                               for name, _pin, text in NEAR_E2EE_PLUGIN_FILES))
+        check.ok("a second plugin write reads `same`",
+                 ensure_near_e2ee_plugin(plugin_layout, False) is False)
+        try:
+            original_plugin = NEAR_E2EE_PLUGIN_FILES
+            globals()["NEAR_E2EE_PLUGIN_FILES"] = (
+                (original_plugin[0][0], "0" * 64, original_plugin[0][2]),
+            ) + original_plugin[1:]
+            refused = False
+            try:
+                near_e2ee_plugin_bytes()
+            except SystemExit:
+                refused = True
+            check.ok("a one-byte plugin edit is refused before anything is written", refused)
+        finally:
+            globals()["NEAR_E2EE_PLUGIN_FILES"] = original_plugin
+        # SDK resolution mirrors the pinned Hermes launcher (pm/environments.py):
+        # installs/<sha256(realpath(checkout))[:16]>/facts.json -> venv.
+        sdk_layout = Layout.scratch(root=root / "sdk", user=self_test_user,
+                                    webapp_port=9151,
+                                    public_url="http://odile-sim.test:9151")
+        state_dir = hermes_install_state_dir(sdk_layout)
+        env_dir = state_dir / "environments" / "gen-test" / "venv"
+        env_dir.mkdir(parents=True, exist_ok=True)
+        (env_dir / "pyvenv.cfg").write_text("version_info = 3.14.9\n", encoding="utf-8")
+        (state_dir / "facts.json").write_text(json.dumps({
+            "schema": 1,
+            "packages": {"venv": {"environment": str(env_dir)}},
+        }), encoding="utf-8")
+        check.ok("the Hermes dependency venv is the one facts.json selects",
+                 hermes_dependency_venv(sdk_layout) == env_dir.resolve(),
+                 str(hermes_dependency_venv(sdk_layout)))
+        uv_dir = sdk_layout.hermes_home / "tools" / "uv-0.13.5-linux-x64"
+        uv_dir.mkdir(parents=True, exist_ok=True)
+        (uv_dir / "uv").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        (uv_dir / "uv").chmod(0o755)
+        check.ok("the pinned uv under HERMES_HOME/tools is found for the SDK install",
+                 hermes_uv(sdk_layout) == uv_dir / "uv")
+        outside = state_dir / "outside-venv"
+        outside.mkdir(parents=True, exist_ok=True)
+        (outside / "pyvenv.cfg").write_text("version_info = 3.14.9\n", encoding="utf-8")
+        (state_dir / "facts.json").write_text(json.dumps({
+            "schema": 1,
+            "packages": {"venv": {"environment": str(outside)}},
+        }), encoding="utf-8")
+        check.ok("a dependency venv outside installs/<key>/environments is refused",
+                 _raises(SystemExit, hermes_dependency_venv, sdk_layout))
+        (state_dir / "facts.json").write_text(json.dumps({
+            "schema": 1,
+            "packages": {"venv": {"environment": str(env_dir)}},
+        }), encoding="utf-8")
+        check.ok("the dry-run SDK step plans the install and changes nothing",
+                 ensure_near_e2ee_sdk(sdk_layout, True) is True)
 
         # boot-report transformer: pin, checkout parity, and a round trip
         embedded_attest = ATTEST_SOURCE.encode("utf-8")
@@ -22717,6 +24043,9 @@ def dry_run(args: argparse.Namespace) -> int:
         print(f"skip  OS packages and users (simulation runs as {layout.user})")
     print(f"would install Hermes {HERMES_VERSION_PREFIX} at {layout.hermes_commit[:12]} as {layout.user}")
     print(f"would fetch {layout.installer_url} and require sha256 {HERMES_INSTALL_SHA256[:12]}…")
+    print(f"would write {near_e2ee_plugin_target(layout)} "
+          f"({len(NEAR_E2EE_PLUGIN_FILES)} embedded near-e2ee provider plugin files)")
+    print(f"would install {NEAR_SDK_REQUIREMENT} into the Hermes dependency venv")
     print("would build the Webapp bundle (first run only)")
     print(f"would write {layout.hermes_home}/config.yaml ({len(MANAGED_KEYS)} managed blocks; "
           f"public_url {layout.webapp_public_url})")
@@ -22912,6 +24241,8 @@ def tenant_main(args: argparse.Namespace) -> int:
     changed |= ensure_mail_ca(layout, seed, args.dry_run)
     changed |= ensure_pin_files(layout, seed, args.dry_run)
     changed |= ensure_install(layout, args.dry_run)
+    changed |= ensure_near_e2ee_plugin(layout, args.dry_run)
+    changed |= ensure_near_e2ee_sdk(layout, args.dry_run)
     changed |= ensure_webapp_build(layout, args.dry_run)
     changed |= ensure_webapp_brand(layout, args.dry_run)
     changed |= retire_mobile(layout, args.dry_run)

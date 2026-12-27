@@ -10,7 +10,7 @@ prints one line per fact:
   2. **The tenant's surface.** The files the machine needs are uploaded over
      its own Webapp socket — Odile holds no SSH key to a tenant — and
      `apply_demo_public.py` runs there as root: Odile's sign-in page and its
-     three tab files, the `demo.odile.fyi` Caddy block, Near AI direct with one
+     three tab files, the `demo.odile.fyi` Caddy block, near-e2ee with one
      key, the judge account, and the one seeded "Start here — Odile demo"
      session, written only if it is not already there. The release page this
      tree ships (`templates/verify.html`, the bytes the signed installer
@@ -545,8 +545,8 @@ def tenant_assertions(console) -> bool:
     record(caddy.get("residue_lines") == 0,
            f"no console residue after END: {caddy.get('residue_lines')}")
     record(caddy.get("active") == "active", f"caddy is {caddy.get('active')}")
-    record(provider.get("name") == "Near AI",
-           f"the provider row is named Near AI: {provider.get('name')!r}")
+    record(provider.get("name") == "near-e2ee",
+           f"the provider row names near-e2ee: {provider.get('name')!r}")
     record(provider.get("base_url") == NEAR_BASE_URL,
            f"the provider route is Near AI direct: {provider.get('base_url')!r}")
     record(provider.get("key_env") == NEAR_KEY_ENV,
