@@ -22,6 +22,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -2250,6 +2251,342 @@ class TenantModuleUploadTests(unittest.TestCase):
         block = text[start:text.index(")\n", start)]
         self.assertIn("odile-{name}.py", block)
         self.assertIn("MODULE_NAMES", block)
+
+
+class SeedRouteMigrationTests(unittest.TestCase):
+    """A warm-moved demo migrates the seed's frozen pre-E1 route (t_569719c1).
+
+    A tenant moved from pre-E1 to the near-e2ee config keeps the seeded row's
+    persisted `model_config.gateway_runtime` (`provider: custom`, the old
+    model). Hermes's `resume_route` reads that nested route before config.yaml,
+    so the demo's front door would bypass near-e2ee forever unless the apply
+    migrates the route itself and keeps every other part of the row.
+    """
+
+    STALE_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated"
+
+    def setUp(self) -> None:
+        self.module = apply_module()
+        self.con = self.module.sqlite3.connect(":memory:")
+        self.con.executescript(self.module.SCHEMA)
+        self.addCleanup(self.con.close)
+
+    def pre_e1_seed(self) -> str:
+        m = self.module
+        m.insert_seed(self.con, 1000.0, "Welcome.\n")
+        m.receipt(self.con, 1000.0)
+        self.con.execute(
+            "UPDATE sessions SET model = ?, model_config = ?, title = ?, pinned = 0,"
+            " archived = 1, message_count = 5 WHERE id = ?",
+            (self.STALE_MODEL,
+             json.dumps({"seeded": True,
+                         "gateway_runtime": {"provider": "custom",
+                                             "base_url": m.NEAR_BASE_URL,
+                                             "model": self.STALE_MODEL}}),
+             "a judge renamed this", m.SESSION_ID))
+        self.con.execute(
+            "INSERT INTO messages (session_id, role, content, timestamp, message_uid,"
+            " active, compacted, display_order) VALUES (?,?,?,?,?,?,?,?)",
+            (m.SESSION_ID, "assistant", "a later turn", 1500.0, "uid", 1, 0, 3))
+        return m.RECEIPT_PREFIX + m.SESSION_ID
+
+    def test_a_pre_e1_seed_route_is_migrated_and_the_rest_is_kept(self) -> None:
+        m = self.module
+        receipt_key = self.pre_e1_seed()
+        before_receipt = self.con.execute("SELECT value FROM state_meta WHERE key = ?",
+                                          (receipt_key,)).fetchone()[0]
+        self.assertTrue(m.migrate_seed_route(self.con))
+        model, raw = self.con.execute(
+            "SELECT model, model_config FROM sessions WHERE id = ?",
+            (m.SESSION_ID,)).fetchone()
+        config = json.loads(raw)
+        self.assertEqual(model, m.SESSION_MODEL)
+        self.assertEqual(config["gateway_runtime"],
+                         {"provider": m.PROVIDER_NAME, "base_url": m.NEAR_BASE_URL,
+                          "model": m.SESSION_MODEL})
+        self.assertTrue(config["seeded"], "the seed's other model_config keys are kept")
+        self.assertEqual(
+            self.con.execute("SELECT title, pinned, archived, message_count FROM sessions"
+                             " WHERE id = ?", (m.SESSION_ID,)).fetchone(),
+            ("a judge renamed this", 0, 1, 5),
+            "the seed's title and flags are the owner's")
+        self.assertEqual(self.con.execute("SELECT count(*) FROM messages WHERE session_id = ?",
+                                          (m.SESSION_ID,)).fetchone()[0], 3,
+                         "the seed's messages are untouched")
+        self.assertEqual(self.con.execute("SELECT value FROM state_meta WHERE key = ?",
+                                          (receipt_key,)).fetchone()[0], before_receipt,
+                         "the seed's receipt pointer is untouched")
+        self.assertEqual(m.seed_route_problem(model, raw), "")
+        self.assertFalse(m.migrate_seed_route(self.con), "a second apply is a no-op")
+
+    def test_a_near_e2ee_seed_route_is_left_byte_identical(self) -> None:
+        m = self.module
+        m.insert_seed(self.con, 1000.0, "Welcome.\n")
+        config = {"seeded": True, "gateway_runtime": {
+            "provider": m.PROVIDER_NAME, "base_url": m.NEAR_BASE_URL,
+            "api_mode": "chat_completions", "model": m.SESSION_MODEL,
+            "fallback_active": False}}
+        self.con.execute("UPDATE sessions SET model = ?, model_config = ? WHERE id = ?",
+                         (m.SESSION_MODEL, json.dumps(config), m.SESSION_ID))
+        before = self.con.execute("SELECT model, model_config FROM sessions WHERE id = ?",
+                                  (m.SESSION_ID,)).fetchone()
+        self.assertFalse(m.migrate_seed_route(self.con))
+        after = self.con.execute("SELECT model, model_config FROM sessions WHERE id = ?",
+                                 (m.SESSION_ID,)).fetchone()
+        self.assertEqual(after, before)
+
+    def test_a_fresh_seed_without_a_persisted_route_is_converged(self) -> None:
+        m = self.module
+        m.insert_seed(self.con, 1000.0, "Welcome.\n")
+        row = self.con.execute("SELECT model, model_config FROM sessions WHERE id = ?",
+                               (m.SESSION_ID,)).fetchone()
+        self.assertEqual(m.seed_route_problem(*row), "",
+                         "a row with no frozen route resolves from config.yaml")
+        self.assertFalse(m.migrate_seed_route(self.con))
+
+    def test_a_top_level_pre_e1_route_is_migrated(self) -> None:
+        m = self.module
+        m.insert_seed(self.con, 1000.0, "Welcome.\n")
+        self.con.execute(
+            "UPDATE sessions SET model = ?, model_config = ? WHERE id = ?",
+            (self.STALE_MODEL,
+             json.dumps({"seeded": True, "provider": "custom",
+                         "base_url": m.NEAR_BASE_URL, "model": self.STALE_MODEL}),
+             m.SESSION_ID))
+        self.assertTrue(m.migrate_seed_route(self.con))
+        model, raw = self.con.execute(
+            "SELECT model, model_config FROM sessions WHERE id = ?",
+            (m.SESSION_ID,)).fetchone()
+        config = json.loads(raw)
+        self.assertEqual(model, m.SESSION_MODEL)
+        self.assertEqual((config["provider"], config["base_url"], config["model"]),
+                         (m.PROVIDER_NAME, m.NEAR_BASE_URL, m.SESSION_MODEL))
+        self.assertEqual(config["gateway_runtime"] if "gateway_runtime" in config else None,
+                         None, "no nested route is invented where there was none")
+        self.assertFalse(m.migrate_seed_route(self.con))
+
+
+class WarmApplySeedRouteTests(unittest.TestCase):
+    """`ensure_session` (the apply's seed step) migrates a warm pre-E1 row."""
+
+    STALE_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated"
+
+    def setUp(self) -> None:
+        self.module = apply_module()
+        tmp = tempfile.mkdtemp(prefix="odile-seed-route-")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        self.db = Path(tmp) / "state.db"
+        con = sqlite3.connect(self.db)
+        con.executescript(self.module.SCHEMA)
+        con.commit()
+        con.close()
+        self.start = Path(tmp) / "start-here.md"
+        self.start.write_text("Welcome to the demo.\n", encoding="utf-8")
+        self.original = (self.module.STATE_DB, self.module.START_HERE)
+        setattr(self.module, "STATE_DB", self.db)
+        setattr(self.module, "START_HERE", self.start)
+        self.addCleanup(self._restore)
+
+    def _restore(self) -> None:
+        setattr(self.module, "STATE_DB", self.original[0])
+        setattr(self.module, "START_HERE", self.original[1])
+
+    def _run(self, *extra: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), unittest.mock.patch("os.chown"):
+            code = self.module.main(["--write", "--session-only", *extra])
+        return code, out.getvalue()
+
+    def _seed_pre_e1(self) -> None:
+        code, _ = self._run()
+        self.assertEqual(code, 0)
+        con = sqlite3.connect(self.db)
+        try:
+            con.execute(
+                "UPDATE sessions SET model = ?, model_config = ?, title = ?, pinned = 0"
+                " WHERE id = ?",
+                (self.STALE_MODEL,
+                 json.dumps({"seeded": True,
+                             "gateway_runtime": {"provider": "custom",
+                                                 "base_url": self.module.NEAR_BASE_URL,
+                                                 "model": self.STALE_MODEL}}),
+                 "a judge renamed this", self.module.SESSION_ID))
+            con.commit()
+        finally:
+            con.close()
+
+    def test_apply_migrates_a_pre_e1_seed_route_then_reports_same(self) -> None:
+        self._seed_pre_e1()
+        code, out = self._run()
+        self.assertEqual(code, 0)
+        self.assertIn("moved the seeded session route", out)
+        con = sqlite3.connect(self.db)
+        try:
+            model, raw = con.execute(
+                "SELECT model, model_config FROM sessions WHERE id = ?",
+                (self.module.SESSION_ID,)).fetchone()
+            title, pinned = con.execute(
+                "SELECT title, pinned FROM sessions WHERE id = ?",
+                (self.module.SESSION_ID,)).fetchone()
+        finally:
+            con.close()
+        self.assertEqual(model, self.module.SESSION_MODEL)
+        route = json.loads(raw)["gateway_runtime"]
+        self.assertEqual((route["provider"], route["base_url"], route["model"]),
+                         (self.module.PROVIDER_NAME, self.module.NEAR_BASE_URL,
+                          self.module.SESSION_MODEL))
+        self.assertEqual((title, pinned), ("a judge renamed this", 0),
+                         "the row's title and flags stay the owner's")
+
+        code, out = self._run()
+        self.assertEqual(code, 0)
+        self.assertIn("same", out)
+        self.assertNotIn("moved the seeded session route", out)
+
+    def test_dry_run_plans_the_move_and_writes_nothing(self) -> None:
+        self._seed_pre_e1()
+        code, out = self._run("--dry-run")
+        self.assertEqual(code, 0)
+        self.assertIn("would move the seeded session route", out)
+        con = sqlite3.connect(self.db)
+        try:
+            model, raw = con.execute(
+                "SELECT model, model_config FROM sessions WHERE id = ?",
+                (self.module.SESSION_ID,)).fetchone()
+        finally:
+            con.close()
+        self.assertEqual(model, self.STALE_MODEL)
+        self.assertEqual(json.loads(raw)["gateway_runtime"]["provider"], "custom")
+
+
+class CheckSeedRouteTests(unittest.TestCase):
+    """check_demo_public.py reds a seed whose resolved route is still `custom`."""
+
+    STALE_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated"
+
+    def setUp(self) -> None:
+        self.check = check_module()
+
+    def test_a_near_e2ee_seed_route_passes(self) -> None:
+        self.assertEqual(self.check.seed_route_problem({
+            "id": self.check.SESSION_ID, "messages": 42, "model": self.check.SESSION_MODEL,
+            "route": {"provider": self.check.PROVIDER_NAME,
+                      "base_url": self.check.NEAR_BASE_URL,
+                      "model": self.check.SESSION_MODEL}}), "")
+        self.assertEqual(self.check.seed_route_problem({
+            "id": self.check.SESSION_ID, "messages": 42,
+            "model": self.check.SESSION_MODEL, "route": None}), "")
+
+    def test_a_custom_seed_route_fails_naming_the_provider(self) -> None:
+        problem = self.check.seed_route_problem({
+            "id": self.check.SESSION_ID, "messages": 42,
+            "model": self.STALE_MODEL,
+            "route": {"provider": "custom", "base_url": self.check.NEAR_BASE_URL,
+                      "model": self.STALE_MODEL}})
+        self.assertIn(self.STALE_MODEL, problem)
+        self.assertIn(self.check.SESSION_MODEL, problem)
+        wrong_provider = self.check.seed_route_problem({
+            "id": self.check.SESSION_ID, "messages": 42,
+            "model": self.check.SESSION_MODEL,
+            "route": {"provider": "custom", "base_url": self.check.NEAR_BASE_URL,
+                      "model": self.check.SESSION_MODEL}})
+        self.assertIn("custom", wrong_provider)
+        self.assertIn("near-e2ee", wrong_provider)
+
+    def test_resume_info_on_custom_fails(self) -> None:
+        self.assertIn("custom", self.check.seed_resume_problem({
+            "info": {"provider": "custom", "model": self.STALE_MODEL}}))
+        self.assertIn(self.check.SESSION_MODEL, self.check.seed_resume_problem({
+            "info": {"provider": self.check.PROVIDER_NAME, "model": self.STALE_MODEL}}))
+        self.assertEqual(self.check.seed_resume_problem({
+            "info": {"provider": self.check.PROVIDER_NAME,
+                     "model": self.check.SESSION_MODEL}}), "")
+
+    def fake_state(self, route_provider: str) -> dict:
+        committed = hashlib.sha256(self.check.COMMITTED_BLOCK.read_bytes()).hexdigest()
+        timer = hashlib.sha256(
+            (self.check.HERE / "odile-attest-refresh.timer").read_bytes()).hexdigest()
+        return {
+            "config": {"near_ai_direct": True},
+            "provider": {"name": self.check.PROVIDER_NAME,
+                         "base_url": self.check.NEAR_BASE_URL,
+                         "key_env": self.check.NEAR_KEY_ENV},
+            "env_keys": [],
+            "verify": {"demo_lede": True, "demo_command": True,
+                       "demo_command_after_machine": True, "customer_lede": False,
+                       "rollback": True},
+            "caddy": {"installed_sha256": committed, "live_block_sha256": committed,
+                      "markers": [1, 1], "matchers": [], "residue_lines": 0,
+                      "active": "active"},
+            "attest_refresh": {"timer": "active", "enabled": "enabled",
+                               "result": "success",
+                               "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                                           time.gmtime()),
+                               "unit_sha256": timer},
+            "session": {"id": self.check.SESSION_ID, "messages": 42,
+                        "model": self.check.SESSION_MODEL,
+                        "route": {"provider": route_provider,
+                                  "base_url": self.check.NEAR_BASE_URL,
+                                  "model": self.check.SESSION_MODEL}},
+        }
+
+    def test_tenant_checks_prints_a_failing_row_for_a_custom_seed(self) -> None:
+        state = self.fake_state("custom")
+
+        class Console:
+            def run(self, command, check=True):
+                return {"stdout": "", "stderr": "", "code": 0}
+
+        out = io.StringIO()
+        self.check.tenant_state = lambda console, password="": (state, console)
+        self.check.no_demo_units = lambda console: None
+        with contextlib.redirect_stdout(out):
+            self.check.tenant_checks(Console())
+        text = out.getvalue()
+        self.assertEqual(self.check.FAILED, 1, text)
+        self.assertIn("FAIL the seeded session", text)
+        self.assertIn("custom", text)
+
+    def test_tenant_checks_passes_a_near_e2ee_seed(self) -> None:
+        state = self.fake_state(self.check.PROVIDER_NAME)
+
+        class Console:
+            def run(self, command, check=True):
+                return {"stdout": "", "stderr": "", "code": 0}
+
+        out = io.StringIO()
+        self.check.tenant_state = lambda console, password="": (state, console)
+        self.check.no_demo_units = lambda console: None
+        with contextlib.redirect_stdout(out):
+            self.check.tenant_checks(Console())
+        self.assertEqual(self.check.FAILED, 0, out.getvalue())
+
+    def test_seed_turn_check_reds_a_resume_on_custom(self) -> None:
+        marker = {"value": None}
+        stale = self.STALE_MODEL
+
+        class Console:
+            def call(self, method, params, timeout=60):
+                if method == "session.resume":
+                    rows = [{"role": "user", "content": "Start here — Odile demo"},
+                            {"role": "assistant", "content": "Welcome."}]
+                    if marker["value"]:
+                        rows.append({"role": "assistant", "content": marker["value"]})
+                    return {"error": None, "result": {
+                        "info": {"provider": "custom", "model": stale},
+                        "messages": rows}}
+                if method == "prompt.submit":
+                    marker["value"] = str(params.get("text", "")).split(": ")[-1]
+                    return {"error": None, "result": {}}
+                return {"error": None, "result": {}}
+
+        out = io.StringIO()
+        with unittest.mock.patch("time.sleep"), contextlib.redirect_stdout(out):
+            self.check.seed_turn_check(Console(), "")
+        text = out.getvalue()
+        self.assertEqual(self.check.FAILED, 1, text)
+        self.assertIn("FAIL the resumed seed", text)
+        self.assertIn("provider='custom'", text)
 
 
 if __name__ == "__main__":
