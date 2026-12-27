@@ -25,6 +25,18 @@ the **disk** write. §9 has the correction.)*
 | `out-sealed/odile-tenant.efi` (+ `.unsigned`) | `deploy/image/uki.sh` | the UKI: Servury's kernel, the hooked initramfs, the measured command line; signed with the image key |
 | `deploy/image/tenant-image.pin` | `uki.sh --pin` | the JSON pin: hashes, ORDER, seal id, both measurements, signature |
 
+**The disk carries `systemd-timesyncd`** (ODL-1084 follow-up, card
+`t_151ba55a`). `sealed-image.sh` debootstraps `systemd-timesyncd` from the same
+pinned Debian 13 snapshot, installs `deploy/image/timesyncd.conf` as
+`/etc/systemd/timesyncd.conf` (NTP: `time.cloudflare.com`,
+`0.debian.pool.ntp.org`, `1.debian.pool.ntp.org`) and enables
+`systemd-timesyncd.service`, so `timedatectl` on a booted tenant reports
+`NTP service: active`. The release installer also checks the clock against
+NTP (or the seed origin's `Date`) before its smoke turn — tolerance
+−0.25 s … +3.0 s, a root install steps to +0.5 s ahead — documented in
+`install.md` §4c. A tenant image built before this change has no NTP service;
+rebuilding the disk with `sealed-image.sh` is what adds it.
+
 The bench host has no `/dev/kvm` and no AMD PSP, so no real
 `SNP_GET_DERIVED_KEY` can run here. The bench substitutes one small binary,
 `deploy/image/bench-snpreport`, with Servury's snpreport interface and its

@@ -626,6 +626,47 @@ made: no temp script, no launcher, and no `bash` process. The user named in the
 layout need not exist — the refusal is that early. The shape is ODL-399's
 2026-11-09 one; only the fetched hash, byte count and pin move.
 
+### 4c. The clock (ODL-1084 follow-up, card `t_151ba55a`)
+
+The near-e2ee provider verifies NVIDIA's NRAS overall-attestation JWT with
+`nearai-inference-sdk==0.5.0`; that call uses PyJWT's default leeway of **0**,
+so a freshly issued token fails `nbf > now` (and `iat > now`) as
+`gpu.jwt_verification_failed: not_yet_valid` whenever the tenant clock is
+behind the server. ODL-1084 measured the live demo tenant 3.86 s behind HQ,
+which surfaced as `APIConnectionError` retries and a failed public check; the
+installer's own smoke turn would hit the same failure.
+
+Two things carry the clock. **The tenant image runs `systemd-timesyncd`**:
+`deploy/image/timesyncd.conf` names `time.cloudflare.com`,
+`0.debian.pool.ntp.org` and `1.debian.pool.ntp.org`, the package comes from
+the pinned Debian 13 snapshot, and `sealed-image.sh` enables the unit — so
+`timedatectl` on a booted tenant reports `NTP service: active` and
+`System clock synchronized: yes` (`image.md` §1). **The signed installer
+checks the clock before the smoke turn** (`ensure_clock`, step 3a in the
+program's docstring):
+
+- reference: SNTP v3 to `time.cloudflare.com`, then `pool.ntp.org` (UDP 123);
+  when neither answers, the `Date` header of the seed origin's `/health`
+  (`https://odile.fyi/health` on a tenant, the scratch seed service in the
+  simulation). `--clock-reference URL` names an HTTP reference explicitly.
+- tolerance: **−0.25 s … +3.0 s** of the reference (`local - reference`).
+  Outside it the installer fails closed before the smoke turn, naming the
+  clock, both timestamps, the offset and the window, and exits 1.
+- a root install does not merely refuse: when the clock is behind, less than
+  0.25 s ahead, or more than 3.0 s ahead, it **steps the clock to 0.5 s
+  ahead** of the reference (`time.clock_settime(CLOCK_REALTIME, …)`, root).
+  An HTTP `Date` header is truncated to the second, so that step first clears
+  the whole reference second and lands 0.5–1.5 s ahead; an SNTP reference
+  lands 0.5 s ahead. A second run reads `ok           clock …` and changes
+  nothing.
+- an unprivileged run (the scratch simulation) cannot step the clock: inside
+  the tolerance it prints `ok           clock … (not stepped: [Errno 1] …)`;
+  outside it it refuses with the clock named.
+
+The check runs after the seed exchange (so the reference host is known) and
+before `ensure_packages`, the service restarts and the smoke turn, so no paid
+turn runs against a clock that fails the JWT check.
+
 ## 5. Re-runs
 
 ```sh
@@ -983,10 +1024,10 @@ two agree:
 
 ```sh
 $ sha256sum installer/odile_install.py scripts/backup.py
-c9cfeb0940bf89923ee4a74b6fdef3e67ac65b3637f38b2c3691e4cb54f4bb40  installer/odile_install.py
+ce5ff90b2ed99d64af010421d9ae39afe3c4edaf065b7fc5452f57fb1b858fda  installer/odile_install.py
 8cf2af766ec16ef3ec315688c7ad846d7b1c39389034854505ec28fba49ff4cc  scripts/backup.py
 $ ./installer/odile_install.py --manifest
-  "installer_sha256": "c9cfeb0940bf89923ee4a74b6fdef3e67ac65b3637f38b2c3691e4cb54f4bb40",
+  "installer_sha256": "ce5ff90b2ed99d64af010421d9ae39afe3c4edaf065b7fc5452f57fb1b858fda",
   "backup_sha256": "8cf2af766ec16ef3ec315688c7ad846d7b1c39389034854505ec28fba49ff4cc",
   "os_snapshot": "20261108T144109Z",
   "os_snapshot_url": "https://snapshot.debian.org/archive/debian/20261108T144109Z",
@@ -1342,6 +1383,13 @@ c9cfeb0940bf89923ee4a74b6fdef3e67ac65b3637f38b2c3691e4cb54f4bb40)`; a one-byte
 edit reads `62b95a13e57806f8937f41eb21a2ae535df89b95d16a31873c884b57732b5776`
 (1,963,643 bytes) and prints `signature: BAD`, exit 3.
 
+Re-measured on 2026-12-27 at the `t_151ba55a` clock-guard re-cut of
+`2026.12.27-1` (the ODL-1084 follow-up, card `t_151ba55a`):
+`--verify-signature` prints `signature: OK (sha256
+ce5ff90b2ed99d64af010421d9ae39afe3c4edaf065b7fc5452f57fb1b858fda)`; a one-byte
+edit reads `edd2e63add1e574cecb6938ae87ef5c32193c0af74a3bfa9a251fc260f45f0b5`
+(1,975,977 bytes) and prints `signature: BAD`, exit 3.
+
 Recorded on 2026-11-14 and re-measured on 2026-11-26 from the installer at this
 head (ODL-933's BX11 backup re-cut, `2026.11.26-1`, over ODL-950's re-cut,
 `2026.11.25-4`, which re-pinned `scripts/heartbeat.py`
@@ -1590,7 +1638,12 @@ the installer writes nothing.
 - the real `systemd`, `sshd`, `visudo` and Caddy restart paths (the simulation
   writes the same files and skips the daemons);
 - the tenant VM's own resources (vCPU, RAM) and the Webapp build's wall time on
-  it.
+  it;
+- the real `time.clock_settime` as root: the unprivileged simulation cannot
+  set the host clock, so the refusal branch runs as-is, while the step branch
+  is exercised with an injected setter in the installer's `--self-test` and a
+  process-clock shim in the card's evidence (`docs/evidence/t_151ba55a/`).
+  The call itself is the same `set_system_clock()` a root tenant install makes.
 
 The boot-related legs are observed on the real machine (2026-11-09 and again
 on 2026-11-11): the measured command line with exactly one `bb.key`, the
@@ -4493,3 +4546,40 @@ byte moved. Committed, not deployed: the default `https://odile.fyi/release.json
 **The `2026.12.26-4` ODL-1088 slim-dashboard-first-route pin cut (card `t_a76e05e7`, fork head commit `d654ed7cc6`).** The tenant Hermes pin advances on `odile/v1.0.6` from fork head commit `667e05b4a643a190d175a24a9d6bffb1c129accf` (the card's brand round, release `2026.12.26-3`) to fork head commit `d654ed7cc60942cda64b76f2de542096498b9bdb`, which adds the session-resume fix on top of the brand round's eight Must fixes on the slim dashboard first route (`src/dashboard-entry.tsx`, `src/dashboard-entry/dashboard-app.tsx`, `dashboard-entry.css`: Odile wordmark and one h1, 44 px targets, 'Ask Odile' as both visible hint and accessible name, a full-width phone drawer with its own close control, Escape and a focus trap, every nav row routed to the workspace entry's own path, the phone handoff hidden at <=1023, the unused vendor font preloads dropped; `src/chat-entry/engine.ts` strips leading slashes in `sessionIdFromHash`; the chat entry's lazy MarkdownRow component is stored as a state value so resuming a session does not call it as a React updater). The first cut of this card was release `2026.12.26-2` at fork commit `16673eab25036d2ac24740c532082e381fe146dd`; the brand round (`667e05b4a6`, release `2026.12.26-3`) and this fix supersede it. Fresh-root sim `installer/sim_tenant.py --root /var/tmp/odile-ODL-1088/sim --user odile1088 --port 9188 --seed-port 8088 --reset --apply` passed 28/28 at the pin (run 2 `tenant: same`, 0 writes; launcher line `Hermes Agent v1.0.6+49.gd654ed7 (2026.9.24) · upstream 774a456f · local d654ed7c (+12854 carried commits)`). Manifest rebuilt from that root at `2026-12-27T00:02:00Z` (47 skill rows, 9 package rows; changed rows vs `2026.12.26-3` only `generated_at`, `hermes.commit`, `hermes.webapp.source_sha256` `b89ab442…` and `hermes.webapp.output_sha256` `e438467a…`). Release `2026.12.26-4` cut with `update/odile_update.py release … --with-webapp` + `tools/recut_release.py --generated-at 2026-12-27T00:02:00Z`: installer `986fe25e882f4161a4bdfeabe0fc5f8c5e07707eb4017473f0616ebeb396faa2` (1,906,615 B; `--self-test` PASS, `--verify-signature` OK), manifest `c0366210106e420cb2b1afd451ad4c9cde4a885175654a6393bfec8ffddd6239` (51,748 B), `skills.tar.gz` `3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f` (875,921 B), `webapp.tar.gz` `36d1d11ca7a85f5d63e9b91f1c341de2ae725e37cb96b872dd9c8d0d13756aca` (18,406,090 B, optional artifact because the Hermes commit moves the Webapp build), `release/release.json` `385950d089f214608181a2e51480192467b852757349a2269ed2eb75fcf5f794` (2,761 B, `2026.12.26-4` at `2026-12-27T00:02:00Z`), pin `72a920d9034b0cc3f8c5dd514b192d4ee7137912f69f1885ff7b65b4e58e3278` (3,775 B); `tools/recut_release.py --check` is rc=0 with the four signatures verifying. The pin is one of the five reviewed files in the archive, so the bundle is sha256 `91a9b987acc6be09015b4f74c2fd3250cd84d23fcd9eb5f43a94d8953ddae31e` (20,741 B, `mtime=0`), named by §4.4 here, in `docs/product/CLAIMS-RECUT-STRICT.md`, `docs/security/CLAIMS-VERDICT-strict.md` and `docs/runbooks/verify.md`, bound by `tests/test_verify.py::BundleTests::test_the_published_hash_is_the_bundle_in_this_tree`. Tenant-served merged image build at the pin: 6 unique `/assets/*`, 169,393 B transfer, `html_entry` gzip -9 101,888 B, composer p50 463 ms warm at 4× CPU / 1,108 ms cold Fast-3G, first-message reply main-thread task 65 ms worst prose / 64 ms worst fence; P1 limits restored (60 / 1,200,000 B / 1,200,000 B / 1,000 ms / 5,000 ms / 200 ms). Published at `https://odile.fyi/releases/release-2026.12.26-4/`; the demo tenant moved in place (`odile-update apply`: installer `773c5ea2…` → `986fe25e…`, hermes `667e05b4…` → `d654ed7c…`, webapp `d97f5c41…` → `e438467a…`), Caddy `/assets` re-staged (920 files, 18 changed) and brand re-asserted (`same`); `check_demo_public.py` PASS (76 passed, 0 failed) including the dashboard landing rows at 1440 and 390, and the pinned session row opens the 28-message seed (32 rendered transcript rows). No approved sentence, page, price, access model or provider moved; `web/` untouched.
 
 **The `2026.12.27-1` ODL-1084 `near-e2ee` tenant cut (card `t_1e18f105`).** The Hermes commit pin is unchanged at commit `d654ed7cc60942cda64b76f2de542096498b9bdb` (fork head on `odile/v1.0.6`); this cut moves the tenant's inference onto the in-process `near-e2ee` Hermes model-provider plugin (ADR-013). The signed installer embeds `plugins/model-providers/near-e2ee/{plugin.yaml,__init__.py,README.md}` with sha256 pins, writes them to `$HERMES_HOME/plugins/model-providers/near-e2ee/`, and installs `nearai-inference-sdk==0.5.0` into the Hermes dependency venv named by `installs/<key>/facts.json`; `plugin.yaml` declares `python_runtime: external` so Hermes's plugin manager leaves the installer-managed SDK alone (measured on the pinned Hermes: without the flag PM workspace-solves the SDK against Hermes's `ruamel.yaml` pin, disables the provider and `hermes chat` exits `Unknown provider 'near-e2ee'`). The tenant template names `model.provider: near-e2ee` with the pinned model, removes the `custom_providers` Near AI plaintext route, pins all 19 auxiliary tasks to `near-e2ee` with `transient_retries: 0` and no `auxiliary.*.base_url`; `merge_config` drops `custom_providers` and any auxiliary `base_url` on a pre-E1 tenant re-run and converges to `same` (bounded caveat: the fast path returns `same` once every managed block contains the desired settings, so an E1-shaped config that already carries the desired blocks plus a stray `auxiliary.<task>.base_url` is not rewritten; the drifted shape drops it, and no writer produces that stray key today). `HERMES_INSTALL_SHA256` is re-pinned to the live vendor install script's sha256 3ed57075cda8a8301b3f39347852db0dbaad6fdd9c2f3c92c8719fd7b93cb084 (74,213 B; the 72,258-byte 2026-12-21 pin is refused by the live host; the diff is output rendering only, no new command, URL, eval or privilege). The smoke chat turn now runs with the same key environment the `odile-agent.service` unit reads from `EnvironmentFile=/etc/odile/key.env`, which the near-e2ee provider needs like the old custom key_env row. Fresh-root sim `installer/sim_tenant.py --root /var/tmp/odile-ODL-1084/sim --user odile1084 --port 9184 --seed-port 8084 --reset --apply` passed 28/28 at the pin (run 2 `tenant: same`, 0 writes; launcher line `Hermes Agent v1.0.6+49.gd654ed7 (2026.9.24) · upstream 774a456f · local d654ed7c (+12854 carried commits)`); the fresh-root manifest (47 skill rows, 9 package rows) differs from 2026.12.26-4 only in `generated_at`, `installer_sha256`, `hermes.install_script_sha256` and `hermes.python_packages` (42 added including `nearai-inference-sdk==0.5.0`; 3 upgraded: `ruamel-yaml` 0.18.16 to 0.19.1, `httpcore2` and `httpx2` 2.15.1 to 2.18.2). Release `2026.12.27-1` cut at `2026-12-27T18:32:00Z` with `tools/recut_release.py`: installer sha256 c9cfeb0940bf89923ee4a74b6fdef3e67ac65b3637f38b2c3691e4cb54f4bb40 (1,963,642 B; `--self-test` PASS, `--verify-signature` OK; one-byte edit sha256 62b95a13e57806f8937f41eb21a2ae535df89b95d16a31873c884b57732b5776 at 1,963,643 B prints `signature: BAD`, exit 3), manifest sha256 362368bcd59a93fa4e82c1cc18c628f742ffac3e9de55cc23938c0446ae999d2 (52,787 B), `skills.tar.gz` sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875,921 B), `webapp.tar.gz` sha256 36d1d11ca7a85f5d63e9b91f1c341de2ae725e37cb96b872dd9c8d0d13756aca (18,406,090 B, unchanged), `release/release.json` sha256 68b2c3fda387475eb16ee9ae6063860398445854e0764457f3b81f733263d179 (3,059 B, `2026.12.27-1` at `2026-12-27T18:32:00Z`) and pin sha256 0dbdcb893827eca822db4e7d4e4fa84408468aa89f4c7c5eb2946555276ef5bb (3,775 B); `tools/recut_release.py --check` is rc=0 with the four signatures verifying. The pin is one of the five reviewed files in the archive, so the bundle is sha256 b89f643b05bb87f1e9841ab653ee41c8d57d5d425dc450bcb910de1308e0e86d (20,745 B, `mtime=0`), named by §4.4 in `docs/CLAIMS.md` (this card's `v3.13aw` row), `docs/product/CLAIMS-RECUT-STRICT.md`, `docs/security/CLAIMS-VERDICT-strict.md` and `docs/runbooks/verify.md`, bound by `tests/test_verify.py::BundleTests::test_the_published_hash_is_the_bundle_in_this_tree`. Bench probe on the fresh-root tenant (`docs/ops/evidence/ODL-1084/README.md`): a streaming chat turn answered `bench-e2ee-ok` with outer request keys exactly `encrypted_request` / `model` / `stream` and a `provider_tee` receipt; the auxiliary vision lane resolved `near-e2ee` (`NearE2eeClient`) and its image request was E2EE with a `provider_tee` receipt; `anthropic/claude-opus-4-8` was refused (`ValueError`) and `audio.transcriptions` was refused (`NearE2eeUnsupportedError`), each with zero HTTP requests; the fresh tenant signs in with the unchanged 302/401/200 gate. No approved sentence, page, price, access model, provider or public template sentence moved; `web/` is untouched.
+
+**The `2026.12.27-1` clock-guard re-cut (card `t_151ba55a`, the ODL-1084
+follow-up).** The same release id was re-cut at `2026-12-27T20:35:44Z` after
+the tenant clock guard described in §4c (`ensure_clock` in the installer and
+`systemd-timesyncd` in the image). The fresh-root sim
+`/usr/bin/python3 -u installer/sim_tenant.py --root /var/tmp/odile-t_151ba55a/sim
+--user odile151 --port 9197 --seed-port 8095 --reset --apply` passed 30/30
+(run 1 provisioned, run 2 `tenant: same` with 0 write lines; the new clock
+rows read `ok clock ... offset +0.00 s`). `scripts/manifest.py build --root
+/var/tmp/odile-t_151ba55a/sim --user odile151 --installer
+installer/odile_install.py --audit scripts/audit.py --generated-at
+2026-12-27T20:35:44Z` rebuilt the manifest, and `scripts/manifest.py diff`
+against the 18:32Z cut names exactly `installer_sha256` (its `generated_at`
+moves with the stamp); `tools/recut_release.py --generated-at
+2026-12-27T20:35:44Z --notes-file ...` wrote and re-signed the chain under the
+same id: installer `ce5ff90b2ed99d64af010421d9ae39afe3c4edaf065b7fc5452f57fb1b858fda`
+(1,975,976 bytes; `--self-test` PASS, `--verify-signature` OK; one-byte edit
+`edd2e63add1e574cecb6938ae87ef5c32193c0af74a3bfa9a251fc260f45f0b5` at
+1,975,977 bytes prints `signature: BAD`, exit 3), manifest
+`74bfcad036438cc2fd718a5e1ef17c48ccf4bca9456bfee8e8021a1505adea4e` (52,787
+bytes), `skills.tar.gz`
+`3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f` (875,921
+bytes, unchanged), `release/release.json`
+`ef15919633d635d2a50ad13a064b2c91dfff43e9478458bade07da0864f6b757` (3,329 bytes,
+`2026.12.27-1` at `2026-12-27T20:35:44Z`) and `odile-verify.pin`
+`bd567d9c7550a8fb7c450af8a141ff25d52f3ebad710ac0858b9c60414ad5a4f` (3,775
+bytes); `tools/recut_release.py --check` is rc=0 with the four signatures
+verifying. The pin is one of the five reviewed files in the archive, so the
+bundle is `7170a06e1b421c04592ea0ecacd3de6f9cfeced5b3c4b8221defd33308ba8275`
+(20,741 bytes) and §4.4's line checks it. The card's evidence
+(`docs/evidence/t_151ba55a/`) also runs the same near-e2ee SDK check under a
+process clock 3.86 s behind the reference: it fails
+`gpu.jwt_verification_failed: not_yet_valid`, the installer steps the clock to
++0.5 s ahead, and its `--force-smoke` turn then verifies with
+`signature_kind=provider_tee`; a reference 120 s ahead makes the unprivileged
+installer refuse with the clock named. No approved sentence, page, price,
+access model, provider or public template sentence moved; `web/` is untouched.

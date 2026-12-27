@@ -277,6 +277,7 @@ if [ "$DRY_RUN" = 1 ]; then
     say would "truncate $SIZE $RAW and write GPT: bios-boot, 512 MiB ext4 boot, LUKS2 root"
     say would "claim one loop device under the host lock $LOOPLOCK_DIR/odile-loop-<name>.lock and hold it until the disk is built"
     say would "cryptsetup luksFormat the root with a random 64-byte V, then debootstrap $SUITE from that mirror"
+    say clock "systemd-timesyncd (NTP: time.cloudflare.com, 0/1.debian.pool.ntp.org)"
     say would "run install-stack.sh twice under chroot ($([ "$GUEST_SMOKE" = 1 ] && echo 'with guest smoke' || echo 'no guest smoke'))"
     if [ "$PRODUCTION" = 1 ]; then
         say would "serial console: ttyS0 login: prompt (production: no autologin)"
@@ -706,7 +707,7 @@ say mount "$MAPPER -> $MNT"
 # event), so the volume is never re-keyed. The same absence costs the image its
 # serial getty: /dev/ttyS0 never becomes a systemd device unit, so no drill
 # shell on the console. Found on the ODL-454 follow-up bench, 2026-11-13.
-INCLUDE=ca-certificates,cryptsetup-bin,curl,dbus,git,iproute2,libatomic1,libstdc++6,openssl,passwd,procps,python3,systemd-sysv,udev,util-linux,xz-utils,sudo,openssh-server
+INCLUDE=ca-certificates,cryptsetup-bin,curl,dbus,git,iproute2,libatomic1,libstdc++6,openssl,passwd,procps,python3,systemd-sysv,systemd-timesyncd,udev,util-linux,xz-utils,sudo,openssh-server
 KEYRING=()
 if [ -f /usr/share/keyrings/debian-archive-keyring.gpg ]; then
     KEYRING=(--keyring=/usr/share/keyrings/debian-archive-keyring.gpg)
@@ -872,6 +873,12 @@ fi
 install -d "$MNT/etc/odile"
 printf '%s\n' "$SEAL_ID" > "$MNT/etc/odile/seal-id"
 install -m 0644 "$BOOT/thrownaway-key.pub" "$MNT/etc/odile/boot-key.pub"
+# The NTP client (ODL-1084 follow-up): systemd-timesyncd from the pinned
+# snapshot, with explicit servers. timedatectl then reports `NTP service:
+# active`, and the release installer's clock guard before the smoke turn is
+# the second line of defence for a machine whose time already drifted.
+install -d "$MNT/etc/systemd"
+install -m 0644 "$HERE/timesyncd.conf" "$MNT/etc/systemd/timesyncd.conf"
 # The strict bar's access report expects exactly one authorized key: this
 # throwaway boot key, whose private half was shredded above. Root's
 # authorized_keys is where the report and sshd both look.
@@ -947,7 +954,8 @@ cp /etc/resolv.conf "$MNT/etc/resolv.conf"
 install -m 0644 "$HERE/odile-firstboot.service" "$MNT/etc/systemd/system/odile-firstboot.service"
 say unit "odile-firstboot.service (oneshot, before the tenant gateway)"
 for unit in systemd-networkd.service systemd-network-generator.service \
-            serial-getty@ttyS0.service odile-firstboot.service odile-seal-provision.service; do
+            systemd-timesyncd.service serial-getty@ttyS0.service \
+            odile-firstboot.service odile-seal-provision.service; do
     chroot "$MNT" systemctl enable "$unit" >/dev/null
 done
 

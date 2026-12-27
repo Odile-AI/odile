@@ -119,6 +119,16 @@ leaves no cache and the next boot logs `fail-closed: seed token used`. Rotate
 the token (`odilectl provision`) rather than retrying the boot; only an
 exchange that succeeded and an installer that failed retries from the cache.
 
+**The clock.** The disk runs `systemd-timesyncd` from the pinned snapshot
+(`deploy/image/timesyncd.conf` → `/etc/systemd/timesyncd.conf`: NTP
+`time.cloudflare.com`, `0.debian.pool.ntp.org`, `1.debian.pool.ntp.org`), so a
+tenant syncs its clock at boot and while it runs (`timedatectl`: `NTP service:
+active`). The release installer's clock guard runs before its smoke turn as
+well: tolerance −0.25 s … +3.0 s against NTP or the seed origin's `Date`, and a
+root install steps a behind clock to +0.5 s ahead (a truncated `Date` header
+clears its whole second first). `docs/runbooks/install.md` §4c has the rule
+and the refusal text.
+
 ## 3. The installer, and the first-visit page
 
 `install-stack.sh` is the image's installer (`docs/runbooks/image-bench.md`
