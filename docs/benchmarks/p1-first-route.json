@@ -207,8 +207,31 @@
     }
   },
   "handset_leg": {
-    "status": "NOT MET \u2014 waived",
-    "waiver": "P1 open: 2026-12-21 (ODL-389): no handset named; the recorded waiver stands in place of the installed-PWA launch. Device models, OS versions and network: none named."
+    "status": "NOT MET",
+    "emulated": "P1 exit criteria 1, 2, 3 and 5 are measured on the tenant-served merged image build in Chromium at a 4x CPU throttle and Fast-3G (this snapshot and tools/perf_budget.py); that is emulation, not a handset",
+    "device_models": "none named",
+    "os_versions": "none named",
+    "network": "none named",
+    "phone_checkpoint": "no device exists at HQ; ODL-1041 (t_c720937c) is blocked needs_input on its phone checkpoint since 2026-12-10",
+    "criterion_1_handset_composer_paint": {
+      "criterion": "P1 exit criterion 1: paints the composer at p50 5 s or less on a mid-range Android and an iPhone",
+      "status": "NOT MET",
+      "reason": "no mid-range Android and no iPhone at HQ; the emulated Fast-3G / 4x CPU composer budgets are measured instead and are not this handset clause",
+      "waived": false
+    },
+    "criterion_4_installable_half": {
+      "criterion": "P1 exit criterion 4: the tenant origin serves an installable PWA (manifest, icons, standalone, safe areas) and the installed-PWA warm relaunch evidence",
+      "status": "NOT MET",
+      "waived": true,
+      "waiver": "explicitly waived under the 2026-12-21T09:30Z P1 open: answer (ODL-389) and DECISION-odile-mobile.md \u00a712.5: no handset named at the P1 gate; recorded NOT MET with the waiver, not dropped",
+      "waiver_scope": "the installable half only; the app-shell-cache and sign-out/401-purge clauses are retired, not waived"
+    },
+    "criterion_6_real_handset_evidence": {
+      "criterion": "P1 exit criterion 6: the evidence is a real mid-range Android plus an iPhone, cold and warm, Fast-3G and LTE, with resource timing and long tasks",
+      "status": "NOT MET",
+      "reason": "no handset at HQ (ODL-1041 t_c720937c needs_input since 2026-12-10); the emulated budget gate runs in make check, the two-device traces do not exist",
+      "waived": false
+    }
   },
   "budget_recut": {
     "date": "2026-12-26 (ODL-1088 re-tightening; supersedes the Product Lead's 2026-12-25 criterion-1 and 2026-12-26 criterion-2 re-cuts)",

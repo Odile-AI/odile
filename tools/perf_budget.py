@@ -47,9 +47,20 @@ The snapshot is pinned to the tenant build it measured: its
 `hermes_commit`, `build.source_sha256` and `build.plain_output_sha256` must
 match `installer/odile_install.py`'s `HERMES_COMMIT` and `release/manifest.json`
 (`tests/test_perf_budget.py` asserts this). A pin move therefore re-measures:
-the budget cannot go green on a build it never measured. The handset leg
-(real mid-range Android and iPhone) is recorded NOT MET under the P1 `open:`
-waiver of 2026-12-21 (ODL-389); this tool covers the emulated budgets only.
+the budget cannot go green on a build it never measured.
+
+This tool covers the emulated budgets only: Chromium on the tenant-served
+merged image build, at a 4x CPU throttle and Fast-3G. The handset leg is NOT
+MET — no mid-range Android and no iPhone exist at HQ (ODL-1041, `t_c720937c`,
+has been blocked `needs_input` on its phone checkpoint since 2026-12-10), and
+no device model, OS version or network is named. Only P1 exit criterion 4's
+installable half is waived, under the 2026-12-21T09:30Z P1 `open:` answer
+(ODL-389) and `DECISION-odile-mobile.md` §12.5, and it is recorded NOT MET
+with that waiver. Criterion 1's handset composer-paint clause (`at p50 5 s or
+less on a mid-range Android and an iPhone`) and criterion 6's real-Android-
+and-iPhone evidence carry no waiver and stay NOT MET. The snapshot's
+`handset_leg` block names each item; the dated table is
+`docs/evidence/p1-first-route-budget.md` §13.
 
 Use `--snapshot PATH` to check another snapshot (the tests drive the fixtures
 through this). The measurement state is checked before the budgets: a snapshot
