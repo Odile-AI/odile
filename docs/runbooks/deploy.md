@@ -78,6 +78,21 @@ refuses before the guard or any write, naming the directory it resolved:
 deploy: refused: <dir> is not the repository root (no app.py; run scripts/deploy.sh from the checkout)
 ```
 
+On the HQ host, the checkout's root-level `deploy.sh` is a POSIX `sh` wrapper
+(host-only, listed in `.git/info/exclude`) that resolves its own directory and
+`exec`s `"$HERE/scripts/deploy.sh" "$@"`. It exists so `AGENTS.md`'s
+`./deploy.sh -n` and `./deploy.sh` commands stay true at the checkout root and
+every deploy runs the tracked script, including its `--check-release` epilogue.
+Copying
+`scripts/deploy.sh` to the checkout root cannot replace it: the tracked script
+resolves `..` from its own path and refuses there, as the paragraph above
+shows. The root file used to be an independent 2026-11-14 copy that missed six
+weeks of deploy steps and never ran `--check-release` (ODL-1102, 2026-12-28);
+`tests/test_deploy_guard.py::RootEntryPointTests` now requires a root-level
+`deploy.sh` present in a checkout to answer `--help` with the tracked script's
+stdout, and skips where the host-only file is absent (the public tree and card
+worktrees).
+
 A refused deploy prints one stderr line, exits 1 and writes nothing (measured
 on 2026-11-11 from a card worktree three commits behind `main`):
 
@@ -111,10 +126,11 @@ except the host-only paths `scripts/deploy.sh` excludes:
   copy ~250 MB into the runtime, nor delete the runtime copy when deploying
   from a task worktree.
 
-- `scripts/deploy.sh` (tracked) and, on this host, the root-level copy of it
-  listed in `.git/info/exclude` — the entry point itself. Both are excluded
-  by root-anchored paths, so neither is copied into `/opt/odile`, and
-  `--delete` cannot remove the one that is not the rsync source. Before
+- `scripts/deploy.sh` (tracked) and, on this host, the root-level wrapper
+  `deploy.sh` listed in `.git/info/exclude`, which `exec`s it — the entry
+  point itself. Both are excluded by root-anchored paths, so neither is
+  copied into `/opt/odile`, and `--delete` cannot remove the one that is not
+  the rsync source. Before
   2026-11-14 the tracked script resolved its source as `scripts/` and a run
   from there planned 1305 file deletions, including `app.py` and every page
   under `web/` (see §2).

@@ -459,5 +459,41 @@ class SourceRootTests(GuardTest):
         self.assertFalse(checkout.marker.exists(), output)
 
 
+class RootEntryPointTests(unittest.TestCase):
+    """A root-level `deploy.sh` must speak for the tracked `scripts/deploy.sh`.
+
+    The HQ checkout keeps a host-only `deploy.sh` at its root
+    (`.git/info/exclude`) so `AGENTS.md`'s `./deploy.sh` commands work. Until
+    ODL-1102 that file was a stale 2026-11-14 copy of the script: it lacked
+    the `--check-release` epilogue and planned the deploy without the hq-tools
+    rule. The tracked script refuses to run from a copy at the checkout root
+    (it resolves `SCRIPT_DIR/..` from its own path), so only an entry point
+    that forwards to `scripts/deploy.sh` answers with the tracked usage line.
+    The file is host-only, so this skips in the public tree, in every card
+    worktree, and in the fresh-clone check.
+    """
+
+    def test_root_deploy_sh_answers_with_the_tracked_scripts_help(self) -> None:
+        root_entry = ROOT / "deploy.sh"
+        if not root_entry.exists():
+            self.skipTest("no host-only root deploy.sh in this checkout")
+        tracked = subprocess.run(
+            ["./scripts/deploy.sh", "--help"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        root = subprocess.run(
+            ["./deploy.sh", "--help"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+
+        self.assertEqual(tracked.returncode, 0, tracked.stderr)
+        self.assertEqual(root.returncode, 0, root.stderr)
+        self.assertEqual(root.stdout, tracked.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
