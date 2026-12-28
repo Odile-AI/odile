@@ -206,6 +206,7 @@ uses it too.
 | `caddy validate rejected …; restored it` | the block was edited into invalid Caddy syntax | the live file is unchanged; fix `deploy/bench/bench.caddy` and re-run |
 | `error: production moved during the bench run` | a production deploy or the roadmap timer ran mid-apply | re-run the bench deploy when production is quiet; the bench itself is fine |
 | `error: the Cloudflare token cannot see the odile.fyi zone` | wrong or rotated token | replace `/root/.odile/cloudflare_dns_token`; do not edit DNS by hand |
+| a recycle from the served tree dies `build: sealed-initrd.sh exited 2: sealed-initrd: missing hook …/current/spike/sealed-unlock/initramfs/bb-sealed-unlock` | the release was deployed from a card worktree, which carries no `spike/` (host-only, `.git/info/exclude`), so `deploy_bench.py`'s `EXTRA_SOURCE_FILES` copy was skipped and the served tree has no hook | build the tenant pair from a tree that carries the hooks (the main checkout at the same commit — `release/odile_install.py` and `release/release.json` are byte-identical), or redeploy after the follow-up that resolves them from the main checkout; measured 2026-12-28, ODL-1098 |
 
 ## 9. The liveness probe, and the five-minute timer (ODL-936)
 
@@ -286,3 +287,46 @@ sibling temp file, `fsync`, `os.replace`), so an interrupted record leaves the
 whole previous baseline behind rather than half a file. The current value at
 2026-11-22 is `2caf4a5b…` (the 2026.11.21 image), up from `674cc40d…`;
 `docs/evidence/a1-bench.md` §12 carries the transcript.
+
+## 11. A fresh bench registration: the queue, the pool, and a Core handover (ODL-1098)
+
+The bench's register timer (`odile-bench-register.timer`, every two minutes)
+drains confirmed accounts with `odilectl.provision --worker --apply --config
+/root/.odile/config.test.yaml`. Measured on 2026-12-28 on the bench serving
+`2026.12.27-1` (a control registration at a control mailbox):
+
+- **The draw skips a pooled Core.** The only available machine was `<pooled-machine-id>`
+  (Blackbox Core, plan 108); the draw prints `pool: skip <id> plan 108
+  (Blackbox Core) — never drawn for a person` and `pool: draw none — 1 Core
+  skipped` (ADR-009 §4.4; only plans 138/139/141 are drawn).
+- **An empty balance orders nothing.** The worker then tried to buy a Nano and
+  failed `create: HTTP 402: Payment failed: Insufficient account balance: this
+  costs $4.74 and the balance is $0.26.`; the account row goes `failed` and the
+  account page reads `The order could not be paid`. `POST /account/retry` (the
+  page's own form) moves it back to `queued`.
+- **A queued machine is adopted by hostname, not drawn.** Rename the provider
+  machine to the slug (`POST https://servury.com/api/reseller.php?action=hostname&id=<server>`
+  with `{"hostname":"<slug>"}`, the key in `/root/.odile/config.test.yaml`),
+  re-queue the account, and the next timer tick adopts it with no order:
+  `provision <slug>: server <id> at <ipv4>; … dns created; setup token bound
+  until …` and `waiting for https://<slug>.test.odile.fyi/verify`. This is
+  `docs/runbooks/recycle.md` §3a. `odilectl provision <slug> --key <tenant pub>
+  --apply --config /root/.odile/config.test.yaml` in the same tree prints the
+  one-time setup token the recycle needs (`provision: nothing ordered (the
+  machine already exists)`).
+- **The recycle then builds the pair from the tree it runs from.** The bench
+  unit runs from `/opt/odile-test/current`; a card-worktree deploy leaves that
+  tree without the host-only `spike/` hooks (see §8) and the build stops at
+  `sealed-initrd: missing hook`. Ran from the main checkout at the same commit
+  the build succeeds: `panel recycle complete in 382s; /verify 200 after 326s`.
+  The tenant's own install log then names the served installer (`ce5ff90b…`,
+  release `2026.12.27-1`).
+- **A fresh tenant's `/first-visit` sign-in was a 500** (`The backup was not
+  keyed. Try again.`) because no backup repository was initialised at install;
+  the Webapp's own sign-in (`POST /auth/password-login`, username `tenant`, the
+  registration password) answered 200 and the signed-in surfaces worked. Filed
+  as its own card (2026-12-28).
+- **Offboard through the admin flow** (`POST /admin/delete` on the account's
+  page, the address typed exactly) returns the machine to `machine_pool` as
+  `available` (`released_at`, detail `{"reason": "offboard", "slug": "<slug>"}`)
+  and removes the account row.
