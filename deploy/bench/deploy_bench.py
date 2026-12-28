@@ -285,8 +285,13 @@ EXCLUDE_FILES = {"IDEA.md", "PROJECT.md"}
 #: `deploy/image/sealed-initrd.sh` and `deploy/image/sealed-image.sh` install
 #: it, so a release cut from `git ls-files` silently dropped it and the draw's
 #: first live recycle died with `sealed-initrd: missing hook …` after six
-#: minutes of debootstrap (measured 2026-12-09T04:24:55Z). Copied when the
-#: source tree carries them, so a public checkout still deploys.
+#: minutes of debootstrap (measured 2026-12-09T04:24:55Z). A card worktree
+#: carries no `/spike` either, so a deploy from a card worktree
+#: (`.worktrees/<card>`) copied neither hook and the served release could not build a tenant image
+#: (measured 2026-12-27 on ODL-1098, release `aacab1305f03`); `source_files`
+#: therefore falls back to the main checkout of the same repository. Each is
+#: copied only when the source tree or its main checkout carries it, so a
+#: public checkout still deploys.
 EXTRA_SOURCE_FILES = (
     "spike/sealed-unlock/initramfs/bb-sealed-unlock",
     "spike/sealed-unlock/initramfs/check-sealed-boot.sh",
@@ -742,6 +747,54 @@ def _walk_files(root: Path) -> list[str]:
     return found
 
 
+def main_checkout(source: Path) -> Path | None:
+    """The main checkout of the repository `source` is a worktree of, or None.
+
+    A card worktree (`.worktrees/<card>`) shares its repository
+    with the main checkout, but HQ-only files such as `EXTRA_SOURCE_FILES`
+    live only in the main working tree. `git rev-parse --git-common-dir`
+    names the main repository's `.git` from either; its parent is that
+    checkout. A plain directory, a bare repository, or `source` being the
+    main checkout itself answers None.
+    """
+    result = subprocess.run(
+        ["git", "-C", str(source), "rev-parse", "--path-format=absolute",
+         "--git-common-dir"],
+        capture_output=True, text=True, env=git_env())
+    if result.returncode != 0:
+        return None
+    common = Path(result.stdout.strip())
+    if common.name != ".git":
+        return None
+    root = common.parent
+    try:
+        if not root.is_dir() or root.resolve() == source.resolve():
+            return None
+    except OSError:
+        return None
+    return root
+
+
+def source_path(source: Path, relative: str) -> Path:
+    """Where `relative` lives for a release cut from `source`.
+
+    A file the source tree carries is read from there. An `EXTRA_SOURCE_FILES`
+    entry a worktree lacks (the sealed-unlock hooks live under host-only
+    `/spike`) is read from the main checkout of the same repository instead.
+    Anything else — and an extra file neither tree carries — resolves to the
+    source path, as before.
+    """
+    local = source / relative
+    if local.is_file() or relative not in EXTRA_SOURCE_FILES:
+        return local
+    main = main_checkout(source)
+    if main is not None:
+        candidate = main / relative
+        if candidate.is_file():
+            return candidate
+    return local
+
+
 def source_files(source: Path) -> list[str]:
     """The files a release carries, relative to `source`.
 
@@ -749,7 +802,9 @@ def source_files(source: Path) -> list[str]:
     tree even when the working directory carries host-local files. A plain
     directory (a fixture in the tests) is walked with the same exclusions.
     `EXTRA_SOURCE_FILES` adds the HQ-only files the image builders install but
-    no commit names; each is copied only when the source tree carries it.
+    no commit names; each is listed when the source tree carries it, or — for
+    a worktree, which carries no `/spike` — when the main checkout of the same
+    repository does.
     """
     result = subprocess.run(["git", "-C", str(source), "ls-files", "-z"],
                             capture_output=True, env=git_env())
@@ -761,9 +816,18 @@ def source_files(source: Path) -> list[str]:
                  and rel not in EXCLUDE_FILES]
     else:
         paths = _walk_files(source)
+    main = None
+    main_checked = False
     for relative in EXTRA_SOURCE_FILES:
-        if relative not in paths and (source / relative).is_file():
-            paths.append(relative)
+        if relative in paths:
+            continue
+        if not (source / relative).is_file():
+            if not main_checked:
+                main = main_checkout(source)
+                main_checked = True
+            if main is None or not (main / relative).is_file():
+                continue
+        paths.append(relative)
     return paths
 
 
@@ -773,7 +837,7 @@ def release_digest(source: Path) -> tuple[str, int, int]:
     total = 0
     paths = source_files(source)
     for rel in paths:
-        path = source / rel
+        path = source_path(source, rel)
         data = path.read_bytes()
         total += len(data)
         mode = 0o755 if path.stat().st_mode & 0o111 else 0o644
@@ -837,7 +901,7 @@ def ensure_release(dry: bool, source: Path) -> tuple[str, bool]:
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(mode=0o755)
     for rel in source_files(source):
-        src = source / rel
+        src = source_path(source, rel)
         dest = staging / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dest)
