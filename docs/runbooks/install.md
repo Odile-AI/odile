@@ -1024,11 +1024,11 @@ two agree:
 
 ```sh
 $ sha256sum installer/odile_install.py scripts/backup.py
-ce5ff90b2ed99d64af010421d9ae39afe3c4edaf065b7fc5452f57fb1b858fda  installer/odile_install.py
-8cf2af766ec16ef3ec315688c7ad846d7b1c39389034854505ec28fba49ff4cc  scripts/backup.py
+c859b28500f5090f36d6d99570c44d5775f4f99c6cdb1adb04746f7027733c5e  installer/odile_install.py
+76b60410ee9673451cc2eaefb0144e52a784a024e7da37a99e317f2c78d224e7  scripts/backup.py
 $ ./installer/odile_install.py --manifest
-  "installer_sha256": "ce5ff90b2ed99d64af010421d9ae39afe3c4edaf065b7fc5452f57fb1b858fda",
-  "backup_sha256": "8cf2af766ec16ef3ec315688c7ad846d7b1c39389034854505ec28fba49ff4cc",
+  "installer_sha256": "c859b28500f5090f36d6d99570c44d5775f4f99c6cdb1adb04746f7027733c5e",
+  "backup_sha256": "76b60410ee9673451cc2eaefb0144e52a784a024e7da37a99e317f2c78d224e7",
   "os_snapshot": "20261108T144109Z",
   "os_snapshot_url": "https://snapshot.debian.org/archive/debian/20261108T144109Z",
   "os_suite": "trixie",
@@ -4582,4 +4582,28 @@ process clock 3.86 s behind the reference: it fails
 +0.5 s ahead, and its `--force-smoke` turn then verifies with
 `signature_kind=provider_tee`; a reference 120 s ahead makes the unprivileged
 installer refuse with the clock named. No approved sentence, page, price,
+access model, provider or public template sentence moved; `web/` is untouched.
+
+**The `2026.12.27-1` fresh-tenant first-visit re-cut (card `t_10376590`).** The
+same release id was re-cut on 28 December 2026 at `2026-12-28T06:55:44Z`. A
+fresh tenant's seed pair points at a storage-box sub-account directory that
+holds no restic repository, and the first visit's `backup.py rekey` needs one:
+the signed installer now runs `backup.py init` after writing
+`/etc/odile/repo-key` (idempotent on a converged run; skipped for a rebuild
+whose existing repository the typed code re-keys), the first-visit unit writes
+`/var/cache/odile` so restic's cache directory exists under
+`ProtectSystem=strict`, and `installer/first_visit.py` passes the backup
+program's repo-file/key/known-hosts paths through. Artifacts at this cut:
+installer `c859b28500f5090f36d6d99570c44d5775f4f99c6cdb1adb04746f7027733c5e`
+(1,983,640 B), manifest
+`a0c6cc110a4ba7531041b455c371241f37e49db6196e36fd4ebd1d9f13eb4af5` (52,787 B;
+rows differ from the 20:35:44Z cut only in `installer_sha256` and
+`backup_sha256`), `skills.tar.gz`
+`3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f`
+(875,921 B), `release/release.json`
+`07f87c9b1fe3a09a7ed4e2f69f5856ecced1153892a9551227a0afc830785814` (2,402 B),
+pin `e9e5cec2eaecbc9db948c90e932fae26fd75936abe0eb8f6bf59ded3a8acac30`
+(3,775 B). The verifier bundle is
+`cbc8e1bec2be102f69d8537fdc4f773c0b054dae8c95e7e07b44afb9b9365e88`
+(20,746 bytes) and §4.4's line checks it. No approved sentence, page, price,
 access model, provider or public template sentence moved; `web/` is untouched.

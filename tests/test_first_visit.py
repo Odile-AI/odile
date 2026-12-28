@@ -2540,7 +2540,9 @@ class InstallerIntegrationTests(unittest.TestCase):
         self.assertIn("--reload-command 'systemctl restart odile-agent'", unit)
         self.assertIn("NoNewPrivileges=true", unit)
         self.assertIn("ProtectSystem=strict", unit)
-        self.assertIn("ReadWritePaths=/home/odile/.hermes /etc/odile", unit)
+        self.assertIn("ReadWritePaths=/home/odile/.hermes /etc/odile /var/cache/odile", unit,
+                      "restic's cache must be writable or the rekey's mkdir fails "
+                      "under ProtectSystem=strict before restic runs")
         self.assertIn("Restart=on-failure", unit)
 
     def test_the_state_body_the_installer_writes_carries_no_plaintext(self):

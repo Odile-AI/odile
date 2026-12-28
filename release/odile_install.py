@@ -1906,7 +1906,7 @@ if __name__ == "__main__":
     raise SystemExit(main())
 '''
 # END HEARTBEAT (ODL-926)
-BACKUP_SHA256 = "8cf2af766ec16ef3ec315688c7ad846d7b1c39389034854505ec28fba49ff4cc"
+BACKUP_SHA256 = "76b60410ee9673451cc2eaefb0144e52a784a024e7da37a99e317f2c78d224e7"
 BACKUP_SOURCE = r'''#!/usr/bin/python3
 """Tenant backup — restic on the guest, a key only the machine holds (ODL-215).
 
@@ -3020,8 +3020,24 @@ def _restic_for(args, repo: str, password: str) -> Restic:
                   connections=args.sftp_connections)
 
 
+def _probe(restic: Restic) -> tuple[bool, str]:
+    done = restic.run(["snapshots", "--json", "--no-lock"])
+    return done.returncode == 0, (done.stderr or done.stdout).strip()
+
+
 def _opens(restic: Restic) -> bool:
-    return restic.run(["snapshots", "--json", "--no-lock"]).returncode == 0
+    return _probe(restic)[0]
+
+
+def _repository_missing(output: str) -> bool:
+    """restic's own words for a path that holds no repository yet."""
+    lowered = output.lower()
+    return any(marker in lowered for marker in (
+        "unable to open config file",
+        "config file does not exist",
+        "repository does not exist",
+        "is there a repository at the following location",
+    ))
 
 
 def _key_count(restic: Restic) -> int | None:
@@ -3096,11 +3112,18 @@ def command_rekey(args) -> int:
             return 0
 
         live: str | None = None
+        failures: list[str] = []
         for candidate in candidates:
-            if _opens(_restic_for(args, repo, candidate)):
+            opens, output = _probe(_restic_for(args, repo, candidate))
+            if opens:
                 live = candidate
                 break
+            failures.append(output)
         if live is None:
+            if failures and all(_repository_missing(output) for output in failures):
+                raise Missing(
+                    "no backup repository at %s: run `backup.py init` on the "
+                    "machine (a fresh install initialises it)" % repo)
             raise WrongPassword(
                 "no key opens the repository: the key file's current/pending and "
                 "the legacy file's password were all refused (restic exit 12)")
@@ -5389,7 +5412,7 @@ def certificate_sha256(host: str, stores: Sequence[Path | str] = DEFAULT_STORES)
 # The first-visit service and its page are the reviewed files, byte for
 # byte, so the signed installer carries exactly the program and page it
 # writes to /usr/local/lib/odile/. --self-test fails on a one-byte edit.
-FIRST_VISIT_SHA256 = "7de770a3ffdab717e2e3ef695646629a2c8c18c54c69267b9c1a6e7e234de446"
+FIRST_VISIT_SHA256 = "f185262385fe8141419cd1236e7844b373183a635d231aeed3968fc8dd3289ed"
 FIRST_VISIT_SOURCE = r'''#!/usr/bin/python3
 """odile first-visit service — sign in to the guest and show the recovery code.
 
@@ -6767,7 +6790,10 @@ class FirstVisit:
                  webapp_host: str = DEFAULT_WEBAPP_HOST,
                  webapp_port: int = DEFAULT_WEBAPP_PORT,
                  key_file: Path = Path(DEFAULT_KEY_FILE),
-                 backup: Path = Path(DEFAULT_BACKUP)):
+                 backup: Path = Path(DEFAULT_BACKUP),
+                 repo_file: Path = Path(DEFAULT_REPO_FILE),
+                 backup_key: Path = Path(DEFAULT_BACKUP_KEY),
+                 known_hosts: Path = Path(DEFAULT_BACKUP_KNOWN_HOSTS)):
         self.state = state
         self.env = env
         self.page = page
@@ -6777,6 +6803,11 @@ class FirstVisit:
         self.recovery = recovery
         self.key_file = key_file
         self.backup = backup
+        # The backup program's own paths: defaults are the tenant's /etc/odile
+        # files, and the simulation passes its scratch root's copies.
+        self.repo_file = repo_file
+        self.backup_key = backup_key
+        self.known_hosts = known_hosts
         self.reload_command = reload_command
         self.bind = bind
         self.port = port
@@ -6964,12 +6995,20 @@ class FirstVisit:
         try:
             with handle:
                 handle.write(code + "\n")
+            run_env = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                       "LANG": "C.UTF-8"}
+            # The test harness isolates restic's cache under its temp root the
+            # same way the tenant unit isolates it with ReadWritePaths.
+            if os.environ.get("RESTIC_CACHE_DIR"):
+                run_env["RESTIC_CACHE_DIR"] = os.environ["RESTIC_CACHE_DIR"]
             done = subprocess.run(
-                [str(self.backup), "rekey", "--key-file", str(self.key_file),
+                [str(self.backup), "rekey", "--repo-file", str(self.repo_file),
+                 "--key-file", str(self.key_file),
+                 "--key", str(self.backup_key),
+                 "--known-hosts", str(self.known_hosts),
                  "--recovery", str(self.recovery), "--code-file", handle.name],
                 capture_output=True, text=True, timeout=600,
-                env={"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-                     "LANG": "C.UTF-8"},
+                env=run_env,
             )
         except (OSError, subprocess.SubprocessError) as exc:
             return 1, "the rekey did not run: %s" % exc
@@ -8041,6 +8080,9 @@ def main(argv: list[str] | None = None) -> int:
         recovery=Path(args.recovery_file),
         key_file=Path(args.key_file),
         backup=Path(args.backup),
+        repo_file=Path(args.repo_file),
+        backup_key=Path(args.key),
+        known_hosts=Path(args.known_hosts),
         reload_command=reload_command,
         bind=args.bind,
         port=args.port,
@@ -17064,8 +17106,11 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=read-only
 # The .env is rewritten through a sibling temp file, so the directory is the
-# writable path; the state and its lock live in /etc/odile.
-ReadWritePaths={hermes_home} {etc}
+# writable path; the state and its lock live in /etc/odile. restic's cache is
+# /var/cache/odile/restic (backup.py's default), and ProtectSystem=strict
+# makes every path outside ReadWritePaths read-only even for root — without
+# /var/cache/odile the rekey's own cache directory fails before restic runs.
+ReadWritePaths={hermes_home} {etc} /var/cache/odile
 
 [Install]
 WantedBy=multi-user.target
@@ -19237,6 +19282,68 @@ def ensure_repo_key(layout: Layout, supplied_password: str | None, dry: bool,
     if not dry:
         write_atomic(layout.repo_key, body.encode("utf-8"), 0o600, *current_ids(layout))
     return True, key
+
+
+def ensure_backup_repo(layout: Layout, seed: dict, dry: bool,
+                       previous_instance: str = "") -> bool:
+    """Initialise the restic repository a fresh install's first visit re-keys.
+
+    The seed's pair points at a sub-account directory on the storage box that
+    holds no repository yet; `backup.py rekey` can only move keys on a
+    repository that exists. `backup.py init` is idempotent (it checks with
+    `snapshots` first), so a converged run prints `same`. A rebuild skips it:
+    its repository already exists with the key the typed code derives, and a
+    fresh install key must never initialise over it.
+    """
+    try:
+        repo = layout.backup_repo_file.read_text(encoding="utf-8").strip()
+    except OSError:
+        repo = str(seed.get("backup_repo_url") or "").strip()
+    if not repo:
+        print("skip         the backup repository (no repository URL in the seed)")
+        return False
+    if previous_instance:
+        print(f"skip         the backup repository (rebuild of {previous_instance}; "
+              "the typed code re-keys the existing repository)")
+        return False
+    key = layout.backup_key_dir / "id_ed25519"
+    known_hosts = layout.backup_key_dir / "known_hosts"
+    if repo.startswith("sftp:") and not key.is_file():
+        print(f"skip         the backup repository (no SFTP transport key at {key}; "
+              "the seed carries no backup pair)")
+        return False
+    command = [
+        sys.executable, str(layout.backup_source), "init",
+        "--repo-file", str(layout.backup_repo_file),
+        "--key-file", str(layout.repo_key),
+        "--key", str(key),
+        "--known-hosts", str(known_hosts),
+    ]
+    if dry:
+        print(f"would init   the backup repository {repo} (backup.py init: restic init)")
+        return True
+    if not layout.backup_source.is_file():
+        raise SystemExit(
+            f"error: the backup program {layout.backup_source} is not installed; "
+            f"the repository {repo} was not initialised")
+    done = subprocess.run(
+        command, capture_output=True, text=True, timeout=600,
+        env=dict(os.environ,
+                 RESTIC_CACHE_DIR=str(layout.path("/var/cache/odile/restic"))))
+    output = "\n".join(line for line in (done.stdout + "\n" + done.stderr).splitlines()
+                       if line.strip())
+    if done.returncode != 0:
+        detail = output.splitlines()[-1] if output else "no output"
+        raise SystemExit(
+            f"error: the backup repository {repo} was not initialised "
+            f"(backup.py init exit {done.returncode}): {detail}")
+    if "created" in output and "restic repository" in output:
+        print(f"init         the backup repository {repo} "
+              "(backup.py init: created the restic repository)")
+        return True
+    print(f"same         the backup repository {repo} "
+          "(backup.py init: already initialised)")
+    return False
 
 
 def parse_recovery(text: str) -> dict[str, str]:
@@ -21584,12 +21691,18 @@ def ensure_scratch_services(layout: Layout, dry: bool) -> bool:
                          # /usr/local/lib/odile/icons and 404 every icon.
                          "--icons", str(layout.icons_dir),
                          "--recovery-file", str(layout.recovery),
+                         "--key-file", str(layout.repo_key),
+                         "--backup", str(layout.backup_source),
+                         "--repo-file", str(layout.backup_repo_file),
+                         "--key", str(layout.backup_key_dir / "id_ed25519"),
+                         "--known-hosts", str(layout.backup_key_dir / "known_hosts"),
                          # The simulation has no systemd; the tenant unit passes
                          # `systemctl restart odile-agent` instead. Say so, so a
                          # simulation run does not look like a live reload.
                          "--reload-command", ""],
                         stdout=handle, stderr=subprocess.STDOUT, start_new_session=True,
-                        env=os.environ.copy(),
+                        env=dict(os.environ,
+                                 RESTIC_CACHE_DIR=str(layout.path("/var/cache/odile/restic"))),
                     )
                 (layout.var / "first-visit.pid").write_text(f"{process.pid}\n",
                                                             encoding="utf-8")
@@ -23846,6 +23959,30 @@ def self_test() -> int:
                                   previous_instance="srv-old-0001")
         check.ok("once the code wrote the key file, a later run keeps it",
                  not resumed[0] and resumed[1] == pasted)
+        # The install initialises the restic repository the first visit re-keys:
+        # the own sub-account directory holds no repository yet. The dry run and
+        # the rebuild print their decision without calling restic.
+        init_layout = Layout.scratch(root=root / "backup-init", user=self_test_user,
+                                     webapp_port=9153,
+                                     public_url="http://odl-backup-init.test")
+        init_layout.etc.mkdir(parents=True, exist_ok=True)
+        init_layout.backup_repo_file.write_text(
+            str(root / "backup-init-repo") + "\n", encoding="utf-8")
+        init_plan = io.StringIO()
+        with contextlib.redirect_stdout(init_plan):
+            would_init = ensure_backup_repo(init_layout, pin_seed, True)
+        check.ok("the install plan initialises the backup repository (dry run)",
+                 would_init and "would init" in init_plan.getvalue()
+                 and not (root / "backup-init-repo").exists())
+        init_skip = io.StringIO()
+        with contextlib.redirect_stdout(init_skip):
+            skipped_init = ensure_backup_repo(init_layout, pin_seed, False,
+                                              previous_instance="srv-old-0001")
+        check.ok("a rebuild never initialises the repository (its code re-keys it)",
+                 not skipped_init and "rebuild of srv-old-0001" in init_skip.getvalue())
+        check.ok("the first-visit unit may write restic's cache",
+                 "ReadWritePaths={hermes_home} {etc} /var/cache/odile"
+                 in FIRST_VISIT_UNIT_TEMPLATE)
         check.ok("the installer's heartbeat default is the program's default",
                  HEARTBEAT_URL == "https://odile.fyi/heartbeat")
         # ODL-340 follow-up: the one name and the one heartbeat, both from the
@@ -24368,6 +24505,8 @@ def dry_run(args: argparse.Namespace) -> int:
     print(f"would write {layout.repo_key} (the machine's 0600 key file; the install "
           "key as `current` until the first code-bearing moment writes P; a rebuild "
           "naming the previous machine gets none until the code is typed)")
+    print(f"would init the backup repository (backup.py init against "
+          f"{layout.backup_repo_file}, idempotent on a converged machine)")
     if args.first_visit:
         print("would run smoke: the workspace is shut (302/401), one chat turn straight "
               "to NEAR AI, one shell command, one file write, one cron job")
@@ -24616,6 +24755,11 @@ def tenant_main(args: argparse.Namespace) -> int:
     # here; a rebuild gets no file until the typed code derives and proves one.
     changed |= ensure_repo_key(layout, args.backup_password, args.dry_run,
                                previous_instance=previous_instance)[0]
+    # And the repository the first visit's rekey acts on: a fresh tenant's
+    # sub-account directory exists but holds no restic repository yet, so the
+    # install initialises it with the key just written.
+    changed |= ensure_backup_repo(layout, seed, args.dry_run,
+                                  previous_instance=previous_instance)
 
     elapsed = int(time.monotonic() - started)
     summary = {
