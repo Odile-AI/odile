@@ -1111,8 +1111,24 @@ def _restic_for(args, repo: str, password: str) -> Restic:
                   connections=args.sftp_connections)
 
 
+def _probe(restic: Restic) -> tuple[bool, str]:
+    done = restic.run(["snapshots", "--json", "--no-lock"])
+    return done.returncode == 0, (done.stderr or done.stdout).strip()
+
+
 def _opens(restic: Restic) -> bool:
-    return restic.run(["snapshots", "--json", "--no-lock"]).returncode == 0
+    return _probe(restic)[0]
+
+
+def _repository_missing(output: str) -> bool:
+    """restic's own words for a path that holds no repository yet."""
+    lowered = output.lower()
+    return any(marker in lowered for marker in (
+        "unable to open config file",
+        "config file does not exist",
+        "repository does not exist",
+        "is there a repository at the following location",
+    ))
 
 
 def _key_count(restic: Restic) -> int | None:
@@ -1187,11 +1203,18 @@ def command_rekey(args) -> int:
             return 0
 
         live: str | None = None
+        failures: list[str] = []
         for candidate in candidates:
-            if _opens(_restic_for(args, repo, candidate)):
+            opens, output = _probe(_restic_for(args, repo, candidate))
+            if opens:
                 live = candidate
                 break
+            failures.append(output)
         if live is None:
+            if failures and all(_repository_missing(output) for output in failures):
+                raise Missing(
+                    "no backup repository at %s: run `backup.py init` on the "
+                    "machine (a fresh install initialises it)" % repo)
             raise WrongPassword(
                 "no key opens the repository: the key file's current/pending and "
                 "the legacy file's password were all refused (restic exit 12)")

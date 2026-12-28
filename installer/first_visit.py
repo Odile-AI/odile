@@ -1375,7 +1375,10 @@ class FirstVisit:
                  webapp_host: str = DEFAULT_WEBAPP_HOST,
                  webapp_port: int = DEFAULT_WEBAPP_PORT,
                  key_file: Path = Path(DEFAULT_KEY_FILE),
-                 backup: Path = Path(DEFAULT_BACKUP)):
+                 backup: Path = Path(DEFAULT_BACKUP),
+                 repo_file: Path = Path(DEFAULT_REPO_FILE),
+                 backup_key: Path = Path(DEFAULT_BACKUP_KEY),
+                 known_hosts: Path = Path(DEFAULT_BACKUP_KNOWN_HOSTS)):
         self.state = state
         self.env = env
         self.page = page
@@ -1385,6 +1388,11 @@ class FirstVisit:
         self.recovery = recovery
         self.key_file = key_file
         self.backup = backup
+        # The backup program's own paths: defaults are the tenant's /etc/odile
+        # files, and the simulation passes its scratch root's copies.
+        self.repo_file = repo_file
+        self.backup_key = backup_key
+        self.known_hosts = known_hosts
         self.reload_command = reload_command
         self.bind = bind
         self.port = port
@@ -1572,12 +1580,20 @@ class FirstVisit:
         try:
             with handle:
                 handle.write(code + "\n")
+            run_env = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                       "LANG": "C.UTF-8"}
+            # The test harness isolates restic's cache under its temp root the
+            # same way the tenant unit isolates it with ReadWritePaths.
+            if os.environ.get("RESTIC_CACHE_DIR"):
+                run_env["RESTIC_CACHE_DIR"] = os.environ["RESTIC_CACHE_DIR"]
             done = subprocess.run(
-                [str(self.backup), "rekey", "--key-file", str(self.key_file),
+                [str(self.backup), "rekey", "--repo-file", str(self.repo_file),
+                 "--key-file", str(self.key_file),
+                 "--key", str(self.backup_key),
+                 "--known-hosts", str(self.known_hosts),
                  "--recovery", str(self.recovery), "--code-file", handle.name],
                 capture_output=True, text=True, timeout=600,
-                env={"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-                     "LANG": "C.UTF-8"},
+                env=run_env,
             )
         except (OSError, subprocess.SubprocessError) as exc:
             return 1, "the rekey did not run: %s" % exc
@@ -2649,6 +2665,9 @@ def main(argv: list[str] | None = None) -> int:
         recovery=Path(args.recovery_file),
         key_file=Path(args.key_file),
         backup=Path(args.backup),
+        repo_file=Path(args.repo_file),
+        backup_key=Path(args.key),
+        known_hosts=Path(args.known_hosts),
         reload_command=reload_command,
         bind=args.bind,
         port=args.port,
