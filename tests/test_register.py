@@ -25,8 +25,8 @@ What is pinned here, in the card's own words:
   writes no row, and the code's redemption is in the same transaction as the
   two inserts (ODL-967);
 * the registration page carries one approved sentence, five fields (the
-  invitation code first), one button, no JavaScript and no third-party
-  request;
+  invitation code first), one button, only first-party script and no
+  third-party request;
 * a host whose unit does not say `open` answers 302 to `/register` for GET and
   POST, writes no row and no mail, and both units pin their side of the gate
   (ODL-949);
@@ -61,6 +61,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 from service_harness import start_on_a_free_port  # noqa: E402
+from test_web_pages import script_rule_problems  # noqa: E402
 
 import app  # noqa: E402
 import seed.seed as seed  # noqa: E402
@@ -532,7 +533,7 @@ class RegistrationTests(FlowBase):
         self.assertRegex(text, r'name="consent"[^>]* checked')
         self.assertIn('value="%s"' % email, text)
 
-    def test_the_page_carries_one_heading_five_fields_and_no_script(self):
+    def test_the_page_carries_one_heading_five_fields_and_first_party_script_only(self):
         """ODL-1001 §8: one thing, one action — no lede, no money notice."""
         status, headers, body = request(self.port, "GET", "/register")
         self.assertEqual(status, 200)
@@ -545,7 +546,7 @@ class RegistrationTests(FlowBase):
                      'name="password2"', 'name="consent"'):
             self.assertIn(name, text)
         self.assertEqual(text.count("<button type=\"submit\">"), 1)
-        self.assertNotIn("<script", text.lower())
+        self.assertEqual(script_rule_problems(text), [])
         self.assertNotIn("https://", text.replace("https://test.odile.fyi", ""))
         self.assertNotIn("Set-Cookie", headers)
 

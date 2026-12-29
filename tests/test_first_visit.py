@@ -71,6 +71,7 @@ sys.path.insert(0, str(ROOT / "installer"))
 import first_visit as fv  # noqa: E402
 sys.path.insert(0, str(ROOT / "tests"))
 from service_harness import free_port, start_on_a_free_port, stop_service  # noqa: E402
+from test_web_pages import script_rule_problems  # noqa: E402
 
 PASSWORD = "correct-horse-battery-staple"
 NEW_PASSWORD = "a-different-long-password-0002"
@@ -1723,13 +1724,13 @@ class ConnectionTests(unittest.TestCase):
 
 
 class PageTests(unittest.TestCase):
-    """The surface: no JavaScript, no third-party request, 390 px ready."""
+    """The surface: first-party script only, no third-party request, 390 px ready."""
 
     def setUp(self):
         self.harness = FirstVisitHarness()
         self.addCleanup(self.harness.close)
 
-    def test_every_state_is_no_js_and_makes_no_third_party_request(self):
+    def test_every_state_carries_first_party_script_only_and_makes_no_third_party_request(self):
         pages = [
             self.harness.call("GET", "/first-visit?t=" + self.harness.token)[2],
             self.harness.call("GET", "/first-visit?t=" + "a" * 64)[2],
@@ -1753,7 +1754,7 @@ class PageTests(unittest.TestCase):
         pages.append(reset)
         for number, page in enumerate(pages):
             with self.subTest(state=number):
-                self.assertNotIn("<script", page.lower())
+                self.assertEqual(script_rule_problems(page), [])
                 self.assertNotIn("javascript:", page.lower())
                 self.assertNotIn("onclick", page.lower())
                 self.assertEqual(re.findall(r"https?://", page), [])
@@ -1898,7 +1899,7 @@ class PageTests(unittest.TestCase):
             "the replaced page no longer prints D-20 after a note")
 
     def test_the_reset_page_carries_the_decided_copy_and_the_stability_row(self):
-        """D-14's copy, D-20 verbatim, and a no-JavaScript gate on the link."""
+        """D-14's copy, D-20 verbatim, and the reset flow's one form post."""
         status, _, page = self.harness.set_signin()
         self.assertEqual(status, 200)
         code = CODE_RE.search(page).group(1)
@@ -3165,9 +3166,9 @@ class RebuildPageTests(unittest.TestCase):
         self.assertNotIn('id="password"', page)
         self.assertNotIn("{{", page)
 
-    def test_the_page_is_no_js_and_names_no_upgrade(self):
+    def test_the_page_carries_first_party_script_only_and_names_no_upgrade(self):
         page = self.harness.call("GET", "/first-visit")[2]
-        self.assertNotIn("<script", page.lower())
+        self.assertEqual(script_rule_problems(page), [])
         self.assertNotIn("onclick", page.lower())
         self.assertEqual(re.findall(r"https?://", page), [])
         self.assertIn('name="viewport" content="width=device-width', page)
@@ -3236,7 +3237,8 @@ class RebuildPageTests(unittest.TestCase):
         self.assertLess(page.index('http-equiv="refresh"'), page.index("</head>"))
         self.assertIn("This page refreshes every five seconds.", page)
         self.assertIn('<div class="progress" aria-hidden="true"><span></span></div>', page)
-        self.assertNotIn("<script", page.lower())
+        self.assertEqual(script_rule_problems(page), [])
+        self.assertEqual(re.findall(r"https?://", page), [])
 
     def test_a_reload_during_the_restore_serves_the_status_page(self):
         self.harness.paste(REBUILD_CODE)

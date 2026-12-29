@@ -61,6 +61,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 from service_harness import start_on_a_free_port  # noqa: E402
+from test_web_pages import script_rule_problems  # noqa: E402
 
 import app  # noqa: E402
 
@@ -806,9 +807,9 @@ class ConsoleListTests(InvitationBase):
                                % prefixes["outstanding"] in item)
         self.assertNotIn("@", outstanding_row)
 
-    def test_the_page_has_no_script_and_no_third_party_request(self):
+    def test_the_page_carries_first_party_script_only_and_no_third_party_request(self):
         page = self.console()
-        self.assertNotIn("<script", page.lower())
+        self.assertEqual(script_rule_problems(page), [])
         self.assertIsNone(re.search(
             r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', page))
         # The form posts to the path, with no fragment: the one-time answer is

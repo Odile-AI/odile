@@ -24,7 +24,7 @@ What is pinned here, in the card's own words:
 * a failed provision renders the provider's reason, HTML-escaped, and keeps a
   402, a 409 and a genuine build failure as three pages with their own heading
   and their own one next action;
-* no state carries JavaScript or a third-party request.
+* no state carries inline script, an `on*` handler or a third-party request.
 
     /usr/bin/python3 -m unittest tests.test_account -v
 """
@@ -56,6 +56,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 from service_harness import start_on_a_free_port  # noqa: E402
+from test_web_pages import script_rule_problems  # noqa: E402
 
 import app  # noqa: E402
 from odilectl import claim  # noqa: E402
@@ -532,7 +533,7 @@ class FourStateTests(AccountBase):
                 else:
                     self.assertNotIn("Your Odile password opens your machine too.",
                                      text)
-                self.assertNotIn("<script", text.lower())
+                self.assertEqual(script_rule_problems(text), [])
                 self.assertIsNone(
                     re.search(r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', text),
                     "a third-party asset request")
@@ -604,7 +605,7 @@ class FourStateTests(AccountBase):
         self.assertNotIn("203.0.113.", text)
         self.assertNotIn('class="record"', text)
         self.assertIn("Your trial ends on %s." % BRAND_TRIAL, text)
-        self.assertNotIn("<script", text.lower())
+        self.assertEqual(script_rule_problems(text), [])
         self.assertIsNone(
             re.search(r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', text),
             "a third-party asset request")
@@ -638,7 +639,11 @@ class FourStateTests(AccountBase):
                 self.assertIn('<form method="post" action="/account/retry">', text)
                 self.assertIn('<button type="submit">Try again</button>', text)
                 self.assertIn("Your trial ends on %s." % BRAND_TRIAL, text)
-                self.assertNotIn("<script", text.lower())
+                self.assertEqual(script_rule_problems(text), [])
+                self.assertIsNone(
+                    re.search(r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://',
+                              text),
+                    "a third-party asset request")
         # Each rendered page carries its own reason and not the other two.
         for case, text in pages.items():
             for other, (reason, _title, _heading, _lede) in FAILURE_CASES.items():
@@ -1114,8 +1119,11 @@ class DeleteTests(AccountBase):
         self.assertIn("Your machine keeps running until you delete your account.",
                       page)
         self.assertEqual(page.count('action="/account/delete"'), 1)
-        self.assertNotIn("<script", page.lower())
+        self.assertEqual(script_rule_problems(page), [])
         self.assertNotIn("http://", page)
+        self.assertIsNone(
+            re.search(r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', page),
+            "a third-party asset request")
 
     def test_the_delete_removes_the_row_logs_one_line_and_clears_the_session(self):
         address, slug, cookie = self.ready_account()
@@ -1258,8 +1266,11 @@ class DeleteTests(AccountBase):
         self.assertNotIn("<form", page)
         self.assertNotIn("Delete your account", page)
         self.assertNotIn("{{", page)
-        self.assertNotIn("<script", page.lower())
+        self.assertEqual(script_rule_problems(page), [])
         self.assertNotIn("http://", page)
+        self.assertIsNone(
+            re.search(r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', page),
+            "a third-party asset request")
 
 
 class DeleteOwnershipTests(AccountBase):

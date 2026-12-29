@@ -6,8 +6,8 @@ The card (`t_a7052e95`) serves `web/home.html` — the Designer's quiet split
 on the waitlist. Four properties are proved here:
 
 * the template is the comp's page: one `<h1>`, the named regions in document
-  order, the deck's links, the access row verbatim, no script, no cookie and no
-  third-party request;
+  order, the deck's links, the access row verbatim, only first-party script,
+  no cookie and no third-party request;
 * the door state comes from `register_open()`, not from a hard-coded label, so
   the same template renders "Join waitlist" and the band when the door closes
   (the bench door is open, so only a unit render can show it);
@@ -39,6 +39,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 from service_harness import start_on_a_free_port  # noqa: E402
+from test_web_pages import script_rule_problems  # noqa: E402
 
 import app  # noqa: E402
 
@@ -96,9 +97,9 @@ class PageShapeTests(unittest.TestCase):
                          ["hero-h", "own-h", "how-h", "conf-h", "demo-h",
                           "wait-h"])
 
-    def test_no_script_no_cookie_no_third_party_request(self):
+    def test_first_party_script_only_no_cookie_no_third_party_request(self):
         document = HOME.read_text(encoding="utf-8")
-        self.assertNotIn("<script", document.lower())
+        self.assertEqual(script_rule_problems(document), [])
         self.assertNotIn("document.cookie", document)
         for request in ("<img", "@import", "url(http", 'src="http', "src='http"):
             if request == "<img":

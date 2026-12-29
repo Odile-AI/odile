@@ -60,6 +60,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 from service_harness import start_on_a_free_port  # noqa: E402
+from test_web_pages import script_rule_problems  # noqa: E402
 
 import app  # noqa: E402
 
@@ -390,7 +391,7 @@ class SubmitTests(ServiceCase):
         self.assertIn('<section aria-labelledby="account-email">',
                       text)
         self.assertIn('aria-labelledby="account-password"', text)
-        self.assertNotIn("<script", text.lower())
+        self.assertEqual(script_rule_problems(text), [])
         # Every URL on the page is the account's own machine: no third party.
         for url in re.findall(r"https?://[^\"<]+", text):
             self.assertIn(".test.odile.fyi", url)
@@ -796,7 +797,7 @@ class AnswerPageTests(ServiceCase):
             self.assertIn("::selection", text, name)
             self.assertIn("data:font/woff2", text, name)
             self.assertIn("clamp(2.5rem,5vw,4.1rem)", text, name)
-            self.assertNotIn("<script", text.lower(), name)
+            self.assertEqual(script_rule_problems(text), [], name)
             self.assertNotIn("<form", text, name)
             self.assertNotIn("Your trial ends", text, name)
             self.assertIn('<a href="/account">Go to your account</a>', text, name)

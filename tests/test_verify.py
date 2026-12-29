@@ -46,6 +46,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests"))
 from service_harness import start_on_a_free_port  # noqa: E402
+from test_web_pages import script_rule_problems  # noqa: E402
 VERIFY = ROOT / "odile-verify"
 ACCESS = ROOT / "scripts" / "verify_and_unlock.sh"
 ATTEST = ROOT / "attest.py"
@@ -2979,11 +2980,11 @@ print(json.dumps({"checks": checks}))
                          "the page carries one command panel, the access report")
         self.assertRegex(body, r"\.report-pre code\{[^}]*white-space:pre-wrap[^}]*\}")
 
-    # -- no JavaScript, no third-party request, the claims lint ------------
+    # -- first-party script only, no third-party request, the claims lint ---
 
-    def test_no_javascript_and_no_third_party_request(self) -> None:
+    def test_first_party_script_only_and_no_third_party_request(self) -> None:
         body = self.page()
-        self.assertNotIn("<script", body.lower())
+        self.assertEqual(script_rule_problems(body), [])
         self.assertIsNone(
             re.search(r"<(?:script|link|img)\b[^>]*\b(?:src|href)=[\"']https?://", body, re.I),
             "the page makes an external request")

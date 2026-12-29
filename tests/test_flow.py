@@ -29,6 +29,7 @@ from datetime import datetime, timedelta, timezone
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 from service_harness import start_on_a_free_port  # noqa: E402
+from test_web_pages import script_rule_problems  # noqa: E402
 WRAPPER = os.path.join(ROOT, "deploy", "attest-refresh", "refresh.sh")
 
 if ROOT not in sys.path:
@@ -507,9 +508,9 @@ class Flow(unittest.TestCase):
                 self.assertIn(MEASUREMENT, body)
                 self.assertIn(FETCHED_AT, body)
 
-    def test_verify_page_has_no_javascript_and_no_external_request(self):
+    def test_verify_page_carries_first_party_script_only_and_no_external_request(self):
         _, body = self.verify()
-        self.assertNotIn("<script", body.lower())
+        self.assertEqual(script_rule_problems(body), [])
         self.assertIsNone(
             re.search(r"<(?:script|link|img)\b[^>]*\b(?:src|href)=[\"']https?://", body, re.I),
             "the page makes an external request")
@@ -608,9 +609,9 @@ class Flow(unittest.TestCase):
         self.assertLess(max(positions), body.index("<dt>"),
                         "the gaps come after the first question")
 
-    def test_faq_page_has_no_javascript_and_no_external_request(self):
+    def test_faq_page_carries_first_party_script_only_and_no_external_request(self):
         _, body = self.request("/faq")
-        self.assertNotIn("<script", body.lower())
+        self.assertEqual(script_rule_problems(body), [])
         self.assertIsNone(
             re.search(r"<(?:script|link|img)\b[^>]*\b(?:src|href)=[\"']https?://", body, re.I),
             "the page makes an external request")
@@ -628,7 +629,7 @@ class Flow(unittest.TestCase):
         _, done = self.request(self.signup("faq@example.com"))
         self.assertIn('href="/faq"', done, "the confirmation does not offer the FAQ")
 
-    def test_the_legal_pages_are_served_without_javascript_or_a_cookie(self):
+    def test_the_legal_pages_carry_first_party_script_only_and_no_cookie(self):
         for path, title in (
             ("/privacy", "Privacy \u2014 Odile"),
             ("/terms", "Terms \u2014 Odile"),
@@ -638,7 +639,7 @@ class Flow(unittest.TestCase):
                 self.assertEqual(res.status, 200)
                 self.assertIn("<title>%s</title>" % title, body)
                 self.assertIn("text/html", res.getheader("Content-Type") or "")
-                self.assertNotIn("<script", body.lower())
+                self.assertEqual(script_rule_problems(body), [])
                 self.assertIsNone(res.getheader("Set-Cookie"), "a legal page set a cookie")
                 self.assertEqual(re.findall(r"https?://[^\s\"'<>]+", body), [],
                                  "the page names an external URL")
@@ -692,10 +693,15 @@ class Flow(unittest.TestCase):
         self.assertIn("The password you chose when you registered.", body)
         self.assertIn("Forgot it? Use your recovery code.", body)
         self.assertNotIn('href="/first-visit/reset"', body)
-        # Read-only means exactly that: no form, no field, no script.
+        # Read-only means exactly that: no form, no field, no inline or
+        # third-party script.
         self.assertNotIn("<form", body.lower())
         self.assertNotIn("<input", body.lower())
-        self.assertNotIn("<script", body.lower())
+        self.assertEqual(script_rule_problems(body), [])
+        self.assertIsNone(
+            re.search(r"<(?:script|link|img)\b[^>]*\b(?:src|href)=[\"']https?://",
+                      body, re.I),
+            "the page makes an external request")
         self.assertIn('type="button" disabled', body)
         self.assertIn('href="https://demo.odile.fyi/login"', body)
         self.assertNotIn("{{", body)
@@ -1960,7 +1966,8 @@ class StatusPage(unittest.TestCase):
         self.assertNotIn("Waiting for its owner", body)
         self.assertNotIn("owner-waiting", body)
         self.assertNotIn("{{", body)
-        self.assertNotIn("<script", body.lower())
+        self.assertEqual(script_rule_problems(body), [])
+        self.assertNotRegex(body.lower(), r"(?:src|href)=[\"']https?://")
         self.assertNotIn(self.slug, body)
         self.assertNotIn("ada@example.com", body)
 

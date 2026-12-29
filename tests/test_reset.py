@@ -51,6 +51,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 from service_harness import start_on_a_free_port  # noqa: E402
+from test_web_pages import script_rule_problems  # noqa: E402
 
 import app  # noqa: E402
 from odilectl import health  # noqa: E402
@@ -644,7 +645,7 @@ class ForgotPageTests(ResetBase):
         self.assertIn(HELP, page)
         self.assertIn(D16, page)
         self.assertIn("Reset your account password", text)
-        self.assertNotIn("<script", text.lower())
+        self.assertEqual(script_rule_problems(text), [])
         self.assertIsNone(re.search(r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', text))
         self.assertEqual(headers.get("Cache-Control"), "no-store")
         # A field holds a value, not a label: the sheet tracks capitals only,
@@ -725,7 +726,10 @@ class ForgotFlowTests(ResetBase):
         self.assertIn(DONE_MACHINE, page)
         self.assertIn("https://%s.test.odile.fyi/first-visit/reset"
                       % self.row["slug"], page)
-        self.assertNotIn("<script", page.lower())
+        self.assertEqual(script_rule_problems(page), [])
+        self.assertIsNone(
+            re.search(r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', page),
+            "a third-party asset request")
 
     def test_the_done_page_drops_the_machine_reset_link_for_an_unlinked_account(self):
         """ODL-1113: a ready account that does not own its tenant gets none."""
@@ -1102,7 +1106,7 @@ class AccountPageTests(ResetBase):
         self.assertIn(">Reset the sign-in on your machine</a>", text)
         self.assertIn("https://%s.test.odile.fyi/first-visit/reset"
                       % row["slug"], text)
-        self.assertNotIn("<script", text.lower())
+        self.assertEqual(script_rule_problems(text), [])
         self.assertIsNone(
             re.search(r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', text))
 

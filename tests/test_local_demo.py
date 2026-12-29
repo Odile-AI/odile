@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from demo.local import demo_check, server as demo_server  # noqa: E402
+from tests.test_web_pages import script_rule_problems  # noqa: E402
 from tools import brand_lint  # noqa: E402
 
 SENTENCE = (
@@ -274,17 +275,17 @@ class LocalDemoTest(unittest.TestCase):
             "the server did not act on SIGINT before the stop window closed",
         )
 
-    # -- the no-JavaScript, no-state, no-third-party rule ------------------
-    def test_page_has_no_javascript_state_header_or_external_url(self) -> None:
+    # -- the first-party-script, no-state, no-third-party rule ---------------
+    def test_page_carries_first_party_script_only_no_state_header_or_external_url(self) -> None:
         _, headers, page = self.get()
-        self.assertNotIn("<script", page.lower())
+        self.assertEqual(script_rule_problems(page), [])
         self.assertNotIn("{{", page)
         self.assertIsNone(re.search(r"https?://", page), "an absolute URL is in the page")
         self.assertFalse(headers.get_all("Set-Cookie"))
 
         for name in ("template.html", "server.py", "demo_check.py"):
             text = (ROOT / "demo" / "local" / name).read_text(encoding="utf-8")
-            self.assertNotIn("<script", text.lower(), name)
+            self.assertEqual(script_rule_problems(text), [], name)
             self.assertNotIn("cookie", text, name)
             self.assertIsNone(
                 re.search(r"https?://(?!127)", text),

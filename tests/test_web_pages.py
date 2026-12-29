@@ -22,10 +22,12 @@ from __future__ import annotations
 
 import re
 import unittest
+from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
+TEMPLATES = ROOT / "templates"
 
 FOCUSABLE = re.compile(r"<(a|button|input|select|textarea)\b([^>]*)>", re.IGNORECASE)
 ATTRIBUTE = re.compile(r'([\w:-]+)\s*=\s*"([^"]*)"')
@@ -80,6 +82,95 @@ def css_block(document: str, opener: str) -> str:
     return document[opening + 1 : index - 1]
 
 
+CSP_META = re.compile(
+    r'<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]*)"',
+    re.IGNORECASE,
+)
+# BRAND.md §Interaction, *Script is first-party, and the page stands without
+# it*: a public page may carry a same-origin `<script src="…">` file — no
+# inline script, no `on*` attribute, no third-party origin. A relative `src`
+# is required because the pages are served from more than one origin
+# (`odile.fyi`, the test host, a tenant's own machine), so an absolute URL is
+# not this page's own origin everywhere.
+_EVENT_ATTRIBUTE = re.compile(r"^on[a-z]+$")
+_URL_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+_URL_ATTRIBUTES = frozenset(("href", "src", "action", "formaction", "xlink:href"))
+
+
+class _ScriptRule(HTMLParser):
+    """Collect every way a document breaks §Interaction's script rule."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.problems: list[str] = []
+        self._inside_script = False
+        self._script_has_body = False
+
+    def handle_starttag(self, tag, attrs):
+        self._attributes(tag, attrs)
+        if tag == "script":
+            self._check_script(attrs)
+            self._inside_script = True
+            self._script_has_body = False
+
+    def handle_startendtag(self, tag, attrs):
+        self._attributes(tag, attrs)
+        if tag == "script":
+            self._check_script(attrs)
+
+    def handle_endtag(self, tag):
+        if tag == "script" and self._inside_script:
+            if self._script_has_body:
+                self.problems.append("inline script body inside <script>")
+            self._inside_script = False
+            self._script_has_body = False
+
+    def handle_data(self, data):
+        if self._inside_script and data.strip():
+            self._script_has_body = True
+
+    def finish(self) -> list[str]:
+        if self._inside_script and self._script_has_body:
+            self.problems.append("inline script body inside <script>")
+            self._inside_script = False
+        return self.problems
+
+    def _check_script(self, attrs):
+        src = next((value for name, value in attrs if name == "src"), None)
+        if src is None:
+            self.problems.append("inline <script> without a src attribute")
+        elif not _same_origin_source(src):
+            self.problems.append("script source outside the origin: %r" % src)
+
+    def _attributes(self, tag, attrs):
+        for name, value in attrs:
+            if _EVENT_ATTRIBUTE.fullmatch(name):
+                self.problems.append("%s attribute on <%s>" % (name, tag))
+            if (name in _URL_ATTRIBUTES and value
+                    and value.strip().lower().startswith("javascript:")):
+                self.problems.append("javascript: URL in %s on <%s>" % (name, tag))
+
+
+def _same_origin_source(src: str) -> bool:
+    value = src.strip()
+    if not value or value.startswith("//") or "\\" in value:
+        return False
+    return _URL_SCHEME.match(value) is None
+
+
+def script_rule_problems(document: str) -> list[str]:
+    """Every way `document` breaks BRAND.md §Interaction's script rule.
+
+    Empty means the page carries only same-origin `<script src="…">` files
+    (or no script at all): no inline script, no `on*` attribute, no
+    `javascript:` URL and no third-party script origin.
+    """
+    parser = _ScriptRule()
+    parser.feed(document)
+    parser.close()
+    return parser.finish()
+
+
 class Pages(unittest.TestCase):
     def pages(self) -> list[Path]:
         found = sorted(WEB.glob("*.html"))
@@ -107,6 +198,85 @@ class Pages(unittest.TestCase):
             link = next(i for i, line in enumerate(lines) if 'href="/favicon.ico"' in line)
             self.assertTrue(any("Lucas Cranach the Elder" in line for line in lines[link - 2:link]),
                             "%s: the icon credit is not beside the icon link" % page.name)
+
+    def test_every_page_obeys_the_first_party_script_rule(self) -> None:
+        for page in self.pages() + sorted(TEMPLATES.glob("*.html")):
+            with self.subTest(page=page.name):
+                text = page.read_text(encoding="utf-8")
+                self.assertEqual(script_rule_problems(text), [], page.name)
+
+    def test_a_script_free_page_keeps_default_src_none(self) -> None:
+        """BRAND.md §Interaction: a page with no script keeps `default-src 'none'`."""
+        for page in self.pages() + sorted(TEMPLATES.glob("*.html")):
+            text = page.read_text(encoding="utf-8")
+            if "<script" in text.lower():
+                continue
+            with self.subTest(page=page.name):
+                meta = CSP_META.search(text)
+                self.assertIsNotNone(meta, "%s has no CSP meta" % page.name)
+                csp = meta.group(1)
+                self.assertIn("default-src 'none'", csp, page.name)
+                self.assertNotIn("script-src", csp, page.name)
+
+
+class ScriptRuleTests(unittest.TestCase):
+    """BRAND.md §Interaction, *Script is first-party, and the page stands
+    without it*: a same-origin `<script src="…">` file is allowed; inline
+    script, an `on*` attribute and a third-party origin are not.
+    """
+
+    def test_a_same_origin_script_file_is_allowed(self) -> None:
+        for document in (
+            '<p>one</p><script src="/js/reveal.js"></script>',
+            '<script defer src="js/reveal.js"></script>',
+            "<script type='module' src='./js/reveal.js'></script>",
+            '<script src="/js/reveal.js" />',
+        ):
+            with self.subTest(document=document):
+                self.assertEqual(script_rule_problems(document), [])
+
+    def test_an_inline_script_is_refused(self) -> None:
+        for document in (
+            "<p>one</p><script>alert(1)</script>",
+            '<script type="text/javascript">alert(1)</script>',
+            '<script src="/js/reveal.js">alert(1)</script>',
+            "<script></script>",
+            "<p>one</p><script>alert(1)",
+        ):
+            with self.subTest(document=document):
+                self.assertNotEqual(script_rule_problems(document), [])
+
+    def test_an_event_handler_attribute_is_refused(self) -> None:
+        for document in (
+            '<button onclick="go()">Go</button>',
+            '<img src="/a.png" onerror="go()">',
+            '<body onload="go()"></body>',
+            '<form onsubmit="go()"></form>',
+        ):
+            with self.subTest(document=document):
+                self.assertNotEqual(script_rule_problems(document), [])
+
+    def test_a_javascript_url_is_refused(self) -> None:
+        for document in (
+            '<a href="javascript:void(0)">x</a>',
+            '<form action="javascript:go()"></form>',
+        ):
+            with self.subTest(document=document):
+                self.assertNotEqual(script_rule_problems(document), [])
+
+    def test_a_third_party_or_non_relative_script_is_refused(self) -> None:
+        for src in (
+            "https://cdn.example/reveal.js",
+            "http://cdn.example/reveal.js",
+            "//cdn.example/reveal.js",
+            "javascript:alert(1)",
+            "data:text/javascript,alert(1)",
+            r"\\cdn.example\reveal.js",
+            "",
+        ):
+            document = '<script src="%s"></script>' % src
+            with self.subTest(src=src):
+                self.assertNotEqual(script_rule_problems(document), [])
 
 
 class KeyboardContractTests(unittest.TestCase):

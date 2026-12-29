@@ -8,8 +8,8 @@ Three checks that make "paperwork that matches the machine" mechanical:
   without a page row is a bug; a page row without a column is a stale page);
 * every access-model sentence on the privacy page is a row in
   `docs/CLAIMS.md`, verbatim;
-* the legal pages carry no JavaScript, no third-party request and no cookie
-  banner.
+* the legal pages carry only first-party script, no third-party request and no
+  cookie banner.
 
 The stores are the same schema strings the services execute, read through an
 in-memory database, so a migration that forgets the page fails here.
@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import app  # noqa: E402
+from tests.test_web_pages import script_rule_problems  # noqa: E402
 from odilectl import health, offboard, state  # noqa: E402
 import seed.seed as seed  # noqa: E402
 
@@ -322,11 +323,11 @@ class AccessModelTests(unittest.TestCase):
 
 
 class NoScriptTests(unittest.TestCase):
-    def test_no_page_carries_javascript(self):
+    def test_no_page_carries_inline_or_third_party_script(self):
         for name, path in PAGES.items():
             with self.subTest(page=name):
                 text = path.read_text(encoding="utf-8")
-                self.assertNotIn("<script", text.lower())
+                self.assertEqual(script_rule_problems(text), [])
                 self.assertNotIn("javascript:", text.lower())
 
     def test_no_page_makes_a_third_party_request(self):
