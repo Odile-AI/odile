@@ -397,6 +397,64 @@ class RegistrationTests(FlowBase):
         token = self.confirmation_token(first["id"])
         self.assertNotEqual(token, hashlib.sha256(b"").hexdigest())
 
+    def _assert_confirmed_repeat_answers(self, email: str, code: str,
+                                         href: str, action: str):
+        """A repeat registration of a confirmed address answers the designed
+        already-confirmed state (ODL-1001 §10) and writes or queues nothing."""
+        before_account = self.account(email)
+        before_counts = self.counts()
+        before_emails = self.confirmation_emails(before_account["id"])
+        status, _headers, body = self.register(email, code=code)
+        self.assertEqual(status, 200, body[:300])
+        text = body.decode("utf-8")
+        self.assertIn("<h1>This email is already confirmed.</h1>", text)
+        self.assertIn(action, text)
+        self.assertIn('href="%s"' % href, text)
+        for gone in ("Check your email", "Confirmation email sent",
+                     "Follow the link within 24 hours", "<form"):
+            self.assertNotIn(gone, text)
+        self.assertEqual(self.confirmation_emails(before_account["id"]),
+                         before_emails)
+        after_account = self.account(email)
+        for column in ("email_verified_at", "provision_state",
+                       "confirm_token_hash", "confirm_expires_at"):
+            self.assertEqual(after_account[column], before_account[column], column)
+        self.assertEqual(self.counts(), before_counts)
+        code_row = self.code_row(code)
+        self.assertIsNone(code_row["redeemed_at"])
+        self.assertIsNone(code_row["redeemed_by_account_id"])
+
+    def test_a_repeat_registration_of_a_confirmed_address_answers_sign_in(self):
+        email = self.email()
+        self.assertEqual(self.register(email)[0], 200)
+        account = self.account(email)
+        token = self.confirmation_token(account["id"])
+        self.assertEqual(request(self.port, "POST", "/confirm",
+                                 form(token=token))[0], 303)
+        self.assertIsNotNone(self.account(email)["email_verified_at"])
+        self._assert_confirmed_repeat_answers(email, self.mint(),
+                                              "/signin", "Sign in to your account")
+
+    def test_a_repeat_registration_of_a_confirmed_ready_address_opens_the_machine(self):
+        email = self.email()
+        self.assertEqual(self.register(email)[0], 200)
+        account = self.account(email)
+        token = self.confirmation_token(account["id"])
+        self.assertEqual(request(self.port, "POST", "/confirm",
+                                 form(token=token))[0], 303)
+        connection = self.connect()
+        try:
+            connection.execute(
+                "UPDATE accounts SET provision_state = 'ready' WHERE id = ?",
+                (account["id"],))
+            connection.commit()
+        finally:
+            connection.close()
+        self._assert_confirmed_repeat_answers(
+            email, self.mint(),
+            "https://%s.test.odile.fyi/login" % account["slug"],
+            "Open your machine")
+
     def test_the_trial_is_fourteen_days_written_with_the_row(self):
         email = self.email()
         self.register(email)
