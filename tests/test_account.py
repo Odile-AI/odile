@@ -1531,10 +1531,21 @@ class BrandSheetTests(AccountBase):
                       "color:var(--ink)}", compact)
         self.assertIn("button.secondary::selection{background:var(--ink);"
                       "color:var(--paper)}", text)
-        self.assertIn("button:not(:disabled):hover,.button:hover,.primary:hover,"
-                      ".download:hover,button:not(:disabled):active,.button:active"
-                      "{background:var(--ink-hover);border-color:var(--ink-hover);"
-                      "color:var(--paper)}", compact)
+        self.assertIn("button:not(:disabled):not(.quiet):not(.secondary):hover,"
+                      ".button:hover,.primary:hover,.download:hover,"
+                      "button:not(:disabled):not(.quiet):not(.secondary):active,"
+                      ".button:active{background:var(--ink-hover);"
+                      "border-color:var(--ink-hover);color:var(--paper)}",
+                      compact)
+        # t_fd8b4275: the filled hover/active rule skips the quiet and
+        # secondary roles, so a `<button class="quiet">` or
+        # `<button class="secondary">` takes its own hover row from the sheet
+        # (BRAND.md §Component states) instead of the --ink-hover fill.
+        self.assertNotIn("button:not(:disabled):hover,.button:hover", compact)
+        self.assertIn("button:not(:disabled):not(.quiet):not(.secondary):hover",
+                      compact)
+        self.assertIn("button:not(:disabled):not(.quiet):not(.secondary):active",
+                      compact)
         self.assertIn(".secondary:hover{background:rgba(28,24,19,.05);"
                       "border-color:var(--ink); color:var(--ink)}", sheet)
         # The password note is the ready state's own line, at the sheet's

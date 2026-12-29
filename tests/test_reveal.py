@@ -227,15 +227,21 @@ class StylesheetAndScriptTests(unittest.TestCase):
                        "margin:8px 0", "transition:none"):
             self.assertIn(wanted, declarations)
         self.assertRegex(sheet, r"\.reveal\[hidden\]\{display:none\}")
-        # The base `button:not(:disabled):hover` / `:active` rule (0,2,1) fills
-        # the button; the quiet reveal must paint background:transparent,
-        # colour --ink and border --ink in both states (BRAND.md *Password
-        # reveal Hover / active*, the Designer's round-1 Must).
+        # The base hover/active rule skips `button.quiet` and `button.secondary`
+        # (t_fd8b4275), so their own sheet rows apply: the quiet reveal stays
+        # transparent with an `--ink` label and underline. The scoped rule
+        # below states that for the reveal directly as well (BRAND.md
+        # *Password reveal Hover / active*).
+        self.assertIn("button:not(:disabled):not(.quiet):not(.secondary):hover",
+                      sheet)
+        self.assertIn("button:not(:disabled):not(.quiet):not(.secondary):active",
+                      sheet)
         override = (".quiet.reveal:hover,.quiet.reveal:active{background:transparent;"
                     "color:var(--ink);border-color:var(--ink)}")
         self.assertIn(override, sheet)
-        # Specificity (0,3,0) beats the base (0,2,1) wherever the rule sits,
-        # but it must sit in the reveal block after `.reveal[hidden]`.
+        # Equivalent to `.quiet:hover` + `.quiet` now the base skips `.quiet`;
+        # it stays in the reveal block after `.reveal[hidden]` as the
+        # reveal's own declaration.
         self.assertLess(sheet.index(".reveal[hidden]{display:none}"),
                         sheet.index(override))
 

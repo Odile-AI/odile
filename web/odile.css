@@ -48,8 +48,12 @@ button,.button,.primary,.download{
   text-decoration:none;cursor:pointer;
   transition:background 180ms cubic-bezier(.2,0,0,1),
              border-color 180ms cubic-bezier(.2,0,0,1)}
-button:not(:disabled):hover,.button:hover,.primary:hover,.download:hover,
-button:not(:disabled):active,.button:active{
+/* The filled role's hover/active: the selector skips `button.quiet` and
+   `button.secondary` so those two roles take their own hover rows from
+   BRAND.md §Component states instead of the ink-hover fill. */
+button:not(:disabled):not(.quiet):not(.secondary):hover,.button:hover,
+.primary:hover,.download:hover,
+button:not(:disabled):not(.quiet):not(.secondary):active,.button:active{
   background:var(--ink-hover);border-color:var(--ink-hover);color:var(--paper)}
 button:focus-visible,.button:focus-visible,.primary:focus-visible,
 .download:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
@@ -154,8 +158,10 @@ a:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
    `.reveal[hidden]` rule outranks `.quiet`'s display:inline-flex. */
 .reveal{display:flex;width:max-content;max-width:100%;margin:8px 0;transition:none}
 .reveal[hidden]{display:none}
-/* The quiet role never fills: this beats `button:not(:disabled):hover` and
-   `:active` (0,2,1) on the base button rule, so the reveal stays unfilled. */
+/* The quiet role never fills: the base button hover/active rule skips
+   `button.quiet` and `button.secondary`, and this rule states the reveal's
+   own hover and active values directly (BRAND.md *Password reveal Hover /
+   active*), so no later base-button edit can fill the control. */
 .quiet.reveal:hover,.quiet.reveal:active{background:transparent;color:var(--ink);border-color:var(--ink)}
 
 /* 7. Table — type, hairlines and the stack; the page owns its columns. */

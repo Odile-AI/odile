@@ -187,21 +187,31 @@ is served at `/reveal.js` by `app.py` and by `installer/first_visit.py`, the
 tenant service whose page is embedded by `installer/embed_first_visit.py` into
 `installer/odile_install.py`.
 
-**CSS** — two rules join `web/odile.css` (the one declaration site). The
+**CSS** — three rules join `web/odile.css` (the one declaration site). The
 `.quiet` rule already there supplies the role's box, type, colour, underline
 and focus ring; `.reveal` adds placement, shrink-to-label block layout (so it
 never shares a line with a following inline-flex button, e.g. `/account`'s
-secondary submit), the 8 px margins and `transition:none`:
+secondary submit), the 8 px margins and `transition:none`; the hover/active
+rule states the control's hover and active values directly:
 
 ```css
 .reveal{display:flex;width:max-content;max-width:100%;margin:8px 0;transition:none}
 .reveal[hidden]{display:none}
+.quiet.reveal:hover,.quiet.reveal:active{background:transparent;color:var(--ink);border-color:var(--ink)}
 ```
 
 `[hidden]` is the default state in the HTML: the button is in the document
 `hidden`, and the script is the only thing that removes it. The second rule is
 required because `.quiet`'s `display:inline-flex` outranks the browser's UA
 `[hidden]` rule; without it a script-disabled page would paint a dead control.
+The third is the reveal's own declaration of `BRAND.md` *Password reveal
+Hover / active*: the base filled-button rule in `web/odile.css` reads
+`button:not(:disabled):not(.quiet):not(.secondary):hover` and `:active`, so a
+`<button class="quiet">` or `<button class="secondary">` is never filled by it
+— `.quiet:hover` (underline `--ink`, no fill) and `.secondary:hover`
+(`rgba(28,24,19,.05)` fill, border `--ink`) apply per `BRAND.md` §Component
+states — and the scoped rule states the reveal's hover/active pair even if
+that base selector is later widened.
 
 **Values** — measured on the reference at 390×844 and 1440×900, Chromium 1208,
 `device_scale_factor` 1 (`docs/evidence/design-quality-reveal-control.md`):
@@ -218,7 +228,7 @@ required because `.quiet`'s `display:inline-flex` outranks the browser's UA
 | Colour | Label `--ink` on `--paper`, 13.33:1; underline 1 px `--edge` at `.22em` offset (token composite 3.60:1 on paper; rendered boundary 3.61:1 at both widths) |
 | Type | `--text` 600 10 px / 1, uppercase, `.20em` (`2 px` at 10 px) |
 | Size / target | 131.8 × 44 px at 390 and 1440 (`min-height:44px` only; width is the label, 131.8 px, `min-width:0`); ≥44 × 44 px |
-| Gaps | Field → control 8 px when no error; field → error 8 px and error → control 8 px when one shows; control → the next control 8 px |
+| Gaps | Field → control 8 px when no error; field → error 8 px and error → control 8 px when one shows; control → the next control 8 px. `/first-visit` renders the button inside its `.field` block, so button → next field is 16 px there (the page's pre-existing `.field{margin:0 0 16px}` rhythm; ≥8 px, row 5 holds), while `/register` and `/account` measure 8 px |
 | Focus-visible | 2 px `--ink` outline, 3 px offset — 13.33:1 on paper; measured 768 ring pixels `rgb(28,24,19)` at both widths, 0 unfocused; `:focus-visible` only |
 | Hover / active | Hover: underline turns `--ink`, label stays `--ink`, no background, border, transform or shadow; active equals hover |
 | Motion | `transition:none`; measured `transition-duration: 0s` and 0 animations in the normal and `prefers-reduced-motion: reduce` contexts; the state swaps immediately |
@@ -427,8 +437,9 @@ button,.button,.primary,.download{
   text-decoration:none;cursor:pointer;
   transition:background 180ms cubic-bezier(.2,0,0,1),
              border-color 180ms cubic-bezier(.2,0,0,1)}
-button:not(:disabled):hover,.button:hover,.primary:hover,.download:hover,
-button:not(:disabled):active,.button:active{
+button:not(:disabled):not(.quiet):not(.secondary):hover,.button:hover,
+.primary:hover,.download:hover,
+button:not(:disabled):not(.quiet):not(.secondary):active,.button:active{
   background:var(--ink-hover);border-color:var(--ink-hover);color:var(--paper)}
 button:focus-visible,.button:focus-visible,.primary:focus-visible,
 .download:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
