@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "ad5e49815c1b562b3fc5e5d423fc50ebc3563c1ee6514c690da24c4395188f56",
-      "size": 2000149,
+      "sha256": "36a75b3f44f184b43f763b3607ab9bb7b1476756950f140bd5b255813653ce2c",
+      "size": 2000550,
       "url": "odile_install.py"
     },
     "skills": {
@@ -19,13 +19,13 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-29T22:27:27Z",
+  "generated_at": "2026-12-29T23:31:54Z",
   "manifest": {
-    "sha256": "e5f9ca807395d2902b3cea24106b91d3770ac37b531e9a91d8d4635001f0673a",
+    "sha256": "1b0eada0c292b1a2d10514bf09d90addcdb6cf29fb03f2b9b676ff29f5858b37",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.29-1 re-cut at 2026-12-29T22:27:27Z for ODL-1115 (card t_97f7ac4d) - the password reveal on /register, /forgot, /account and /first-visit: one quiet text button per password field (class quiet reveal, type button, aria-controls, hidden), the first-party /reveal.js served by app.py and by the tenant's first_visit.py (embedded in the signed installer beside the page and odile.css), each password page's CSP gains script-src 'self' while default-src 'none' stays and script-free pages keep no script-src, and web/odile.css carries the .quiet.reveal:hover,.quiet.reveal:active override (background transparent, colour and border --ink) so the quiet role never fills on hover or active against the base button:hover rule; no approved sentence, page, price, access model, provider or public template sentence moved. Artifacts now: installer sha256 ad5e49815c1b562b3fc5e5d423fc50ebc3563c1ee6514c690da24c4395188f56 (2000149 bytes), manifest sha256 e5f9ca807395d2902b3cea24106b91d3770ac37b531e9a91d8d4635001f0673a (52787 bytes), skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875921 bytes, unchanged), webapp.tar.gz sha256 5fb7337ccca01156262c4fe990012b7d748e707784974e3f0070a2033c518499 (18404194 bytes, unchanged); installer/first_visit.py sha256 93294e41e9c7d20c78826778b28dd9a5bcfeb1c1eb0124e4e1367e02aea686b7 (134856 bytes).",
+  "notes": "Release 2026.12.29-1 re-cut at 2026-12-29T23:31:54Z for ODL-1115 follow-up (card t_fd8b4275) - the base filled-button hover/active selector in web/odile.css now skips button.quiet and button.secondary (button:not(:disabled):not(.quiet):not(.secondary):hover and :active), so the quiet password-reveal control and the account page's secondary controls keep their own BRAND.md Component states hover rows (quiet: underline --ink, no fill; secondary: rgba(28,24,19,.05) fill, border --ink, label --ink) instead of the --ink-hover fill; the scoped .quiet.reveal:hover,.quiet.reveal:active declaration stays as the reveal's own rule and COMPONENTS-SPEC 3.1 carries it as the third rule; no approved sentence, page, price, access model, provider or public template sentence moved. Artifacts now: installer sha256 36a75b3f44f184b43f763b3607ab9bb7b1476756950f140bd5b255813653ce2c (2000550 bytes), manifest sha256 1b0eada0c292b1a2d10514bf09d90addcdb6cf29fb03f2b9b676ff29f5858b37 (52787 bytes), skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875921 bytes, unchanged), webapp.tar.gz sha256 5fb7337ccca01156262c4fe990012b7d748e707784974e3f0070a2033c518499 (18404194 bytes, unchanged); installer/first_visit.py sha256 93294e41e9c7d20c78826778b28dd9a5bcfeb1c1eb0124e4e1367e02aea686b7 (134856 bytes, unchanged); web/odile.css sha256 207cdc776e4c75a6a360f852f929751a2a2b96142b58ab6508ed67bf255cd0ec (10883 bytes).",
   "product": "odile",
   "release": "2026.12.29-1",
   "schema": 1
