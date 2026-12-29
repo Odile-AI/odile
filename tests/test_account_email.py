@@ -199,6 +199,15 @@ class ServiceCase(unittest.TestCase):
                  "2026-11-21T09:00:00Z", STAMP, STAMP, TRIAL_END,
                  machine, "203.0.113.41", STAMP),
             )
+            # ODL-1113: a ready account owns its machine only while the
+            # tenant_state spine is live with the account role (the shared
+            # predicate every account-facing page reads).
+            connection.execute(
+                "INSERT OR REPLACE INTO tenant_state"
+                " (slug, state, server_id, hostname, created_at, updated_at)"
+                " VALUES (?, 'first_visit', ?, ?, ?, ?)",
+                (slug, machine, slug, STAMP, STAMP),
+            )
             connection.commit()
             return connection.execute(
                 "SELECT * FROM accounts WHERE email = ?", (address,)).fetchone()

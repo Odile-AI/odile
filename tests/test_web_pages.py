@@ -150,7 +150,11 @@ class KeyboardContractTests(unittest.TestCase):
         # `<header class="top">` inside `<main>` — a header, not a banner
         # landmark — so the file now carries one header. The 11 headings and
         # the three named settings regions are unchanged.
-        "account.html": (11, ["account-password", "account-email", "account-delete"], 1),
+        # ODL-1113 adds the `unlinked` state block (ODL-1111), a twelfth
+        # heading in the file (one visible per render); the regions stay the
+        # same three settings sections and the actions block moves out of
+        # `ready` once, shared by `ready` and `unlinked`.
+        "account.html": (12, ["account-password", "account-email", "account-delete"], 1),
         # ODL-582: the console is two states (the admin's page and the
         # refusal), one visible per render; the admin's page names the one
         # action and the account table as two regions, in that order — the

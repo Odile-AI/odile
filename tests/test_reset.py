@@ -260,6 +260,15 @@ class ResetBase(unittest.TestCase):
                  server_id if machine else None,
                  "203.0.113.41" if machine else None, TRIAL_START),
             )
+            if machine:
+                # ODL-1113: a ready account owns its machine only while the
+                # tenant_state spine is live with the account role.
+                connection.execute(
+                    "INSERT OR REPLACE INTO tenant_state"
+                    " (slug, state, server_id, hostname, created_at, updated_at)"
+                    " VALUES (?, 'first_visit', ?, ?, ?, ?)",
+                    (slug, server_id, slug, TRIAL_START, TRIAL_START),
+                )
             connection.commit()
             return connection.execute(
                 "SELECT * FROM accounts WHERE email = ?", (email,)).fetchone()
@@ -717,6 +726,37 @@ class ForgotFlowTests(ResetBase):
         self.assertIn("https://%s.test.odile.fyi/first-visit/reset"
                       % self.row["slug"], page)
         self.assertNotIn("<script", page.lower())
+
+    def test_the_done_page_drops_the_machine_reset_link_for_an_unlinked_account(self):
+        """ODL-1113: a ready account that does not own its tenant gets none."""
+        for name, sql in (
+            ("destroyed", "UPDATE tenant_state SET state = 'destroyed'"
+                          " WHERE slug = ?"),
+            ("role demo", "UPDATE tenant_state SET role = 'demo' WHERE slug = ?"),
+        ):
+            with self.subTest(case=name):
+                address = self.email()
+                row = self.seed_account(address)
+                connection = self.connect()
+                try:
+                    connection.execute(sql, (row["slug"],))
+                    connection.commit()
+                finally:
+                    connection.close()
+                status, headers, _body = self.forgot(
+                    email=address, ip="203.0.113.39")
+                self.assertEqual(status, 303, _body[:300])
+                cookie = headers["Set-Cookie"].split(";")[0]
+                status, _headers, body = request(
+                    self.port, "GET", "/forgot/done", cookie=cookie)
+                self.assertEqual(status, 200, body[:300])
+                page = flat(body.decode("utf-8"))
+                self.assertIn(DONE_CHANGED, page)
+                self.assertNotIn(DONE_MACHINE, page)
+                self.assertNotIn("first-visit/reset", page)
+                self.assertNotIn("Reset the sign-in on your machine", page)
+                self.assertNotIn(row["slug"] + ".test.odile.fyi", page)
+                self.assertNotIn("{{", page)
 
     def test_the_success_page_needs_the_browser_that_reset(self):
         status, headers, _body = request(self.port, "GET", "/forgot/done")
