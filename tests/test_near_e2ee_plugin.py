@@ -18,10 +18,13 @@ public clone).
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import importlib.metadata
 import importlib.util
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -38,11 +41,20 @@ PLUGIN_DIR = ROOT / "plugins" / "model-providers" / "near-e2ee"
 PLUGIN_INIT = PLUGIN_DIR / "__init__.py"
 HERMES_CHECKOUT = Path(os.environ.get("HERMES_CHECKOUT", "/root/.hermes/hermes-agent"))
 
-ALLOWLIST_LITERAL = (
+SEED_MODELS_LITERAL = (
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated",
     "deepseek-ai/DeepSeek-V4.1-Flash-1214",
-    "z-ai/glm-5.3-flash",
+    "deepseek-ai/DeepSeek-V4.1-Flash-1214-abliterated",
+    "moonshotai/kimi-k3.1-pro",
+    "moonshotai/kimi-k3.1-pro-abliterated",
+    "Qwen/Qwen3.6-35B-A3B-FP8",
+    "Qwen/Qwen3.8-27B",
+    "Qwen/Qwen3.8-27B-abliterated",
     "Qwen/Qwen3-VL-30B-A3B-Instruct",
+    "z-ai/glm-5.3-flash",
 )
+CATALOG_FIXTURE = ROOT / "tests" / "fixtures" / "near-model-list-2026-12-29.json"
 BASE_URL_LITERAL = "https://cloud-api.near.ai/v1"
 FAKE_KEY = "test-key-not-real"
 
@@ -98,10 +110,23 @@ class _StubProviderProfile:
         return None
 
 
-def _load_plugin_once():
+@dataclass
+class _StubProviderProfileWithFixedCatalog(_StubProviderProfile):
+    """The pinned fork's ProviderProfile surface: it declares `fixed_catalog`.
+
+    ODL-1105 adds the field on odile/v1.0.6. The plugin must pass
+    `fixed_catalog=True` only when the installed base declares it, so this
+    stub proves the declaring path while `_StubProviderProfile` proves the
+    stock path.
+    """
+
+    fixed_catalog: bool = False
+
+
+def _load_plugin_once(base_cls=None, module_name: str = "near_e2ee_plugin_under_test"):
     registrations: list = []
     base_mod = types.ModuleType("providers.base")
-    base_mod.ProviderProfile = _StubProviderProfile
+    base_mod.ProviderProfile = base_cls or _StubProviderProfile
     providers_pkg = types.ModuleType("providers")
     providers_pkg.__path__ = []
     providers_pkg.base = base_mod
@@ -114,7 +139,7 @@ def _load_plugin_once():
     sys.modules["providers.base"] = base_mod
     try:
         spec = importlib.util.spec_from_file_location(
-            "near_e2ee_plugin_under_test",
+            module_name,
             PLUGIN_INIT,
             submodule_search_locations=[str(PLUGIN_DIR)],
         )
@@ -347,6 +372,8 @@ class PluginTestCase(unittest.TestCase):
     def setUp(self):
         self._orig_version = PLUGIN._installed_sdk_version
         PLUGIN._installed_sdk_version = lambda: "0.5.0"
+        self._saved_last_known_good = PLUGIN._LAST_KNOWN_GOOD
+        PLUGIN._LAST_KNOWN_GOOD = ()
         self._saved_modules = {
             name: sys.modules.get(name) for name in ("nearai_inference_sdk",)
         }
@@ -359,6 +386,7 @@ class PluginTestCase(unittest.TestCase):
             except Exception:
                 pass
         PLUGIN._installed_sdk_version = self._orig_version
+        PLUGIN._LAST_KNOWN_GOOD = self._saved_last_known_good
         for name, previous in self._saved_modules.items():
             if previous is None:
                 sys.modules.pop(name, None)
@@ -379,7 +407,7 @@ class PluginTestCase(unittest.TestCase):
 
     def non_stream(self, client, model=None, **kwargs):
         body = {
-            "model": model or ALLOWLIST_LITERAL[0],
+            "model": model or SEED_MODELS_LITERAL[0],
             "messages": [{"role": "user", "content": "say hello"}],
         }
         body.update(kwargs)
@@ -401,7 +429,7 @@ class RegistrationTests(unittest.TestCase):
         profile = PLUGIN.PROFILE
         self.assertEqual(profile.name, "near-e2ee")
         self.assertEqual(profile.aliases, ())
-        self.assertEqual(profile.display_name, "NEAR AI (end-to-end encrypted)")
+        self.assertEqual(profile.display_name, "NEAR AI (E2EE)")
         self.assertIn("E2EE", profile.description)
         self.assertIn("v4", profile.description)
         self.assertEqual(profile.api_mode, "chat_completions")
@@ -412,32 +440,37 @@ class RegistrationTests(unittest.TestCase):
         )
         self.assertEqual(profile.base_url, BASE_URL_LITERAL)
         self.assertIs(profile.strict_client, True)
-        self.assertEqual(profile.fallback_models, ALLOWLIST_LITERAL)
+        self.assertEqual(profile.fallback_models, SEED_MODELS_LITERAL)
         self.assertEqual(profile.model_aliases, {})
-        self.assertIs(profile.supports_model_listing, False)
+        self.assertIs(profile.supports_model_listing, True)
         self.assertEqual(profile.default_aux_model, "z-ai/glm-5.3-flash")
         self.assertIs(profile.hidden, False)
 
-    def test_allowlist_is_the_three_tee_attested_canonical_ids(self):
-        self.assertEqual(PLUGIN.ALLOWLIST, ALLOWLIST_LITERAL)
+    def test_seed_models_are_the_eleven_measured_ids(self):
+        self.assertEqual(PLUGIN.SEED_MODELS, SEED_MODELS_LITERAL)
+        self.assertIs(PLUGIN.ALLOWLIST, PLUGIN.SEED_MODELS)
+        self.assertEqual(len(PLUGIN.SEED_MODELS), 11)
 
-    def test_model_listing_cannot_add_a_model(self):
+    def test_discovery_cannot_add_a_model(self):
         profile = PLUGIN.PROFILE
-        self.assertIsNone(profile.fetch_models(api_key=FAKE_KEY))
         self.assertIsNone(profile.discover_models())
-        self.assertIsNone(profile.fetch_models(api_key=FAKE_KEY, base_url=BASE_URL_LITERAL))
+        # `fetch_models` reads the public catalog and returns None on failure so
+        # Hermes falls back to `fallback_models`; it cannot add an alias.
+        with mock.patch.object(PLUGIN, "_fetch_catalog_ids", return_value=None):
+            self.assertIsNone(profile.fetch_models(api_key=FAKE_KEY))
 
     def test_no_aliasing_and_no_normalize_override(self):
         profile = PLUGIN.PROFILE
         self.assertEqual(profile.model_aliases, {})
         self.assertEqual(profile.aliases, ())
-        # The profile inherits the pinned base hooks rather than capturing ids.
+        # The profile inherits the pinned base hooks rather than capturing ids;
+        # fetch_models is the catalog override the decision names.
         self.assertIs(
             type(profile).normalize_model_id,
             _StubProviderProfile.normalize_model_id,
         )
-        self.assertIs(type(profile).fetch_models, _StubProviderProfile.fetch_models)
         self.assertIs(type(profile).discover_models, _StubProviderProfile.discover_models)
+        self.assertIsNot(type(profile).fetch_models, _StubProviderProfile.fetch_models)
 
     def test_host_isolation_refuses_this_profile(self):
         # `_host_unsupported_reason` refuses a profile whose class overrides
@@ -446,6 +479,27 @@ class RegistrationTests(unittest.TestCase):
         self.assertIsNot(
             type(profile).create_client, _StubProviderProfile.create_client
         )
+
+    def test_stock_hermes_without_fixed_catalog_still_loads_and_passes_no_flag(self):
+        # The default stub mimics a stock/older Hermes: its ProviderProfile has
+        # no `fixed_catalog` field, so passing the keyword would be a TypeError
+        # at import. The plugin loaded (module-level PLUGIN) and must not carry
+        # a fixed_catalog attribute on that base.
+        self.assertEqual(len(REGISTRATIONS), 1)
+        self.assertFalse(hasattr(PLUGIN.PROFILE, "fixed_catalog"))
+        self.assertNotIn("fixed_catalog", {f.name for f in dataclasses.fields(_StubProviderProfile)})
+
+    def test_fork_hermes_declaring_fixed_catalog_gets_the_flag_true(self):
+        # On the odile/v1.0.6 fork the dataclass declares the field; the same
+        # plugin bytes must pass fixed_catalog=True.
+        module, registrations = _load_plugin_once(
+            base_cls=_StubProviderProfileWithFixedCatalog,
+            module_name="near_e2ee_plugin_fixed_catalog",
+        )
+        self.assertEqual(len(registrations), 1)
+        self.assertIs(module.PROFILE.fixed_catalog, True)
+        self.assertIs(module.PROFILE.fixed_catalog, registrations[0].fixed_catalog)
+        self.assertEqual(module.PROFILE.fallback_models, SEED_MODELS_LITERAL)
 
 
 # ── client creation, version gate, loop thread, transport flags ──────────────
@@ -600,7 +654,56 @@ class ClientCreationTests(PluginTestCase):
 
 
 class AllowlistTests(PluginTestCase):
-    def test_non_allowlisted_models_are_refused_before_any_sdk_call(self):
+    """Seed + catalog-derived eligibility (ODL-1105, DECISION-near-e2ee-model-set)."""
+
+    def _snapshot_payload(self):
+        return json.loads(CATALOG_FIXTURE.read_text(encoding="utf-8"))
+
+    def _fake_urlopen(self, payload):
+        body = json.dumps(payload).encode("utf-8")
+
+        class _Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return body
+
+        return mock.patch.object(
+            PLUGIN.urllib.request, "urlopen", return_value=_Response()
+        )
+
+    def test_catalog_predicate_over_frozen_snapshot_yields_exactly_the_seed(self):
+        ids = PLUGIN.eligible_catalog_ids(self._snapshot_payload())
+        self.assertEqual(ids, SEED_MODELS_LITERAL)
+        self.assertEqual(len(ids), 11)
+        excluded = (
+            "moonshotai/kimi-k3",
+            "z-ai/glm-5.3",
+            "black-forest-labs/FLUX.2-klein-4B",
+            "openai/whisper-large-v3",
+            "Qwen/Qwen3-Embedding-0.6B",
+            "Qwen/Qwen3-Reranker-0.6B",
+            "openai/privacy-filter",
+        )
+        for model in excluded:
+            self.assertNotIn(model, ids)
+
+    def test_fetch_models_returns_catalog_ids_and_none_on_failure(self):
+        payload = self._snapshot_payload()
+        with self._fake_urlopen(payload):
+            self.assertEqual(PLUGIN.PROFILE.fetch_models(), list(SEED_MODELS_LITERAL))
+        with mock.patch.object(
+            PLUGIN.urllib.request, "urlopen", side_effect=OSError("catalog down")
+        ):
+            self.assertIsNone(PLUGIN.PROFILE.fetch_models())
+        with self._fake_urlopen({"unexpected": True}):
+            self.assertIsNone(PLUGIN.PROFILE.fetch_models())
+
+    def test_non_seed_models_are_refused_before_any_sdk_call(self):
         refused = (
             "anthropic/claude-opus-4-8",
             "openai/gpt-5.4",
@@ -618,6 +721,8 @@ class AllowlistTests(PluginTestCase):
                 harness = self.install_sdk(completion=make_completion())
                 client = self.make_client()
                 with mock.patch.object(
+                    PLUGIN, "_fetch_catalog_ids", return_value=None
+                ), mock.patch.object(
                     PLUGIN, "_submit_sync", side_effect=AssertionError("loop submitted")
                 ), mock.patch.object(
                     PLUGIN, "_submit_future", side_effect=AssertionError("loop submitted")
@@ -629,18 +734,98 @@ class AllowlistTests(PluginTestCase):
                         )
                 message = str(raised.exception)
                 self.assertIn(repr(model), message)
-                for allowed in ALLOWLIST_LITERAL:
+                for allowed in SEED_MODELS_LITERAL:
                     self.assertIn(allowed, message)
                 self.assertEqual(harness.constructed, [])
                 self.assertEqual(harness.create_calls, [])
 
-    def test_async_view_applies_the_same_allowlist_gate(self):
+    def test_alias_three_party_and_non_chat_ids_are_refused_even_with_live_catalog(self):
+        for model in (
+            "deepseek-v4.1-flash-1214",          # alias of a seed id
+            "deepseek-ai/deepseek-v4.1-flash-1214",  # case fold
+            "moonshotai/kimi-k3",                 # 3P (chutes)
+            "z-ai/glm-5.3",                       # 3P (tinfoil)
+            "Qwen/Qwen3-Reranker-0.6B",           # non-chat catalog endpoint
+            "openai/privacy-filter",              # non-chat catalog endpoint
+        ):
+            with self.subTest(model=model):
+                harness = self.install_sdk(completion=make_completion())
+                client = self.make_client()
+                with self._fake_urlopen(self._snapshot_payload()) as urlopen:
+                    with self.assertRaises(ValueError):
+                        client.chat.completions.create(
+                            model=model,
+                            messages=[{"role": "user", "content": "hi"}],
+                        )
+                    self.assertEqual(urlopen.call_count, 1)
+                self.assertEqual(harness.constructed, [])
+                self.assertEqual(harness.create_calls, [])
+
+    def test_catalog_fetch_failure_accepts_a_seed_id_and_refuses_an_unknown_id(self):
+        harness = self.install_sdk(completion=make_completion())
+        client = self.make_client()
+        # Seed id needs no catalog read at all.
+        with mock.patch.object(
+            PLUGIN, "_fetch_catalog_ids", side_effect=AssertionError("catalog fetched")
+        ):
+            result = self.non_stream(client, model=SEED_MODELS_LITERAL[0])
+        self.assertIs(result, harness.completion)
+        # Outside the seed with the catalog down: refused before the SDK is touched.
+        with mock.patch.object(PLUGIN, "_fetch_catalog_ids", return_value=None):
+            with self.assertRaises(ValueError):
+                client.chat.completions.create(
+                    model="vendor/not-offered", messages=[{"role": "user", "content": "hi"}]
+                )
+        self.assertEqual(len(harness.create_calls), 1)
+
+    def test_a_catalog_eligible_id_is_accepted_after_one_refresh_and_remembered(self):
+        payload = self._snapshot_payload()
+        payload["models"].append({
+            "modelId": "vendor/next-e2ee-chat",
+            "metadata": {
+                "providerType": "vllm",
+                "attestationSupported": True,
+                "isReady": True,
+                "architecture": {"inputModalities": ["text"], "outputModalities": ["text"]},
+                "supportedFeatures": ["tools"],
+            },
+        })
+        harness = self.install_sdk(completion=make_completion())
+        client = self.make_client()
+        with self._fake_urlopen(payload) as urlopen:
+            result = self.non_stream(client, model="vendor/next-e2ee-chat")
+            self.assertEqual(urlopen.call_count, 1)
+        self.assertIs(result, harness.completion)
+        self.assertEqual(harness.create_calls[0]["model"], "vendor/next-e2ee-chat")
+        # The in-memory last-known-good serves the next request without a fetch.
+        with mock.patch.object(
+            PLUGIN, "_fetch_catalog_ids", side_effect=AssertionError("catalog fetched")
+        ):
+            result = self.non_stream(client, model="vendor/next-e2ee-chat")
+        self.assertIs(result, harness.completion)
+        self.assertEqual(PLUGIN._LAST_KNOWN_GOOD, (*SEED_MODELS_LITERAL, "vendor/next-e2ee-chat"))
+
+    def test_a_miss_refreshes_the_catalog_once(self):
+        harness = self.install_sdk(completion=make_completion())
+        client = self.make_client()
+        with mock.patch.object(
+            PLUGIN, "_fetch_catalog_ids", return_value=tuple(SEED_MODELS_LITERAL)
+        ) as fetch:
+            with self.assertRaises(ValueError):
+                client.chat.completions.create(
+                    model="unknown/model", messages=[{"role": "user", "content": "hi"}]
+                )
+        self.assertEqual(fetch.call_count, 1)
+        self.assertEqual(harness.create_calls, [])
+
+    def test_async_view_applies_the_same_catalog_gate(self):
         harness = self.install_sdk(completion=make_completion())
         client = self.make_client()
         view = PLUGIN.NearE2eeAsyncClient(client)
-        with mock.patch.object(
-            PLUGIN, "_submit_future", side_effect=AssertionError("loop submitted")
-        ):
+        with mock.patch.object(PLUGIN, "_fetch_catalog_ids", return_value=None), \
+                mock.patch.object(
+                    PLUGIN, "_submit_future", side_effect=AssertionError("loop submitted")
+                ):
             with self.assertRaises(ValueError):
                 asyncio.run(
                     view.chat.completions.create(
@@ -650,14 +835,18 @@ class AllowlistTests(PluginTestCase):
                 )
         self.assertEqual(harness.constructed, [])
 
-    def test_every_allowlisted_model_is_accepted(self):
-        for model in ALLOWLIST_LITERAL:
+    def test_every_seed_model_is_accepted_without_a_catalog_fetch(self):
+        for model in SEED_MODELS_LITERAL:
             with self.subTest(model=model):
                 harness = self.install_sdk(completion=make_completion())
                 client = self.make_client()
-                result = self.non_stream(client, model=model)
+                with mock.patch.object(
+                    PLUGIN, "_fetch_catalog_ids", side_effect=AssertionError("catalog fetched")
+                ):
+                    result = self.non_stream(client, model=model)
                 self.assertIs(result, harness.completion)
                 self.assertEqual(harness.create_calls[0]["model"], model)
+
 
 
 # ── uncovered endpoints (U1) ─────────────────────────────────────────────────
@@ -805,7 +994,7 @@ class StreamingReceiptTests(PluginTestCase):
         harness = self.install_sdk(chunks=chunks)
         client = self.make_client()
         stream = client.chat.completions.create(
-            model=ALLOWLIST_LITERAL[0],
+            model=SEED_MODELS_LITERAL[0],
             messages=[{"role": "user", "content": "run printf"}],
             tools=[{"type": "function", "function": {"name": "terminal"}}],
             stream=True,
@@ -845,7 +1034,7 @@ class StreamingReceiptTests(PluginTestCase):
             seen = []
             try:
                 stream = client.chat.completions.create(
-                    model=ALLOWLIST_LITERAL[0],
+                    model=SEED_MODELS_LITERAL[0],
                     messages=[{"role": "user", "content": "run printf"}],
                     stream=True,
                 )
@@ -880,7 +1069,7 @@ class StreamingReceiptTests(PluginTestCase):
         received = []
         with self.assertRaises(PLUGIN.NearE2eeReceiptError):
             for chunk in client.chat.completions.create(
-                model=ALLOWLIST_LITERAL[0],
+                model=SEED_MODELS_LITERAL[0],
                 messages=[{"role": "user", "content": "hi"}],
                 stream=True,
             ):
@@ -896,7 +1085,7 @@ class StreamingReceiptTests(PluginTestCase):
         received = []
         with self.assertRaises(RuntimeError):
             for chunk in client.chat.completions.create(
-                model=ALLOWLIST_LITERAL[0],
+                model=SEED_MODELS_LITERAL[0],
                 messages=[{"role": "user", "content": "hi"}],
                 stream=True,
             ):
@@ -909,7 +1098,7 @@ class StreamingReceiptTests(PluginTestCase):
         received = []
         with self.assertRaises(PLUGIN.NearE2eeReceiptError):
             for chunk in client.chat.completions.create(
-                model=ALLOWLIST_LITERAL[0],
+                model=SEED_MODELS_LITERAL[0],
                 messages=[{"role": "user", "content": "hi"}],
                 stream=True,
             ):
@@ -925,7 +1114,7 @@ class StreamingReceiptTests(PluginTestCase):
         received = []
         with self.assertRaises(PLUGIN.NearE2eeReceiptError):
             for chunk in client.chat.completions.create(
-                model=ALLOWLIST_LITERAL[0],
+                model=SEED_MODELS_LITERAL[0],
                 messages=[{"role": "user", "content": "hi"}],
                 stream=True,
             ):
@@ -939,7 +1128,7 @@ class StreamingReceiptTests(PluginTestCase):
         received = []
         with self.assertRaises(PLUGIN.NearE2eeReceiptError):
             for chunk in client.chat.completions.create(
-                model=ALLOWLIST_LITERAL[0],
+                model=SEED_MODELS_LITERAL[0],
                 messages=[{"role": "user", "content": "hi"}],
                 stream=True,
             ):
@@ -957,7 +1146,7 @@ class StreamingReceiptTests(PluginTestCase):
         received = []
         with self.assertRaises(PLUGIN.NearE2eeReceiptError):
             for chunk in client.chat.completions.create(
-                model=ALLOWLIST_LITERAL[0],
+                model=SEED_MODELS_LITERAL[0],
                 messages=[{"role": "user", "content": "hi"}],
                 stream=True,
             ):
@@ -977,7 +1166,7 @@ class StreamingReceiptTests(PluginTestCase):
         received = []
         with self.assertRaises(RuntimeError):
             for chunk in client.chat.completions.create(
-                model=ALLOWLIST_LITERAL[0],
+                model=SEED_MODELS_LITERAL[0],
                 messages=[{"role": "user", "content": "hi"}],
                 stream=True,
             ):
@@ -992,7 +1181,7 @@ class StreamingReceiptTests(PluginTestCase):
         received = []
         with self.assertRaises(TimeoutError):
             for chunk in client.chat.completions.create(
-                model=ALLOWLIST_LITERAL[0],
+                model=SEED_MODELS_LITERAL[0],
                 messages=[{"role": "user", "content": "hi"}],
                 stream=True,
                 timeout=0.05,
@@ -1049,7 +1238,7 @@ class RequestShapingTests(PluginTestCase):
         harness = self.install_sdk(chunks=sample_chunks())
         client = self.make_client()
         stream = client.chat.completions.create(
-            model=ALLOWLIST_LITERAL[0],
+            model=SEED_MODELS_LITERAL[0],
             messages=[{"role": "user", "content": "hi"}],
             stream=True,
             reasoning_effort="high",
@@ -1084,7 +1273,7 @@ class AsyncViewTests(PluginTestCase):
         self.assertEqual(view.base_url, BASE_URL_LITERAL)
         result = asyncio.run(
             view.chat.completions.create(
-                model=ALLOWLIST_LITERAL[0],
+                model=SEED_MODELS_LITERAL[0],
                 messages=[{"role": "user", "content": "hi"}],
                 reasoning_effort="high",
             )
@@ -1103,7 +1292,7 @@ class AsyncViewTests(PluginTestCase):
 
         async def consume():
             stream = await view.chat.completions.create(
-                model=ALLOWLIST_LITERAL[0],
+                model=SEED_MODELS_LITERAL[0],
                 messages=[{"role": "user", "content": "hi"}],
                 stream=True,
             )
@@ -1140,7 +1329,7 @@ class AsyncViewTests(PluginTestCase):
         with self.assertRaises(PLUGIN.NearE2eeReceiptError):
             asyncio.run(
                 view.chat.completions.create(
-                    model=ALLOWLIST_LITERAL[0],
+                    model=SEED_MODELS_LITERAL[0],
                     messages=[{"role": "user", "content": "hi"}],
                     stream=True,
                 )
@@ -1160,7 +1349,7 @@ class LoggingTests(PluginTestCase):
         self.assertEqual(result.choices[0].message.content, reply)
         output = "\n".join(captured.output)
         self.assertIn("signature_kind=provider_tee", output)
-        self.assertIn(ALLOWLIST_LITERAL[0], output)
+        self.assertIn(SEED_MODELS_LITERAL[0], output)
         for forbidden in (FAKE_KEY, prompt, reply, "authorization", "Bearer"):
             self.assertNotIn(forbidden, output)
 
@@ -1227,7 +1416,7 @@ class NoPlaintextClientTests(unittest.TestCase):
             module._installed_sdk_version = lambda: "0.5.0"
             client = module.create_client(api_key=FAKE_KEY)
             result = client.chat.completions.create(
-                model=ALLOWLIST_LITERAL[0],
+                model=SEED_MODELS_LITERAL[0],
                 messages=[{"role": "user", "content": "hi"}],
             )
             self.assertIs(result, harness.completion)
@@ -1295,6 +1484,8 @@ profile = providers.get_provider_profile("near-e2ee")
 profiles = [p for p in providers.list_providers() if p.name == "near-e2ee"]
 plugin_module = sys.modules[type(profile).__module__]
 plugin_module._installed_sdk_version = lambda: "0.5.0"
+# No network in the probe: the catalog fetch degrades to None -> fallback_models.
+plugin_module._fetch_catalog_ids = lambda *args, **kwargs: None
 
 from hermes_cli.plugin_host_child import _host_unsupported_reason
 host_reason = _host_unsupported_reason(profile)
@@ -1304,10 +1495,10 @@ from agent.agent_runtime_helpers import create_openai_client, _provider_supplied
 
 client = profile.create_client(api_key="test-key-not-real", base_url="https://cloud-api.near.ai/v1")
 completion = client.chat.completions.create(
-    model="deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    model="deepseek-ai/DeepSeek-V4.1-Flash-1017",
     messages=[{"role": "user", "content": "seam probe"}],
 )
-async_view, model_name = _to_async_client(client, "deepseek-ai/DeepSeek-V4.1-Flash-1214")
+async_view, model_name = _to_async_client(client, "deepseek-ai/DeepSeek-V4.1-Flash-1017")
 wrapped_anthropic = _maybe_wrap_anthropic(client, "m", "k", "https://cloud-api.near.ai/v1")
 
 agent = types.SimpleNamespace(
@@ -1335,6 +1526,7 @@ except Exception as exc:
 print(json.dumps({
     "profile_name": getattr(profile, "name", None),
     "profile_count": len(profiles),
+    "display_name": getattr(profile, "display_name", None),
     "strict_client": bool(getattr(profile, "strict_client", False)),
     "fallback_models": list(getattr(profile, "fallback_models", ())),
     "env_vars": list(getattr(profile, "env_vars", ())),
@@ -1355,6 +1547,94 @@ print(json.dumps({
     "constructed_kwargs": state["constructed"][:1],
 }))
 """
+
+
+_PIN_FIXED_CATALOG_PROBE = r"""
+import dataclasses, importlib.util, json, os, sys
+tree, plugin_dir, home = sys.argv[1], sys.argv[2], sys.argv[3]
+sys.path.insert(0, tree)
+os.environ["HERMES_HOME"] = home
+from providers.base import ProviderProfile
+declares = any(f.name == "fixed_catalog" for f in dataclasses.fields(ProviderProfile))
+spec = importlib.util.spec_from_file_location(
+    "near_e2ee_pin_probe",
+    os.path.join(plugin_dir, "__init__.py"),
+    submodule_search_locations=[plugin_dir],
+)
+module = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = module
+spec.loader.exec_module(module)
+print("ODL-PIN " + json.dumps({
+    "declares": declares,
+    "fixed_catalog": getattr(module.PROFILE, "fixed_catalog", None),
+    "fallback_models": list(module.PROFILE.fallback_models),
+}))
+"""
+
+
+def _git(*args: str, timeout: int = 120) -> subprocess.CompletedProcess:
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    return subprocess.run(
+        ["git", "-C", str(HERMES_CHECKOUT), *args],
+        capture_output=True, text=True, timeout=timeout, env=env,
+    )
+
+
+def _installer_pin() -> str:
+    text = (ROOT / "installer" / "odile_install.py").read_text(encoding="utf-8")
+    found = re.search(r'^HERMES_COMMIT = "([0-9a-f]{40})"', text, re.MULTILINE)
+    if not found:
+        raise AssertionError("installer/odile_install.py carries no HERMES_COMMIT")
+    return found.group(1)
+
+
+@unittest.skipUnless(have_hermes_checkout(), "needs the live Hermes checkout")
+class PinnedForkFixedCatalogTests(unittest.TestCase):
+    """On the fork commit the installer pins, the profile declares fixed_catalog.
+
+    The live checkout can sit on a newer branch, so materialise the installer's
+    HERMES_COMMIT from its object store (the pattern in
+    tests/test_vision_no_auto_fallback.py). A checkout that lacks the pin
+    fails; a public clone with no checkout skips.
+    """
+
+    def test_the_pinned_fork_profile_is_fixed_catalog(self):
+        pin = _installer_pin()
+        tree_root = Path(tempfile.mkdtemp(prefix="odile-fixed-catalog-pin-"))
+        tree = tree_root / "tree"
+        try:
+            present = _git("cat-file", "-e", pin + "^{commit}")
+            self.assertEqual(
+                present.returncode, 0,
+                f"the checkout {HERMES_CHECKOUT} does not carry the pinned Hermes commit {pin}; "
+                f"fetch it first (git -C {HERMES_CHECKOUT} fetch odile odile/v1.0.6)",
+            )
+            added = _git("worktree", "add", "--detach", str(tree), pin)
+            self.assertEqual(added.returncode, 0, added.stderr.strip())
+            home = tree_root / "home"
+            home.mkdir()
+            (home / "config.yaml").write_text(
+                'model:\n  default: "deepseek-ai/DeepSeek-V4.1-Flash-1214"\n'
+                '  provider: "near-e2ee"\n  base_url: "https://cloud-api.near.ai/v1"\n',
+                encoding="utf-8",
+            )
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "PYTHONPATH"}
+            result = subprocess.run(
+                [sys.executable, "-E", "-c", _PIN_FIXED_CATALOG_PROBE,
+                 str(tree), str(PLUGIN_DIR), str(home)],
+                capture_output=True, text=True, timeout=120, env=env, cwd=str(tree_root),
+            )
+            self.assertEqual(
+                result.returncode, 0,
+                f"pin probe failed:\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}",
+            )
+            payload = json.loads(result.stdout.strip().splitlines()[-1].split("ODL-PIN ", 1)[1])
+            self.assertIs(payload["declares"], True)
+            self.assertIs(payload["fixed_catalog"], True)
+            self.assertEqual(payload["fallback_models"], list(SEED_MODELS_LITERAL))
+        finally:
+            _git("worktree", "remove", "--force", str(tree))
+            shutil.rmtree(tree_root, ignore_errors=True)
 
 
 @unittest.skipUnless(have_hermes_checkout(), "needs the live Hermes checkout")
@@ -1405,7 +1685,7 @@ class PinnedHermesSeamTests(unittest.TestCase):
         self.assertEqual(payload["profile_name"], "near-e2ee")
         self.assertEqual(payload["profile_count"], 1)
         self.assertIs(payload["strict_client"], True)
-        self.assertEqual(payload["fallback_models"], list(ALLOWLIST_LITERAL))
+        self.assertEqual(payload["fallback_models"], list(SEED_MODELS_LITERAL))
         self.assertEqual(
             payload["env_vars"],
             ["NEAR_AI_API_KEY", "HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY"],
@@ -1413,12 +1693,13 @@ class PinnedHermesSeamTests(unittest.TestCase):
         self.assertEqual(payload["base_url"], BASE_URL_LITERAL)
         self.assertEqual(payload["aliases"], [])
         self.assertEqual(payload["model_aliases"], {})
-        self.assertIs(payload["supports_model_listing"], False)
+        self.assertIs(payload["supports_model_listing"], True)
         self.assertIsNone(payload["fetch_models"])
+        self.assertEqual(payload["display_name"], "NEAR AI (E2EE)")
         self.assertIsNone(payload["discover_models"])
         self.assertIn("create_client", payload["host_reason"])
         self.assertIs(payload["async_view_is_plugin"], True)
-        self.assertEqual(payload["async_view_model"], ALLOWLIST_LITERAL[0])
+        self.assertEqual(payload["async_view_model"], SEED_MODELS_LITERAL[0])
         self.assertIs(payload["anthropic_wrapped_is_same"], True)
         self.assertIs(payload["supplied_is_plugin_client"], True)
         self.assertEqual(payload["completion_id"], "chatcmpl-seam")

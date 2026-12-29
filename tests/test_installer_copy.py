@@ -300,7 +300,20 @@ class TenantAuxiliaryVisionTest(TempRoot):
         listed = [line.split("*")[1].strip().split()[0]
                   for line in self.text.splitlines() if line.startswith("#   * ")]
         self.assertEqual(sorted(listed), sorted(self.mod.MANAGED_KEYS))
-        self.assertIn("Seven managed blocks", self.text)
+        self.assertIn("Eight managed blocks", self.text)
+
+    def test_nous_is_a_managed_block_pinning_guest_false(self) -> None:
+        # ODL-1105: the free Nous identity is never set up. The block is
+        # managed, and the seven-key E1 signature stays as it is so an E1
+        # tenant without `nous` is merged rather than replaced.
+        self.assertIn("nous", self.mod.MANAGED_KEYS)
+        self.assertIn("nous", self.blocks)
+        self.assertEqual(settings_of(self.mod, self.blocks["nous"]),
+                         ["nous:", "guest: false"])
+        self.assertEqual(self.mod.E1_TENANT_KEYS,
+                         ("model", "agent", "dashboard", "webapp", "onboarding",
+                          "auxiliary", "plugins"))
+        self.assertIn("free Nous identity is never set up", self.text)
 
     def test_a_six_block_tenant_gains_the_pin_and_keeps_compression(self) -> None:
         old = self.six_block_tenant(
@@ -413,6 +426,28 @@ class TenantProviderRouteTest(TempRoot):
         self.assertIn('  provider: "near-e2ee"', merged)
         self.assertIn("  models:", merged)
         self.assertIsNone(self.mod.merge_config(merged, self.text))
+
+    def test_a_seven_block_e1_tenant_gains_nous_and_keeps_its_own(self) -> None:
+        # A tenant config written before the `nous` block existed: the seven E1
+        # blocks and one owner key. The merge appends `nous` in place, keeps
+        # every other block and the owner key, and converges on the next run.
+        lines = [*self.preamble, "_config_version: 52"]
+        for key, block in self.blocks.items():
+            if key != "nous":
+                lines += block
+        old = "\n".join(lines) + "\nowner_key: kept\n"
+        self.assertNotIn("nous:", old)
+        merged = self.mod.merge_config(old, self.text)
+        self.assertIsNotNone(merged, "the upgrade read as converged and wrote nothing")
+        self.assertIn("nous:\n  guest: false", merged)
+        self.assertEqual(merged.count("nous:"), 1)
+        self.assertIn("owner_key: kept", merged)
+        _, blocks = self.mod.split_blocks(merged)
+        self.assertEqual(settings_of(self.mod, blocks["nous"]),
+                         ["nous:", "guest: false"])
+        self.assertIn("provider: near-e2ee", settings_of(self.mod, blocks["model"]))
+        self.assertIsNone(self.mod.merge_config(merged, self.text),
+                          "the upgrade does not converge on the second read")
 
     def test_the_installer_embeds_the_plugin_tree_byte_for_byte(self) -> None:
         expected = {"plugin.yaml", "__init__.py", "README.md"}

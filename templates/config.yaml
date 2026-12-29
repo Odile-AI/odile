@@ -6,7 +6,7 @@
 # answer.
 # `--self-test` fails if the embedded copy and this file differ.
 #
-# Seven managed blocks. Everything else in the written file belongs to Hermes
+# Eight managed blocks. Everything else in the written file belongs to Hermes
 # and survives a re-run: the installer merges these blocks in place.
 #   * model            — inference runs through the in-process `near-e2ee`
 #                        Hermes model-provider plugin (E2EE v4, ADR-013): the
@@ -44,6 +44,10 @@
 #                        plugins.disabled can veto it). Both lists stay managed
 #                        so an owner's own entries survive every re-run, and
 #                        the retired name is dropped from them.
+#   * nous             — the free Nous identity is never set up: with no other
+#                        provider configured Hermes would create a free
+#                        nous/welcome identity on first use. guest: false turns
+#                        the free tier off entirely.
 #
 # The display block is not managed the same way: it carries the Odile skin
 # (ODL-240), whose file the installer writes beside this config at
@@ -135,6 +139,12 @@ plugins:
   auto_update_check_hours: 0
   enabled: []
   disabled: []
+
+# The free Nous identity is never set up: with no other provider configured
+# Hermes would create a free nous/welcome identity on first use. false turns
+# the free tier off entirely (ODL-1105).
+nous:
+  guest: false
 
 display:
   skin: odile

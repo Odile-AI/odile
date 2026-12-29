@@ -16,10 +16,13 @@ Contract: docs/architecture/ADR-e2ee-inference.md (ADR-013).
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import importlib.metadata
+import json
 import logging
 import threading
 import time
+import urllib.request
 from types import SimpleNamespace
 from typing import Any
 
@@ -34,13 +37,40 @@ BASE_URL = "https://cloud-api.near.ai/v1"
 SDK_PACKAGE = "nearai-inference-sdk"
 SDK_VERSION = "0.5.0"
 
-#: TEE-attested canonical model ids only (measured 2026-12-25, SDK 0.5.0).
-#: Exact string equality; adding an id is a measured code change, never config.
-ALLOWLIST = (
+#: NEAR AI's public E2EE model catalog — no key, no prompt, the same host the
+#: gateway already talks to. `fetch_models` reads it and the miss path in
+#: `_validate_model` refreshes it once (ODL-1105, DECISION-near-e2ee-model-set).
+CATALOG_URL = "https://cloud-api.near.ai/v1/model/list?limit=100"
+CATALOG_TIMEOUT = 8.0
+#: Bounded timeout for the one catalog refresh an unknown id may cost.
+CATALOG_LOOKUP_TIMEOUT = 5.0
+
+#: Measured seed (2026-12-29): the 11 canonical TEE-attested E2EE chat ids.
+#: Offline floor and `fallback_models`. 10 returned `provider_tee` on
+#: 2026-12-29; `z-ai/glm-5.3-flash` passed 2026-12-25 and was 429-transient
+#: that day. Catalog-derived eligibility below can extend this set; it never
+#: removes it. Exact string equality only — no alias, no prefix, no case fold.
+SEED_MODELS = (
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated",
     "deepseek-ai/DeepSeek-V4.1-Flash-1214",
-    "z-ai/glm-5.3-flash",
+    "deepseek-ai/DeepSeek-V4.1-Flash-1214-abliterated",
+    "moonshotai/kimi-k3.1-pro",
+    "moonshotai/kimi-k3.1-pro-abliterated",
+    "Qwen/Qwen3.6-35B-A3B-FP8",
+    "Qwen/Qwen3.8-27B",
+    "Qwen/Qwen3.8-27B-abliterated",
     "Qwen/Qwen3-VL-30B-A3B-Instruct",
+    "z-ai/glm-5.3-flash",
 )
+#: Backwards-compatible name for the seed; the profile's `fallback_models` is it.
+ALLOWLIST = SEED_MODELS
+
+# In-process last-known-good catalog set (no new disk file: Hermes's own
+# provider-catalog disk cache is the cache). Guarded because Hermes may call
+# `fetch_models` from a background refresh thread while a request validates.
+_CATALOG_LOCK = threading.Lock()
+_LAST_KNOWN_GOOD: tuple[str, ...] = ()
 
 _UNCOVERED_REASON = "E2EE v4 does not cover audio transcription or image edits"
 _REFUSED_ENDPOINTS = (
@@ -148,14 +178,117 @@ def _submit_future(coro_factory):
 # ── validation and request shaping ───────────────────────────────────────────
 
 
+def eligible_catalog_ids(payload: Any) -> tuple[str, ...] | None:
+    """Eligible canonical ids from a NEAR ``/v1/model/list`` payload.
+
+    A model is eligible iff all of: ``metadata.providerType == "vllm"``,
+    ``metadata.attestationSupported is True``, ``metadata.isReady is not
+    False``, ``"text"`` in ``architecture.outputModalities``, ``"text"`` in
+    ``architecture.inputModalities``, every input modality is text or image,
+    and ``metadata.supportedFeatures`` is a non-empty list. Canonical
+    ``modelId`` only. ``None`` when the payload is not the expected shape
+    (the caller treats that as a failed fetch).
+    """
+    if not isinstance(payload, dict):
+        return None
+    models = payload.get("models")
+    if not isinstance(models, list):
+        return None
+    eligible: list[str] = []
+    for entry in models:
+        if not isinstance(entry, dict):
+            continue
+        model_id = entry.get("modelId")
+        metadata = entry.get("metadata")
+        if not isinstance(model_id, str) or not model_id or not model_id.strip():
+            continue
+        if model_id != model_id.strip():
+            continue
+        if not isinstance(metadata, dict):
+            continue
+        if metadata.get("providerType") != "vllm":
+            continue
+        if metadata.get("attestationSupported") is not True:
+            continue
+        if metadata.get("isReady") is False:
+            continue
+        architecture = metadata.get("architecture")
+        if not isinstance(architecture, dict):
+            continue
+        output_modalities = architecture.get("outputModalities")
+        input_modalities = architecture.get("inputModalities")
+        if not isinstance(output_modalities, list) or "text" not in output_modalities:
+            continue
+        if not isinstance(input_modalities, list) or "text" not in input_modalities:
+            continue
+        if not set(input_modalities) <= {"text", "image"}:
+            continue
+        features = metadata.get("supportedFeatures")
+        if not isinstance(features, list) or not features:
+            continue
+        if model_id not in eligible:
+            eligible.append(model_id)
+    return tuple(eligible)
+
+
+def _remember_catalog_ids(ids: tuple[str, ...]) -> None:
+    global _LAST_KNOWN_GOOD
+    with _CATALOG_LOCK:
+        _LAST_KNOWN_GOOD = tuple(ids)
+
+
+def _last_known_good() -> tuple[str, ...]:
+    with _CATALOG_LOCK:
+        return _LAST_KNOWN_GOOD
+
+
+def _fetch_catalog_ids(timeout: float = CATALOG_TIMEOUT) -> tuple[str, ...] | None:
+    """GET the public catalog and return eligible ids; ``None`` on any failure."""
+    if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout <= 0:
+        timeout = CATALOG_TIMEOUT
+    try:
+        request = urllib.request.Request(CATALOG_URL, headers={"Accept": "application/json"})
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read()
+        payload = json.loads(raw.decode("utf-8"))
+    except Exception as exc:  # fail closed to the seed / last-known-good
+        log.debug("catalog fetch failed: %s", type(exc).__name__)
+        return None
+    ids = eligible_catalog_ids(payload)
+    if ids is None:
+        return None
+    _remember_catalog_ids(ids)
+    return ids
+
+
 def _validate_model(model: Any) -> str:
-    """Exact allowlist membership, checked before any SDK or network access."""
-    if not isinstance(model, str) or model not in ALLOWLIST:
-        allowed = ", ".join(ALLOWLIST)
-        raise ValueError(
-            f"model {model!r} is not in the near-e2ee TEE-attested allowlist ({allowed})"
-        )
-    return model
+    """Accept the measured seed or a catalog-eligible id; refuse before the SDK.
+
+    The seed needs no network. A miss refreshes the public catalog once with a
+    bounded timeout and re-checks; a failed fetch refuses an id outside the
+    seed with ``ValueError`` before any SDK object or inference call. An alias
+    or a non-canonical spelling is never accepted.
+    """
+    if isinstance(model, str):
+        if model in SEED_MODELS:
+            return model
+        if model in _last_known_good():
+            return model
+        if model and model.strip():
+            fresh = _fetch_catalog_ids(CATALOG_LOOKUP_TIMEOUT)
+            if fresh is not None and model in fresh:
+                return model
+    allowed = ", ".join(SEED_MODELS)
+    raise ValueError(
+        f"model {model!r} is not in the near-e2ee E2EE chat catalog "
+        f"(measured seed: {allowed})"
+    )
+
+
+def _catalog_model_list(*, timeout: float = CATALOG_TIMEOUT) -> list[str] | None:
+    """The profile's live catalog: eligible ids, else ``None`` (Hermes falls back)."""
+    ids = _fetch_catalog_ids(timeout)
+    return list(ids) if ids is not None else None
 
 
 def _resolve_timeout(call_timeout: Any, default_timeout: Any) -> float | None:
@@ -668,22 +801,48 @@ class NearE2eeProfile(ProviderProfile):
     def create_client(self, **client_kwargs: Any) -> Any:
         return create_client(**client_kwargs)
 
+    def fetch_models(self, *, api_key=None, base_url=None, timeout=8.0):
+        """Eligible ids from NEAR's public catalog; ``None`` so Hermes falls back.
+
+        The catalog GET carries no key and no prompt; any failure returns
+        ``None`` and Hermes merges with ``fallback_models`` (the measured seed).
+        """
+        return _catalog_model_list(timeout=timeout)
+
+
+def _profile_declares_fixed_catalog() -> bool:
+    """True when the installed Hermes ``ProviderProfile`` declares ``fixed_catalog``.
+
+    The flag is a Hermes fork field (ODL-1105). An older or stock Hermes has no
+    such dataclass field, so passing it would raise ``TypeError`` at import and
+    the same plugin bytes would stop loading. Ask the installed class instead of
+    guessing from a version string.
+    """
+    try:
+        return any(f.name == "fixed_catalog" for f in dataclasses.fields(ProviderProfile))
+    except TypeError:
+        return False
+
 
 PROFILE = NearE2eeProfile(
     name=PROVIDER_NAME,
     aliases=(),
-    display_name="NEAR AI (end-to-end encrypted)",
+    display_name="NEAR AI (E2EE)",
     description="NEAR AI — E2EE v4 chat completions encrypted to the TEE-attested model enclave",
     api_mode="chat_completions",
     auth_type="api_key",
     env_vars=("NEAR_AI_API_KEY", "HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY"),
     base_url=BASE_URL,
     strict_client=True,
-    fallback_models=ALLOWLIST,
+    fallback_models=SEED_MODELS,
     model_aliases={},
-    supports_model_listing=False,
+    supports_model_listing=True,
     default_aux_model="z-ai/glm-5.3-flash",
     hidden=False,
+    # A Hermes whose ProviderProfile declares fixed_catalog gets the closed
+    # picker and server gate; passed only there so the plugin still loads on a
+    # Hermes that has no such field.
+    **({"fixed_catalog": True} if _profile_declares_fixed_catalog() else {}),
 )
 
 register_provider(PROFILE)

@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "c859b28500f5090f36d6d99570c44d5775f4f99c6cdb1adb04746f7027733c5e",
-      "size": 1983640,
+      "sha256": "709d320af81e7948263101beb0ca87039e262f24859e1499095d9887fded83be",
+      "size": 1993907,
       "url": "odile_install.py"
     },
     "skills": {
@@ -11,22 +11,22 @@
       "url": "skills.tar.gz"
     },
     "webapp": {
-      "sha256": "36d1d11ca7a85f5d63e9b91f1c341de2ae725e37cb96b872dd9c8d0d13756aca",
-      "size": 18406090,
+      "sha256": "5fb7337ccca01156262c4fe990012b7d748e707784974e3f0070a2033c518499",
+      "size": 18404194,
       "url": "webapp.tar.gz"
     }
   },
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-28T06:55:44Z",
+  "generated_at": "2026-12-29T07:10:00Z",
   "manifest": {
-    "sha256": "a0c6cc110a4ba7531041b455c371241f37e49db6196e36fd4ebd1d9f13eb4af5",
+    "sha256": "56d3d34d6be9991e6cbd64cb270de7aeadfd9750135ef2d74a15232a5b755184",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.27-1 re-cut at 2026-12-28T06:55:44Z for t_10376590 (the fresh tenant's /first-visit sign-in answered 500 \"The backup was not keyed. Try again.\"): the signed installer now runs `backup.py init` on a fresh tenant after writing /etc/odile/repo-key (idempotent on a converged run, skipped for a rebuild whose existing repository the typed code re-keys), gives the first-visit unit /var/cache/odile in ReadWritePaths so restic's cache directory is writable under ProtectSystem=strict, and passes the backup program's repo-file/key/known-hosts paths through the page; scripts/backup.py's rekey now names a missing repository (exit 3, \"run backup.py init\") instead of reading it as a wrong recovery code. installer/first_visit.py is f185262385fe8141\u2026 and scripts/backup.py is 76b60410ee967345\u2026; the earlier 2026.12.27-1 text and artifacts stay as history. Artifacts: installer sha256 c859b28500f5090f36d6d99570c44d5775f4f99c6cdb1adb04746f7027733c5e (1,983,640 B); skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875,921 B, unchanged); manifest sha256 a0c6cc110a4ba7531041b455c371241f37e49db6196e36fd4ebd1d9f13eb4af5 (52,787 B; rows differ from the 20:35:44Z cut only in installer_sha256 and backup_sha256); webapp.tar.gz sha256 36d1d11ca7a85f5d63e9b91f1c341de2ae725e37cb96b872dd9c8d0d13756aca (18,406,090 B, unchanged). The Hermes commit pin stays d654ed7cc60942cda64b76f2de542096498b9bdb. No approved sentence, page, price, access model, provider or public template sentence moved.",
+  "notes": "Release 2026.12.29-1 (ODL-1105, card t_454c9d18) moves the tenant Hermes pin to fork commit 397119fc446731dd373fb509db932a5ddfdfc4c1 on odile/v1.0.6 (fixed-catalog provider profile closes the model picker exits and the /api/model/set main + auxiliary and switch_model gate, which reads the provider's resolved catalog-merged-with-seed model list), the near-e2ee plugin to the label NEAR AI (E2EE) with the 11-id measured seed plus catalog-derived eligibility over NEAR's public /v1/model/list (fetch_models, last-known-good in memory, no new disk file; _validate_model refuses an ineligible id before the SDK), and the tenant template to an eighth managed block nous.guest: false (the free Nous identity is never set up); HERMES_INSTALL_SHA256 re-pins the live vendor install.sh to 78579 bytes sha256 ac3ed76f7c61759dd2b7f3a1f50b1d1886e1b7337278738ee83f9c42a6d739c4 (progress/logging hardening only). Artifacts: installer sha256 709d320af81e7948263101beb0ca87039e262f24859e1499095d9887fded83be (1993907 bytes); manifest sha256 56d3d34d6be9991e6cbd64cb270de7aeadfd9750135ef2d74a15232a5b755184 (52787 bytes; rows differ from 2026.12.27-1 in generated_at, installer_sha256, hermes.commit, hermes.install_script_sha256, hermes.webapp.source_sha256 20a20b87f7635eaf62ded2f2574e1eaa7af3d0384fa24686047fad84b5d20578 and hermes.webapp.output_sha256 c53526f3a19f990d5fadfaa2a0dc6679c8745eb4a6f6b66be72a9712cbef23dd); skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875921 bytes, unchanged); webapp.tar.gz sha256 5fb7337ccca01156262c4fe990012b7d748e707784974e3f0070a2033c518499 (18404194 bytes, the optional artifact because the Hermes commit moves the Webapp build). No approved sentence, page, price, access model, provider or public template sentence moved.",
   "product": "odile",
-  "release": "2026.12.27-1",
+  "release": "2026.12.29-1",
   "schema": 1
 }
