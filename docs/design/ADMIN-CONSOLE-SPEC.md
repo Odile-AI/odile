@@ -198,7 +198,7 @@ the table renders, never a second query:
 
 A `--card` band, 1 px `--line`, 16/24 px padding, labels above controls, one
 secondary `Filter` button and a quiet `Clear` link when anything is set. The
-form has **no JavaScript**; its method is `get`; every control is 44 px.
+form is script-free at this cut; its method is `get`; every control is 44 px.
 
 | View | Parameter | Values | Default | Match |
 |---|---|---|---|---|
@@ -724,8 +724,9 @@ hand. …`).
 - **No public page, claim, email or tenant surface.** `docs/CLAIMS.md`,
   `web/`, `templates/emails/` and the release tree are untouched. The console
   is admin-only and `noindex`; no public claim covers it.
-- **No JavaScript, cookie or third-party request.** Every state has 0
-  `<script>`; the CSP string is the shipped one; the only external URL is the
+- **First-party script only where it earns its place; no cookie or
+  third-party request.** Every state has 0 `<script>` at this cut; the CSP
+  string is the shipped one; the only external URL is the
   NEAR AI console link the operator clicks (`https://cloud.near.ai`), and
   `Referrer-Policy: no-referrer` keeps the query text out of its Referer.
   `probe.json` `summary.scripts` is `[0]`.

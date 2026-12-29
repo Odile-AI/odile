@@ -93,7 +93,7 @@ The report card on `/verify` is the same object in its `--panel` form. Comp:
 
 **Decision: B.** It copies **Vercel's** one-job-per-screen discipline (the
 email step is its own screen, the screen has one action) and **Resend's**
-hint-under-the-field idea in its no-JS form; it rejects **Basecamp's**
+hint-under-the-field idea in its static form; it rejects **Basecamp's**
 seven-field plan-and-account screen and **PostHog's** region decision before
 any value. B is chosen because A leaves the account page as a letter with no
 object: the machine's address, its state, its trial and its report are the
@@ -242,7 +242,7 @@ action (D6-A).
   confirmation promise lives on the next screen.
 - **Fields:** invitation code, email, password, confirm, consent, plus the
   honeypot. Labels 18 px/600; the password carries a **persistent** 16 px hint
-  “At least 16 characters.” under its label (the no-JS equivalent of Resend's
+  “At least 16 characters.” under its label (the static equivalent of Resend's
   live checklist), tied by `aria-describedby`; the invitation-code hint stays.
 - **Fields paint as typed, without a POST.** `:user-invalid` paints the
   `--error` underline and `:user-valid` the ink underline; the form keeps
@@ -252,8 +252,8 @@ action (D6-A).
   (`#6E2A2A`); after a valid value it computes `rgb(28, 24, 19)`; the consent
   label's ring computes 2 px solid ink at 3 px when its input has focus
   (`probe.json` `checks.user_invalid`). No
-  JavaScript: the sheet's CSP is `default-src 'none'` and no public page
-  carries a script. A live checklist is a separate call, not this comp's.
+  script at this cut: the comp's CSP is `default-src 'none'` and it carries
+  none. A live checklist is a separate call, not this comp's.
 - **Server answers keep their shape:** 422 with the field's `.err` 8 px under
   the field (`aria-invalid`, `aria-describedby`), one sentence; the rate limit
   is a form-level `.err` (`id=notice`, `role=alert`) 16 px above the button,
@@ -408,8 +408,8 @@ It must be worth landing on:
   file label; the region is named after the code alone
   (`aria-labelledby="recovery"`).
 - **The saved tick gates the exit (D6-A).** The control is one primary button,
-  visible and disabled, enabled on the tick. There is no JavaScript on the page
-  (`§18`), so the attribute cannot be flipped at run time: the one form to `/`
+  visible and disabled, enabled on the tick. The comp carries no script
+  (`§18`), so the attribute is not flipped at run time: the one form to `/`
   holds two buttons and CSS swaps them on `#saved:checked`. Before the tick the
   disabled one is drawn (opacity .38, `cursor:not-allowed`, `disabled`,
   `aria-disabled="true"`, `aria-describedby="saved-label"`) and the enabled one
@@ -482,14 +482,17 @@ It must be worth landing on:
   is `id=notice`, 16 px above the action, `role=alert`, and never shares the
   field's `aria-describedby`. One alert per state (`probe.json` alerts ≤ 1).
 
-## 18. No JavaScript
+## 18. Script-free at this cut
 
-Every state is a server-rendered form: `probe.json` `summary.scripts: [0]`,
-zero `http(s)` resources, no cookie set by the comp. The only pre-submit
-feedback is CSS (`:user-invalid`, `:user-valid`) plus the persistent hint; the
-server's 422/401/410/404 answers carry the sentences. The form keeps
-`novalidate` so a native bubble never replaces the brand's line. The
-`<details>` element is not used; nothing hides behind a click.
+Every state in this comp is a server-rendered form: `probe.json`
+`summary.scripts: [0]`, zero `http(s)` resources, no cookie set by the comp.
+The only pre-submit feedback is CSS (`:user-invalid`, `:user-valid`) plus the
+persistent hint; the server's 422/401/410/404 answers carry the sentences. The
+form keeps `novalidate` so a native bubble never replaces the brand's line.
+The `<details>` element is not used; nothing hides behind a click. A public
+page may carry first-party script from 2026-12-29 (`BRAND.md` §Interaction);
+this comp stays script-free, and every task in the flow completes with script
+disabled.
 
 ## 19. Motion
 
@@ -530,8 +533,8 @@ words).
 - Reintroduce the confirm button or a “waiting” screen.
 - Put the confirm footer back, or the “machine is built and starts itself”
   sentence in the confirmation email.
-- Use JavaScript, a cookie, a third-party request, or a live validation
-  checklist on these pages.
+- Use a cookie, a third-party request, inline or third-party script, or a
+  live validation checklist on these pages.
 - Set the record as a white card, a bordered box, or a table with a coloured
   state cell.
 - Put the machine address in a paragraph when the record is present; it is a

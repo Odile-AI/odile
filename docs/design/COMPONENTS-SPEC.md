@@ -116,12 +116,14 @@ input[type=number],select{
   (6/22/34 px) and its 80 px wordmark are untouched. §9 re-cuts the sheet's
   "No box" sentence.
 
-## 3. The password reveal — decision (b), a documented exception
+## 3. The password reveal — required; a first-party script
 
-**No reveal ships at this cut, and the exception is recorded rather than
-faked.** `BRAND.md` §Interaction bans JavaScript on a public page, so a reveal
-must be CSS-only. It is not possible on a genuine password field in the
-engines measured:
+**Every password field carries a reveal — one control that shows what was typed
+and hides it again** (`BRAND.md` §Brand review, row 2). Savio removed the
+blanket script ban on 2026-12-29 (chat 06:00 UTC; `BRAND.md` §Interaction,
+*Script is first-party, and the page stands without it*), and row 2's exception
+is closed: the reveal is a first-party script, not a CSS-only trick. A CSS-only
+reveal is not possible on a genuine password field in the engines measured:
 
 | Probe (`docs/evidence/…/ts2-*.png`) | Declaration | Text region, y<44 (13,464 px), vs the masked field | The whole 306 × 45 crop vs it | Text region vs the same value in a text field |
 |---|---|---|---|---|
@@ -147,37 +149,33 @@ and `new-password` no longer reach a password manager, and the browser's own
 caps-lock and reveal affordances go. On the one field a stranger types first,
 that is a larger accessibility loss than the missing reveal.
 
-The exception, in the register's form `row — reason — owner — re-open trigger`:
+**The exception is closed, not re-worded.** Its trigger — a granted script on
+a password page — fired on 2026-12-29; the row-2 exception in `BRAND.md`
+§Brand review and `docs/design/DESIGN-DEBT.md` §5 is closed. The four password
+surfaces — `/register`, `/forgot`, `/account`, `/first-visit` — fail row 2
+until the reveal lands, with no exception on file. The build is the named
+follow-up card **t_97f7ac4d** (after the enforcement lift t_b35d441e), which
+also takes the control's markup and behaviour from the Designer.
 
-> **row 2 — reason:** `web/` is no-JS by §Interaction, and Chromium applies the
-> password mask in a way no author declaration can lift (measured above); the
-> only CSS reveal needs `type="text"`, which drops the field's password role.
-> **Owner:** Designer. **Re-open trigger:** a baseline engine that honours an
-> author `-webkit-text-security` on `input[type=password]`, or a granted script
-> on a password page (which changes §Interaction and is escalated to Savio,
-> because the sheet's no-JavaScript rule is his).
-
-- The four password surfaces — `/register`, `/forgot`, `/account`,
-  `/first-visit` — carry the exception in their review verdicts until the
-  trigger fires. `docs/design/DESIGN-DEBT.md` §5 row 2 is re-cut to this
-  reason by **ODL-1049** (the file is in that card's touches, not this
-  branch's): its "markup not yet pinned" clause is superseded by this
-  measurement, and its trigger narrows to the two above.
-- The rejected pattern, kept for the day the trigger fires:
+- The rejected pattern stays the record of what was measured and rejected:
   `<input type="text" class="masked" aria-describedby="…">` with
   `.masked{-webkit-text-security:disc}` and
   `.field:has(.reveal input:checked) .masked{-webkit-text-security:none}`,
   the reveal being the `.check` component below with the text
-  `Show password`. It is **not** the spec: it is the record of what was
-  measured and rejected.
+  `Show password`. It is **not** the spec: it drops the field's password role,
+  its `autocomplete` hint, and the browser's own caps-lock and reveal
+  affordances.
 
 ## 4. Busy and disabled
 
-### 4.1 Busy: a page, because a no-JS form cannot set its own state
+### 4.1 Busy: a page until script carries the state
 
-A submit in `web/` navigates. Nothing on the page can change at the moment of
-the press, so the busy state is the page the server answers with, and its `h1`
-is the state word. The shipped page is the **visual reference**:
+A submit without script navigates. Nothing on the page can change at the
+moment of the press, so the busy state is the page the server answers with,
+and its `h1` is the state word. A first-party script may set `aria-busy` in
+place instead (§Interaction): the same 2 px rule, the same single 1.2 s fill
+and the same reduced-motion stop apply on the form or the region. No shipped
+page carries script at this cut. The shipped page is the **visual reference**:
 `web/first-visit.html:263` renders `<main id="main" class="main report">`
 with the `h1`, the line and the 2 px rule, but it does not carry `aria-busy`
 today. The block below is the **target** — the attribute is the one change

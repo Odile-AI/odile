@@ -46,7 +46,8 @@ that this spec replaces:
 | Footer 64 px above, 32/64 px of air | 24 px above and below a single row of five links; **no footer wordmark** (the deck's §4.9 forbids a second one) |
 
 The two rules that do **not** change: the copy is the deck letter for letter,
-and the page carries no script, cookie or third-party request.
+and the page carries no script at this cut, no cookie and no third-party
+request.
 
 ## 1. Server slots
 
@@ -113,8 +114,8 @@ frame and mat are the two numbers a builder must not improvise (§4).
   spanning both columns on row 2, `gap: 12px 20px`, `padding: 8px 0`. 12 px is
   the wordmark's clear-space floor at 24 px (§Name and mark), so the nav may
   not come closer.
-- **No menu, ever.** The page has no JavaScript, so nothing collapses, hides or
-  needs a toggle: all three nav links are visible at every width. DOM order is
+- **No menu, ever.** All three nav links are visible at every width; nothing
+  collapses, hides or needs a toggle. DOM order is
   wordmark → nav → door; at ≤980 the door pair is *drawn* on row 1, so the
   nav's three links come before the account pair in tab order. That is the
   desktop reading order and it is accepted.
@@ -431,8 +432,8 @@ No second image, no screenshot, no product UI, no machine window, no section
 numbers, no eyebrows, no mono labels, no badge, no certificate, no icon set, no
 card, no shadow, no gradient, no veil, no scrim, no accent fill, no second
 filled control per screen, no `<h1>` beyond the hero, no footer wordmark, no
-sentence outside `docs/product/HOMEPAGE.md` §4, no script, cookie or
-third-party request.
+sentence outside `docs/product/HOMEPAGE.md` §4, no cookie or third-party
+request.
 
 ## 11. Open items
 
@@ -464,7 +465,7 @@ third-party request.
    principle (the access claim and the demo link carry it; a fake UI is not
    proof); (c) the notice's wording is the deck's `T1` verbatim; (d) the text
    face is the platform stack (§11.2); (e) the two-row phone header is the
-   no-JS answer, and `Register` appears twice because the deck's §4.2 and §4.3
+   script-free answer, and `Register` appears twice because the deck's §4.2 and §4.3
    both name the door's action. The sixth is a Should with a reason:
    `Live demo` is the quiet role (10 px caps / `.20em` / 101 × 44 at 390,
    13.33:1) because Direction A's approved grammar is one filled object and
