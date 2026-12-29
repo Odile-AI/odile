@@ -17,8 +17,10 @@ Pinned here:
   their meta CSP carries `default-src 'none'; script-src 'self'` — no
   `'unsafe-inline'`, no third-party origin; a script-free page keeps no
   `script-src`;
-* `web/odile.css` holds the two `.reveal` rules and `web/reveal.js` toggles
-  only the field's `type` and the button's label — no cookie, no request, no
+* `web/odile.css` holds the three `.reveal` rules — the two §3.1 declarations
+  and the `.quiet.reveal:hover,.quiet.reveal:active` override that keeps the
+  quiet role unfilled on hover/active — and `web/reveal.js` toggles only the
+  field's `type` and the button's label — no cookie, no request, no
   `-webkit-text-security`;
 * the served app answers `/reveal.js` as the committed bytes (same-origin,
   immutable) and sends the script grant only with a page that carries the
@@ -214,9 +216,9 @@ class TemplateRevealTests(unittest.TestCase):
 
 
 class StylesheetAndScriptTests(unittest.TestCase):
-    """The two sheet rules and the script's own contract (COMPONENTS-SPEC §3.1)."""
+    """The three sheet rules and the script's own contract (COMPONENTS-SPEC §3.1)."""
 
-    def test_the_component_sheet_carries_the_two_reveal_rules(self) -> None:
+    def test_the_component_sheet_carries_the_three_reveal_rules(self) -> None:
         sheet = SHEET.read_text(encoding="utf-8")
         rule = re.search(r"\.reveal\{([^}]*)\}", sheet)
         self.assertIsNotNone(rule, "web/odile.css has no .reveal rule")
@@ -225,6 +227,17 @@ class StylesheetAndScriptTests(unittest.TestCase):
                        "margin:8px 0", "transition:none"):
             self.assertIn(wanted, declarations)
         self.assertRegex(sheet, r"\.reveal\[hidden\]\{display:none\}")
+        # The base `button:not(:disabled):hover` / `:active` rule (0,2,1) fills
+        # the button; the quiet reveal must paint background:transparent,
+        # colour --ink and border --ink in both states (BRAND.md *Password
+        # reveal Hover / active*, the Designer's round-1 Must).
+        override = (".quiet.reveal:hover,.quiet.reveal:active{background:transparent;"
+                    "color:var(--ink);border-color:var(--ink)}")
+        self.assertIn(override, sheet)
+        # Specificity (0,3,0) beats the base (0,2,1) wherever the rule sits,
+        # but it must sit in the reveal block after `.reveal[hidden]`.
+        self.assertLess(sheet.index(".reveal[hidden]{display:none}"),
+                        sheet.index(override))
 
     def test_the_script_toggles_only_the_field_type_and_the_label(self) -> None:
         source = REVEAL.read_text(encoding="utf-8")

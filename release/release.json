@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "9e363dede4d3917acca85c9c6be1b5f3f865833851a0d022e862496152ba76bc",
-      "size": 1999888,
+      "sha256": "ad5e49815c1b562b3fc5e5d423fc50ebc3563c1ee6514c690da24c4395188f56",
+      "size": 2000149,
       "url": "odile_install.py"
     },
     "skills": {
@@ -19,13 +19,13 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-29T21:30:00Z",
+  "generated_at": "2026-12-29T22:27:27Z",
   "manifest": {
-    "sha256": "c71dfca43b92733d34d95ad78ce0eaa2deeef71895fa1727b843d1d004c58430",
+    "sha256": "e5f9ca807395d2902b3cea24106b91d3770ac37b531e9a91d8d4635001f0673a",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.29-1 re-cut at 2026-12-29T21:30:00Z for ODL-1115 (card t_97f7ac4d) - the password reveal on /register, /forgot, /account and /first-visit: one quiet text button per password field (class quiet reveal, type button, aria-controls, hidden), the first-party /reveal.js served by app.py and by the tenant's first_visit.py (embedded in the signed installer beside the page and odile.css), and each password page's CSP gains script-src 'self' while default-src 'none' stays and script-free pages keep no script-src; no approved sentence, page, price, access model, provider or public template sentence moved. Artifacts now: installer sha256 9e363dede4d3917acca85c9c6be1b5f3f865833851a0d022e862496152ba76bc (1999888 bytes), manifest sha256 c71dfca43b92733d34d95ad78ce0eaa2deeef71895fa1727b843d1d004c58430 (52787 bytes), skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875921 bytes, unchanged), webapp.tar.gz sha256 5fb7337ccca01156262c4fe990012b7d748e707784974e3f0070a2033c518499 (18404194 bytes, unchanged); installer/first_visit.py sha256 93294e41e9c7d20c78826778b28dd9a5bcfeb1c1eb0124e4e1367e02aea686b7 (134856 bytes).",
+  "notes": "Release 2026.12.29-1 re-cut at 2026-12-29T22:27:27Z for ODL-1115 (card t_97f7ac4d) - the password reveal on /register, /forgot, /account and /first-visit: one quiet text button per password field (class quiet reveal, type button, aria-controls, hidden), the first-party /reveal.js served by app.py and by the tenant's first_visit.py (embedded in the signed installer beside the page and odile.css), each password page's CSP gains script-src 'self' while default-src 'none' stays and script-free pages keep no script-src, and web/odile.css carries the .quiet.reveal:hover,.quiet.reveal:active override (background transparent, colour and border --ink) so the quiet role never fills on hover or active against the base button:hover rule; no approved sentence, page, price, access model, provider or public template sentence moved. Artifacts now: installer sha256 ad5e49815c1b562b3fc5e5d423fc50ebc3563c1ee6514c690da24c4395188f56 (2000149 bytes), manifest sha256 e5f9ca807395d2902b3cea24106b91d3770ac37b531e9a91d8d4635001f0673a (52787 bytes), skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875921 bytes, unchanged), webapp.tar.gz sha256 5fb7337ccca01156262c4fe990012b7d748e707784974e3f0070a2033c518499 (18404194 bytes, unchanged); installer/first_visit.py sha256 93294e41e9c7d20c78826778b28dd9a5bcfeb1c1eb0124e4e1367e02aea686b7 (134856 bytes).",
   "product": "odile",
   "release": "2026.12.29-1",
   "schema": 1

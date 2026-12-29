@@ -8530,7 +8530,7 @@ h1,h2,h3,.brand,.mark,.wordmark,.focus{font-family:var(--display)}
 </body>
 </html>
 '''
-ODILE_CSS_SHA256 = "7e885c7e754c87b51c71ddf4f0381f62dd1e69a9f62600dd2a2f6fe0880e89d9"
+ODILE_CSS_SHA256 = "0ae1ea93769f28504dcd0cf7d10e7ac9f7f761c5d09adc7707bb75b0adc03420"
 ODILE_CSS = r'''/* Odile — the component sheet.
 
    One declaration of the eight components the brand sheet names — button,
@@ -8687,6 +8687,9 @@ a:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
    `.reveal[hidden]` rule outranks `.quiet`'s display:inline-flex. */
 .reveal{display:flex;width:max-content;max-width:100%;margin:8px 0;transition:none}
 .reveal[hidden]{display:none}
+/* The quiet role never fills: this beats `button:not(:disabled):hover` and
+   `:active` (0,2,1) on the base button rule, so the reveal stays unfilled. */
+.quiet.reveal:hover,.quiet.reveal:active{background:transparent;color:var(--ink);border-color:var(--ink)}
 
 /* 7. Table — type, hairlines and the stack; the page owns its columns. */
 .table-wrap{container:tablecol / inline-size}

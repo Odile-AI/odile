@@ -154,6 +154,9 @@ a:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
    `.reveal[hidden]` rule outranks `.quiet`'s display:inline-flex. */
 .reveal{display:flex;width:max-content;max-width:100%;margin:8px 0;transition:none}
 .reveal[hidden]{display:none}
+/* The quiet role never fills: this beats `button:not(:disabled):hover` and
+   `:active` (0,2,1) on the base button rule, so the reveal stays unfilled. */
+.quiet.reveal:hover,.quiet.reveal:active{background:transparent;color:var(--ink);border-color:var(--ink)}
 
 /* 7. Table — type, hairlines and the stack; the page owns its columns. */
 .table-wrap{container:tablecol / inline-size}
