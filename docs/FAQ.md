@@ -197,7 +197,7 @@ Say it in this order. Each step is optional; the user stops when the problem is
 solved.
 
 1. **The public answers.** <https://odile.fyi/faq> — no cookie, no third-party
-   request; any script is first-party.
+   request.
 2. **The workspace agent.** Ask it what broke; it runs on the machine and can
    read the logs.
 3. **`odile-diag`.** The user runs it and emails the bundle to `help@odile.fyi`.

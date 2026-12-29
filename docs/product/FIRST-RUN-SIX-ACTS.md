@@ -5,6 +5,13 @@ terminal ceremony) are replaced by `docs/product/DECISION-strict-no-cli.md`.
 The reserve, ready, first-run and hub acts stand; the hub loses its unlock
 command. Do not build Acts A/D from this spec.
 
+**Re-cut 2026-12-29 (`t_5bc6fee7`):** Savio removed the blanket script ban on
+2026-12-29 06:00 UTC (`BRAND.md` §Interaction, *Script is first-party, and the
+page stands without it*). Where this spec says "no JS" / "no JavaScript" / "no
+`<script`", read: the page ships script-free at this cut, and may carry same-origin
+first-party script (`<script src>`, no inline script, no `on*` attribute, no
+third-party origin) while every task still completes with script disabled. §3's HQ
+rule, PF-04, §11 and the C1/C2 acceptance bullets are re-cut in place.
 **Status:** M1 spec, build split for M3 · 9 November 2026 · Product lead
 **Card:** ODL-406 · **Decision:** `docs/product/DECISION-first-run-six-acts.md`
 · **Findings:** `docs/product/REVIEW-UX-2026-11-07.md` §6.2–§6.5
@@ -84,10 +91,13 @@ not the questions (Act E, §3).
 
 ## 3. The six acts, screen by screen
 
-Rules for every HQ page: no `<script`, no cookie, no third-party request, one
-primary action, readable at 390 and 1440, errors in place. Native
-`<details>` carries progressive disclosure; there is no copy button (that is
-JavaScript). The Webapp and the hub are inside the app and may use its JS.
+Rules for every HQ page: script-free at this cut — a page may add same-origin
+first-party script only (`BRAND.md` §Interaction: `<script src>`, no inline
+script, no `on*` attribute, no third-party origin, and the page stands without
+it) — no cookie, no third-party request, one primary action, readable at 390
+and 1440, errors in place. Native `<details>` carries progressive disclosure;
+there is no copy button. The Webapp and the hub are inside the app and may use
+its JS.
 
 ### Act A — Invite + claim (`/claim?t=<invite token>`)
 
@@ -236,7 +246,7 @@ JavaScript). The Webapp and the hub are inside the app and may use its JS.
 | PF-01 | **Accept** | The linear story is the teaching artifact, not the IA. Four product surfaces (claim, reserved, ready, hub) plus the Webapp's first session; the ceremony is one page with four steps (five terminal sessions: verify, encrypt, unlock, install, scp/shred), not six screens. The decision count falls; the command count is measured, not promised. | Acts A–F; §3; the acceptance card |
 | PF-02 | **Accept** | The sample proof (the demo machine's report, labelled as the demo's) is on the reserve state before the payment handoff; the tenant's own proof is step 1 of the ceremony and the hub's `/verify` link. In M4 the Pay button sits after the sample. | Act B; Act D step 1; `ODL-236` |
 | PF-03 | **Accept, scoped** | The hub is the one bookmarkable home; reboot and support are sections, not pages. While the machine waits at the initramfs the Webapp is down, so the unlock email is the state — there is no guest page that can render it. A per-tenant HQ page needs an HQ read credential and is **deferred to M2**. | Act F; §8; `ODL-216`'s email |
-| PF-04 | **Accept** | The densest screen becomes one page with four native `<details>`, step 1 open, and the three gaps in one `<details>`. No JS, no copy buttons; the page shows one step's command at a time. | Act C/D |
+| PF-04 | **Accept** | The densest screen becomes one page with four native `<details>`, step 1 open, and the three gaps in one `<details>`. Script-free at this cut, no copy buttons (`BRAND.md` §Interaction allows same-origin first-party script only); the page shows one step's command at a time. | Act C/D |
 | PF-05 | **Accept** | Five questions become three; the brief is written after the third answer; brief time and email are defaults. | Act E; the new first-run card |
 | PF-06 | **Accept, scoped** | The invite link is the acquisition path; after the claim, the reserved URL and then the hub URL are bookmarkable and repeated in the ready email, so a closed tab has a way back. A lost invite before the claim is an alpha resend by Savio; a stranger seeing the flow before joining stays the demo's job (MH), not V0.1. | Acts A and F |
 | PF-07 | **Defer to M2** | Support stays a hub section and the CLI in M3; the in-workspace grant button needs `ODL-217` (a running tenant) and a UI hook. | Act F's Support section; `ODL-217` |
@@ -397,11 +407,12 @@ dispatcher's gate. The new cards take the next free `ODL-4xx` ids at seeding
     produces a valid public key without a terminal, and the fingerprint
     matches (`docs/backlog.yaml` ODL-231, kept in C1).
   - The second-copy confirm is required **server-side**; there is no
-    client-side disabled state (there is no JavaScript).
+    client-side disabled state (the page is script-free at this cut).
   - A used token renders the reserved state, not an error; the state says the
     payment link and the recovery kit arrive by email, and links the demo
     machine's report with the demo-scope sentence.
-  - No password field, no passkey, no `<script`, no cookie, no third-party
+  - No password field, no passkey; script-free at this cut (same-origin
+    first-party script only, `BRAND.md` §Interaction); no cookie, no third-party
     request; 390 and 1440; keyboard and CSS-disabled read-through.
   - Every claim sentence is in the Act A table of §5; tests cover all
     states; `make check` green.
@@ -446,7 +457,8 @@ dispatcher's gate. The new cards take the next free `ODL-4xx` ids at seeding
     from `templates/recovery-kit.md`, not retyped.
   - The page states the four steps and their order; a cold reader can list
     them after one pass; the host-key stop sign is unmissable.
-  - No `<script`, no cookie, no third-party request; 390 and 1440; the page
+  - Script-free at this cut (same-origin first-party script only, `BRAND.md`
+    §Interaction), no cookie, no third-party request; 390 and 1440; the page
     works with CSS disabled; `make check` green.
   - Every claim sentence is in the Act C/C+D tables of §5; the three gaps
     are verbatim.
@@ -826,8 +838,11 @@ sample-proof link carries the demo-scope sentence verbatim.
 - **No support-grant button** in V0.1's hub; the CLI and the FAQ link are the
   M3 surface, the button is M2 (`ODL-217`).
 - **No new auth, no HQ account, no passkey.**
-- **No JavaScript on HQ pages.** Native `<details>` covers progressive
-  disclosure; there is no copy button.
+- **No script requirement on HQ pages.** Every HQ page ships script-free at
+  this cut; native `<details>` covers progressive disclosure and there is no
+  copy button today. A page that adds script uses same-origin first-party
+  script only (`BRAND.md` §Interaction), completes without it, and re-cuts its
+  own CSP in that card.
 - **No new claim.** Every privacy, security or reliability sentence is in §5;
   a sentence not there waits for a deck row.
 

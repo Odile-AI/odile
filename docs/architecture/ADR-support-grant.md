@@ -44,6 +44,17 @@ Nothing here adds a provider, a price, a standing credential, a new secret or an
 operator SSH key.
 **No code in this card.** Every symbol named below is the contract the build cards
 implement; the build cards carry the tests.
+**Superseded 2026-12-29 (`t_5bc6fee7`) — the no-JavaScript clauses.** Savio removed
+the blanket script ban (chat 2026-12-29 06:00 UTC; `BRAND.md` §Interaction, *Script
+is first-party, and the page stands without it*). The no-JavaScript clauses below —
+§0 item 4, §2's `/account` bullet, §3.1.1 *Grant form*, §3.3, §4's C-family
+rejection, the S1-C4 scope row, exit criterion 7 and §7's last bullet — are superseded
+to that rule: a public page may carry same-origin first-party script (`<script src>`,
+no inline script, no `on*` attribute, no third-party origin) and every task still
+completes with script disabled. The server-rendered view, the 30-second meta refresh
+and the CSP posture stand at this cut; a build card that adds script re-cuts the
+page's own CSP then. The dated 24 December clause text stays as the record; S1-C4's
+scope clause is re-cut in place.
 
 ---
 
@@ -859,7 +870,7 @@ claims.
 | **S1-C1 — the control's record and the account-page control** | `grants` columns (`grant_id`, `actor`, `end_sessions_at`, `closed_at`), the `grants_one_open` index, `grant_reports` keyed by `tenant_id` with the `none` row shape and its CHECK; the Support access section in `app.py` / `web/account.html` with the form (reason, 24 default, 1–72), POST→303, same-origin + session gates, the one-live-grant transaction, and the handover copy; unit tests including the double-submit race and the tenant-keyed report overwrite (a `state: none` report replaces the previous one); the privacy inventory cells and the deck row in the same commit once §5 is approved | §5's Data-handling row approval (Savio / Product Lead) and the §3.5 Savio decision (boundary + Access-row caveat) |
 | **S1-C2 — the signed fetch and the report at HQ** | `POST /tenant/support-grant` on `seed/seed.py serve`, the `@odile_support_grant path /tenant/support-grant` matcher in `deploy/seed/odile-seed.caddy` → `127.0.0.1:8081` (beside `@seed`, ahead of the `:8080` catch-all), heartbeat-key request verification (the `_tenant_recovery` shape), the live/expired/revoked/null computation, the signed `odile.support-grant.v1` answer with the certificate chain, `poll_after_seconds` 30/10, the `grant_reports` write keyed by `tenant_id` (including `state: none`, the `live`/`ended`/`none` pairings, 400 on a broken pairing), the body caps and 409/401 statuses; tests: signature, tamper, stale id, unknown schema, revoked/expired/null, clock, `none` report | S1-C1 (the schema) |
 | **S1-C3 — the guest's `odile-support sync` and its timer** | `sync` in `support/odile_support.py`: verify the document (cert against the release anchors, `signing_key_sha256`, signature, slug, caps, key fingerprint), the state's `source`, `creation_watermark` and `next_poll_at`, the apply table in §3.1.2 (including the "not later than the watermark" refusal and the CLI-later case), the tombstone/replay rule, the `end_sessions` signal, the report (including `state: none` with null `grant_id`/`source`/`expires_at`); `odile-support-sync.timer` with `OnUnitActiveSec=10s` installed from first boot by the installer, and the fixed-10 s-tick / skip-until-`next_poll_at` cadence; the `session` wrapper writing its pid/tty record for **End session**; the embed (`installer/embed_support.py`), the re-sign and the release cut; tests with a fake HQ and a throwaway `--root`: the toggle (a grant is fetched on the first tick once due, skipped before `next_poll_at`), the 30 s idle / 10 s live intervals, the unit file's repeating trigger, the boot rewrite; a driven version of the whole path | S1-C1, S1-C2 |
-| **S1-C4 — the view: countdown, session list, End session, out-of-band, checklist** | the six states of §3.3 from the row + the report; the 30-second meta refresh while pending/live; the session list (capped 20, escaped); **End session** writing `end_sessions_at`; the stale-report rule (2 minutes → "waiting for your machine"); the out-of-band notice; the post-revoke checklist; no JavaScript; claims and legal tests; the copy pins | S1-C1, S1-C2, §5 approved |
+| **S1-C4 — the view: countdown, session list, End session, out-of-band, checklist** | the six states of §3.3 from the row + the report; the 30-second meta refresh while pending/live; the session list (capped 20, escaped); **End session** writing `end_sessions_at`; the stale-report rule (2 minutes → "waiting for your machine"); the out-of-band notice; the post-revoke checklist; the page renders script-free at this cut (any script added is same-origin first-party only, `BRAND.md` §Interaction, and re-cuts the CSP in that card); claims and legal tests; the copy pins | S1-C1, S1-C2, §5 approved |
 | **S1-C5 — the runbook and the S1 drill** | `docs/runbooks/support.md` extended (the channel, the timer, the recovery, the rotation in §3.2, the operator's custody line, and the drill steps with a script under `tools/`), the S1 evidence run on the bench with a two-minute grant row for the expiry leg, a recording on a phone and a laptop, the tester walk | S1-C3, S1-C4 |
 
 The gate may merge C4 into C1 (the page's state and the view are one screen); it may
