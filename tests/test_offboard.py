@@ -1319,5 +1319,66 @@ class DuePurgeTest(OffboardTest):
         self.assertEqual(self.db.read_bytes(), database)
 
 
+class OperatorTenantTest(OffboardTest):
+    """ODL-1112: `destroy` refuses an operator-owned tenant without the flag."""
+
+    def make_demo(self, *, role: str = "demo") -> None:
+        self.activate_row()
+        self.seed_machine()
+        with state.StateStore.open(self.db) as store:
+            store.connection.execute(
+                "UPDATE tenant_state SET role = ? WHERE slug = ?", (role, SLUG))
+            store.connection.commit()
+
+    def test_a_demo_tenant_is_refused_in_dry_run_and_apply_with_zero_calls(self):
+        self.make_demo()
+        dns = FakeDNS(RECORD)
+        for flags in (
+            ["--dry-run"],
+            ["--skip-export", "--apply"],
+        ):
+            with self.subTest(flags=flags):
+                code, out, err, transport = self.run_cli(
+                    ["destroy", SLUG, "--export", str(self.bundle), *flags],
+                    routes={("GET", "servers"): [(200, servers_response())]},
+                    dns=dns,
+                )
+                self.assertEqual(code, 4, out + err)
+                self.assertIn("demo", err)
+                self.assertIn("--operator-tenant", err)
+                self.assertEqual(transport.calls, [], "the provider was called")
+                self.assertEqual(dns.calls, [], "DNS was touched")
+                tenants, events = self.rows()
+                self.assertEqual(tenants[SLUG].state, "invited")
+                self.assertEqual(tenants[SLUG].role, "demo")
+                self.assertEqual([event.kind for event in events], ["invited"])
+                self.assertEqual(self.pool_rows(), [])
+
+    def test_the_flag_lets_the_operator_destroy_its_own_tenant(self):
+        self.make_demo()
+        code, out, err, transport = self.run_cli(
+            ["destroy", SLUG, "--export", str(self.bundle), "--operator-tenant",
+             "--dry-run", "--json"],
+            routes={("GET", "servers"): [(200, servers_response())]},
+            dns=FakeDNS(RECORD),
+        )
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertTrue(payload["dry_run"])
+        self.assertEqual([call["action"] for call in transport.calls], ["servers"])
+
+    def test_an_account_role_tenant_still_destroys_without_the_flag(self):
+        """Only `role != 'account'` is refused; the ordinary path is unchanged."""
+        self.activate_row()
+        self.seed_machine()
+        code, out, err, transport = self.run_cli(
+            ["destroy", SLUG, "--export", str(self.bundle), "--dry-run"],
+            routes={("GET", "servers"): [(200, servers_response())]},
+            dns=FakeDNS(RECORD),
+        )
+        self.assertEqual(code, 0, err)
+        self.assertEqual([call["action"] for call in transport.calls], ["servers"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -65,6 +65,7 @@ import json
 import re
 import secrets
 import socket
+import sqlite3
 import sys
 import tempfile
 import time
@@ -95,6 +96,11 @@ DEMO_HOST = "demo.odile.fyi"
 TENANT_BASE = tenant_console.DEFAULT_BASE
 TARGET_IP = create_dns.TENANT_IP
 MACHINE_HOST = "odl-69f886.test.odile.fyi"
+#: ODL-1112: the demo tenant is Odile's own, never a person's. The deploy
+#: refuses unless `tenant_state.role == 'demo'`; the state database is the
+#: bench's by default (the live repair is a separate card).
+DEMO_SLUG = MACHINE_HOST.split(".", 1)[0]
+DEFAULT_STATE_DB = "/var/lib/odile-test/waitlist.db"
 NEAR_BASE_URL = "https://cloud-api.near.ai/v1"
 NEAR_KEY_ENV = "HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY"
 COMMITTED_BLOCK = REPO / "deploy/caddy/demo-tenant-site.caddy"
@@ -126,6 +132,48 @@ def apply_problem(source: Path | None = None) -> str:
         return (f"{path} carries no no-rewrite marker ({APPLY_MARKER!r}): this "
                 "copy cannot prove it stops the prune and the seed rewrite")
     return ""
+
+
+def role_problem(state_db: str | Path | None = None, slug: str | None = None) -> str:
+    """Why this state database does not make the demo tenant Odile's own; '' when it does.
+
+    ODL-1112: the public demo is an operator-owned tenant (`tenant_state.role ==
+    'demo'`), never a person's account. The read is read-only; the refusal is
+    exit 2 before DNS or any upload, and it names the one command that fixes it.
+    """
+    chosen = slug or DEMO_SLUG
+    path = Path(state_db or DEFAULT_STATE_DB)
+    adopt = (f"odilectl tenant adopt {chosen} --role demo --owner <address> "
+             "--reason <text> --apply")
+    if not path.exists():
+        return (f"no tenant state database at {path} for {chosen}; run `{adopt}` "
+                "first")
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5.0)
+    except sqlite3.Error as exc:
+        return f"cannot read the tenant state database {path}: {exc}; run `{adopt}` first"
+    try:
+        columns = {row[1] for row in con.execute("PRAGMA table_info(tenant_state)")}
+        if not columns:
+            return f"{path} has no tenant_state table for {chosen}; run `{adopt}` first"
+        if "role" in columns:
+            row = con.execute(
+                "SELECT role FROM tenant_state WHERE slug = ?", (chosen,)
+            ).fetchone()
+            role = row[0] if row is not None else None
+        else:
+            row = con.execute(
+                "SELECT state FROM tenant_state WHERE slug = ?", (chosen,)
+            ).fetchone()
+            role = "account" if row is not None else None
+    except sqlite3.Error as exc:
+        return f"cannot read tenant_state in {path}: {exc}; run `{adopt}` first"
+    finally:
+        con.close()
+    if role == "demo":
+        return ""
+    return (f"tenant {chosen} is not an operator demo tenant (role={role!r}); "
+            f"run `{adopt}` first")
 
 
 #: Files the tenant needs, by name. The apply program checks the sign-in page
@@ -760,6 +808,10 @@ def _run(argv: list[str] | None = None) -> int:
     parser.add_argument("-n", "--dry-run", action="store_true", help="show the plan, change nothing")
     parser.add_argument("--self-test", action="store_true", help="run the pure-function tests")
     parser.add_argument("--target", default=TARGET_IP, help=f"the A record (default {TARGET_IP})")
+    parser.add_argument(
+        "--state-db", default=DEFAULT_STATE_DB, metavar="PATH",
+        help=("the tenant state database the role precondition reads "
+              f"(default: {DEFAULT_STATE_DB})"))
     parser.add_argument("--base", default="",
                         help="force one console base (default: the demo host, then the machine's own name)")
     parser.add_argument("--access-user", default="judge", help="the account that opens the console")
@@ -789,6 +841,15 @@ def _run(argv: list[str] | None = None) -> int:
     problem = apply_problem()
     if problem:
         print(f"error: refusing this tree: {problem}", file=sys.stderr)
+        return 2
+
+    # 0a. the demo tenant must be Odile's own (role='demo'), before DNS or any
+    # upload (ODL-1112). A dry run refuses too and names the adopt command.
+    problem = role_problem(args.state_db)
+    if problem:
+        print(f"error: refusing this deploy: {problem}", file=sys.stderr)
+        if args.dry_run:
+            print(f"dry run: refused — {problem}")
         return 2
 
     # 0b. the root transport, before the first write (DNS is a write too). A

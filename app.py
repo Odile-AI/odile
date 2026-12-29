@@ -2365,6 +2365,53 @@ def _row_field(row, name: str):
     return row[name] if name in keys else None
 
 
+def account_owns_machine(con, row) -> bool:
+    """True only when this account is still the person the machine belongs to.
+
+    ODL-1112: the delete routes destroy a machine only for its owner. All of
+    these must hold: the account is `ready` with a non-empty `server_id`; a
+    `tenants` row for the account's slug exists, names that same `server_id`
+    and has not churned; and, when the `tenant_state` spine table exists, its
+    row for the slug exists, is live (not invited, claimed, provisioning or
+    destroyed) and carries the `account` role — read from `tenant_state.role`
+    when the column exists, otherwise the default `account`. A database with
+    no `tenant_state` table is not a failure: the `tenants` clauses decide.
+    Accepts `sqlite3.Row` or plain mapping rows.
+    """
+    if _row_field(row, "provision_state") != "ready":
+        return False
+    server_id = _row_field(row, "server_id")
+    if not isinstance(server_id, str) or not server_id:
+        return False
+    slug = _row_field(row, "slug")
+    if not isinstance(slug, str) or not slug:
+        return False
+    tenant = con.execute(
+        "SELECT server_id, state FROM tenants WHERE slug = ?", (slug,)).fetchone()
+    if tenant is None:
+        return False
+    tenant_server_id = _row_field(tenant, "server_id")
+    if tenant_server_id is None or tenant_server_id != server_id:
+        return False
+    if _row_field(tenant, "state") == "churned":
+        return False
+    spine_exists = con.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table'"
+        " AND name = 'tenant_state'").fetchone()
+    if spine_exists is None:
+        return True
+    columns = {info[1] for info in con.execute("PRAGMA table_info(tenant_state)")}
+    spine = con.execute(
+        "SELECT * FROM tenant_state WHERE slug = ?", (slug,)).fetchone()
+    if spine is None:
+        return False
+    if _row_field(spine, "state") in (
+            "invited", "claimed", "provisioning", "destroyed"):
+        return False
+    role = _row_field(spine, "role") if "role" in columns else "account"
+    return role == "account"
+
+
 # The invitation code (ODL-966). A7's exit criteria 1 and 4: a code is minted
 # in the console, handed out by hand, and dies `days` after the mint unless it
 # is redeemed or revoked first.
@@ -4990,10 +5037,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(303, "", location="/admin?deleted=already")
             return answer(404, error=ADMIN_ERRORS["no-account"], field="delete_email")
 
-        outcome = run_destroy(account["slug"], choice)
-        if not outcome["ok"]:
-            return answer(502, error=outcome["error"] or "The destroy did not complete.",
-                          field=DELETE_ACTION)
+        con = db()
+        try:
+            owns_machine = account_owns_machine(con, account)
+        finally:
+            con.close()
+        if owns_machine:
+            outcome = run_destroy(account["slug"], choice)
+            if not outcome["ok"]:
+                return answer(502, error=outcome["error"] or "The destroy did not complete.",
+                              field=DELETE_ACTION)
 
         slug = account["slug"]
         address = account["email"]
@@ -5629,11 +5682,17 @@ class Handler(BaseHTTPRequestHandler):
             return refused("Type the account's email exactly.", "delete_email")
 
         choice = DELETE_CHOICES[0]
-        outcome = run_destroy(row["slug"], choice)
-        if not outcome["ok"]:
-            return self._account_answer(
-                row, 502, outcome["error"] or "The delete did not complete.",
-                field=DELETE_ACTION, form="delete")
+        con = db()
+        try:
+            owns_machine = account_owns_machine(con, row)
+        finally:
+            con.close()
+        if owns_machine:
+            outcome = run_destroy(row["slug"], choice)
+            if not outcome["ok"]:
+                return self._account_answer(
+                    row, 502, outcome["error"] or "The delete did not complete.",
+                    field=DELETE_ACTION, form="delete")
 
         slug = row["slug"]
         address = row["email"]

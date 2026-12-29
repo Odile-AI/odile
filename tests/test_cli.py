@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from odilectl import cli, dns  # noqa: E402
+from odilectl import cli, dns, tenant  # noqa: E402
 
 ZONE = "odile.fyi"
 ZONE_ID = "fixture-zone-id-not-real"
@@ -119,6 +119,34 @@ class CommandTableTest(unittest.TestCase):
     def test_dns_is_registered_in_the_command_table(self):
         self.assertIn(dns, cli.MODULES)
         self.assertIs(cli.BY_NAME[dns.NAME], dns)
+
+    def test_tenant_is_registered_in_the_command_table(self):
+        self.assertIn(tenant, cli.MODULES)
+        self.assertIs(cli.BY_NAME[tenant.NAME], tenant)
+
+    def test_the_top_level_help_lists_tenant_with_its_example(self):
+        result = subprocess.run(
+            [sys.executable, "-m", "odilectl", "--help"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(tenant.NAME, result.stdout)
+        self.assertIn(tenant.EXAMPLE, result.stdout)
+
+    def test_the_tenant_help_lists_the_adopt_verb_and_its_flags(self):
+        result = subprocess.run(
+            [sys.executable, "-m", "odilectl", "tenant", "--help"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for token in ("adopt", "--role", "--owner", "--reason", "--actor", "--db"):
+            self.assertIn(token, result.stdout)
 
     def test_the_top_level_help_lists_dns_with_its_example(self):
         result = subprocess.run(

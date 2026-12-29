@@ -1738,6 +1738,33 @@ def _refuse_an_unrecordable_order(
     )
 
 
+def _refuse_a_transfer_owned_elsewhere(
+    ctx: Context, slug: str, machines: list[Machine]
+) -> None:
+    """Refuse, before the order, a machine another tenant already owns.
+
+    ODL-1112: a machine named for this slug whose `server_id` another
+    `tenant_state` row still owns is either operator-owned (`role != 'account'`)
+    or live (`MACHINE_STATES`); both refuse here, after the one provider list
+    and before the draw, the key mint or any write. A destroyed prior row is
+    the zombie marker `_record_machine` retires in its own transaction.
+    """
+    candidates = [
+        machine for machine in machines
+        if machine.hostname == slug and machine.state != "terminated"
+    ]
+    if not candidates:
+        return
+    store = StateStore.open(_state_path(ctx))
+    try:
+        for machine in candidates:
+            conflict = store.transfer_conflict(machine.server_id, slug)
+            if conflict:
+                raise ProviderError(f"provision: {conflict}")
+    finally:
+        store.close()
+
+
 def _reopen_destroyed(ctx: Context, slug: str) -> tuple[bool, Tenant | None]:
     """Move a destroyed row to `claimed` before the order (ADR-007).
 
@@ -1786,7 +1813,8 @@ def _iso_epoch(epoch: int | None) -> str | None:
 
 
 def _point_web_row_at_machine(
-    connection: sqlite3.Connection, spec: CreateSpec, machine: Machine
+    connection: sqlite3.Connection, spec: CreateSpec, machine: Machine,
+    *, commit: bool = True,
 ) -> str:
     """Point the web `tenants` row at the machine this run ordered.
 
@@ -1828,9 +1856,11 @@ def _point_web_row_at_machine(
                 row["id"],
             ),
         )
-        connection.commit()
+        if commit:
+            connection.commit()
     except sqlite3.Error as error:
-        connection.rollback()
+        if commit:
+            connection.rollback()
         raise ProviderError(
             f"provision: cannot point the tenant row at {machine.server_id}: {error}"
         ) from None
@@ -1872,61 +1902,79 @@ def _record_machine(
     db_path = ctx.config.path_value("state_db", DEFAULT_STATE_DB) or Path(DEFAULT_STATE_DB)
     store = StateStore.open(db_path)
     try:
+        store.connection.execute("BEGIN IMMEDIATE")
         try:
-            tenant = store.get(spec.hostname)
-        except UnknownTenant:
-            tenant = store.invite(
-                spec.hostname, detail={"source": "odilectl provision"}
+            try:
+                tenant = store.get(spec.hostname)
+            except UnknownTenant:
+                tenant = store.invite(
+                    spec.hostname, detail={"source": "odilectl provision"}, commit=False
+                )
+            if tenant.state == "invited":
+                tenant = store.claim(spec.hostname, commit=False)
+            if tenant.state == "destroyed":
+                raise StateError(
+                    f"{spec.hostname} is destroyed; reopen it (run this command, which "
+                    "reopens it before the order) before recording a machine"
+                )
+            # ODL-1112: one machine has one owner. Retire a destroyed prior
+            # tenant's zombie marker (or clear a prior web row) in THIS
+            # transaction, and refuse an operator-owned or live prior owner
+            # before writing the new row (`retire_machine_for` raises).
+            store.retire_for_transfer(
+                machine.server_id, spec.hostname,
+                reason=f"provision: transfer to {spec.hostname}",
             )
-        if tenant.state == "invited":
-            tenant = store.claim(spec.hostname)
-        if tenant.state == "destroyed":
-            raise StateError(
-                f"{spec.hostname} is destroyed; reopen it (run this command, which "
-                "reopens it before the order) before recording a machine"
+            recorded = False
+            if tenant.state == "claimed":
+                tenant = store.provision(
+                    spec.hostname,
+                    server_id=machine.server_id,
+                    hostname=machine.hostname,
+                    ipv4=machine.ipv4,
+                    plan_id=machine.plan_id,
+                    release=release,
+                    expires_at=machine.expires_at,
+                    detail={"source": "odilectl provision", "release": release},
+                    commit=False,
+                )
+                recorded = True
+            else:
+                before = tenant.release
+                tenant = store.record_release(spec.hostname, release, commit=False)
+                recorded = before is None
+            # The web row follows the spine: it is pointed at the machine only
+            # once the state row names it, so the two can never disagree about
+            # which machine exists. `_refuse_an_unrecordable_order` makes that
+            # true for every order this run places — a live row reaches here
+            # only through the reuse path, its own machine — so a row that
+            # still names another machine is a loud failure, never a silent
+            # `web_row: "skipped"` that would leave a paid order unrecorded.
+            # Then the spine's `first_boot`, the state the machine's own record
+            # is written from.
+            if tenant.server_id != machine.server_id:
+                raise ProviderError(
+                    f"provision: {spec.hostname} is {tenant.state} and its state row "
+                    f"names {tenant.server_id!r}; the order for {machine.server_id} "
+                    "was not recorded (a live row has no edge back to provisioning). "
+                    "Run this, then this command again:\n"
+                    f"  odilectl reconcile {spec.hostname} --apply"
+                )
+            web_row = _point_web_row_at_machine(
+                store.connection, spec, machine, commit=False
             )
-        recorded = False
-        if tenant.state == "claimed":
-            tenant = store.provision(
-                spec.hostname,
-                server_id=machine.server_id,
-                hostname=machine.hostname,
-                ipv4=machine.ipv4,
-                plan_id=machine.plan_id,
-                release=release,
-                expires_at=machine.expires_at,
-                detail={"source": "odilectl provision", "release": release},
-            )
-            recorded = True
-        else:
-            before = tenant.release
-            tenant = store.record_release(spec.hostname, release)
-            recorded = before is None
-        # The web row follows the spine: it is pointed at the machine only once
-        # the state row names it, so the two can never disagree about which
-        # machine exists. `_refuse_an_unrecordable_order` makes that true for
-        # every order this run places — a live row reaches here only through
-        # the reuse path, its own machine — so a row that still names another
-        # machine is a loud failure, never a silent `web_row: "skipped"` that
-        # would leave a paid order unrecorded. Then the spine's `first_boot`,
-        # the state the machine's own record is written from.
-        if tenant.server_id != machine.server_id:
-            raise ProviderError(
-                f"provision: {spec.hostname} is {tenant.state} and its state row "
-                f"names {tenant.server_id!r}; the order for {machine.server_id} "
-                "was not recorded (a live row has no edge back to provisioning). "
-                "Run this, then this command again:\n"
-                f"  odilectl reconcile {spec.hostname} --apply"
-            )
-        web_row = _point_web_row_at_machine(store.connection, spec, machine)
-        if web_row == "repointed":
-            # The boot facts belonged to the dead machine; the new order's
-            # release is the best evidence until the new machine boots, so drop
-            # the old observation before the release is written again.
-            store.note(spec.hostname, detail={"boot_release": None})
-        tenant = store.record_release(spec.hostname, release)
-        if tenant.state == "provisioning":
-            tenant = store.await_boot(spec.hostname)
+            if web_row == "repointed":
+                # The boot facts belonged to the dead machine; the new order's
+                # release is the best evidence until the new machine boots, so
+                # drop the old observation before the release is written again.
+                store.note(spec.hostname, detail={"boot_release": None}, commit=False)
+            tenant = store.record_release(spec.hostname, release, commit=False)
+            if tenant.state == "provisioning":
+                tenant = store.await_boot(spec.hostname, commit=False)
+            store.connection.commit()
+        except Exception:
+            store.connection.rollback()
+            raise
         return {
             "recorded": recorded,
             "tenant_state": tenant.state,
@@ -2332,6 +2380,10 @@ def run(ctx: Context, args) -> Report:
     # Before the paid call: a live row can only record its own machine. A
     # missing machine is `reconcile`'s finding to make, not this command's.
     _refuse_an_unrecordable_order(spec.hostname, state_now, machine_now, existing)
+    # ODL-1112: a machine named for this slug that another tenant owns (an
+    # operator tenant or a live one) is refused before the draw, the key mint
+    # or any write — the one provider list above is the only call made.
+    _refuse_a_transfer_owned_elsewhere(ctx, spec.hostname, machines)
 
     # The draw (ADR-009 §4): one provider list, then the pool before the
     # hostname-reuse list, so a freed machine serves this account instead of a

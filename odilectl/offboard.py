@@ -424,6 +424,44 @@ def _state_path(ctx: Context, args) -> Path:
     return ctx.config.path_value("state_db", DEFAULT_STATE_DB) or Path(DEFAULT_STATE_DB)
 
 
+def _tenant_role(ctx: Context, args) -> str | None:
+    """The tenant's `role`, read-only, before any provider or DNS call.
+
+    ODL-1112: an operator-owned tenant (`role != 'account'`) is never destroyed
+    by accident. The read is a read-only connection so a refusal writes nothing
+    — not even the additive schema migration `StateStore.open` would commit.
+    None means no tenant row (or no state database yet): nothing to refuse.
+    """
+    path = _state_path(ctx, args)
+    if not path.exists():
+        return None
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5.0)
+    except sqlite3.Error:
+        return None
+    try:
+        if con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tenant_state'"
+        ).fetchone() is None:
+            return None
+        columns = {row[1] for row in con.execute("PRAGMA table_info(tenant_state)")}
+        if "role" not in columns:
+            row = con.execute(
+                "SELECT state FROM tenant_state WHERE slug = ?", (args.slug,)
+            ).fetchone()
+            return "account" if row is not None else None
+        row = con.execute(
+            "SELECT role FROM tenant_state WHERE slug = ?", (args.slug,)
+        ).fetchone()
+        if row is None:
+            return None
+        return row[0] or "account"
+    except sqlite3.Error:
+        return None
+    finally:
+        con.close()
+
+
 def _dns_client(ctx: Context):
     zone = dns_module.validate_zone(ctx.config.get("dns_zone") or dns_module.DEFAULT_ZONE)
     transport = DNS_TRANSPORT
@@ -812,6 +850,16 @@ def _revoke_key(ctx: Context, survey: Survey, lines: list[str], state_db: Path) 
 def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
     """Plan or apply the offboard path; `destroy.py` calls this."""
     slug = args.slug
+    # ODL-1112: an operator-owned tenant (`tenant_state.role != 'account'`) is
+    # refused in dry run and apply, before the provider list, DNS, key, state
+    # or pool is touched — unless the operator passes --operator-tenant.
+    role = _tenant_role(ctx, args)
+    if role is not None and role != "account" and not getattr(args, "operator_tenant", False):
+        raise ProviderError(
+            f"destroy: {slug} is an operator-owned tenant (role={role!r}); "
+            "odilectl destroy refuses an operator tenant unless --operator-tenant "
+            "is passed"
+        )
     export_path = getattr(args, "export", None)
     skip_export = bool(getattr(args, "skip_export", False))
     bundle = inspect_bundle(Path(export_path)) if export_path else None

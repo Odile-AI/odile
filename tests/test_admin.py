@@ -102,6 +102,7 @@ FAKE_DESTROY = '''#!/usr/bin/python3
 """The console's destroy, recorded: arguments to a log, one JSON answer."""
 import json
 import os
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -119,6 +120,14 @@ if mode == "fail":
                   "the account is suspended (HTTP 409)"),
     }))
     sys.exit(4)
+slug = sys.argv[1] if len(sys.argv) > 1 else ""
+connection = sqlite3.connect(os.environ["ODILE_DB"], timeout=10)
+try:
+    connection.execute("UPDATE tenant_state SET state = 'destroyed' WHERE slug = ?",
+                       (slug,))
+    connection.commit()
+finally:
+    connection.close()
 choice = "keep30"
 if "--backup-choice" in sys.argv:
     choice = sys.argv[sys.argv.index("--backup-choice") + 1]
@@ -126,7 +135,7 @@ print(json.dumps({
     "ok": True,
     "command": "destroy",
     "dry_run": False,
-    "slug": sys.argv[1] if len(sys.argv) > 1 else "",
+    "slug": slug,
     "backup_choice": choice,
     "backup": {},
 }))
@@ -264,6 +273,16 @@ class AdminBase(unittest.TestCase):
         connection.execute("PRAGMA foreign_keys = ON")
         return connection
 
+    @staticmethod
+    def ensure_tenant_state_role(connection: sqlite3.Connection) -> None:
+        """Add the spine's `role` column when this throwaway DB lacks it."""
+        columns = {row[1] for row in connection.execute(
+            "PRAGMA table_info(tenant_state)")}
+        if "role" not in columns:
+            connection.execute(
+                "ALTER TABLE tenant_state ADD COLUMN role TEXT NOT NULL"
+                " DEFAULT 'account'")
+
     def email(self) -> str:
         type(self)._counter += 1
         return "admin-target%d@example.com" % type(self)._counter
@@ -280,7 +299,9 @@ class AdminBase(unittest.TestCase):
                      key_prefix: str | None = None,
                      tenant_state: str | None = "invited",
                      tenant_machine: bool | str | None = None,
-                     tenant_expires_at: str | None = None) -> sqlite3.Row:
+                     tenant_expires_at: str | None = None,
+                     tenant_role: str = "account",
+                     spine_state: str = "ready") -> sqlite3.Row:
         """One account row and its tenant row, in the state the console reads.
 
         ODL-1005: `tenant_state` is the tenant record's own state — the boot
@@ -291,6 +312,9 @@ class AdminBase(unittest.TestCase):
         *different* id, and `False` seeds a tenant row that names no machine.
         `tenant_expires_at` is the tenant's expiry instant; the Machine cell
         prints its first ten characters, and a null instant prints no date.
+        ODL-1112: a ready account with a tenant row and a machine also gets
+        its live `tenant_state` spine row (role `account` by default), so the
+        owner predicate sees the spine it reads in production.
         """
         slug = self.slug_for(email_address)
         recovery_hash = app.hash_password(recovery) if recovery else None
@@ -330,6 +354,17 @@ class AdminBase(unittest.TestCase):
                  "203.0.113.41" if machine else None,
                  key_label, key_prefix, TRIAL_START),
             )
+            if (provision_state == "ready" and machine
+                    and tenant_state is not None):
+                self.ensure_tenant_state_role(connection)
+                connection.execute(
+                    "INSERT OR REPLACE INTO tenant_state"
+                    " (slug, state, server_id, hostname, role, detail,"
+                    " created_at, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, '{}', ?, ?)",
+                    (slug, spine_state, server_id, slug, tenant_role,
+                     TRIAL_START, TRIAL_START),
+                )
             connection.commit()
             return connection.execute(
                 "SELECT * FROM accounts WHERE email = ?", (email_address,)).fetchone()
@@ -476,10 +511,14 @@ class AdminBase(unittest.TestCase):
             backup["purge_after"] = purge_after
         connection = self.connect()
         try:
+            self.ensure_tenant_state_role(connection)
             connection.execute(
-                "INSERT OR REPLACE INTO tenant_state"
-                " (slug, state, detail, created_at, updated_at)"
-                " VALUES (?, 'destroyed', ?, ?, ?)",
+                "INSERT INTO tenant_state"
+                " (slug, state, role, detail, created_at, updated_at)"
+                " VALUES (?, 'ready', 'account', ?, ?, ?)"
+                " ON CONFLICT(slug) DO UPDATE SET"
+                " state = 'ready', role = 'account',"
+                " detail = excluded.detail, updated_at = excluded.updated_at",
                 (slug, json.dumps({"backup": backup}), TRIAL_START, TRIAL_START))
             connection.commit()
         finally:
@@ -1895,6 +1934,106 @@ class DeleteTests(AdminBase):
             target, "keep7", origin="https://evil.example")
         self.assertEqual(status, 403)
         self.assertIsNotNone(self.account(target))
+
+
+class DeleteOwnershipTests(AdminBase):
+    """ODL-1112 dod bullet 5: only the owner's machine is destroyed.
+
+    A person whose machine is no longer theirs can still close the account:
+    the account row goes and the admin log line is appended exactly as today,
+    while no destroy invocation happens and the tenant rows are untouched.
+    """
+
+    def tenant_state_row(self, slug: str):
+        connection = self.connect()
+        try:
+            return connection.execute(
+                "SELECT * FROM tenant_state WHERE slug = ?", (slug,)).fetchone()
+        finally:
+            connection.close()
+
+    def update(self, sql: str, params: tuple) -> None:
+        connection = self.connect()
+        try:
+            connection.execute(sql, params)
+            connection.commit()
+        finally:
+            connection.close()
+
+    @staticmethod
+    def snapshot(row):
+        return dict(row) if row is not None else None
+
+    def assert_closes_without_destroy(self, target: str, slug: str):
+        before_calls = len(self.destroy_calls())
+        before_lines = len(self.log_rows())
+        spine_before = self.snapshot(self.tenant_state_row(slug))
+        tenant_before = self.snapshot(self.tenant(slug))
+        status, headers, body = self.delete(target)
+        self.assertEqual(status, 303, body[:400])
+        self.assertEqual(headers.get("Location"), "/admin?deleted=none")
+        self.assertIsNone(self.account(target), "the account row survived")
+        self.assertEqual(len(self.destroy_calls()), before_calls,
+                         "a non-owner account delete ran the destroy")
+        lines = self.log_rows()
+        self.assertEqual(len(lines), before_lines + 1,
+                         "a non-owner account delete wrote no log line")
+        line = lines[-1]
+        self.assertEqual(line["action"], "delete")
+        self.assertEqual(line["actor"], ADMIN)
+        self.assertEqual(line["previous_email"], target)
+        self.assertIsNone(line["account_id"])
+        self.assertEqual(json.loads(line["detail"]),
+                         {"email": target, "backup_choice": "keep30",
+                          "slug": slug})
+        self.assertEqual(self.snapshot(self.tenant_state_row(slug)), spine_before,
+                         "a non-owner account delete moved tenant_state")
+        self.assertEqual(self.snapshot(self.tenant(slug)), tenant_before,
+                         "a non-owner account delete moved tenants")
+
+    def test_a_demo_role_tenant_is_not_destroyed_and_the_account_still_closes(self):
+        target = self.email()
+        account = self.seed_account(target, tenant_role="demo")
+        self.assert_closes_without_destroy(target, account["slug"])
+
+    def test_a_tenants_row_naming_another_machine_is_not_destroyed(self):
+        target = self.email()
+        account = self.seed_account(target)
+        slug = account["slug"]
+        self.update("UPDATE tenants SET server_id = ? WHERE slug = ?",
+                    ("another-machine-" + slug, slug))
+        self.assert_closes_without_destroy(target, slug)
+
+    def test_a_destroyed_spine_row_is_not_destroyed_again(self):
+        target = self.email()
+        account = self.seed_account(target)
+        slug = account["slug"]
+        self.update("UPDATE tenant_state SET state = 'destroyed'"
+                    " WHERE slug = ?", (slug,))
+        self.assert_closes_without_destroy(target, slug)
+
+    def test_an_unlinked_account_without_tenant_rows_closes_without_destroy(self):
+        target = self.email()
+        account = self.seed_account(target, tenant_state=None)
+        self.assert_closes_without_destroy(target, account["slug"])
+
+    def test_a_ready_account_without_its_spine_row_closes_without_destroy(self):
+        target = self.email()
+        account = self.seed_account(target)
+        slug = account["slug"]
+        self.update("DELETE FROM tenant_state WHERE slug = ?", (slug,))
+        self.assert_closes_without_destroy(target, slug)
+
+    def test_an_owner_account_runs_the_destroy_once(self):
+        target = self.email()
+        account = self.seed_account(target)
+        before_calls = len(self.destroy_calls())
+        status, _headers, body = self.delete(target)
+        self.assertEqual(status, 303, body[:400])
+        self.assertEqual(len(self.destroy_calls()), before_calls + 1)
+        self.assertIsNone(self.account(target))
+        spine = self.tenant_state_row(account["slug"])
+        self.assertEqual(spine["state"], "destroyed")
 
 
 class ConfirmationTests(AdminBase):

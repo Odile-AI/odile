@@ -42,6 +42,7 @@ from . import (
     rotate_token,
     status,
     support,
+    tenant,
 )
 from .config import DEFAULT_CONFIG_PATH, ENV_CONFIG_PATH, Config
 from .core import Context
@@ -61,6 +62,7 @@ MODULES = (
     backup_usage,
     destroy,
     release,
+    tenant,
     purge,
     rotate_token,
     reconcile,
