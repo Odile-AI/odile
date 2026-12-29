@@ -4748,18 +4748,26 @@ class Handler(BaseHTTPRequestHandler):
         return row, None
 
     def _admin_gate(self, head: bool = False):
-        """The one gate: (the admin's row, None) or (None, the answer to send).
+        """The one gate: (the admin's row, None) or (None, True) once refused.
 
         It runs before any id or query is parsed on every `/admin*` path, so a
         non-admin's `/admin/accounts/<id>` is 403 before the row is looked up
-        and the detail path is not an id oracle.
+        and the detail path is not an id oracle. `_send` answers without
+        returning a value, so the refusal must pair the sent answer with a
+        truthy sentinel: pairing it with `_send`'s None made `if denied:` read
+        as admitted, and every admin POST ran on with `actor=None` after its
+        303/403 had already gone out (measured 2026-12-29, t_6fb77ca2: an
+        anonymous POST /admin/delete destroyed the machine before crashing on
+        `actor["email"]`; the late destroy flaked `DeleteTests` under load).
         """
         row, verdict = self._admin_account()
         if verdict == "login":
-            return None, self._send(303, "", head=head, location="/login",
-                                    headers={"Set-Cookie": _clear_cookie()})
+            self._send(303, "", head=head, location="/login",
+                       headers={"Set-Cookie": _clear_cookie()})
+            return None, True
         if verdict == "forbidden":
-            return None, self._send(403, render_admin(allowed=False), head=head)
+            self._send(403, render_admin(allowed=False), head=head)
+            return None, True
         return row, None
 
     def _admin_console(self, status: int, view: str, body: str, head: bool = False,
