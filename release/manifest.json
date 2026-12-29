@@ -1,11 +1,11 @@
 {
   "audit_sha256": "6d3f7be0e7137613b5ef480cf70b44683a111423de61c39f563ea76029781c9d",
   "backup_sha256": "76b60410ee9673451cc2eaefb0144e52a784a024e7da37a99e317f2c78d224e7",
-  "generated_at": "2026-12-27T20:35:44Z",
+  "generated_at": "2026-12-29T07:10:00Z",
   "hermes": {
-    "commit": "d654ed7cc60942cda64b76f2de542096498b9bdb",
+    "commit": "397119fc446731dd373fb509db932a5ddfdfc4c1",
     "commit_source": "git",
-    "install_script_sha256": "3ed57075cda8a8301b3f39347852db0dbaad6fdd9c2f3c92c8719fd7b93cb084",
+    "install_script_sha256": "ac3ed76f7c61759dd2b7f3a1f50b1d1886e1b7337278738ee83f9c42a6d739c4",
     "lockfiles": {
       "pnpm-lock.yaml": "815861b4de973ed5f8aa46a5333305f1feb7c2947ec3a82b307540752469f165",
       "uv.lock": "d62b333e2f7dd30426cfe25f4d03edb3b9bca63253a48c00e68926c188af7494"
@@ -1305,11 +1305,11 @@
       "h11==0.16.0",
       "hermes-agent==0.0.0",
       "hexbytes==2.0.0",
-      "httpcore2==2.18.2",
+      "httpcore2==2.18.4",
       "httpcore==1.0.9",
       "httplib2==0.32.0",
       "httptools==0.8.0",
-      "httpx2==2.18.2",
+      "httpx2==2.18.4",
       "httpx==0.28.1",
       "id==1.6.1",
       "idna==3.20",
@@ -1359,7 +1359,7 @@
       "python-multipart==0.0.32",
       "qrcode==7.4.2",
       "referencing==0.37.0",
-      "regex==2026.12.28",
+      "regex==2026.12.31",
       "requests-oauthlib==2.0.0",
       "requests==2.34.2",
       "resvg-py==0.5.0",
@@ -1403,11 +1403,11 @@
     ],
     "webapp": {
       "node": "26.12.1",
-      "output_sha256": "e438467ade8db5b1b57135b5bc4d3881e3e841dc2c61819e5804919bfec0c0be",
-      "source_sha256": "b89ab4422c7c80c5cff703de3f2677a20f7c2a78f851e2e30f0ff65518e17556"
+      "output_sha256": "c53526f3a19f990d5fadfaa2a0dc6679c8745eb4a6f6b66be72a9712cbef23dd",
+      "source_sha256": "20a20b87f7635eaf62ded2f2574e1eaa7af3d0384fa24686047fad84b5d20578"
     }
   },
-  "installer_sha256": "c859b28500f5090f36d6d99570c44d5775f4f99c6cdb1adb04746f7027733c5e",
+  "installer_sha256": "709d320af81e7948263101beb0ca87039e262f24859e1499095d9887fded83be",
   "mode": "scratch",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
   "packages": {

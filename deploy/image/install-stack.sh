@@ -76,7 +76,7 @@ EXPECTED_VERSION=${ODILE_HERMES_VERSION:-Hermes Agent v1.0.6}
 # (t_d8979175).
 HERMES_REPO_URL=${ODILE_HERMES_REPO_URL:-https://github.com/Odile-AI/hermes-agent.git}
 HERMES_BRANCH=${ODILE_HERMES_BRANCH:-odile/v1.0.6}
-HERMES_COMMIT=${ODILE_HERMES_COMMIT:-d654ed7cc60942cda64b76f2de542096498b9bdb}
+HERMES_COMMIT=${ODILE_HERMES_COMMIT:-397119fc446731dd373fb509db932a5ddfdfc4c1}
 BENCH_PASSWORD=${ODILE_BENCH_PASSWORD:-odile-bench-not-a-secret}
 WEBAPP_HOST=${ODILE_WEBAPP_HOST:-127.0.0.1}
 WEBAPP_PORT=${ODILE_WEBAPP_PORT:-9130}
@@ -659,8 +659,8 @@ if [ -n "$kept" ] && ! is_bench_public_url "$kept"; then
 fi
 
 # --------------------------------------------------------------------------
-# 3. config.yaml — the seven managed blocks (the installer's tenant template
-#    carries all seven; a bench that dropped one would not serve the profile a
+# 3. config.yaml — the eight managed blocks (the installer's tenant template
+#    carries all eight; a bench that dropped one would not serve the profile a
 #    tenant gets), and the schema version Hermes itself seeded, so a future
 #    schema bump does not need an edit here.
 

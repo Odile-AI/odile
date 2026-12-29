@@ -1,6 +1,6 @@
 # Odile image bench — the tenant profile served on the Webapp port.
 #
-# The same seven managed blocks as the release installer's tenant template
+# The same eight managed blocks as the release installer's tenant template
 # (installer/odile_install.py, TENANT_CONFIG_TEMPLATE), with these bench
 # changes:
 #   * public_url renders from `__PUBLIC_URL__`: install-stack.sh substitutes
@@ -104,3 +104,9 @@ plugins:
   auto_update_check_hours: 0
   enabled: []
   disabled: []
+
+# The free Nous identity is never set up: with no other provider configured
+# Hermes would create a free nous/welcome identity on first use. false turns
+# the free tier off entirely (ODL-1105).
+nous:
+  guest: false

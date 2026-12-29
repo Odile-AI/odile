@@ -137,7 +137,7 @@ curl -s https://odile.fyi/odile-signing-key.pub | sha256sum
 5. **Install.** OS packages at their exact Debian 13 pins from one dated
    snapshot (git, Caddy, Node, restic, tmux, curl, openssl, Python and the
    libraries Chromium links against; the OS installs no browser — §6.1), the
-   pinned Hermes commit `d654ed7cc6` (v1.0.6, from
+   pinned Hermes commit `397119fc44` (v1.0.6, from
    Odile's published fork, branch `odile/v1.0.6`; §7) as
    `odile`, the Webapp bundle, the skills,
    the machine's own NEAR AI key from the seed (`/etc/odile/key.env`), the units,
@@ -281,7 +281,7 @@ prints `same` and restarts nothing (the smoke turn is not repeated unless
 | `/home/odile/workspace` | 0755 | odile | the user's files; survives a restart |
 | `/home/odile/.hermes/skills/<name>/SKILL.md` | 0644 | odile | every embedded skill, starting with `odile-first-run`; a skill that leaves the bundle is removed on the next run |
 | `/home/odile/.hermes/.odile-managed-skills.json` | 0644 | odile | the skill names this installer wrote, so a retired skill is removed without touching one the user added |
-| `/home/odile/.hermes/config.yaml` | 0644 | odile | seven managed blocks: model, agent, dashboard, webapp, onboarding, auxiliary, plugins; `model.provider` is `near-e2ee` (the in-process plugin below) and every auxiliary task pins the same provider; `dashboard.public_url` and `webapp.public_url` name the host Hermes's Host check accepts (t_d95b8c13); `auxiliary.vision.model` pins a vision model in NEAR AI's Private TEE tier, chosen because its answer is not eaten by a reasoning phase (ODL-341-F1); Hermes's own keys are preserved; `display.skin: odile` (§4a) |
+| `/home/odile/.hermes/config.yaml` | 0644 | odile | eight managed blocks: model, agent, dashboard, webapp, onboarding, auxiliary, plugins, nous (`guest: false`: the free Nous identity is never set up); `model.provider` is `near-e2ee` (the in-process plugin below) and every auxiliary task pins the same provider; `dashboard.public_url` and `webapp.public_url` name the host Hermes's Host check accepts (t_d95b8c13); `auxiliary.vision.model` pins a vision model in NEAR AI's Private TEE tier, chosen because its answer is not eaten by a reasoning phase (ODL-341-F1); Hermes's own keys are preserved; `display.skin: odile` (§4a) |
 | `/home/odile/.hermes/plugins/model-providers/near-e2ee/{plugin.yaml,__init__.py,README.md}` | 0644 | odile | the embedded in-process `near-e2ee` Hermes model-provider plugin, each file sha256-pinned in the installer; an edit on the machine is refused before anything is written |
 | `$HERMES_HOME/installs/<key>/environments/<gen>/venv` | root | root | the Hermes dependency venv `facts.json` selects; the pinned `nearai-inference-sdk==0.5.0` is installed there with the pinned `uv` (`plugin.yaml` declares `python_runtime: external`, so Hermes's plugin manager leaves it alone; a re-run reads `same`) |
 | `/home/odile/.hermes/skins/odile.yaml` | 0644 | odile | the Odile skin: paper and ink, no accent hue, serif headings (§4a) |
@@ -344,7 +344,7 @@ script, so nobody edits a file on the machine by hand.
 | Source | Written to | Role |
 |---|---|---|
 | `templates/skin.yaml` | `/home/odile/.hermes/skins/odile.yaml` (0644) | a Hermes skin: paper and ink, no accent hue, serif headings, the developer status bar hidden |
-| `templates/config.yaml` | `/home/odile/.hermes/config.yaml` | the `display.skin: odile` block, merged beside the seven managed blocks; every other display key is kept |
+| `templates/config.yaml` | `/home/odile/.hermes/config.yaml` | the `display.skin: odile` block, merged beside the eight managed blocks; every other display key is kept |
 | `templates/webapp-brand.js` | `<dist-webapp>/odile-brand.js` plus a `<script>` tag in `index.html` | the strings a skin cannot reach: the page title, the empty-state wordmark and its accessible name, the rotating composer prompt, and the About credit line |
 | `deploy/image/odile-webapp-brand.py` | `/usr/local/lib/odile/odile-webapp-brand.py` (0755) | the re-assert: the same splice and the same three tab links, from the same bytes, whenever the bundle changes |
 | `deploy/image/webapp-brand.js` | `/usr/local/lib/odile/webapp-brand.js` (0644) | the bytes the re-assert copies into the bundle, byte-identical to the template |
@@ -481,15 +481,15 @@ differs:
 ```
 error: the fetched Hermes install script does not match its pinned hash
        fetched  <sha256> (<bytes> bytes)
-       pinned   3ed57075cda8a8301b3f39347852db0dbaad6fdd9c2f3c92c8719fd7b93cb084
+       pinned   ac3ed76f7c61759dd2b7f3a1f50b1d1886e1b7337278738ee83f9c42a6d739c4
        https://hermes-agent.nousresearch.com/install.sh changed, or the response was rewritten in transit.
        refusing to execute it; nothing was installed
 ```
 
-A matching fetch prints the hash it checked (`install.sh 74213 bytes, sha256
-3ed57075… matches the pin`) and then runs the script with `--branch odile/v1.0.6
---commit d654ed7c`. The commit is on Odile's published fork, not the vendor
-repository: `github.com/Odile-AI/hermes-agent` has no object `d654ed7cc6` in
+A matching fetch prints the hash it checked (`install.sh 78579 bytes, sha256
+ac3ed76f… matches the pin`) and then runs the script with `--branch odile/v1.0.6
+--commit 397119fc`. The commit is on Odile's published fork, not the vendor
+repository: `github.com/Odile-AI/hermes-agent` has no object `397119fc44` in
 `NousResearch/hermes-agent` (that repository answers 422 for it) and
 `install.sh` refuses a pin that is not an ancestor of the branch it cloned, so
 `HERMES_REPO_URL`, `HERMES_BRANCH` and `HERMES_COMMIT` are one pin, passed to
@@ -506,9 +506,9 @@ a root whose installer pins a different script differs at that line and fails
 ```sh
 $ curl -fsS -o /tmp/install.sh https://hermes-agent.nousresearch.com/install.sh
 $ sha256sum /tmp/install.sh
-3ed57075cda8a8301b3f39347852db0dbaad6fdd9c2f3c92c8719fd7b93cb084  /tmp/install.sh
+ac3ed76f7c61759dd2b7f3a1f50b1d1886e1b7337278738ee83f9c42a6d739c4  /tmp/install.sh
 $ wc -c /tmp/install.sh
-74213 /tmp/install.sh
+78579 /tmp/install.sh
 # edit HERMES_INSTALL_SHA256 (and its "Measured …" comment) in
 # installer/odile_install.py, then re-sign in the SAME commit (§7): the
 # release key is CI-held, so the release workflow runs this step
@@ -1024,10 +1024,10 @@ two agree:
 
 ```sh
 $ sha256sum installer/odile_install.py scripts/backup.py
-c859b28500f5090f36d6d99570c44d5775f4f99c6cdb1adb04746f7027733c5e  installer/odile_install.py
+709d320af81e7948263101beb0ca87039e262f24859e1499095d9887fded83be  installer/odile_install.py
 76b60410ee9673451cc2eaefb0144e52a784a024e7da37a99e317f2c78d224e7  scripts/backup.py
 $ ./installer/odile_install.py --manifest
-  "installer_sha256": "c859b28500f5090f36d6d99570c44d5775f4f99c6cdb1adb04746f7027733c5e",
+  "installer_sha256": "709d320af81e7948263101beb0ca87039e262f24859e1499095d9887fded83be",
   "backup_sha256": "76b60410ee9673451cc2eaefb0144e52a784a024e7da37a99e317f2c78d224e7",
   "os_snapshot": "20261108T144109Z",
   "os_snapshot_url": "https://snapshot.debian.org/archive/debian/20261108T144109Z",
@@ -4607,3 +4607,5 @@ pin `e9e5cec2eaecbc9db948c90e932fae26fd75936abe0eb8f6bf59ded3a8acac30`
 `cbc8e1bec2be102f69d8537fdc4f773c0b054dae8c95e7e07b44afb9b9365e88`
 (20,746 bytes) and §4.4's line checks it. No approved sentence, page, price,
 access model, provider or public template sentence moved; `web/` is untouched.
+
+**The `2026.12.29-1` ODL-1105 NEAR AI (E2EE) model-set and fixed-catalog pin cut (card `t_454c9d18`, fork head commit `397119fc44`).** The tenant Hermes pin advances on `odile/v1.0.6` from fork head commit `d654ed7cc60942cda64b76f2de542096498b9bdb` to fork head commit `397119fc446731dd373fb509db932a5ddfdfc4c1`, which adds the generic `fixed_catalog: bool = False` provider-profile field and its gate (one picker row with `fixed_catalog: true` while the active provider is fixed-catalog; the model picker and model-visibility dialog hide "Add provider" / "Add custom model…" and the typed-id row; `/api/model/set` main and auxiliary and `switch_model` refuse any other provider or id outside the provider's resolved model list). The `near-e2ee` plugin's `display_name` is "NEAR AI (E2EE)", its `SEED_MODELS` is the 11 measured E2EE chat ids, `supports_model_listing=True`, `fetch_models` reads NEAR's public `/v1/model/list?limit=100` with the catalog predicate (vllm, attestationSupported, isReady not False, text out/in with input ⊆ {text, image}, non-empty supportedFeatures, canonical id; `None` on failure, no new disk file) and `_validate_model` accepts the seed or the last-known-good set and refuses an ineligible id before the SDK. `templates/config.yaml` gains the eighth managed block `nous: guest: false` (the free Nous identity is never set up), embedded byte-for-byte, `MANAGED_KEYS` names `nous` and the seven-key `E1_TENANT_KEYS` signature is unchanged; the embedded plugin pins are re-cut (`plugin.yaml` `598b4d1b…`, `__init__.py` `99ac2951…`, `README.md` `aa2bc8be…`) and `HERMES_INSTALL_SHA256` re-pins to the live vendor install script `ac3ed76f7c61759dd2b7f3a1f50b1d1886e1b7337278738ee83f9c42a6d739c4` (78,579 B). Fresh-root sim `installer/sim_tenant.py --root /var/tmp/odile-ODL-1105/sim --user odile1105 --port 9195 --seed-port 8095 --reset --apply` passed 30/30 (run 2 `tenant: same`, 0 writes; launcher line `Hermes Agent v1.0.6+50.g397119f (2026.9.24) · upstream 774a456f · local 397119fc (+12855 carried commits)`); manifest rebuilt at `2026-12-29T07:10:00Z` (47 skill rows, 9 package rows; rows differ from `2026.12.27-1` in `generated_at`, `installer_sha256`, `hermes.commit`, `hermes.install_script_sha256`, the Webapp hashes and the Python packages `httpcore2`/`httpx2` 2.18.4 / `regex` 2026.12.31). Release `2026.12.29-1` cut with `tools/recut_release.py`: installer `709d320af81e7948263101beb0ca87039e262f24859e1499095d9887fded83be` (1,993,907 B; `--self-test` PASS, `--verify-signature` OK), manifest `56d3d34d6be9991e6cbd64cb270de7aeadfd9750135ef2d74a15232a5b755184` (52,787 B), `skills.tar.gz` `3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f` (875,921 B), `webapp.tar.gz` `5fb7337ccca01156262c4fe990012b7d748e707784974e3f0070a2033c518499` (18,404,194 B), `release/release.json` `2e2528c4df65ba9c222fb7773ef601897d9a102e4fb836f0b9a68df53303e8d0` (2,647 B), pin `8ebc23e07d0cdde6a38e3d4d33e75b340e35fb2c84e7098450d8232bc1f329ab` (3,775 B); `tools/recut_release.py --check` rc=0 with the four signatures verifying. The verifier bundle is `2003fdb5b40b46a7d2ed95a53929fc51b4aefa866b1add6aec623a8c614163ae` (20,739 bytes) and §4.4's line checks it. Published at `https://odile.fyi/releases/release-2026.12.29-1/`; the demo tenant moved in place (hermes checkout `d654ed7c…` → `397119fc…`, webapp `e438467a…` → `c53526f3…`, then the signed installer wrote the plugin/template/nous block), `GET https://demo.odile.fyi/api/model/options?include_unconfigured=1` → 1 row / 11 models, and `./odile-verify https://demo.odile.fyi --expect 208b3c8d…` PASS. No approved sentence, page, price, access model, provider or public template sentence moved; `web/` is untouched.

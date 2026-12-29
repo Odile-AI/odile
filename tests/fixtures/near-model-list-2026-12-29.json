@@ -1,0 +1,1298 @@
+{
+  "models": [
+    {
+      "modelId": "anthropic/claude-fable-5",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "anthropic/claude-fable-5-1",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "anthropic/claude-fable-5-2",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "anthropic/claude-haiku-4-5",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "anthropic/claude-haiku-5-5",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "anthropic/claude-opus-4-6",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": false,
+        "architecture": {
+          "inputModalities": [
+            "text"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "anthropic/claude-opus-4-7",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "anthropic/claude-opus-4-8",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "anthropic/claude-opus-5",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "anthropic/claude-opus-5-5",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": true,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "anthropic/claude-opus-5-6",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "anthropic/claude-sonnet-4-6",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "anthropic/claude-sonnet-5",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "anthropic/claude-sonnet-5-5",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": true,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "anthropic/claude-sonnet-5-6",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "black-forest-labs/FLUX.2-klein-4B",
+      "metadata": {
+        "providerType": "vllm",
+        "attestationSupported": true,
+        "architecture": {
+          "inputModalities": [
+            "text"
+          ],
+          "outputModalities": [
+            "image"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "metadata": {
+        "providerType": "vllm",
+        "attestationSupported": true,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated",
+      "metadata": {
+        "providerType": "vllm",
+        "attestationSupported": true,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "metadata": {
+        "providerType": "vllm",
+        "attestationSupported": true,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "deepseek-ai/DeepSeek-V4.1-Flash-1214-abliterated",
+      "metadata": {
+        "providerType": "vllm",
+        "attestationSupported": true,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "deepseek/deepseek-v4.1-flash-1017",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": true,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "json_mode",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "google/gemini-2.5-flash-lite",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": false,
+        "architecture": {
+          "inputModalities": [
+            "text"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "json_mode"
+        ]
+      }
+    },
+    {
+      "modelId": "google/gemini-3.1-flash-lite",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": false,
+        "architecture": {
+          "inputModalities": [
+            "text"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "json_mode"
+        ]
+      }
+    },
+    {
+      "modelId": "google/gemini-3.5-flash-lite",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "google/gemini-3.8-flash",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "google/gemini-4-carbon",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "google/gemini-4-hydrogen",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "google/gemini-4-neon",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "google/gemini-helium",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "levanto/sage2",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": true,
+        "architecture": {
+          "inputModalities": [
+            "text"
+          ],
+          "outputModalities": [
+            "decisions"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "levanto/sage-2",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": true,
+        "architecture": {
+          "inputModalities": [
+            "text"
+          ],
+          "outputModalities": [
+            "decisions"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "moonshotai/kimi-k3",
+      "metadata": {
+        "providerType": "chutes",
+        "attestationSupported": true,
+        "isReady": true,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "json_mode",
+          "structured_outputs",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "moonshotai/kimi-k3.1-pro",
+      "metadata": {
+        "providerType": "vllm",
+        "attestationSupported": true,
+        "isReady": true,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "reasoning",
+          "json_mode",
+          "structured_outputs",
+          "web_search"
+        ]
+      }
+    },
+    {
+      "modelId": "moonshotai/kimi-k3.1-pro-abliterated",
+      "metadata": {
+        "providerType": "vllm",
+        "attestationSupported": true,
+        "isReady": true,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "reasoning",
+          "json_mode",
+          "structured_outputs",
+          "web_search"
+        ]
+      }
+    },
+    {
+      "modelId": "openai/gpt-4.1",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "json_mode"
+        ]
+      }
+    },
+    {
+      "modelId": "openai/gpt-4.1-mini",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "json_mode"
+        ]
+      }
+    },
+    {
+      "modelId": "openai/gpt-5.1",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": false,
+        "architecture": {
+          "inputModalities": [
+            "text"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "json_mode",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "openai/gpt-5.2",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "json_mode",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "openai/gpt-5.4",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": false,
+        "architecture": {
+          "inputModalities": [
+            "text"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "json_mode",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "openai/gpt-5.4-mini",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": false,
+        "architecture": {
+          "inputModalities": [
+            "text"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "json_mode",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "openai/gpt-5.4-nano",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": false,
+        "architecture": {
+          "inputModalities": [
+            "text"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "json_mode",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "openai/gpt-5.5",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": false,
+        "architecture": {
+          "inputModalities": [
+            "text"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "json_mode",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "openai/gpt-5.6-luna",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "json_mode",
+          "structured_outputs",
+          "logprobs",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "openai/gpt-5.6-sol",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "json_mode",
+          "structured_outputs",
+          "logprobs",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "openai/gpt-5.6-terra",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "openai/gpt-6.1-sol",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": true,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "structured_outputs",
+          "json_mode",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "openai/gpt-6.2-astra",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "openai/gpt-6.2-sol",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "openai/gpt-6.3-astra",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "openai/gpt-6-astra",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "structured_outputs",
+          "json_mode",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "openai/gpt-6-luna",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": true,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "structured_outputs",
+          "json_mode",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "openai/gpt-6-sol",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": true,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "structured_outputs",
+          "json_mode",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "openai/privacy-filter",
+      "metadata": {
+        "providerType": "vllm",
+        "attestationSupported": true,
+        "architecture": {
+          "inputModalities": [
+            "text"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "openai/whisper-large-v3",
+      "metadata": {
+        "providerType": "vllm",
+        "attestationSupported": true,
+        "architecture": {
+          "inputModalities": [
+            "audio"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "Qwen/Qwen3.6-35B-A3B-FP8",
+      "metadata": {
+        "providerType": "vllm",
+        "attestationSupported": true,
+        "isReady": true,
+        "architecture": {
+          "inputModalities": [
+            "text"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "json_mode",
+          "structured_outputs",
+          "logprobs",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "Qwen/Qwen3.8-27B",
+      "metadata": {
+        "providerType": "vllm",
+        "attestationSupported": true,
+        "isReady": true,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "Qwen/Qwen3.8-27B-abliterated",
+      "metadata": {
+        "providerType": "vllm",
+        "attestationSupported": true,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "Qwen/Qwen3-Embedding-0.6B",
+      "metadata": {
+        "providerType": "vllm",
+        "attestationSupported": true,
+        "architecture": {
+          "inputModalities": [
+            "text"
+          ],
+          "outputModalities": [
+            "embedding"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "Qwen/Qwen3-Reranker-0.6B",
+      "metadata": {
+        "providerType": "vllm",
+        "attestationSupported": true,
+        "architecture": {
+          "inputModalities": [
+            "text"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "Qwen/Qwen3-VL-30B-A3B-Instruct",
+      "metadata": {
+        "providerType": "vllm",
+        "attestationSupported": true,
+        "isReady": true,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "structured_outputs",
+          "logprobs"
+        ]
+      }
+    },
+    {
+      "modelId": "typesafe/jev-1.13",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "architecture": {
+          "inputModalities": [
+            "text"
+          ],
+          "outputModalities": [
+            "decisions"
+          ]
+        }
+      }
+    },
+    {
+      "modelId": "x-ai/grok-4.6",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": true,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "json_mode",
+          "reasoning",
+          "logprobs"
+        ]
+      }
+    },
+    {
+      "modelId": "x-ai/grok-4.7",
+      "metadata": {
+        "providerType": "external",
+        "attestationSupported": false,
+        "isReady": true,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "json_mode",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "z-ai/glm-5.3",
+      "metadata": {
+        "providerType": "tinfoil",
+        "attestationSupported": true,
+        "architecture": {
+          "inputModalities": [
+            "text"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "reasoning"
+        ]
+      }
+    },
+    {
+      "modelId": "z-ai/glm-5.3-flash",
+      "metadata": {
+        "providerType": "vllm",
+        "attestationSupported": true,
+        "isReady": true,
+        "architecture": {
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "outputModalities": [
+            "text"
+          ]
+        },
+        "supportedFeatures": [
+          "tools",
+          "structured_outputs",
+          "reasoning",
+          "json_mode"
+        ]
+      }
+    }
+  ],
+  "total": 65
+}

@@ -72,15 +72,56 @@ no key to disk, and never logs it.
   `https://cloud-api.near.ai/v1` (a trailing slash is accepted). Any other
   `base_url` is refused by `create_client()` with an error — it cannot redirect
   the plugin to plaintext.
-- **Allowlist (fixed):** `deepseek-ai/DeepSeek-V4.1-Flash-1214`,
-  `z-ai/glm-5.3-flash`, `Qwen/Qwen3-VL-30B-A3B-Instruct`. These are the
-  canonical ids measured TEE-attested for E2EE v4. A request for any other id
-  raises `ValueError` before any request is sent (the error names the list,
-  not the upstream). Model listing is disabled (`supports_model_listing:
-  False`), discovery returns `None`, `aliases` and `model_aliases` are empty,
-  and `x-no-aliasing: true` is sent by the SDK: configuration or discovery
-  cannot add a model. Adding an id is a code change to `ALLOWLIST` with a fresh
-  measurement of that exact id.
+- **Model set — measured seed plus catalog-derived eligibility.** The provider
+  id stays `near-e2ee`; the display label is **NEAR AI (E2EE)**. The seed
+  (`SEED_MODELS`, also `fallback_models`) is the 11 canonical TEE-attested
+  E2EE chat ids measured on 2026-12-29:
+  `deepseek-ai/DeepSeek-V4.1-Flash-1017`,
+  `deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated`,
+  `deepseek-ai/DeepSeek-V4.1-Flash-1214`,
+  `deepseek-ai/DeepSeek-V4.1-Flash-1214-abliterated`,
+  `moonshotai/kimi-k3.1-pro`, `moonshotai/kimi-k3.1-pro-abliterated`,
+  `Qwen/Qwen3.6-35B-A3B-FP8`, `Qwen/Qwen3.8-27B`,
+  `Qwen/Qwen3.8-27B-abliterated`, `Qwen/Qwen3-VL-30B-A3B-Instruct`,
+  `z-ai/glm-5.3-flash`. 10 returned `provider_tee` on 2026-12-29;
+  `z-ai/glm-5.3-flash` passed on 2026-12-25 and was transiently overloaded
+  that day. Beyond the seed, `fetch_models()` reads NEAR's public
+  `GET https://cloud-api.near.ai/v1/model/list?limit=100` (no key, no prompt)
+  and accepts a canonical `modelId` only when `metadata.providerType ==
+  "vllm"`, `metadata.attestationSupported is True`, `metadata.isReady is not
+  False`, `"text"` is in both output and input modalities, every input
+  modality is `text` or `image`, and `metadata.supportedFeatures` is a
+  non-empty list. Over the 2026-12-29 catalog that predicate yields the same
+  11 ids; it excludes the 5 non-chat endpoints (FLUX image-out, whisper
+  audio-in, embedding, reranker, privacy-filter) and the 2 third-party ids
+  (`moonshotai/kimi-k3` on chutes, `z-ai/glm-5.3` on tinfoil — the SDK's E2EE
+  gate is `providerType == vllm` in 0.5.0 and 0.6.0). Any catalog or parse
+  failure returns `None` so Hermes merges with `fallback_models` (the seed).
+  Hermes's own provider-catalog disk cache is the cache; the plugin writes no
+  new disk file and keeps a last-known-good set in process memory only.
+  Aliases, case folds and prefixes are never accepted (`model_aliases={}`,
+  `discover_models()` returns `None`, and `x-no-aliasing: true` is sent by
+  the SDK).
+- **Allowlist gate:** `_validate_model` accepts a seed id with no network, or
+  an id in the last-known-good catalog set; on a miss it refreshes the public
+  catalog once with a bounded timeout and re-checks. An id outside the seed
+  still raises `ValueError` before any SDK object is constructed or any
+  inference request is sent (a failed catalog fetch refuses an id outside the
+  seed and still accepts a seed id). The SDK remains the per-request gate:
+  it verifies gateway and model attestations under `e2ee=True` and the
+  adapter returns nothing until `verify_response()` reports `provider_tee`.
+- **Fixed-catalog picker and server gate (on a Hermes that declares
+  `ProviderProfile.fixed_catalog`):** the plugin sets `fixed_catalog: True` on
+  its profile — only when the installed Hermes's `ProviderProfile` dataclass
+  declares that field, so the same plugin bytes still load on stock Hermes.
+  When it is declared, the model picker shows only the `near-e2ee` row and
+  offers no "Add provider", "Add custom model…" or typed-id row, the
+  model-visibility dialog offers no "Add provider" or custom-model add row,
+  and `/api/model/set` (main and auxiliary) and `switch_model` refuse any
+  other provider or any id outside the provider's resolved model list — the
+  same catalog-merged-with-seed list the picker row renders — without writing
+  config. On a Hermes that does not declare `fixed_catalog` the plugin ignores
+  the field and the plugin-side validation above still applies.
 - **No fallback credentials or chains.** Do not write `fallback_providers`,
   `fallback_model`, or a second provider's key.
 - **Auxiliary lanes and vision:** pin every `auxiliary.<task>.provider` to
@@ -112,8 +153,8 @@ no key to disk, and never logs it.
 
 ## What fails closed
 
-- **Allowlist gate:** a model outside the three ids raises before the SDK is
-  touched and before any network I/O.
+- **Allowlist gate:** an id outside the seed and the catalog-eligible set
+  raises before the SDK is touched and before any inference request.
 - **Receipt gate:** the SDK's `verify_response(completion_id)` must return
   `signature_kind == "provider_tee"` and the same completion id. A missing
   receipt, a raising `verify_response()`, a `gateway` receipt or an id mismatch

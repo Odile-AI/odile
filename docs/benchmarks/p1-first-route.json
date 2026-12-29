@@ -1,251 +1,251 @@
 {
-  "schema": 1,
-  "budget_set": "p1-first-route-v2",
-  "measured_at": "2026-12-26",
-  "measured_at_utc": {
-    "first_route_and_composer": "2026-12-26 late evening UTC, fork head d654ed7cc6 (ODL-1088 brand round + resume fix), tenant-state merged image build served behind Caddy 2.6.2 (raw probes in /var/tmp/odile-ODL-1088/raw during the run; durable copies in docs/ops/evidence/ODL-1088/raw/)",
-    "criterion_2": "2026-12-26 late evening UTC (3 prose runs, 3 fence runs; raw measure-final-{prose,fence}-r*.json in docs/ops/evidence/ODL-1088/raw/)"
+ "schema": 1,
+ "budget_set": "p1-first-route-v2",
+ "measured_at": "2026-12-29",
+ "measured_at_utc": {
+  "first_route_and_composer": "2026-12-29 UTC, fork head 397119fc (ODL-1105 fixed_catalog provider profile + near-e2ee catalog eligibility), tenant-state merged image build served behind Caddy 2.6.2 (raw probes in /var/tmp/odile-ODL-1105/raw during the run; durable copies in docs/ops/evidence/ODL-1105/raw/); merged build rebuilt from the fresh-root tenant checkout at the pin (source 20a20b87\u2026, plain output c53526f3\u2026, merged output c302a9ef\u2026)",
+  "criterion_2": "2026-12-29 UTC, fork head 397119fc (3 prose runs, 3 fence runs; raw measure-final-{prose,fence}-r*.json in docs/ops/evidence/ODL-1105/raw/c2/)"
+ },
+ "card": "ODL-1088 (t_a76e05e7) \u2014 P1 follow-up: the slim dashboard first route back under the phone budget; supersedes the Product Lead's 2026-12-25 criterion-1 and 2026-12-26 criterion-2 re-cuts",
+ "surface": "tenant-served merged image build at / : the slim dashboard first route (src/dashboard-entry.tsx \u2014 global nav rail, Chats panel with the pinned seeded session, composer), pristine tenant with the installer-seeded guidance ledger, display.skin odile, brand splice, 0 clicks; Caddy 2.6.2 precompressed br+gzip over the staged assets. The installer plain build is a different shape and not this snapshot.",
+ "release_id": "2026.12.29-1",
+ "hermes_branch": "odile/v1.0.6",
+ "hermes_commit": "397119fc446731dd373fb509db932a5ddfdfc4c1",
+ "build": {
+  "source_sha256": "20a20b87f7635eaf62ded2f2574e1eaa7af3d0384fa24686047fad84b5d20578",
+  "plain_output_sha256": "c53526f3a19f990d5fadfaa2a0dc6679c8745eb4a6f6b66be72a9712cbef23dd",
+  "merged_output_sha256": "c302a9ef6cd933cbb06c888e70e81423443c4be73a41893b2649be1600196635",
+  "merge": "odile-webapp-merge: main=assets/dashboard-entry-Bml7wfnp.js closure=7 selected_chunks=5 selected_modules=20"
+ },
+ "environment": {
+  "host": "Linux 6.12.115+deb13.1-amd64 x86_64, 6 vCPU, shared",
+  "browser": "Chromium 1208 (/root/.hermes/tools/chromium-1208/chrome-linux64/chrome)",
+  "viewport": "390x844 (composer, criterion 2); 1280x860 (first-route asset/byte probe)",
+  "cpu_throttle_warm": 4,
+  "fast_3g": {
+   "download_kbps": 1600,
+   "upload_kbps": 750,
+   "rtt_ms": 150
+  }
+ },
+ "first_route": {
+  "clicks": 0,
+  "splash_visible": false,
+  "composer_visible": true,
+  "composer_on_screen": true,
+  "title": "Odile",
+  "unique_assets": 6,
+  "asset_list": [
+   "/assets/dashboard-entry-C9w8Yy9g.css",
+   "/assets/dashboard-entry-CEnv3iM1.js",
+   "/assets/index-B2QUB0m9.js",
+   "/assets/odile-app-BvUk4RNn.js",
+   "/assets/rolldown-runtime-DLMaRju-.js",
+   "/assets/vendor-react-DFa8ZE9M.js"
+  ],
+  "total_resources": 11,
+  "transfer_bytes": 157313,
+  "js_transfer_bytes": 118421,
+  "forbidden_assets": [],
+  "pref_bytes_unchanged": true,
+  "pref_guidance_unchanged": true,
+  "pref_note": "the slim dashboard entry writes its UI keys to browser localStorage (the brand script) and does not rewrite ui-preferences.json; the guidance ledger value is unchanged (the same numbers under --throttle fast3g: 6 unique /assets/*, 157,313 B). The two unused vendor font preloads (Oswald.ttf, MonaSans.ttf) left the first route with the ODL-1088 brand round (index.html no longer preloads them; the workspace sheet loads them on demand)."
+ },
+ "html_entry": {
+  "definition": "JS+CSS files referenced by index.html on the tenant-served merged build, gzip level 9",
+  "files": 5,
+  "raw_bytes": 317424,
+  "gzip9_bytes": 101880,
+  "rows": [
+   {
+    "path": "assets/vendor-react-DFa8ZE9M.js",
+    "raw_bytes": 279524,
+    "gzip9_bytes": 86918,
+    "brotli9_bytes": 81528
+   },
+   {
+    "path": "assets/index-B2QUB0m9.js",
+    "raw_bytes": 14341,
+    "gzip9_bytes": 7048,
+    "brotli9_bytes": 6363
+   },
+   {
+    "path": "assets/dashboard-entry-CEnv3iM1.js",
+    "raw_bytes": 13185,
+    "gzip9_bytes": 5023,
+    "brotli9_bytes": 4817
+   },
+   {
+    "path": "assets/dashboard-entry-C9w8Yy9g.css",
+    "raw_bytes": 9406,
+    "gzip9_bytes": 2360,
+    "brotli9_bytes": 2181
+   },
+   {
+    "path": "assets/rolldown-runtime-DLMaRju-.js",
+    "raw_bytes": 968,
+    "gzip9_bytes": 531,
+    "brotli9_bytes": 495
+   }
+  ]
+ },
+ "first_route_closure": {
+  "files": 3,
+  "raw_bytes": 93038,
+  "gzip9_bytes": 32749,
+  "brotli9_bytes": 30576
+ },
+ "first_message": {
+  "note": "criterion-2 re-measured on the slim dashboard first route at fork head 397119fc (merged build; scratch HERMES_HOME with the installer guidance ledger; 390x844; CDP CPU 4x; scripted provider). reply_max_longtask_ms is the worst observed run; per-run lists are below. Prose worst 92 ms / fence worst 57 ms, within the restored 200 ms budget; prose 0 highlighter bytes and 0 shiki* requests; fence highlighter 118,496 B gzip -9 <= 1,000,000 B.",
+  "prose": {
+   "new_highlighter_gzip9_bytes": 0,
+   "shiki_requests": 0,
+   "shiki_nodes": 0,
+   "reply_max_longtask_ms": 92,
+   "boot_max_longtask_ms": 89,
+   "composer_visible_ms": 764.3,
+   "reply_longtask_runs_ms": [
+    77,
+    92,
+    53
+   ],
+   "boot_longtask_runs_ms": [
+    89,
+    72,
+    73
+   ],
+   "new_assets_total": 10
   },
-  "card": "ODL-1088 (t_a76e05e7) \u2014 P1 follow-up: the slim dashboard first route back under the phone budget; supersedes the Product Lead's 2026-12-25 criterion-1 and 2026-12-26 criterion-2 re-cuts",
-  "surface": "tenant-served merged image build at / : the slim dashboard first route (src/dashboard-entry.tsx \u2014 global nav rail, Chats panel with the pinned seeded session, composer), pristine tenant with the installer-seeded guidance ledger, display.skin odile, brand splice, 0 clicks; Caddy 2.6.2 precompressed br+gzip over the staged assets. The installer plain build is a different shape and not this snapshot.",
-  "release_id": "2026.12.27-1",
-  "hermes_branch": "odile/v1.0.6",
-  "hermes_commit": "d654ed7cc60942cda64b76f2de542096498b9bdb",
-  "build": {
-    "source_sha256": "b89ab4422c7c80c5cff703de3f2677a20f7c2a78f851e2e30f0ff65518e17556",
-    "plain_output_sha256": "e438467ade8db5b1b57135b5bc4d3881e3e841dc2c61819e5804919bfec0c0be",
-    "merged_output_sha256": "826ed4b107a2f087cbc9dc57ebf284b94245aff7a6a861e13b542fb397cb727b",
-    "merge": "odile-webapp-merge: main=assets/dashboard-entry-Bml7wfnp.js closure=7 selected_chunks=5 selected_modules=20"
-  },
-  "environment": {
-    "host": "Linux 6.12.115+deb13.1-amd64 x86_64, 6 vCPU, shared (host shared with a sibling card's suite during part of the criterion-2 re-measurement)",
-    "browser": "Chromium 1208 (/root/.hermes/tools/chromium-1208/chrome-linux64/chrome)",
-    "viewport": "390x844 (composer, criterion 2); 1280x860 (first-route asset/byte probe)",
-    "cpu_throttle_warm": 4,
-    "fast_3g": {
-      "download_kbps": 1600,
-      "upload_kbps": 750,
-      "rtt_ms": 150
+  "fence": {
+   "new_highlighter_gzip9_bytes": 118496,
+   "shiki_requests": 3,
+   "shiki_urls": [
+    "assets/shiki-block-C7vX3eHg.js",
+    "assets/shiki-config-SlWVHBP0.js",
+    "assets/shiki-plain-D5hca3tC.js"
+   ],
+   "shiki_nodes": 1,
+   "reply_max_longtask_ms": 57,
+   "boot_max_longtask_ms": 98,
+   "composer_visible_ms": 814.5,
+   "highlighted_spans": 60,
+   "highlighter_assets": [
+    {
+     "path": "assets/highlight-engine-BDtQJbpt.js",
+     "raw_bytes": 268845,
+     "gzip9_bytes": 117084
+    },
+    {
+     "path": "assets/shiki-plain-D5hca3tC.js",
+     "raw_bytes": 1357,
+     "gzip9_bytes": 674
+    },
+    {
+     "path": "assets/shiki-block-C7vX3eHg.js",
+     "raw_bytes": 978,
+     "gzip9_bytes": 601
+    },
+    {
+     "path": "assets/shiki-config-SlWVHBP0.js",
+     "raw_bytes": 153,
+     "gzip9_bytes": 137
     }
+   ],
+   "reply_longtask_runs_ms": [
+    57,
+    0,
+    0
+   ],
+   "boot_longtask_runs_ms": [
+    80,
+    98,
+    85
+   ],
+   "new_assets_total": 14
+  }
+ },
+ "composer": {
+  "warm_4x_cpu": {
+   "runs_ms": [
+    482,
+    533,
+    512,
+    448,
+    626
+   ],
+   "fcp_ms": [
+    492,
+    548,
+    524,
+    468,
+    644
+   ],
+   "longtask_max_ms": [
+    76,
+    95,
+    82,
+    53,
+    99
+   ]
   },
-  "first_route": {
-    "clicks": 0,
-    "splash_visible": false,
-    "composer_visible": true,
-    "composer_on_screen": true,
-    "title": "Odile",
-    "unique_assets": 6,
-    "asset_list": [
-      "/assets/dashboard-entry-C9w8Yy9g.css",
-      "/assets/dashboard-entry-CEnv3iM1.js",
-      "/assets/index-CPl7vbo4.js",
-      "/assets/odile-app-BvUk4RNn.js",
-      "/assets/rolldown-runtime-DLMaRju-.js",
-      "/assets/vendor-react-DFa8ZE9M.js"
-    ],
-    "total_resources": 11,
-    "transfer_bytes": 169393,
-    "js_transfer_bytes": 118411,
-    "forbidden_assets": [],
-    "pref_bytes_unchanged": true,
-    "pref_guidance_unchanged": true,
-    "pref_note": "the slim dashboard entry writes its UI keys to browser localStorage (the brand script) and does not rewrite ui-preferences.json; the guidance ledger value is unchanged (the same numbers under --throttle fast3g: 6 unique /assets/*, 169,393 B). The two unused vendor font preloads (Oswald.ttf, MonaSans.ttf) left the first route with the ODL-1088 brand round (index.html no longer preloads them; the workspace sheet loads them on demand)."
+  "cold_fast3g": {
+   "runs_ms": [
+    1247,
+    1095,
+    1110
+   ],
+   "fcp_ms": [
+    1256,
+    1104,
+    1120
+   ],
+   "longtask_max_ms": [
+    0,
+    0,
+    0
+   ]
+  }
+ },
+ "handset_leg": {
+  "status": "NOT MET",
+  "emulated": "P1 exit criteria 1, 2, 3 and 5 are measured on the tenant-served merged image build in Chromium at a 4x CPU throttle and Fast-3G (this snapshot and tools/perf_budget.py); that is emulation, not a handset",
+  "device_models": "none named",
+  "os_versions": "none named",
+  "network": "none named",
+  "phone_checkpoint": "no device exists at HQ; ODL-1041 (t_c720937c) is blocked needs_input on its phone checkpoint since 2026-12-10",
+  "criterion_1_handset_composer_paint": {
+   "criterion": "P1 exit criterion 1: paints the composer at p50 5 s or less on a mid-range Android and an iPhone",
+   "status": "NOT MET",
+   "reason": "no mid-range Android and no iPhone at HQ; the emulated Fast-3G / 4x CPU composer budgets are measured instead and are not this handset clause",
+   "waived": false
   },
-  "html_entry": {
-    "definition": "JS+CSS files referenced by index.html on the tenant-served merged build, gzip level 9",
-    "files": 5,
-    "raw_bytes": 317424,
-    "gzip9_bytes": 101888,
-    "rows": [
-      {
-        "path": "assets/vendor-react-DFa8ZE9M.js",
-        "raw_bytes": 279524,
-        "gzip9_bytes": 86918,
-        "brotli9_bytes": 81528
-      },
-      {
-        "path": "assets/index-CPl7vbo4.js",
-        "raw_bytes": 14341,
-        "gzip9_bytes": 7056,
-        "brotli9_bytes": 6353
-      },
-      {
-        "path": "assets/dashboard-entry-CEnv3iM1.js",
-        "raw_bytes": 13185,
-        "gzip9_bytes": 5023,
-        "brotli9_bytes": 4817
-      },
-      {
-        "path": "assets/dashboard-entry-C9w8Yy9g.css",
-        "raw_bytes": 9406,
-        "gzip9_bytes": 2360,
-        "brotli9_bytes": 2181
-      },
-      {
-        "path": "assets/rolldown-runtime-DLMaRju-.js",
-        "raw_bytes": 968,
-        "gzip9_bytes": 531,
-        "brotli9_bytes": 495
-      }
-    ]
+  "criterion_4_installable_half": {
+   "criterion": "P1 exit criterion 4: the tenant origin serves an installable PWA (manifest, icons, standalone, safe areas) and the installed-PWA warm relaunch evidence",
+   "status": "NOT MET",
+   "waived": true,
+   "waiver": "explicitly waived under the 2026-12-21T09:30Z P1 open: answer (ODL-389) and DECISION-odile-mobile.md \u00a712.5: no handset named at the P1 gate; recorded NOT MET with the waiver, not dropped",
+   "waiver_scope": "the installable half only; the app-shell-cache and sign-out/401-purge clauses are retired, not waived"
   },
-  "first_route_closure": {
-    "files": 3,
-    "raw_bytes": 93038,
-    "gzip9_bytes": 32757,
-    "brotli9_bytes": 30566
+  "criterion_6_real_handset_evidence": {
+   "criterion": "P1 exit criterion 6: the evidence is a real mid-range Android plus an iPhone, cold and warm, Fast-3G and LTE, with resource timing and long tasks",
+   "status": "NOT MET",
+   "reason": "no handset at HQ (ODL-1041 t_c720937c needs_input since 2026-12-10); the emulated budget gate runs in make check, the two-device traces do not exist",
+   "waived": false
+  }
+ },
+ "budget_recut": {
+  "date": "2026-12-26 (ODL-1088 re-tightening; supersedes the Product Lead's 2026-12-25 criterion-1 and 2026-12-26 criterion-2 re-cuts)",
+  "authority": "ODL-1088 (t_a76e05e7), the P1 follow-up assigned the original phone target by the Product Lead's 2026-12-25 answer (docs/product/DECISION-dashboard-first-route-budget.md) and the reply long-task target by the 2026-12-26 answer (docs/product/DECISION-p1-reply-longtask-budget.md)",
+  "limits": {
+   "first_route_assets": 60,
+   "first_route_transfer_bytes": 1200000,
+   "html_entry_gzip9_bytes": 1200000,
+   "composer_warm_4x_p50_ms": 1000,
+   "composer_cold_fast3g_p50_ms": 5000,
+   "first_message_reply_max_longtask_ms": 200
   },
-  "first_message": {
-    "note": "criterion-2 re-measured on the slim dashboard first route at fork head d654ed7c (merged build; scratch HERMES_HOME with the installer guidance ledger; 390x844; CDP CPU 4x; scripted provider). reply_max_longtask_ms is the worst observed run; per-run lists are below. Prose worst 65 ms / fence worst 64 ms, within the restored 200 ms budget; prose 0 highlighter bytes and 0 shiki* requests; fence highlighter 118,496 B gzip -9 <= 1,000,000 B.",
-    "prose": {
-      "new_highlighter_gzip9_bytes": 0,
-      "shiki_requests": 0,
-      "shiki_nodes": 0,
-      "reply_max_longtask_ms": 65,
-      "boot_max_longtask_ms": 112,
-      "composer_visible_ms": 801.1,
-      "reply_longtask_runs_ms": [
-        50,
-        57,
-        65
-      ],
-      "boot_longtask_runs_ms": [
-        68,
-        101,
-        112
-      ],
-      "new_assets_total": 10
-    },
-    "fence": {
-      "new_highlighter_gzip9_bytes": 118496,
-      "shiki_requests": 3,
-      "shiki_urls": [
-        "assets/shiki-block-C7vX3eHg.js",
-        "assets/shiki-config-SlWVHBP0.js",
-        "assets/shiki-plain-D5hca3tC.js"
-      ],
-      "shiki_nodes": 1,
-      "reply_max_longtask_ms": 64,
-      "boot_max_longtask_ms": 97,
-      "composer_visible_ms": 726.0,
-      "highlighted_spans": 60,
-      "highlighter_assets": [
-        {
-          "path": "assets/highlight-engine-BDtQJbpt.js",
-          "raw_bytes": 268845,
-          "gzip9_bytes": 117084
-        },
-        {
-          "path": "assets/shiki-plain-D5hca3tC.js",
-          "raw_bytes": 1357,
-          "gzip9_bytes": 674
-        },
-        {
-          "path": "assets/shiki-block-C7vX3eHg.js",
-          "raw_bytes": 978,
-          "gzip9_bytes": 601
-        },
-        {
-          "path": "assets/shiki-config-SlWVHBP0.js",
-          "raw_bytes": 153,
-          "gzip9_bytes": 137
-        }
-      ],
-      "reply_longtask_runs_ms": [
-        64,
-        0,
-        0
-      ],
-      "boot_longtask_runs_ms": [
-        80,
-        97,
-        83
-      ],
-      "new_assets_total": 14
-    }
-  },
-  "composer": {
-    "warm_4x_cpu": {
-      "runs_ms": [
-        553,
-        433,
-        551,
-        388,
-        463
-      ],
-      "fcp_ms": [
-        568,
-        448,
-        560,
-        404,
-        472
-      ],
-      "longtask_max_ms": [
-        90,
-        81,
-        90,
-        73,
-        86
-      ]
-    },
-    "cold_fast3g": {
-      "runs_ms": [
-        1108,
-        1128,
-        1101
-      ],
-      "fcp_ms": [
-        1120,
-        1136,
-        1112
-      ],
-      "longtask_max_ms": [
-        0,
-        0,
-        0
-      ]
-    }
-  },
-  "handset_leg": {
-    "status": "NOT MET",
-    "emulated": "P1 exit criteria 1, 2, 3 and 5 are measured on the tenant-served merged image build in Chromium at a 4x CPU throttle and Fast-3G (this snapshot and tools/perf_budget.py); that is emulation, not a handset",
-    "device_models": "none named",
-    "os_versions": "none named",
-    "network": "none named",
-    "phone_checkpoint": "no device exists at HQ; ODL-1041 (t_c720937c) is blocked needs_input on its phone checkpoint since 2026-12-10",
-    "criterion_1_handset_composer_paint": {
-      "criterion": "P1 exit criterion 1: paints the composer at p50 5 s or less on a mid-range Android and an iPhone",
-      "status": "NOT MET",
-      "reason": "no mid-range Android and no iPhone at HQ; the emulated Fast-3G / 4x CPU composer budgets are measured instead and are not this handset clause",
-      "waived": false
-    },
-    "criterion_4_installable_half": {
-      "criterion": "P1 exit criterion 4: the tenant origin serves an installable PWA (manifest, icons, standalone, safe areas) and the installed-PWA warm relaunch evidence",
-      "status": "NOT MET",
-      "waived": true,
-      "waiver": "explicitly waived under the 2026-12-21T09:30Z P1 open: answer (ODL-389) and DECISION-odile-mobile.md \u00a712.5: no handset named at the P1 gate; recorded NOT MET with the waiver, not dropped",
-      "waiver_scope": "the installable half only; the app-shell-cache and sign-out/401-purge clauses are retired, not waived"
-    },
-    "criterion_6_real_handset_evidence": {
-      "criterion": "P1 exit criterion 6: the evidence is a real mid-range Android plus an iPhone, cold and warm, Fast-3G and LTE, with resource timing and long tasks",
-      "status": "NOT MET",
-      "reason": "no handset at HQ (ODL-1041 t_c720937c needs_input since 2026-12-10); the emulated budget gate runs in make check, the two-device traces do not exist",
-      "waived": false
-    }
-  },
-  "budget_recut": {
-    "date": "2026-12-26 (ODL-1088 re-tightening; supersedes the Product Lead's 2026-12-25 criterion-1 and 2026-12-26 criterion-2 re-cuts)",
-    "authority": "ODL-1088 (t_a76e05e7), the P1 follow-up assigned the original phone target by the Product Lead's 2026-12-25 answer (docs/product/DECISION-dashboard-first-route-budget.md) and the reply long-task target by the 2026-12-26 answer (docs/product/DECISION-p1-reply-longtask-budget.md)",
-    "limits": {
-      "first_route_assets": 60,
-      "first_route_transfer_bytes": 1200000,
-      "html_entry_gzip9_bytes": 1200000,
-      "composer_warm_4x_p50_ms": 1000,
-      "composer_cold_fast3g_p50_ms": 5000,
-      "first_message_reply_max_longtask_ms": 200
-    },
-    "supersedes": "the 2026-12-25T18:07Z re-cut (transfer 3,500,000 B / warm 12,000 ms / cold 15,500 ms) and the 2026-12-26T17:00Z re-cut (reply main-thread task 300 ms): the committed P1 targets are restored on the slim dashboard first route",
-    "unchanged": "criterion-2 highlighter budgets (prose highlighter 0 B / 0 shiki requests; fence highlighter <= 1,000,000 B)"
-  },
-  "remeasured_by": "ODL-1088 (t_a76e05e7) \u2014 slim dashboard first route (src/dashboard-entry.tsx) and P1 budget re-tightening; measured on the tenant-served merged image build at fork commit d654ed7c"
+  "supersedes": "the 2026-12-25T18:07Z re-cut (transfer 3,500,000 B / warm 12,000 ms / cold 15,500 ms) and the 2026-12-26T17:00Z re-cut (reply main-thread task 300 ms): the committed P1 targets are restored on the slim dashboard first route",
+  "unchanged": "criterion-2 highlighter budgets (prose highlighter 0 B / 0 shiki requests; fence highlighter <= 1,000,000 B)"
+ },
+ "remeasured_by": "ODL-1105 (t_454c9d18) \u2014 tenant pin re-cut to fork commit 397119fc; the first route, composer and criterion-2 reply measurements re-run on the tenant-served merged image build (fresh-root build source 20a20b87\u2026 / plain output c53526f3\u2026 / merged c302a9ef\u2026) at release 2026.12.29-1; the P1 limits are ODL-1088's and are unchanged"
 }
