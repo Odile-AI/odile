@@ -149,6 +149,25 @@ class Fixture(unittest.TestCase):
         script.chmod(0o755)
         return script
 
+    def canary_recording(self, reply: str, session_id: str | None) -> tuple[Path, Path]:
+        """A stand-in `hermes` CLI that records its argv and, given one, names a usage session."""
+        calls = self.base / f"canary-calls-{time.monotonic_ns()}.log"
+        script = self.base / f"canary-{time.monotonic_ns()}.sh"
+        body = f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{calls}'\n"
+        if session_id is not None:
+            body += (
+                "prev=''; usage=''\n"
+                "for a in \"$@\"; do\n"
+                "  [ \"$prev\" = '--usage-file' ] && usage=$a\n"
+                "  prev=$a\n"
+                "done\n"
+                f"if [ -n \"$usage\" ]; then printf '{{\"session_id\": \"{session_id}\"}}\\n' > \"$usage\"; fi\n"
+            )
+        body += f"printf '%s\\n' '{reply}'\n"
+        script.write_text(body, encoding="utf-8")
+        script.chmod(0o755)
+        return script, calls
+
     def run_gate(self, *args: str) -> tuple[int, str]:
         # Hermetic: never run the real `hermes` CLI, never probe the live ports.
         # A case that wants a canary or a service names its own; every other case
@@ -392,6 +411,20 @@ class CanaryTest(Fixture):
         self.assertEqual(code, 0, output)
         self.assertIn("canary", output)
         self.assertIn("PASS", output)
+
+    def test_the_canary_probe_session_is_deleted_after_the_answer(self):
+        # `hermes -z` stores a one-shot session; the gate reads its id from
+        # `--usage-file` and deletes the row, so a gate run leaves no Untitled
+        # probe chat in a picker that lists one-shot sessions.
+        script, calls = self.canary_recording("OK", "local-canary-probe-1")
+        code, output = self.run_gate("--gateway-url", self.health(self.tip),
+                                     "--serve-url", self.health(self.tip),
+                                     "--canary", str(script))
+        self.assertEqual(code, 0, output)
+        lines = calls.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 2, lines)
+        self.assertIn("-z Reply with exactly: OK --usage-file ", lines[0])
+        self.assertEqual(lines[1], "sessions delete local-canary-probe-1 --yes")
 
     def test_a_canary_that_does_not_answer_ok_fails(self):
         code, output = self.run_gate("--gateway-url", self.health(self.tip),

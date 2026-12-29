@@ -116,6 +116,13 @@ case ${1:-} in
         exit 0
         ;;
     -z)
+        usage=""
+        prev=""
+        for a in "$@"; do
+            [ "$prev" = "--usage-file" ] && usage=$a
+            prev=$a
+        done
+        [ -n "$usage" ] && printf '{"session_id": "local-canary-probe-1"}\n' >"$usage"
         printf '%s\n' "${FAKE_CANARY:-OK}"
         exit 0
         ;;
@@ -921,6 +928,7 @@ class LandingTests(FixtureCase):
         self.assertIn("pm status", calls)
         self.assertIn("--version", calls)
         self.assertIn("-z Reply with exactly: OK", calls)
+        self.assertIn("sessions delete local-canary-probe-1 --yes", calls)
         self.assertIn("landed", self.fx.matrix())
 
         log = self.fx.log_text()

@@ -110,8 +110,10 @@ the section that states the order (update → branch → check-takeover → rest
 the rule (HQ runs the newest fork branch; nothing is pinned or restored) and
 the canary. Nothing here writes to the checkout: the gate reads. The one write
 is the canary, which runs `hermes -z` against the live `HERMES_HOME` and so
-leaves a session and a spend row there — the same question the runbook's
-operator asks after a restart.
+leaves a spend row there — the same question the runbook's operator asks after
+a restart. The one-shot session that answered it is deleted right after
+(`hermes sessions delete`), so a gate run leaves no probe chat behind in a
+picker that lists one-shot sessions.
 
 Usage:  ./tools/hq_gate.py [--hq DIR] [--tree DIR] [--list] [--keep]
         ./tools/hq_gate.py [--runtime | --no-runtime] [--runtime-only]
@@ -810,6 +812,11 @@ DEFAULT_GATEWAY_LOG = "/root/.hermes/logs/gateway.log"
 #: The canary the runbook names — one cheap turn, and its answer is the verdict.
 CANARY_ARGV = ("-z", "Reply with exactly: OK")
 CANARY_TIMEOUT_S = 300
+#: `hermes -z` is a real one-shot turn and stores a session in HERMES_HOME. The
+#: usage report (`--usage-file PATH`) names it (`session_id`), so the gate can
+#: delete the probe row after the answer and leave no Untitled one-shot chat in
+#: a picker that lists that source.
+CANARY_USAGE_FLAG = "--usage-file"
 
 #: Branches the fork publishes. HQ runs one of these and never a commit: a
 #: detached HEAD is a finding whatever commit it names, and the ancestor test
@@ -988,13 +995,56 @@ def canary_command(explicit: str | None, checkout: Path) -> list[str] | None:
     return [str(launcher)] if launcher.exists() else None
 
 
-def canary_reply(command: list[str], timeout: float = CANARY_TIMEOUT_S) -> tuple[bool, str]:
-    """Run the canary; True only when the reply is exactly `OK`."""
+def canary_session_id(usage: Path) -> str | None:
+    """The session id the canary's `--usage-file` report names, or None."""
     try:
-        done = subprocess.run([*command, *CANARY_ARGV], capture_output=True, text=True,
-                              errors="replace", timeout=timeout, env=clean_env())
+        report = json.loads(usage.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    session_id = report.get("session_id") if isinstance(report, dict) else None
+    return session_id if isinstance(session_id, str) and session_id else None
+
+
+def forget_canary_session(command: list[str], session_id: str) -> str:
+    """Delete the one-shot session a canary turn stored; '' on success, else why not.
+
+    The CLI that stored the session deletes it, in the same environment
+    (HERMES_HOME), so the gate leaves no probe chat behind. A failed delete is a
+    note, never a failed check: the canary is the answer, not the cleanup.
+    """
+    try:
+        done = subprocess.run([*command, "sessions", "delete", session_id, "--yes"],
+                              capture_output=True, text=True, errors="replace",
+                              timeout=60, env=clean_env())
     except (OSError, subprocess.TimeoutExpired) as error:
-        return False, f"cannot run {command[0]}: {error}"
+        return f"cannot delete canary session {session_id}: {error}"
+    if done.returncode == 0:
+        return ""
+    tail = (done.stdout + done.stderr).strip().splitlines()
+    return (f"cannot delete canary session {session_id} (exit {done.returncode}): "
+            f"{tail[-1][:200] if tail else 'no output'}")
+
+
+def canary_reply(command: list[str], timeout: float = CANARY_TIMEOUT_S) -> tuple[bool, str]:
+    """Run the canary; True only when the reply is exactly `OK`.
+
+    The run is a real one-shot turn (`hermes -z`), so `HERMES_HOME` stores a
+    session for it; `--usage-file` names that session and the gate deletes it
+    once the answer is in, so a gate run leaves no probe chat behind.
+    """
+    with tempfile.TemporaryDirectory(prefix="hq-gate-canary-") as scratch:
+        usage = Path(scratch) / "usage.json"
+        try:
+            done = subprocess.run([*command, *CANARY_ARGV, CANARY_USAGE_FLAG, str(usage)],
+                                  capture_output=True, text=True, errors="replace",
+                                  timeout=timeout, env=clean_env())
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return False, f"cannot run {command[0]}: {error}"
+        session_id = canary_session_id(usage)
+        if session_id:
+            note = forget_canary_session(command, session_id)
+            if note:
+                print(f"hq-gate: note: {note}", file=sys.stderr)
     answer = done.stdout.strip().splitlines()[-1] if done.stdout.strip() else ""
     if done.returncode == 0 and answer == "OK":
         return True, "hermes -z answered OK"
@@ -1113,8 +1163,8 @@ def runtime_checks(checkout: Path, *, branch: str | None = None,
     that commit; whether the CLI still answers; and whether the first spawning
     dispatcher pass after a restart crashed anything. A missing checkout is a
     skip (a public clone has no live install). Nothing here writes to the
-    checkout; the canary is the one write, a session and a spend row under
-    `HERMES_HOME`.
+    checkout; the canary is the one write, a spend row under `HERMES_HOME` (the
+    one-shot session it stored is deleted right after the answer).
     """
     report = RuntimeReport()
     if not checkout.is_dir():

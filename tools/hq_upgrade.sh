@@ -929,8 +929,22 @@ wait_health() {
 }
 
 canary_ok() {
-    local out last
-    out=$(timeout "$CANARY_TIMEOUT" "$HERMES_BIN" -z "$CANARY_PROMPT" 2>&1)
+    local out last usage session
+    usage=$(mktemp "${TMPDIR:-/tmp}/hq-upgrade-canary.XXXXXX" 2>/dev/null) || usage=""
+    if [ -n "$usage" ]; then
+        out=$(timeout "$CANARY_TIMEOUT" "$HERMES_BIN" -z "$CANARY_PROMPT" --usage-file "$usage" 2>&1)
+        # `-z` is a real one-shot turn: it stores a session in HERMES_HOME. The
+        # usage report names it (`session_id`), so delete the probe row and
+        # leave no Untitled one-shot chat in a picker that lists that source.
+        # Best effort: a failed delete is not the canary's verdict.
+        session=$(sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$usage" 2>/dev/null | head -n 1)
+        if [ -n "$session" ]; then
+            timeout 60 "$HERMES_BIN" sessions delete "$session" --yes >/dev/null 2>&1 || true
+        fi
+        rm -f -- "$usage"
+    else
+        out=$(timeout "$CANARY_TIMEOUT" "$HERMES_BIN" -z "$CANARY_PROMPT" 2>&1)
+    fi
     last=$(printf '%s\n' "$out" | sed '/^$/d' | tail -n 1)
     if [ "$last" = "OK" ]; then
         say "canary: OK"
