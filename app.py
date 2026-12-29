@@ -5891,9 +5891,14 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, render_register(state="done", email=email))
 
     def _resend(self, con, row):
-        """A repeat registration: no second row; one fresh confirmation mail."""
+        """A repeat registration: no second row; one fresh confirmation mail.
+
+        An address that is already confirmed gets the designed already-confirmed
+        answer (ODL-1001 §10) — sign-in, or the machine when it is ready — and
+        writes or queues nothing (ODL-1109).
+        """
         if row["email_verified_at"]:
-            return self._send(200, render_register(state="done", email=row["email"]))
+            return self._confirm_already(row)
         token = secrets.token_hex(32)
         con.execute(
             "UPDATE accounts SET confirm_token_hash = ?, confirm_expires_at = ? WHERE id = ?",
