@@ -47,6 +47,8 @@ SERVICE = ROOT / "installer" / "first_visit.py"
 PAGE = ROOT / "web" / "first-visit.html"
 # The one component sheet (ODL-1049) and the one link every page carries.
 SHEET = ROOT / "web" / "odile.css"
+# The first-party password-reveal script (ODL-1115), served at /reveal.js.
+REVEAL = ROOT / "web" / "reveal.js"
 LINK = "<link rel='stylesheet' href='/odile.css'>"
 
 
@@ -315,6 +317,9 @@ class FirstVisitHarness:
         # The sheet the installer writes beside the page (ODL-1049).
         self.css = self.root / "usr" / "local" / "lib" / "odile" / "odile.css"
         shutil.copyfile(SHEET, self.css)
+        # The reveal script the installer writes beside the sheet (ODL-1115).
+        self.reveal = self.root / "usr" / "local" / "lib" / "odile" / "reveal.js"
+        shutil.copyfile(REVEAL, self.reveal)
         self.reload_log = self.root / "reload.log"
         self.push_log = self.root / "push.log"
         self.restore_log = self.root / "restore.log"
@@ -366,6 +371,7 @@ class FirstVisitHarness:
             "--key-file", str(self.key_file), "--backup", str(self.backup),
             "--icons", str(self.icons),
             "--css", str(self.css),
+            "--reveal", str(self.reveal),
         ]
         for store in self.caddy_stores:
             command += ["--caddy-store", str(store)]
@@ -2427,6 +2433,84 @@ class IconRouteTests(unittest.TestCase):
         self.assertNotIn(":root{", text)
 
 
+class RevealScriptRouteTests(unittest.TestCase):
+    """The tenant's /reveal.js (ODL-1115): one path, the installed bytes, and a
+    script grant only on the page that carries the script tag."""
+
+    def setUp(self):
+        self.harness = FirstVisitHarness()
+        self.addCleanup(self.harness.close)
+
+    def test_the_script_is_the_installed_file_with_its_type_and_cache(self):
+        status, headers, body = self.harness.fetch("GET", "/reveal.js")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Content-Type"], "text/javascript; charset=utf-8")
+        self.assertEqual(headers["Cache-Control"], ICON_CACHE)
+        self.assertEqual(headers["Content-Length"], str(len(body)))
+        self.assertEqual(body, REVEAL.read_bytes())
+
+    def test_head_answers_the_script_with_no_body(self):
+        status, headers, body = self.harness.fetch("HEAD", "/reveal.js")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Content-Type"], "text/javascript; charset=utf-8")
+        self.assertEqual(headers["Cache-Control"], ICON_CACHE)
+        self.assertEqual(int(headers["Content-Length"]), REVEAL.stat().st_size)
+        self.assertEqual(body, b"")
+
+    def test_a_missing_script_is_a_404_and_is_not_cached(self):
+        self.harness.reveal.unlink()
+        status, headers, body = self.harness.fetch("GET", "/reveal.js")
+        self.assertEqual(status, 404)
+        self.assertEqual(headers["Content-Type"], "text/plain; charset=utf-8")
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertIn(b"not found", body)
+
+    def test_no_path_but_the_one_reaches_the_script(self):
+        for path in ("/reveal.js/", "/REVEAL.JS", "/js/reveal.js",
+                     "/../reveal.js", "/reveal.js%00"):
+            with self.subTest(path=path):
+                status, headers, _body = self.harness.fetch("GET", path)
+                self.assertEqual(status, 404)
+                self.assertEqual(headers["Cache-Control"], "no-store")
+
+    def test_the_first_visit_page_carries_the_script_and_its_grant(self):
+        status, headers, page = self.harness.call("GET", "/first-visit")
+        self.assertEqual(status, 200)
+        self.assertEqual(page.count('<script src="/reveal.js" defer></script>'), 1)
+        header = headers.get("Content-Security-Policy", "")
+        directives = [part.strip() for part in header.split(";") if part.strip()]
+        self.assertIn("default-src 'none'", directives)
+        self.assertIn("script-src 'self'", directives)
+        self.assertNotIn("unsafe-inline", " ".join(
+            d for d in directives if d.startswith("script-src")))
+        # The setup state's two fields each carry their reveal button.
+        self.assertEqual(page.count('aria-controls="password" hidden'), 1)
+        self.assertEqual(page.count('aria-controls="password2" hidden'), 1)
+        self.assertEqual(page.count('class="quiet reveal"'), 2)
+
+    def test_the_four_states_carry_one_control_per_password_field(self):
+        template = PAGE.read_text(encoding="utf-8")
+        expected = {"form": ("password", "password2"),
+                    "signin": ("password",),
+                    "reset": ("password", "password2"),
+                    "replace": ("password",)}
+        for state, fields in expected.items():
+            with self.subTest(state=state):
+                body = fv.render(template, state, title="Odile")
+                for field in fields:
+                    self.assertIn(
+                        '<button type="button" class="quiet reveal" '
+                        'aria-controls="%s" hidden>Show password</button>' % field,
+                        body, state)
+                self.assertEqual(body.count('class="quiet reveal"'), len(fields), state)
+
+    def test_a_response_without_the_script_tag_keeps_no_script_grant(self):
+        """The header follows the body: a script-free response gets no script-src."""
+        status, headers, _body = self.harness.fetch("GET", "/odile.css")
+        self.assertEqual(status, 200)
+        self.assertNotIn("script-src", headers.get("Content-Security-Policy", ""))
+
+
 class RenderTests(unittest.TestCase):
     def test_a_pasted_code_is_escaped_and_never_read_back_as_a_slot(self):
         template = PAGE.read_text(encoding="utf-8")
@@ -2457,6 +2541,12 @@ class InstallerIntegrationTests(unittest.TestCase):
                          hashlib.sha256(SERVICE.read_bytes()).hexdigest())
         self.assertEqual(self.installer.FIRST_VISIT_PAGE_SHA256,
                          hashlib.sha256(PAGE.read_bytes()).hexdigest())
+        self.assertEqual(self.installer.REVEAL_JS, REVEAL.read_text(encoding="utf-8"))
+        self.assertEqual(self.installer.REVEAL_JS_SHA256,
+                         hashlib.sha256(REVEAL.read_bytes()).hexdigest())
+        self.assertEqual(self.installer.ODILE_CSS, SHEET.read_text(encoding="utf-8"))
+        self.assertEqual(self.installer.ODILE_CSS_SHA256,
+                         hashlib.sha256(SHEET.read_bytes()).hexdigest())
 
     def test_the_installer_pins_the_three_modules_beside_the_page(self):
         for name, pin in (("RECOVERY_KEY", "recovery_key.py"),

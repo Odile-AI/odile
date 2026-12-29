@@ -31,6 +31,8 @@ it seals the rebuild blob (``seed/seed.py``) — and neither is this service's.
     GET  /first-visit/replace     the replace form (the current sign-in)
     POST /first-visit/replace     mint a new code, show it once, push it to HQ
     GET  /health                  ok
+    GET  /odile.css               the one component sheet
+    GET  /reveal.js               the first-party password-reveal script
     GET  /favicon.ico             the website icon, 16/32/48
     GET  /icon-32.png             the website icon, 32
     GET  /icon-192.png            the website icon, 192
@@ -259,6 +261,28 @@ DEFAULT_ICONS = "/usr/local/lib/odile/icons"
 # that exact path for `/first-visit` and for `/verify` (Caddy routes the sheet
 # here beside the icons). One file, no third-party request.
 DEFAULT_CSS = "/usr/local/lib/odile/odile.css"
+# The password-reveal script (ODL-1115, COMPONENTS-SPEC §3.1): first-party and
+# same-origin, written beside the page by the installer from its pinned copy and
+# answered at `/reveal.js`. Only the pages carrying `<script src="/reveal.js">`
+# get the `script-src 'self'` header; every other page keeps default-src 'none'.
+DEFAULT_SCRIPT = "/usr/local/lib/odile/reveal.js"
+REVEAL_SCRIPT_TAG = b'<script src="/reveal.js" defer></script>'
+CSP_DEFAULT = (
+    "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+    "font-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+)
+CSP_SCRIPT = (
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; font-src data:; form-action 'self'; base-uri 'none'; "
+    "frame-ancestors 'none'"
+)
+
+
+def csp_for(body: bytes) -> str:
+    """The Content-Security-Policy header for one response body."""
+    return CSP_SCRIPT if REVEAL_SCRIPT_TAG in body else CSP_DEFAULT
+
+
 ICON_ROUTES = {
     "/favicon.ico": ("favicon.ico", "image/x-icon"),
     "/icon-32.png": ("icon-32.png", "image/png"),
@@ -1370,6 +1394,7 @@ class FirstVisit:
                  report_command: list[str] | None = None,
                  icons: Path = Path(DEFAULT_ICONS),
                  css: Path = Path(DEFAULT_CSS),
+                 script: Path = Path(DEFAULT_SCRIPT),
                  push_command: list[str] | None = None,
                  restore_command: list[str] | None = None,
                  webapp_host: str = DEFAULT_WEBAPP_HOST,
@@ -1403,6 +1428,7 @@ class FirstVisit:
         self.report_command = report_command or []
         self.icons = icons
         self.css = css
+        self.script = script
         self.push_command = push_command or []
         self.restore_command = restore_command or []
         self.webapp_host = webapp_host or DEFAULT_WEBAPP_HOST
@@ -1821,6 +1847,20 @@ class FirstVisit:
             return 404, "text/plain; charset=utf-8", b"not found\n"
         return 200, "text/css", data
 
+    def reveal_script(self) -> tuple[int, str, bytes]:
+        """The reveal script's bytes, or a 404 that must not be cached.
+
+        The body is the installed file — the bytes the signed installer pinned
+        — read per request like the sheet, so a re-install is served without a
+        restart. A missing file is a 404, never a 500: the page still renders
+        and its form still submits without the script.
+        """
+        try:
+            data = self.script.read_bytes()
+        except OSError:
+            return 404, "text/plain; charset=utf-8", b"not found\n"
+        return 200, "text/javascript; charset=utf-8", data
+
     # -- /verify (ODL-473) -----------------------------------------------
 
     def verify(self) -> tuple[int, str]:
@@ -1950,8 +1990,7 @@ def build_handler(service: FirstVisit):
             )
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-                "font-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+                csp_for(data),
             )
             self.end_headers()
             if not head:
@@ -2023,6 +2062,12 @@ def build_handler(service: FirstVisit):
             # immutable cache as the icons and a no-store 404 beside it.
             if path == "/odile.css":
                 code, ctype, data = service.stylesheet()
+                return self._send_bytes(code, data, head, ctype,
+                                        cache=ICON_CACHE if code == 200 else "no-store")
+            # The password-reveal script (ODL-1115): one exact path, the same
+            # immutable cache as the sheet and a no-store 404 beside it.
+            if path == "/reveal.js":
+                code, ctype, data = service.reveal_script()
                 return self._send_bytes(code, data, head, ctype,
                                         cache=ICON_CACHE if code == 200 else "no-store")
             if path in ("/login", "/login/"):
@@ -2608,6 +2653,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--css", default=DEFAULT_CSS,
                         help="the component sheet both pages link "
                              "(default %s)" % DEFAULT_CSS)
+    parser.add_argument("--reveal", default=DEFAULT_SCRIPT,
+                        help="the password-reveal script served at /reveal.js "
+                             "(default %s)" % DEFAULT_SCRIPT)
     parser.add_argument("--print-state", action="store_true",
                         help="print a secret-free summary of the state file and exit")
     return parser
@@ -2678,6 +2726,7 @@ def main(argv: list[str] | None = None) -> int:
         report_command=report_command,
         icons=Path(args.icons),
         css=Path(args.css),
+        script=Path(args.reveal),
         push_command=push_command,
         restore_command=restore_command,
         webapp_host=args.webapp_host,

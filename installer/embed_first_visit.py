@@ -9,6 +9,7 @@ SHA-256 exactly like `attest.py` and `backup.py`:
     installer/first_visit.py    -> /usr/local/lib/odile/first_visit.py
     web/first-visit.html        -> /usr/local/lib/odile/first-visit.html
     web/odile.css               -> /usr/local/lib/odile/odile.css
+    web/reveal.js               -> /usr/local/lib/odile/reveal.js
     web/favicon.ico             -> /usr/local/lib/odile/icons/favicon.ico
     web/icon-32.png             -> .../icons/icon-32.png
     web/icon-192.png            -> .../icons/icon-192.png
@@ -44,6 +45,10 @@ PAGE = ROOT / "web" / "first-visit.html"
 # The one component sheet every page links (ODL-1049): pinned and embedded
 # like the page, so the tenant's /odile.css is the reviewed bytes.
 SHEET = ROOT / "web" / "odile.css"
+# The password-reveal script (ODL-1115): pinned and embedded like the sheet, so
+# the tenant's /reveal.js is the reviewed bytes and the page stands with the
+# installer re-cut.
+REVEAL = ROOT / "web" / "reveal.js"
 HEARTBEAT = ROOT / "scripts" / "heartbeat.py"
 # The reviewed set, in the order the pages and the tenant route name them.
 ICONS = (
@@ -96,7 +101,7 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def render_block(service: bytes, page: bytes, sheet: bytes) -> str:
+def render_block(service: bytes, page: bytes, sheet: bytes, reveal: bytes) -> str:
     """The generated region, markers included: the installer's constants."""
     return "\n".join([
         BEGIN,
@@ -110,6 +115,8 @@ def render_block(service: bytes, page: bytes, sheet: bytes) -> str:
         f"FIRST_VISIT_PAGE = r'''{page.decode('utf-8')}'''",
         f'ODILE_CSS_SHA256 = "{digest(sheet)}"',
         f"ODILE_CSS = r'''{sheet.decode('utf-8')}'''",
+        f'REVEAL_JS_SHA256 = "{digest(reveal)}"',
+        f"REVEAL_JS = r'''{reveal.decode('utf-8')}'''",
         END,
     ])
 
@@ -175,12 +182,13 @@ def main() -> int:
     service = read_source(SERVICE)
     page = read_source(PAGE)
     sheet = read_source(SHEET)
+    reveal = read_source(REVEAL)
     heartbeat = read_source(HEARTBEAT)
     modules = [(name, path, read_source(ROOT / path), why)
                for name, path, why in MODULES]
     icons = [(name, ctype, read_binary(ROOT / "web" / name)) for name, ctype in ICONS]
     text = INSTALLER.read_text(encoding="utf-8")
-    text = replace_region(text, BEGIN, END, render_block(service, page, sheet))
+    text = replace_region(text, BEGIN, END, render_block(service, page, sheet, reveal))
     text = replace_region(text, ICON_BEGIN, ICON_END, render_icon_block(icons))
     text = replace_region(text, HEARTBEAT_BEGIN, HEARTBEAT_END,
                           render_heartbeat_block(heartbeat))
@@ -190,7 +198,7 @@ def main() -> int:
     for _name, path, data, _why in modules:
         print(f"embedded {path} ({len(data)} bytes, sha256 {digest(data)})")
     for path, data in ((SERVICE, service), (PAGE, page), (SHEET, sheet),
-                       (HEARTBEAT, heartbeat)):
+                       (REVEAL, reveal), (HEARTBEAT, heartbeat)):
         print(f"embedded {path.relative_to(ROOT).as_posix()} ({len(data)} bytes, "
               f"sha256 {digest(data)})")
     for name, ctype, data in icons:
