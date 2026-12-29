@@ -1371,6 +1371,12 @@ class PinnedHermesSeamTests(unittest.TestCase):
                     (target / name).write_bytes(source.read_bytes())
             env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
             env["HERMES_HOME"] = home
+            # Hermes v1.1.2's hermes_cli.plugin_host_child imports
+            # hermes_bootstrap at module top; without this the probe's import
+            # starts the borrowed-home PM sync and relaunches into the bare
+            # store interpreter (no ruamel). The seam needs no install: keep
+            # the probe on this interpreter, hermetic.
+            env["HERMES_DISABLE_LAZY_INSTALLS"] = "1"
             # The live checkout imports its own Hermes modules; our plugin loads
             # from the scratch home. `-E` keeps a worker's PYTHONPATH out.
             result = subprocess.run(
