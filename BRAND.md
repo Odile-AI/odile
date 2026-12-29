@@ -665,7 +665,7 @@ copies.
 | Primary button | Active | Hover values; no movement; the label does not shift |
 | Primary button | Focus-visible | 2 px `--ink` outline, 3 px offset (13.33:1 on paper) |
 | Primary button | Disabled | Opacity .38; `cursor: not-allowed`; no hover; the reason is a real element 8 px under the control — `.94rem` italic `--soft`, tied by `aria-describedby` — never opacity alone (`docs/design/COMPONENTS-SPEC.md` §4.2) |
-| Primary button | Busy | Height stays 44 px; the label stays; `aria-busy="true"` on the form or on the state's `main`. **A no-JS submit is a page:** the server answers with an `h1` that names the state, one line saying what the page does (`This page refreshes every five seconds.`), and the 2 px rule — track `--line`, fill `--ink`, filled once in 1.2 s linear, never a loop; `aria-hidden="true"` on the rule, because the heading is the state. Reduced motion: `animation: none`, the fill static at 50 %. `web/first-visit.html`'s *Restoring your data…* is the shipped visual reference; it carries `aria-busy="true"` on the state's `main` only after ODL-1049's migration (the attribute is the target, not yet shipped); a form the server re-renders mid-write carries the same rule above its action and its submit `disabled` with its reason. No spinner, no skeleton, no percentage, never a blank frame (ODL-1048) |
+| Primary button | Busy | Height stays 44 px; the label stays; `aria-busy="true"` on the form or on the state's `main`. **A submit without script is a page:** the server answers with an `h1` that names the state, one line saying what the page does (`This page refreshes every five seconds.`), and the 2 px rule — track `--line`, fill `--ink`, filled once in 1.2 s linear, never a loop; `aria-hidden="true"` on the rule, because the heading is the state. Reduced motion: `animation: none`, the fill static at 50 %. `web/first-visit.html`'s *Restoring your data…* is the shipped visual reference; it carries `aria-busy="true"` on the state's `main` only after ODL-1049's migration (the attribute is the target, not yet shipped); a form the server re-renders mid-write carries the same rule above its action and its submit `disabled` with its reason. No spinner, no skeleton, no percentage, never a blank frame (ODL-1048) |
 | Secondary button | Default | Transparent; 1 px `--edge` border; `--ink` label; same height, padding and type as the primary |
 | Secondary button | Hover | `rgba(28,24,19,.05)` fill; border `--ink`; no movement |
 | Secondary button | Focus / disabled | Focus ring as primary; disabled opacity .38 with a visible reason |
@@ -923,8 +923,8 @@ each rule was; a builder reads this section.
 - `robots: noindex` while the page is bench-only; the production flip changes
   it to `index`. The CSP is `web/index.html`'s: `default-src 'none';
   style-src 'unsafe-inline'; img-src 'self' data:; font-src data:;
-  form-action 'self'; base-uri 'none'`. No script, no cookie, no third-party
-  request.
+  form-action 'self'; base-uri 'none'`. The page carries no script at this
+  cut, no cookie, no third-party request.
 - One `<h1>` (the hero) and one `<header>`; five named regions in the open
   state (`hero-h`, `own-h`, `how-h`, `conf-h`, `demo-h`) and six in the closed
   state (`wait-h`), each `aria-labelledby` resolving to its own heading. The
@@ -965,9 +965,9 @@ each rule was; a builder reads this section.
   spanning both columns on row 2, `gap: 12px 20px`, `padding: 8px 0`. The 12 px
   is the wordmark's clear-space floor (§Name and mark), so the nav may not come
   closer.
-- **The nav never collapses into a menu.** The page has no JavaScript, so
-  nothing hides and nothing needs a toggle: `How it works` → `#how-it-works`,
-  `Privacy` → `/privacy`, `FAQ` → `/faq` are visible at every width. DOM order
+- **The nav never collapses into a menu.** All three links are visible at
+  every width, so nothing hides and nothing needs a toggle: `How it works` →
+  `#how-it-works`, `Privacy` → `/privacy`, `FAQ` → `/faq`. DOM order
   is wordmark → nav → door; at ≤980 the door pair is *drawn* on row 1, so the
   nav's links come before the account pair in tab order — the desktop reading
   order, accepted.
@@ -1206,7 +1206,8 @@ handed a destructive action from the confirmation.
 `<title>` is `Odile` on the waitlist page and `You're on the list — Odile` on
 the confirmation. `robots: index` on the waitlist, `noindex` on the
 confirmation. The meta description and `og:description` carry the same approved
-sentence as the visible lede. No script, no cookie, no third-party request.
+sentence as the visible lede. The page carries no script at this cut, no
+cookie, no third-party request.
 
 ## Voice
 
@@ -1688,8 +1689,8 @@ marketing veil, the painting or the confirmation copy. The comp is
   characters.` is persistent, 16 px under its label and tied by
   `aria-describedby`. Fields paint as typed without a POST: `:user-invalid`
   gives the `--error` underline, `:user-valid` the ink one, with `novalidate`
-  so the platform bubble never replaces the brand's line. No JavaScript
-  checklist. The confirmation promise is the next screen's, not this one's.
+  so the platform bubble never replaces the brand's line. No live checklist.
+  The confirmation promise is the next screen's, not this one's.
 - **Check your email reads in the reader's order:** the email first
   (`Confirmation email sent to <email>.`), then
   `Follow the link within 24 hours to confirm your email address.` — the number
@@ -1740,8 +1741,9 @@ marketing veil, the painting or the confirmation copy. The comp is
 - **Emails.** The three first-hour emails follow §Email; the confirmation is
   the one named exception to the footer rule, and the invitation's code is
   six characters, shown as one block (`ABCDEF`).
-- **No JavaScript, no cookie, no third-party request.** The forms are
-  server-rendered; the only pre-submit feedback is CSS and the persistent hint.
+- **First-party script only; no cookie, no third-party request.** The forms
+  are server-rendered and complete with script disabled; the only pre-submit
+  feedback today is CSS and the persistent hint.
 
 ## Video
 
@@ -1822,7 +1824,7 @@ the literal `Repo: <REPO_URL>` and is replaced with one command; never
 | Account site (`/register`, check-your-email, `/confirm`, `/account`, `/signin`, `/forgot`, the signed-in 404) | Paper field; no painting; the account states carry one `--card` machine record | Document shell; text serif for prose; display for headings; mono for the machine address | Core |
 | Machine first hour (`/verify`, `/first-visit`, reset and recovery) | Paper field; the report card is `--panel`; a tenant page carries no painting | Report shell; text serif for prose; mono for machine values and the recovery code | Core + product extension |
 | Video | Paper cards and caption plates; no painting; the recording is evidence | Cormorant embedded; mono for addresses | Core |
-| Prototype | May simulate the product and use JavaScript; same tokens and art rules | Display + text serif + mono | Core + product extension |
+| Prototype | May simulate the product; same tokens and art rules | Display + text serif + mono | Core + product extension |
 | Console (admin, `/admin*`) | Paper field; no painting; the app shell above | Document type roles (24 px wordmark, page-title h1, `1.34rem`/600 h2); text serif for prose; mono for machine values and chips | Core |
 
 The screen's field inventory and validation copy belong to the product spec;
@@ -1941,9 +1943,16 @@ decisions the phone adds; the comps and measurements are
   drag has a keyboard path.
 - **No toast for a page change.** The confirmation replaces the form; a saved
   panel changes in place and announces with `role="status"`.
-- **No JavaScript on a public page.** `web/` is HTML and CSS only, with no
-  cookie and no third-party request. The prototype may simulate; the product
-  may not.
+- **Script is first-party, and the page stands without it.** A public page may
+  carry JavaScript served from its own origin as a same-origin file —
+  `<script src="…">`, no inline script, no `on*` attribute, no third-party
+  origin. The rules that did not move still govern it: no cookie, no third-party
+  request, server-side validation is the authority. Every task completes with
+  script disabled; script may shorten a step or add feedback on top of the
+  server-rendered page, never carry a state a reader needs to finish. A page
+  that adds script re-cuts its own CSP in that card to `script-src 'self'` at
+  most — never `'unsafe-inline'`, never a third-party origin — and a page with
+  no script keeps `default-src 'none'`.
 - **The error is in place.** The message appears where the mistake is, 8 px
   under the field, not in a summary at the top; the field keeps its value.
 - **The empty state is an invitation.** One sentence, one action, no apology,
@@ -1979,7 +1988,7 @@ decided on, and a row that was not measured is not a pass. The record is
 | # | Row | The rule it tests | Where the rule lives |
 |---|---|---|---|
 | 1 | Field boundary visible | **A field's boundary is visible without focus and on all four sides.** The outline is drawn with `--edge` or stronger on the paper behind it and measures ≥3:1 against that paper (§Accessibility tokens, *Boundary, control*: 3.60 on paper); an underline alone is not a boundary, and a surface that carries only `border-bottom` fails the row at every width. The canonical field — the boundary, its fill (`--paper`), its 9/2/11 padding and its label above — is `docs/design/COMPONENTS-SPEC.md`'s (ODL-1048), and §Component states' *Text input* row now carries them (ODL-1048). The measured baseline at this cut: `/register` computes `border-top/right/left: 0px none` and `border-bottom: 1px solid rgba(28,24,19,.55)` on 354 × 44.5 px fields at 390 and 560 × 44.5 at 1440. | §Component states, *Text input*; §Accessibility tokens, *Boundary, control*; new rule in this section (ODL-1046) |
-| 2 | Password reveal, or a documented exception | **Every password field carries a reveal — one control that shows what was typed and hides it again — or the surface records a documented exception.** `web/` carries no JavaScript (§Interaction), so the reveal is CSS only: a checkbox and its label set ahead of the field and a sibling selector that unmasks it, with the exact markup and CSS pinned in `docs/design/COMPONENTS-SPEC.md`; a scripted reveal changes §Interaction and names Savio in its escalation. The exception is written in the verdict and in `docs/design/DESIGN-DEBT.md` as `row 2 — reason — owner — re-open trigger`; the reason is the no-JS rule **and the mask itself**: Chromium applies the password mask so that no author declaration lifts it (measured 2026-12-12 — an author `-webkit-text-security: none`, `!important` included, changes none of the 1,782 pixels that separate the mask from the revealed value; the `type="text"` workaround masks identically but drops the field's password role, so a password manager cannot fill it), the owner is the Designer, and the trigger is a baseline cross-engine `text-security` property that works on `type="password"`, or a granted script on a password page. 0 of 16 `web/` pages and 0 of `templates/verify.html` carries a reveal at this cut, so every password surface ships the exception until a trigger fires (`docs/design/COMPONENTS-SPEC.md` §3). | §Interaction, *No JavaScript on a public page*; §Component states, *Text input*; new rule in this section (ODL-1046; measured by ODL-1048) |
+| 2 | Password reveal | **Every password field carries a reveal — one control that shows what was typed and hides it again.** A public page may carry first-party script (§Interaction, *Script is first-party, and the page stands without it*), and the reveal is that script: Chromium's password mask cannot be lifted by any author declaration (measured 2026-12-12 — an author `-webkit-text-security: none`, `!important` included, changes none of the 1,782 pixels that separate the mask from the revealed value; the `type="text"` workaround masks identically but drops the field's password role, so a password manager cannot fill it), so the rejected CSS-only pattern stays retired in `docs/design/COMPONENTS-SPEC.md` §3 and the reveal keeps the field's password role and `autocomplete` hint. **The row-2 exception is closed** (Savio removed the blanket script ban on 2026-12-29, chat 06:00 UTC, t_5bc6fee7; the trigger — a granted script on a password page — fired): 0 of 16 `web/` pages and 0 of `templates/verify.html` carries a reveal at this cut, so the four password surfaces — `/register`, `/forgot`, `/account`, `/first-visit` — fail this row until the reveal build lands, the named follow-up card t_97f7ac4d. | §Interaction, *Script is first-party, and the page stands without it*; §Component states, *Text input*; new rule in this section (ODL-1046; measured by ODL-1048; exception closed 2026-12-29) |
 | 3 | Error in place, on the same field | The message is the field's own: `role="alert"` on the message, `aria-invalid="true"` and `aria-describedby` pointing at it on the same field, and the message 8 px **under** the field — never a summary at the top and never inside the field's own box. A form-level error (a rate limit, a refused write) is the page's `id=notice` slot and not a second alert on the field. | §Interaction, *The error is in place*; §Component states, *Text input Error*, *Error (global)* and *Form-level error*; §Accessibility tokens, *Semantics are part of the token set* |
 | 4 | One primary action per screen | Exactly one filled control in every state; everything else is secondary, quiet, outlined or absent. A second filled button is a decision the user did not ask to make. | §Interaction, *One primary action per screen*; §Component states, *Primary button* |
 | 5 | Every target ≥44 px | Every control's target is ≥44 × 44 px with ≥8 px between targets; the inline prose link is the one documented exception. A checkbox's 18 × 18 px visual sits inside a label of at least 44 px, so the row — not the 18 px box — carries the target. | §Accessibility tokens, *Target size*; §Component states, *Checkbox* and *Radio* |
@@ -2126,6 +2135,7 @@ names the `docs/CLAIMS.md` row that moved with it.
 | 2026-12-12 | **The sheet's live landing and register rows are made to match the pages they describe.** Measured at `main` `b71dd1d`: §The landing page's door-pair rule named an account control the page has not shipped since ODL-1047, §Account and machine pages quoted a confirmation sentence the page has not rendered since the same cut, and the home page's copy citation pinned a deck version that no longer names the file on disk (ODL-1054). Now: the door pair's second control reads `Sign in` and keeps its 1 px `--edge` underline beside the door's action and its 1 px `--ink` one; the copy citation names `docs/product/HOMEPAGE.md` **v1.4** `bdae6ad6…` — the sha256 the file hashes to at HQ — whose §4.3/§4.4 placement record stands, whose v1.4 row moved the door label and its route to `Sign in` / `/signin` and changed no §4 sentence, and whose §2 section order and §6 URLs the page still follows letter for letter, save one word the sheet now measures and names: §4.5's W2 line ships as `We email you a link to confirm your email.` where the deck and the comp still read `confirm the address` (ODL-1006, `15129fa`, moved the page alone; the re-cut is `t_199b6333`); `web/home.html:223` reads `Sign in` at `/signin`; the deck's §2 header row, §4.2 C3 row, §5 labels row and §6 rows read it too, and its only `/login` lines are the demo host's two absolute URLs; the `L1` row names the same version (§4.4); the register flow's reading-order row quotes the sentence the success state renders — `Follow the link within 24 hours to confirm your email address.` — and names `app.CONFIRM_TTL_HOURS` (`app.py:123`, `24` today) as the one source of the number, substituted into the page's `{{CONFIRM_TTL}}`; and its field list names the shipped label `Confirm password`. **Two rows of ODL-1046's cut are re-worded in the same edit, with their rules unchanged:** §Lexicon's retired-terms row separates the confirmation label's three forms with semicolons, and §Brand review's row 12 names the retired sentence as `Click …` instead of re-printing it, so no live row in the sheet carries a retired string. No palette, typeface, artwork or surface rule moved; no `docs/CLAIMS.md` sentence changed (the deck's E1 sentence is untouched); the diff is `BRAND.md` alone. | Designer | verifier, ODL-1057 |
 | 2026-12-12 | **The comp follows the deck's v1.5 word, and the sheet stops claiming an exception.** `docs/design/homepage-v3/template.html:259` and the two comps `build.py` renders from it now carry §4.5's W2 line as `docs/product/HOMEPAGE.md` v1.5 has it — `We email you a link to confirm your email. The machine is ordered after you confirm.` — the word the page has shipped since ODL-1006 (`15129fa`); the comp was the last live surface still carrying the retired bare-*address* noun for the account's mailbox. The copy citation above therefore reads §4, letter for letter, with its exception clause retired, and the three live citations of the deck name **v1.5** `4134a813…`: this sheet's copy citation and its `L1` row, `docs/design/HOMEPAGE-SPEC.md`'s header (whose `no sentence moved since v1.1` clause now names v1.5's W2 line as the sentence that moved), and `docs/design/homepage-v3/README.md`'s opening. `build.py` was re-run for both states and `probe.py` re-run against the HQ deck: before the edit `checks.copy_open` and `checks.copy_closed` named the W2 sentence in `prose_not_in_deck`; after it both read `deck: docs/product/HOMEPAGE.md`, `prose_not_in_deck: []`, `labels_not_in_deck: []`, and no wrap or geometry row moved at any of the ten widths. No palette value, typeface, artwork, surface rule or other live rule moved, and no `docs/CLAIMS.md` sentence changed — the line is procedural, not a claim. | Designer | verifier, ODL-1059 |
 | 2026-12-29 | **The account page keeps the two recovery-code resets and drops the password-change form.** §Account and machine pages' Ready sentence now names the settings sections the comp ships — reset, email and delete (D-16) — with the reset section carrying the two recovery-code reset links alone (the `/forgot` link and the machine's reset link) and no password-change form or note, and the email and delete sections carrying their notes and a **secondary** button. The comp's account-ready state and direction A are re-cut (`docs/design/first-hour/`, `probe.json` `summary.copy_missing: {}`, 33 states), the spec's §12/§17 measurements re-read, and ODL-1110 removes the route and form (the POST route, the `account-password-err` slot and the change-form reduction retired in v3.13az, card `t_479aacae`). No palette, typeface, artwork, surface rule or `docs/CLAIMS.md` sentence changed. | Designer | verifier, ODL-1110 |
+| 2026-12-29 | **The blanket script ban is removed.** Savio, chat 2026-12-29 06:00 UTC: “Also remove the no-JS rule.” §Interaction's *No JavaScript on a public page* is replaced by *Script is first-party, and the page stands without it*: a public page may carry same-origin JavaScript as a `<script src>` file — no inline script, no `on*` attribute, no third-party origin — while no cookie, no third-party request and server-side validation as the authority stay; every task completes with script disabled, and a page that adds script re-cuts its own CSP in that card to `script-src 'self'` at most, a page with no script keeping `default-src 'none'`. The closing absolute prohibition, §Component states' busy row, §Document CSP, the home page's nav rule, the waitlist document rule, the register's checklist rule, §Account and machine pages, the surfaces table's Prototype row, `docs/design/COMPONENTS-SPEC.md` §3 and §4.1, `docs/design/DESIGN-DEBT.md`, `docs/design/FIRST-HOUR-SPEC.md` §5/§7/§8/§18/§21, `docs/design/HOMEPAGE-SPEC.md`, `docs/design/ADMIN-CONSOLE-SPEC.md` §16, `docs/craft/designer.md` principle 11 and `docs/FAQ.md`'s escalation ladder are re-cut to the same rule. **Row 2's exception is closed** and every password field carries a reveal; the reveal is a first-party script and its build is the named follow-up t_97f7ac4d. No script is added to any page by this row, and the enforcement — ban assertions and per-page CSP — moves to t_b35d441e. No palette, typeface or artwork changed; no public sentence in `docs/CLAIMS.md` moved. | Designer | verifier, t_5bc6fee7 |
 
 ## Do / Don't
 
@@ -2154,4 +2164,5 @@ except the footer's link row — no eyebrow, no artwork caption, no accent
 colour; no email address in a link or a URL (the token does
 that job); no saint on a page — the one painted head is the browser icon — no
 crozier, Latin or feast-day promotion, and no blindness used as a metaphor; no
-JavaScript, cookie or third-party request on a public page.
+cookie or third-party request on a public page, and no inline or third-party
+script.

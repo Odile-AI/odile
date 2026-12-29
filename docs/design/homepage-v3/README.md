@@ -87,7 +87,7 @@ Opus held 4/10 and its list is stable. Five of its six remaining findings are
 not the page's to change, and the spec §11.3 names each with its reason: no
 product is visible and "full agent" is undefined (the Product Lead's answer), the
 notice is the deck's `T1` verbatim, the text face is the platform stack, and the
-two-row phone header is the no-JS answer. The sixth — `Live demo`'s weight — is
+two-row phone header is the script-free answer. The sixth — `Live demo`'s weight — is
 a recorded Should: giving it a fill would put two primaries on the screen that
 Direction A's grammar deliberately keeps to one.
 
