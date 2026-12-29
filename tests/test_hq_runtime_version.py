@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""The live runtime must name the checkout it runs (ODL-1043).
+"""The live runtime must name the checkout it runs (ODL-1043, ODL-1108).
 
 `make check-hq` runs `tools/hq_gate.py`; with no arguments that is the gate, and
 it now asks the live install the question the 2026-12-10 incident answered the
@@ -17,19 +17,22 @@ shapes the incident produced, and the two the runbook forbids:
     commit that is an ancestor of the branch tip is a pin or a revert; one the
     branch does not contain is a bare release ("staged, not landed"). Both fail,
     and the failure prints both commits and the branch it compared;
-  * a **service/tree split**: `127.0.0.1:9120/api/health` (gateway) and
-    `127.0.0.1:9119/api/health` (serve) must name the checkout's HEAD. The
-    failure prints the service, what it reports and what the tree is;
+  * a **service/tree split**: the gateway's own runtime record
+    (`<HERMES_HOME>/gateway_state.json`: `code_sha`, live `pid`, `gateway_state`,
+    `updated_at`) and `127.0.0.1:9119/api/health` (serve) must name the
+    checkout's HEAD. The failure prints the service, what it reports and what
+    the tree is;
   * a **tree a test left behind**: a dirty working tree, an update marker or
     checkout lock (live or stale), or an owed `source-completion-pending` tail;
   * the **canary**: `hermes -z "Reply with exactly: OK"` must answer `OK`, and
     the latest dispatcher pass that spawned a worker must read `crashed=0`.
     New spawns all dying while old workers live is the split signature.
 
-Hermetic: every case builds a temporary git repository, a loopback HTTP server
-or a fixture log, and points the gate at them with flags. Nothing here reads
-`/root/.hermes/hermes-agent`, so the module passes without the real HQ checkout
-(the public clone's case) and never mutates the live install.
+Hermetic: every case builds a temporary git repository, a fixture
+`gateway_state.json`, a loopback HTTP server or a fixture log, and points the
+gate at them with flags. Nothing here reads `/root/.hermes/hermes-agent`, so the
+module passes without the real HQ checkout (the public clone's case) and never
+mutates the live install.
 
     /usr/bin/python3 -m unittest tests.test_hq_runtime_version -v
 """
@@ -49,6 +52,7 @@ import tempfile
 import threading
 import time
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -79,8 +83,20 @@ def quiet_main(args: list[str]) -> tuple[int, str]:
     return code, buffer.getvalue()
 
 
+def dead_pid() -> int:
+    """A pid `os.kill(pid, 0)` proves dead: a child that has exited and been reaped."""
+    for _ in range(5):
+        child = subprocess.Popen(["/bin/true"])
+        child.wait()
+        try:
+            os.kill(child.pid, 0)
+        except ProcessLookupError:
+            return child.pid
+    raise AssertionError("could not find a dead pid")
+
+
 class HealthServer:
-    """A loopback `/api/health` that names one commit — a service, in miniature."""
+    """A loopback `/api/health` that names one commit — serve, in miniature."""
 
     def __init__(self, commit: str, ok: bool = True) -> None:
         body = json.dumps({"ok": ok, "version": "1.0.2", "commit": commit}).encode()
@@ -121,6 +137,7 @@ class Fixture(unittest.TestCase):
         self.checkout = self.base / "hermes-agent"
         self.home = self.base / "hermes-home"
         self.home.mkdir()
+        self.gateway_state = self.home / "gateway_state.json"
         self.log = self.base / "gateway.log"
         self.checkout.mkdir()
         git("init", "-q", "-b", "odile/v1.0.0", cwd=self.checkout)
@@ -137,10 +154,29 @@ class Fixture(unittest.TestCase):
         self.servers: list[HealthServer] = []
 
     def health(self, commit: str, ok: bool = True) -> str:
+        """A loopback serve `/api/health` that reports `commit`."""
         server = HealthServer(commit, ok=ok)
         self.addCleanup(server.close)
         self.servers.append(server)
         return server.url
+
+    def write_gateway_state(self, commit: str | None = None, *, state: str = "running",
+                            pid: int | None = None, age_s: float = 0,
+                            code_sha: str | None = None, updated_at: str | None = None) -> Path:
+        """Write the gateway's own runtime record: `<home>/gateway_state.json`."""
+        sha = code_sha if code_sha is not None else (commit or self.tip)
+        stamp = updated_at if updated_at is not None else (
+            datetime.now(timezone.utc) - timedelta(seconds=age_s)).isoformat()
+        record = {
+            "pid": os.getpid() if pid is None else pid,
+            "kind": "hermes-gateway",
+            "gateway_state": state,
+            "updated_at": stamp,
+            "code_sha": sha,
+            "code_version": "1.0.2",
+        }
+        self.gateway_state.write_text(json.dumps(record) + "\n", encoding="utf-8")
+        return self.gateway_state
 
     def canary(self, reply: str) -> Path:
         """A stand-in for the `hermes` CLI: prints `reply`, whatever it is asked."""
@@ -170,12 +206,11 @@ class Fixture(unittest.TestCase):
 
     def run_gate(self, *args: str) -> tuple[int, str]:
         # Hermetic: never run the real `hermes` CLI, never probe the live ports.
-        # A case that wants a canary or a service names its own; every other case
-        # gets a refused port and no canary.
+        # A case that wants a canary or serve names its own; every other case
+        # gets a refused port and no canary. The gateway is always the fixture
+        # record under the fixture HERMES_HOME.
         extra = [] if any(flag in args for flag in ("--canary", "--no-canary")) else ["--no-canary"]
         refused = "http://127.0.0.1:1/api/health"
-        if "--gateway-url" not in args:
-            extra += ["--gateway-url", refused]
         if "--serve-url" not in args:
             extra += ["--serve-url", refused]
         return quiet_main([
@@ -201,9 +236,10 @@ class Fixture(unittest.TestCase):
         with self.log.open("a", encoding="utf-8") as handle:
             handle.write(f"{when} INFO gateway.run: Gateway running with 1 platform(s)\n")
 
-    def healthy(self) -> tuple[str, str]:
-        """Both services and the canary agree with the branch tip."""
-        return self.health(self.tip), self.health(self.tip)
+    def healthy(self) -> str:
+        """The gateway record and serve both name the branch tip; serve's URL is returned."""
+        self.write_gateway_state(self.tip)
+        return self.health(self.tip)
 
 
 class DetachedHeadTest(Fixture):
@@ -258,52 +294,142 @@ class DetachedHeadTest(Fixture):
 
 
 class ServiceSplitTest(Fixture):
-    def test_a_service_commit_that_differs_from_the_tree_fails(self):
-        gateway = self.health(self.old)
+    """The gateway record and serve's `/api/health` must both name the checkout."""
+
+    def test_a_gateway_commit_that_differs_from_the_tree_fails(self):
+        self.write_gateway_state(self.old)
         serve = self.health(self.tip)
-        code, output = self.run_gate("--gateway-url", gateway, "--serve-url", serve,
-                                     "--no-canary")
+        code, output = self.run_gate("--serve-url", serve, "--no-canary")
         self.assertEqual(code, 1, output)
-        self.assertIn("gateway 9120", output)
-        self.assertIn(self.old, output)   # what the process reports
+        self.assertIn("FAIL  gateway", output)
+        self.assertIn("gateway_state.json", output)
+        self.assertIn(self.old, output)   # what the process booted
         self.assertIn(self.tip, output)   # what the tree is
-        self.assertIn("serve 9119", output)
+        self.assertIn("PASS  serve 9119", output)
+        self.assertIn(ANCHOR, output)
+        self.assertNotIn("9120", output)
+
+    def test_a_missing_gateway_state_file_fails(self):
+        # No gateway_state.json under HERMES_HOME at all: the gateway's booted
+        # commit cannot be proven, so the check fails naming the file.
+        serve = self.health(self.tip)
+        code, output = self.run_gate("--serve-url", serve, "--no-canary")
+        self.assertEqual(code, 1, output)
+        self.assertIn("FAIL  gateway", output)
+        self.assertIn("gateway_state.json", output)
+        self.assertIn(str(self.gateway_state), output)
         self.assertIn(ANCHOR, output)
 
-    def test_the_serve_service_is_checked_too(self):
-        code, output = self.run_gate("--gateway-url", self.health(self.tip),
-                                     "--serve-url", self.health(self.old), "--no-canary")
+    def test_a_gateway_state_file_that_is_not_json_fails(self):
+        self.gateway_state.write_text("{not json\n", encoding="utf-8")
+        serve = self.health(self.tip)
+        code, output = self.run_gate("--serve-url", serve, "--no-canary")
         self.assertEqual(code, 1, output)
-        self.assertIn("serve 9119", output)
+        self.assertIn("FAIL  gateway", output)
+        self.assertIn("gateway_state.json", output)
+        self.assertIn("not JSON", output)
+        self.assertIn(ANCHOR, output)
 
-    def test_a_service_that_does_not_answer_fails(self):
-        code, output = self.run_gate("--gateway-url", "http://127.0.0.1:1/api/health",
-                                     "--serve-url", self.health(self.tip), "--no-canary")
+    def test_a_stale_heartbeat_fails(self):
+        # Housekeeping re-stamps `updated_at` every 60 s; 120 s is the TTL.
+        self.write_gateway_state(self.tip, age_s=300)
+        serve = self.health(self.tip)
+        code, output = self.run_gate("--serve-url", serve, "--no-canary")
         self.assertEqual(code, 1, output)
-        self.assertIn("gateway 9120", output)
+        self.assertIn("FAIL  gateway", output)
+        self.assertIn("stale", output)
+        self.assertIn("120", output)
+        self.assertIn("300", output)
+        self.assertIn(ANCHOR, output)
+
+    def test_a_dead_pid_fails(self):
+        gone = dead_pid()
+        self.write_gateway_state(self.tip, pid=gone)
+        serve = self.health(self.tip)
+        code, output = self.run_gate("--serve-url", serve, "--no-canary")
+        self.assertEqual(code, 1, output)
+        self.assertIn("FAIL  gateway", output)
+        self.assertIn("not a live process", output)
+        self.assertIn(str(gone), output)
+        self.assertIn(ANCHOR, output)
+
+    def test_a_startup_failed_gateway_fails(self):
+        self.write_gateway_state(self.tip, state="startup_failed")
+        serve = self.health(self.tip)
+        code, output = self.run_gate("--serve-url", serve, "--no-canary")
+        self.assertEqual(code, 1, output)
+        self.assertIn("FAIL  gateway", output)
+        self.assertIn("startup_failed", output)
+        self.assertIn(ANCHOR, output)
+
+    def test_a_non_40_hex_code_sha_fails(self):
+        self.write_gateway_state(self.tip, code_sha="abc123")
+        serve = self.health(self.tip)
+        code, output = self.run_gate("--serve-url", serve, "--no-canary")
+        self.assertEqual(code, 1, output)
+        self.assertIn("FAIL  gateway", output)
+        self.assertIn("abc123", output)
+        self.assertIn("40-hex", output)
+        self.assertIn(ANCHOR, output)
+
+    def test_a_healthy_gateway_record_passes_naming_pid_state_and_commit(self):
+        serve = self.health(self.tip)
+        self.write_gateway_state(self.tip)
+        code, output = self.run_gate("--serve-url", serve, "--no-canary")
+        self.assertEqual(code, 0, output)
+        self.assertIn("PASS  gateway", output)
+        self.assertIn(str(os.getpid()), output)
+        self.assertIn("running", output)
+        self.assertIn(self.tip, output)
+        self.assertIn("gateway_state.json", output)
+        self.assertIn("PASS  serve 9119", output)
+
+    def test_a_degraded_gateway_state_passes(self):
+        serve = self.health(self.tip)
+        self.write_gateway_state(self.tip, state="degraded")
+        code, output = self.run_gate("--serve-url", serve, "--no-canary")
+        self.assertEqual(code, 0, output)
+        self.assertIn("PASS  gateway", output)
+        self.assertIn("degraded", output)
+        self.assertIn(self.tip, output)
+
+    def test_the_serve_service_is_checked_too(self):
+        self.write_gateway_state(self.tip)
+        code, output = self.run_gate("--serve-url", self.health(self.old), "--no-canary")
+        self.assertEqual(code, 1, output)
+        self.assertIn("PASS  gateway", output)
+        self.assertIn("FAIL  serve 9119", output)
+
+    def test_a_serve_that_does_not_answer_fails(self):
+        self.write_gateway_state(self.tip)
+        code, output = self.run_gate("--serve-url", "http://127.0.0.1:1/api/health",
+                                     "--no-canary")
+        self.assertEqual(code, 1, output)
+        self.assertIn("FAIL  serve 9119", output)
         self.assertIn("no answer", output)
 
-    def test_a_health_body_that_is_not_ok_fails(self):
-        code, output = self.run_gate("--gateway-url", self.health(self.tip, ok=False),
-                                     "--serve-url", self.health(self.tip), "--no-canary")
+    def test_a_serve_health_body_that_is_not_ok_fails(self):
+        self.write_gateway_state(self.tip)
+        code, output = self.run_gate("--serve-url", self.health(self.tip, ok=False),
+                                     "--no-canary")
         self.assertEqual(code, 1, output)
+        self.assertIn("FAIL  serve 9119", output)
         self.assertIn("not ok", output)
 
 
 class TreeBehindTest(Fixture):
     def test_a_dirty_working_tree_fails(self):
         (self.checkout / "hermes_cli" / "main.py").write_text("patched = 1\n", encoding="utf-8")
-        gateway, serve = self.healthy()
-        code, output = self.run_gate("--gateway-url", gateway, "--serve-url", serve,
-                                     "--no-canary")
+        serve = self.healthy()
+        code, output = self.run_gate("--serve-url", serve, "--no-canary")
         self.assertEqual(code, 1, output)
         self.assertIn("dirty", output)
         self.assertIn("main.py", output)
 
     def test_a_live_update_marker_fails(self):
         (self.home / ".hermes-update-in-progress").write_text(f"{os.getpid()}\n", encoding="utf-8")
-        code, output = self.run_gate("--gateway-url", self.health(self.tip),
-                                     "--serve-url", self.health(self.tip), "--no-canary")
+        code, output = self.run_gate("--serve-url", self.health(self.tip),
+                                     "--no-canary")
         self.assertEqual(code, 1, output)
         self.assertIn(".hermes-update-in-progress", output)
         self.assertIn("live", output)
@@ -312,8 +438,8 @@ class TreeBehindTest(Fixture):
         gone = subprocess.Popen(["/bin/true"])
         gone.wait()
         (self.home / ".hermes-update-in-progress").write_text(f"{gone.pid}\n", encoding="utf-8")
-        code, output = self.run_gate("--gateway-url", self.health(self.tip),
-                                     "--serve-url", self.health(self.tip), "--no-canary")
+        code, output = self.run_gate("--serve-url", self.health(self.tip),
+                                     "--no-canary")
         self.assertEqual(code, 1, output)
         self.assertIn("stale", output)
 
@@ -321,8 +447,8 @@ class TreeBehindTest(Fixture):
         # `hermes update` holds `<git common dir>/hermes-update.lock` for its whole
         # tree; the 2026-12-10 run left it behind with a dead pid.
         (self.checkout / ".git" / "hermes-update.lock").write_text("3326868\n", encoding="utf-8")
-        code, output = self.run_gate("--gateway-url", self.health(self.tip),
-                                     "--serve-url", self.health(self.tip), "--no-canary")
+        code, output = self.run_gate("--serve-url", self.health(self.tip),
+                                     "--no-canary")
         self.assertEqual(code, 1, output)
         self.assertIn("hermes-update.lock", output)
 
@@ -330,15 +456,15 @@ class TreeBehindTest(Fixture):
         pending = self.home / "installs" / "abc123" / "source-completion-pending"
         pending.parent.mkdir(parents=True)
         pending.write_text("", encoding="utf-8")
-        code, output = self.run_gate("--gateway-url", self.health(self.tip),
-                                     "--serve-url", self.health(self.tip), "--no-canary")
+        code, output = self.run_gate("--serve-url", self.health(self.tip),
+                                     "--no-canary")
         self.assertEqual(code, 1, output)
         self.assertIn("source-completion-pending", output)
 
     def test_a_checkout_on_a_foreign_branch_fails(self):
         git("checkout", "-q", "-b", "release-1.0.2", self.tip, cwd=self.checkout)
-        code, output = self.run_gate("--gateway-url", self.health(self.tip),
-                                     "--serve-url", self.health(self.tip), "--no-canary")
+        code, output = self.run_gate("--serve-url", self.health(self.tip),
+                                     "--no-canary")
         self.assertEqual(code, 1, output)
         self.assertIn("release-1.0.2", output)
         self.assertIn("not the fork branch", output)
@@ -352,8 +478,8 @@ class TreeBehindTest(Fixture):
         git("reset", "-q", "--hard", self.old, cwd=self.checkout)
         self.assertEqual(git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.checkout),
                          "odile/v1.0.0")
-        code, output = self.run_gate("--gateway-url", self.health(self.old),
-                                     "--serve-url", self.health(self.old), "--no-canary")
+        self.write_gateway_state(self.old)
+        code, output = self.run_gate("--serve-url", self.health(self.old), "--no-canary")
         self.assertEqual(code, 1, output)
         self.assertIn(self.old, output)      # the reverted commit
         self.assertIn(self.tip, output)      # the fork tip it is contained in
@@ -371,8 +497,8 @@ class TreeBehindTest(Fixture):
         git("add", "-A", cwd=self.checkout)
         git("commit", "-q", "-m", "a fork branch beside the head", cwd=self.checkout)
         side = git("rev-parse", "HEAD", cwd=self.checkout)
-        code, output = self.run_gate("--gateway-url", self.health(side),
-                                     "--serve-url", self.health(side), "--no-canary")
+        self.write_gateway_state(side)
+        code, output = self.run_gate("--serve-url", self.health(side), "--no-canary")
         self.assertEqual(code, 1, output)
         self.assertIn("odile/v0.23.3", output)
         self.assertIn("odile/v1.0.0", output)
@@ -385,8 +511,8 @@ class TreeBehindTest(Fixture):
         # the newest one, so the run is green.
         git("branch", "odile/v1.0.1", self.tip, cwd=self.checkout)
         git("branch", "-f", "odile/v0.23.3", self.old, cwd=self.checkout)
-        code, output = self.run_gate("--gateway-url", self.health(self.tip),
-                                     "--serve-url", self.health(self.tip), "--no-canary")
+        serve = self.healthy()
+        code, output = self.run_gate("--serve-url", serve, "--no-canary")
         self.assertEqual(code, 0, output)
         self.assertIn("PASS  checkout", output)
         self.assertIn(self.tip, output)
@@ -396,8 +522,8 @@ class TreeBehindTest(Fixture):
         # deliberately switched to; the containment check is against that name.
         git("branch", "odile/v1.0.1", self.tip, cwd=self.checkout)
         git("reset", "-q", "--hard", self.old, cwd=self.checkout)
-        code, output = self.run_gate("--gateway-url", self.health(self.old),
-                                     "--serve-url", self.health(self.old), "--no-canary",
+        self.write_gateway_state(self.old)
+        code, output = self.run_gate("--serve-url", self.health(self.old), "--no-canary",
                                      "--branch", "odile/v1.0.0")
         self.assertEqual(code, 0, output)
         self.assertIn("PASS  checkout", output)
@@ -405,8 +531,8 @@ class TreeBehindTest(Fixture):
 
 class CanaryTest(Fixture):
     def test_a_canary_that_answers_ok_passes(self):
-        code, output = self.run_gate("--gateway-url", self.health(self.tip),
-                                     "--serve-url", self.health(self.tip),
+        self.write_gateway_state(self.tip)
+        code, output = self.run_gate("--serve-url", self.health(self.tip),
                                      "--canary", str(self.canary("OK")))
         self.assertEqual(code, 0, output)
         self.assertIn("canary", output)
@@ -416,9 +542,9 @@ class CanaryTest(Fixture):
         # `hermes -z` stores a one-shot session; the gate reads its id from
         # `--usage-file` and deletes the row, so a gate run leaves no Untitled
         # probe chat in a picker that lists one-shot sessions.
+        self.write_gateway_state(self.tip)
         script, calls = self.canary_recording("OK", "local-canary-probe-1")
-        code, output = self.run_gate("--gateway-url", self.health(self.tip),
-                                     "--serve-url", self.health(self.tip),
+        code, output = self.run_gate("--serve-url", self.health(self.tip),
                                      "--canary", str(script))
         self.assertEqual(code, 0, output)
         lines = calls.read_text(encoding="utf-8").splitlines()
@@ -427,8 +553,8 @@ class CanaryTest(Fixture):
         self.assertEqual(lines[1], "sessions delete local-canary-probe-1 --yes")
 
     def test_a_canary_that_does_not_answer_ok_fails(self):
-        code, output = self.run_gate("--gateway-url", self.health(self.tip),
-                                     "--serve-url", self.health(self.tip),
+        self.write_gateway_state(self.tip)
+        code, output = self.run_gate("--serve-url", self.health(self.tip),
                                      "--canary", str(self.canary("Hermes couldn't save")))
         self.assertEqual(code, 1, output)
         self.assertIn("canary", output)
@@ -439,8 +565,8 @@ class CanaryTest(Fixture):
         # every spawn dies (`spawned=4 … crashed=8`).
         self.gateway_start()
         self.dispatcher_line(spawned=4, crashed=8)
-        code, output = self.run_gate("--gateway-url", self.health(self.tip),
-                                     "--serve-url", self.health(self.tip),
+        self.write_gateway_state(self.tip)
+        code, output = self.run_gate("--serve-url", self.health(self.tip),
                                      "--canary", str(self.canary("OK")))
         self.assertEqual(code, 1, output)
         self.assertIn("dispatcher", output)
@@ -454,8 +580,8 @@ class CanaryTest(Fixture):
         self.gateway_start()
         self.dispatcher_line(spawned=1, crashed=0)
         self.dispatcher_line(spawned=3, crashed=3)
-        code, output = self.run_gate("--gateway-url", self.health(self.tip),
-                                     "--serve-url", self.health(self.tip),
+        self.write_gateway_state(self.tip)
+        code, output = self.run_gate("--serve-url", self.health(self.tip),
                                      "--canary", str(self.canary("OK")))
         self.assertEqual(code, 0, output)
         self.assertIn("spawned=1", output)
@@ -467,8 +593,8 @@ class CanaryTest(Fixture):
         self.gateway_start()
         self.dispatcher_line(spawned=0, crashed=0)
         self.dispatcher_line(spawned=2, crashed=0)
-        code, output = self.run_gate("--gateway-url", self.health(self.tip),
-                                     "--serve-url", self.health(self.tip),
+        self.write_gateway_state(self.tip)
+        code, output = self.run_gate("--serve-url", self.health(self.tip),
                                      "--canary", str(self.canary("OK")))
         self.assertEqual(code, 0, output)
         self.assertIn("spawned=2", output)
@@ -477,8 +603,8 @@ class CanaryTest(Fixture):
         # A rotated log keeps the passes but not the start line: there is no
         # window to measure the canary in, so the check is a skip, not a guess.
         self.dispatcher_line(spawned=5, crashed=9)
-        code, output = self.run_gate("--gateway-url", self.health(self.tip),
-                                     "--serve-url", self.health(self.tip),
+        self.write_gateway_state(self.tip)
+        code, output = self.run_gate("--serve-url", self.health(self.tip),
                                      "--canary", str(self.canary("OK")))
         self.assertEqual(code, 0, output)
         self.assertIn("SKIP  dispatcher", output)
@@ -494,14 +620,34 @@ class ShapeTest(Fixture):
         self.assertIn("skipped", output)
 
     def test_an_agreeing_runtime_passes(self):
-        gateway, serve = self.healthy()
+        serve = self.healthy()
         self.gateway_start()
         self.dispatcher_line(spawned=1, crashed=0)
-        code, output = self.run_gate("--gateway-url", gateway, "--serve-url", serve,
+        code, output = self.run_gate("--serve-url", serve,
                                      "--canary", str(self.canary("OK")))
         self.assertEqual(code, 0, output)
         self.assertIn(self.tip, output)
         self.assertIn("hq-gate: OK", output)
+
+    def test_the_gateway_url_flag_and_constant_are_gone(self):
+        # ODL-1108: the gateway's commit is read from gateway_state.json; the
+        # 9120 /api/health probe, its URL flag and its default are retired.
+        self.assertFalse(hasattr(hq_gate, "DEFAULT_GATEWAY_URL"))
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            with self.assertRaises(SystemExit) as caught:
+                quiet_main(["--runtime-only", "--gateway-url", "http://127.0.0.1:9120/api/health"])
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("unrecognized arguments: --gateway-url", errors.getvalue())
+
+    def test_the_help_names_gateway_state_json_and_not_9120(self):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            with self.assertRaises(SystemExit) as caught:
+                hq_gate.main(["--help"])
+        self.assertEqual(caught.exception.code, 0)
+        text = buffer.getvalue()
+        self.assertIn("gateway_state.json", text)
+        self.assertNotIn("9120", text)
 
     def test_the_retired_patch_script_and_its_artifacts_are_absent(self):
         # The landing (`t_6e5d4367`) deleted `apply-patches.sh` and the three
