@@ -9,6 +9,7 @@
 and in ephemeral mode (SDK 0.5.0, the tenant key). The allowlist is therefore
 **three ids**: `deepseek-ai/DeepSeek-V4.1-Flash-1214`, `z-ai/glm-5.3-flash`,
 `Qwen/Qwen3-VL-30B-A3B-Instruct`; the vision lane is allowlisted (§4.3).
+**Superseded 2026-12-29 — see the 29 December correction below and §4.3.**
 **Correction, 25 December 2026 (verifier round 1 on `t_83ac8dce`):** the
 vision model is allowlisted, but the pinned Hermes does **not** fail the vision
 lane closed on config alone — `agent/auxiliary_client.py::_resolve_call_client`
@@ -32,6 +33,20 @@ plugin and rebuilds a clean venv without the SDK (`Unknown provider
 returns `provider_tee`. §4.1, §4.4 and §7.1 are re-cut; the old §4.4
 consent-gate paragraph is marked superseded, and the plugin's SDK version gate
 (§4.2 rule 1) still refuses any installed version but `0.5.0`.
+**Correction, 29 December 2026 (ODL-1106, recording the Product Lead's decision
+`t_a9c6055b`, option A — `docs/product/DECISION-near-e2ee-model-set.md`).**
+The provider label becomes **`NEAR AI (E2EE)`** (provider id `near-e2ee`
+unchanged), and the fixed three-id allowlist is replaced by **catalog-derived
+eligibility over a measured 11-id seed**: a model is eligible iff it is in the
+measured seed (`SEED_MODELS`, the offline floor and `fallback_models`; 11
+canonical ids, §4.3) or passes NEAR's public `/v1/model/list` predicate
+(`providerType == "vllm"`, `attestationSupported`, chat-capable), read through
+Hermes's provider-catalog path. §4.1, §4.3, §5 A1/A2, §9, §11 and §13 are
+re-cut; §2.2's 2026-12-25 measurement stands as history with a dated pointer
+to the 2026-12-29 sweep. **The trust gate is unchanged** — SDK gateway + model
+attestation verification per request, the `provider_tee` receipt before any
+text or tool call, no retry, no plaintext fallback. No claim, price,
+access-model or provider change.
 **Number:** ADR-013. `docs/architecture/` holds 001–012 (004 `ADR-backup.md`, 005
 `ADR-upgrades-and-model.md`, 006 `ADR-account-credential.md`, 007
 `ADR-007-destroyed-slug.md`, 008 `ADR-008-gateway-single-owner.md`, 009
@@ -111,14 +126,23 @@ claim:
    into the Hermes runtime environment by the signed tenant installer (tenant)
    or by the general Hermes user before the first turn (§4.4). The plugin's own
    version gate still refuses any installed version but `0.5.0`.
-5. **The allowlist is fixed, with no discovery and no aliasing.** The admitted
-   canonical model ids are `deepseek-ai/DeepSeek-V4.1-Flash-1214`,
-   `z-ai/glm-5.3-flash` and `Qwen/Qwen3-VL-30B-A3B-Instruct` (measured
-   2026-12-25; the last is the vision lane's model). A request for any other
-   model is refused before any request is sent. Two ids that failed
+5. **The model set is a measured 11-id seed plus catalog-derived eligibility,
+   with no aliasing.** The seed (`SEED_MODELS`, the offline floor and
+   `fallback_models`, §4.3) holds the 11 canonical NEAR E2EE chat ids measured
+   on 2026-12-29; a model is also eligible iff NEAR's public catalog
+   (`GET https://cloud-api.near.ai/v1/model/list?limit=100`) marks it
+   `providerType == "vllm"`, `attestationSupported` and chat-capable (the same
+   11 ids today), read through Hermes's provider-catalog path (1 h cache,
+   `fallback_models` on failure). A request for any other model is refused
+   before any request is sent. Two ids that failed
    `policy.model_attestation_required` — `anthropic/claude-opus-4-8`,
-   `openai/gpt-5.4` — are named as refused. Adding an id is a measured change,
-   not configuration.
+   `openai/gpt-5.4` — are named as refused, as are the 2
+   `attestationSupported` 3P ids the SDK's `vllm` gate refuses and the 5
+   non-chat catalog endpoints. Adding a model to the seed is a measured
+   change; a model NEAR lists in its catalog needs no code change. The trust
+   gate is unchanged: the SDK verifies gateway and model attestations per
+   request and the plugin requires a `provider_tee` receipt before any text
+   or tool call.
 6. **Nothing reaches Hermes before the receipt verifies.** No assistant text,
    no reasoning text, no tool-call delta, no `finish_reason` is emitted until
    `verify_response(completion_id)` returns `signature_kind == "provider_tee"`
@@ -270,6 +294,17 @@ Measured 2026-12-25 with the tenant's existing key and `nearai-inference-sdk`
   ephemeral mode, `x-key-mode: ephemeral`; with `e2ee=True` a model without
   model evidence raises `policy.model_attestation_required`.
 
+**Dated pointer, 29 December 2026.** The 2026-12-25 measurements above are
+history on the three-id allowlist the ADR originally admitted. The current
+model set is §4.3's rule (a measured 11-id seed plus catalog-derived
+eligibility); the 2026-12-29 all-models sweep is
+`docs/ops/evidence/2026-12-29-e2ee-all-models/README.md` and
+`README-abliterated.md` (`results.json`, `abliterated-results.json`,
+`model-list-2026-12-29.json`): 65 catalog models, 18 `attestationSupported`
+(16 `vllm` + 2 3P), 11 chat candidates, 10 returned `provider_tee` on
+2026-12-29 and `z-ai/glm-5.3-flash` returned `provider_tee` on 2026-12-25 and a
+transient HTTP 429 on 2026-12-29.
+
 ### 2.3 Hermes hooks in the pin (`odile/v1.0.6`)
 
 Pin read: the constants `HERMES_BRANCH = "odile/v1.0.6"` and `HERMES_COMMIT =
@@ -400,10 +435,10 @@ wire protocol specification `docs/e2ee.md` in `nearai/inference-proxy`.
   is opt-in and requires the proxy to carry ephemeral signers
   (`503 ephemeral_model_key_unavailable` otherwise; a pin the proxy can no
   longer serve answers `409 stale_model_key` with `x-should-retry: false`).
-  **The plugin ships the default mode** (both allowlisted ids were proved
-  there); ephemeral was measured on `deepseek-ai/DeepSeek-V4.1-Flash-1214` and
-  is the documented option. Switching to it is a constructor change that
-  carries a measurement of every allowlisted id in that mode and the 409/503
+  **The plugin ships the default mode** (the ids measured on 2026-12-25 were
+  proved there); ephemeral was measured on `deepseek-ai/DeepSeek-V4.1-Flash-1214`
+  and is the documented option. Switching to it is a constructor change that
+  carries a measurement of every seed id in that mode and the 409/503
   handling in §9 — not a config key.
 - **The fact and mode of encryption** (v4 vs plain vs v3) and the error shape
   on failure.
@@ -448,25 +483,45 @@ and the profile `name` are all `near-e2ee`.
 |---|---|---|
 | `name` | `"near-e2ee"` | the provider id in `model.provider`, the plugin directory, the manifest |
 | `aliases` | `()` | no second name; nothing short or vendor-ish resolves to it |
-| `display_name` | `"NEAR AI (end-to-end encrypted)"` | the picker label; no new public claim |
+| `display_name` | `"NEAR AI (E2EE)"` | the picker label; no new public claim; the provider id stays `near-e2ee` (correction below, 2026-12-29) |
 | `description` | one line naming E2EE v4 to the model enclave | picker subtitle |
 | `api_mode` | `"chat_completions"` | the only wire the adapter implements |
 | `auth_type` | `"api_key"` | reuses the NEAR key env var; no login flow |
 | `env_vars` | `("NEAR_AI_API_KEY", "HERMES_CUSTOM_CLOUD_API_NEAR_AI_API_KEY")` | general Hermes user's own key first; the tenant's existing key second; no `*_BASE_URL` entry |
 | `base_url` | `"https://cloud-api.near.ai/v1"` | route resolution and hostname only; the transport is the SDK |
 | `strict_client` | `True` | a client-creation error propagates (`providers/base.py:886`) |
-| `fallback_models` | the allowlist (§4.3) | the picker can offer only attested ids |
+| `fallback_models` | the 11-id measured seed (`SEED_MODELS`, §4.3) | the offline floor; the picker's curated list when the catalog fails or before a live answer; every id is measured or an attested chat candidate |
 | `model_aliases` | `{}` | no short-name alias to an id |
-| `supports_model_listing` | `False` | `fetch_models()` returns `None` without a network call (`providers/base.py:677`) |
-| `discover_models()` | returns `None` | Hermes falls back to `fallback_models`; discovery cannot add a model |
-| `default_aux_model` | `"z-ai/glm-5.3-flash"` | an allowlisted id for auxiliary tasks that set no model |
+| `supports_model_listing` | `True` | `fetch_models()` is overridden (§4.3): one public catalog GET and the eligibility predicate; with `False` the base returns `None` without a network call (`providers/base.py:677`) |
+| `fetch_models()` | override `fetch_models(*, api_key=None, base_url=None, timeout=8.0)` → `GET https://cloud-api.near.ai/v1/model/list?limit=100`, §4.3 predicate; `None` on any failure | the one catalog read; public, no API key, no prompt data; Hermes merges it with `fallback_models` (§4.3) |
+| `discover_models()` | returns `None` | Hermes falls back to `fallback_models` when the live catalog is empty; discovery adds no model |
+| `fixed_catalog` | `True` when the installed `ProviderProfile` declares the field; absent on a Hermes without it | generic field, default `False` (Hermes fork): the picker offers only this provider and the server gate accepts only an id in the provider's resolved model list (§4.3); `near-e2ee` sets it true only where the dataclass field exists, so the same bytes load on stock Hermes |
+| `default_aux_model` | `"z-ai/glm-5.3-flash"` | a seed id for auxiliary tasks that set no model |
 | `hidden` | `False` | a listed provider; no gating |
 | `supports_streaming` | leave default | an `api_key` profile, not an external-process one |
 
-The plugin **does not** override `normalize_model_id`, does not set
-`hostnames` to capture other providers, and does not call `/models` at import or
-at request time. `fallback_models` is the one list the picker shows and the
-one list the request gate checks.
+**Correction, 29 December 2026 (ODL-1106, recording the Product Lead's decision
+`t_a9c6055b`):** the `display_name` row read `"NEAR AI (end-to-end encrypted)"`
+until this amendment; the label is now `"NEAR AI (E2EE)"`, and the provider id,
+directory name, manifest `name` and `model.provider` are unchanged
+(`near-e2ee`). Hermes's refusal line — which interpolates `display_name` —
+therefore reads "NEAR AI (E2EE) rejected the request…". The same amendment
+replaces the three-id allowlist with §4.3's rule (measured 11-id seed plus
+catalog-derived eligibility) and adds the generic `fixed_catalog` field.
+
+The plugin **does not** override `normalize_model_id`, does not set `hostnames`
+to capture other providers, and sends no catalog request at import or on a seed
+id. The one catalog read is `fetch_models()`'s public `GET https://cloud-api.near.ai/v1/model/list?limit=100`
+— without the API key or any prompt data, and no `/models` request at import.
+The picker shows, and the request gate checks, the provider's **resolved model
+list**: the seed plus the catalog-eligible ids from `fetch_models` (Hermes's
+provider-catalog merge), never `fallback_models` alone. Hermes's
+provider-catalog path is the cache of record
+(`$HERMES_HOME/provider_models_cache.json`, 1 h TTL, stale-while-revalidate,
+`fallback_models` on failure); the plugin keeps a last-known-good eligible set
+in process memory only and writes no disk file. `fallback_models` (the seed) is
+the offline floor: what the picker shows when the catalog fails and what
+`_validate_model` always accepts.
 
 ### 4.2 `create_client()` and the sync adapter
 
@@ -498,9 +553,12 @@ propagates.
    for the endpoints it does not serve (§5 U1).
 4. **`chat.completions.create(**kwargs)`** — the one entry point, for
    `stream=False` and `stream=True`:
-   - `model` must be exactly one of the allowlist strings; any other value
-     raises `ValueError` **before** any submission to the loop thread, before any
-     SDK object is touched, before any network I/O (§5 A1).
+   - `model` must be an eligible id (§4.3) — a seed id, or a catalog-eligible
+     id (on a seed miss the catalog is refreshed once, bounded, before
+     refusing); any other value raises `ValueError` **before** any submission
+     to the loop thread, before any SDK object is touched, before any
+     inference network I/O (§5 A1). The gate is unchanged; the only network
+     call a refusal can make is the one public catalog GET on a seed miss.
    - `reasoning_effort` is removed — top level and inside `extra_body` when
      `extra_body` is a dict (§4.5).
    - `stream` is honoured; `timeout`, when given, is popped and enforced by the
@@ -544,54 +602,141 @@ propagates.
      request or response bytes, or `client_kwargs`. The key is passed in
      memory, never on an argv, never in a file the plugin writes.
 
-### 4.3 The allowlist — TEE-attested only, no discovery, no aliasing
+### 4.3 The model set — measured seed plus catalog-derived eligibility
+
+**The rule (Product Lead decision, 29 December 2026, `t_a9c6055b`, option A;
+`docs/product/DECISION-near-e2ee-model-set.md`).** A model is eligible through
+`near-e2ee` iff it is in the **measured seed** — the offline floor and
+`fallback_models` — **or** NEAR's public catalog lists it and it passes the
+predicate below. The seed is not a ceiling: a model NEAR lists later becomes
+usable without a code change or a release.
 
 ```
-ALLOWLIST = (
+SEED_MODELS = (
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated",
     "deepseek-ai/DeepSeek-V4.1-Flash-1214",
-    "z-ai/glm-5.3-flash",
+    "deepseek-ai/DeepSeek-V4.1-Flash-1214-abliterated",
+    "moonshotai/kimi-k3.1-pro",
+    "moonshotai/kimi-k3.1-pro-abliterated",
+    "Qwen/Qwen3.6-35B-A3B-FP8",
+    "Qwen/Qwen3.8-27B",
+    "Qwen/Qwen3.8-27B-abliterated",
     "Qwen/Qwen3-VL-30B-A3B-Instruct",
+    "z-ai/glm-5.3-flash",
 )
 ```
 
+**The 11 ids, measured** (SDK 0.5.0, `e2ee=True` v4, ed25519, the tenant's key):
+10 returned `provider_tee` on 2026-12-29; `z-ai/glm-5.3-flash` returned
+`provider_tee` on 2026-12-25 and a transient HTTP 429 `service_overloaded` on
+2026-12-29 (ODL-1089).
+
+| id | measurement |
+|---|---|
+| `deepseek-ai/DeepSeek-V4.1-Flash-1017` | `provider_tee`, 2026-12-29 |
+| `deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated` | `provider_tee`, 2026-12-29 |
+| `deepseek-ai/DeepSeek-V4.1-Flash-1214` | `provider_tee`, 2026-12-25 and 2026-12-29 |
+| `deepseek-ai/DeepSeek-V4.1-Flash-1214-abliterated` | `provider_tee`, 2026-12-29 |
+| `moonshotai/kimi-k3.1-pro` | `provider_tee`, 2026-12-29 |
+| `moonshotai/kimi-k3.1-pro-abliterated` | `provider_tee`, 2026-12-29 |
+| `Qwen/Qwen3.6-35B-A3B-FP8` | `provider_tee`, 2026-12-29 |
+| `Qwen/Qwen3.8-27B` | `provider_tee`, 2026-12-29 |
+| `Qwen/Qwen3.8-27B-abliterated` | `provider_tee`, 2026-12-29 |
+| `Qwen/Qwen3-VL-30B-A3B-Instruct` | `provider_tee`, 2026-12-25 and 2026-12-29 (text, image and ephemeral on 2026-12-25) |
+| `z-ai/glm-5.3-flash` | `provider_tee`, 2026-12-25; HTTP 429 `service_overloaded` (transient), 2026-12-29 |
+
+- **Catalog-derived eligibility.** `NearE2eeProfile.fetch_models(*, api_key=None, base_url=None, timeout=8.0)` — the §4.1 override — sends `GET https://cloud-api.near.ai/v1/model/list?limit=100` (public: no API key is sent, no prompt or reply data) and keeps a catalog entry iff **all** of:
+  - `metadata.providerType == "vllm"`;
+  - `metadata.attestationSupported is True`;
+  - `metadata.isReady is not False`;
+  - `"text" in architecture.outputModalities`;
+  - `"text" in architecture.inputModalities`;
+  - `set(architecture.inputModalities) <= {"text", "image"}`;
+  - `metadata.supportedFeatures` is a non-empty list;
+  - canonical `modelId` only.
+
+  Hermes may pass the resolved key as the `api_key` kwarg; the override ignores
+  it and sends no `Authorization` header. Any fetch, parse or shape failure
+  returns `None`; Hermes then falls back to `fallback_models` (the seed). The
+  one new request is a public GET to the same host the gateway already contacts
+  on every inference call; it carries the machine's IP and time, no key, no
+  prompt and no reply data — no new host, no credential, no Odile service.
+- **The predicate over the 2026-12-29 snapshot (65 catalog models).** It yields
+  exactly the 11 seed ids: the 16 `providerType: vllm` + `attestationSupported`
+  endpoints split into these 11 chat candidates and 5 non-chat endpoints.
+  `attestationSupported` is true on 18; the other 2 are 3P, below.
+- **Cache.** Hermes's provider-catalog path is the cache: a 1 h TTL
+  (`_PROVIDER_MODELS_CACHE_TTL = 3600`), stale-while-revalidate (serve the
+  stale row and refresh in a daemon thread; up to
+  `_PROVIDER_MODELS_STALE_SERVE_MAX`), a 60 s TTL for a curated fallback row
+  (`_PROVIDER_MODELS_FALLBACK_TTL`), and `fallback_models` on failure — one
+  file at `$HERMES_HOME/provider_models_cache.json` (`hermes_cli/models.py`
+  `provider_model_ids`, `cached_provider_model_ids`, `probe_profile_catalog`,
+  `merge_profile_catalog`). The plugin writes **no new disk file**; it keeps
+  the last-known-good eligible set in process memory only (gone at reboot).
+- **The fixed-catalog gate (§4.1 `fixed_catalog`).** On a Hermes that declares
+  the field, the picker and the server gate (`/api/model/set` for main and
+  auxiliary, `switch_model`) read the provider's **resolved model list** — the
+  same list `/api/model/options` renders for `near-e2ee` (the catalog merge:
+  live eligible ids plus `fallback_models`, through Hermes's provider-catalog
+  cache) — never a hard-coded three and not `fallback_models` alone. When the
+  resolved list is the seed floor only the seed is accepted. A refused pick
+  writes nothing (`model.provider` and `model.default` unchanged).
 - **Exact canonical ids, exact string equality.** No prefix, suffix, case-fold,
   vendor strip or alias. `model_aliases = {}` on the profile; the tenant
   config writes no `model_aliases` entry for these ids; the SDK's v4 request
   carries `x-no-aliasing: true` and binds the outer `model` in the request AAD
   (the SDK sends it; the plugin does not remove or override it).
-- **How each id got here (measured 2026-12-25, SDK 0.5.0, the tenant's key):**
-  `deepseek-ai/DeepSeek-V4.1-Flash-1214` and `z-ai/glm-5.3-flash` each showed
-  gateway + model attestations `UpToDate`, outer keys exactly `model` /
-  `stream` / `encrypted_request`, and `verify_response()` =
-  `provider_tee`. `Qwen/Qwen3-VL-30B-A3B-Instruct`, the vision lane's model,
-  showed a model attestation `UpToDate` (TDX quote + Hopper GPU payload,
-  `dstack-nvidia-0.5.15`) and `verify_response()` = `provider_tee` for a text
-  prompt, for an image content part, and in `ephemeral` mode. `ephemeral` mode
-  was also measured `provider_tee` on `deepseek-ai/DeepSeek-V4.1-Flash-1214`.
-- **What is refused (named, so the tests use them):**
-  `anthropic/claude-opus-4-8` and `openai/gpt-5.4` — measured to fail
-  `policy.model_attestation_required` (the attestation endpoint answers no
-  provider supports a report for them). Any other id is refused the same way:
-  the gate does not ask NEAR, it raises before the request exists.
-- **How an id is added:** by a code change to `ALLOWLIST` whose evidence records
-  a measurement of that exact canonical id with the constructor the plugin
-  sends (the default mode; if the plugin later switches to ephemeral, the
-  switch carries a measurement of every allowlisted id in that mode) — gateway
-  and model attestations verified (`UpToDate`) and
-  `signature_kind == "provider_tee"` — plus the provider's own attestation
-  state. Configuration cannot add one; discovery cannot add one; a switch
-  document cannot add one (§7.2).
-- **The vision lane's model is allowlisted.** `Qwen/Qwen3-VL-30B-A3B-Instruct`
-  is the third id, so a vision request the plugin handles is a chat completion
+- **What is excluded, stated not hidden:**
+  - the **2 `attestationSupported` 3P ids** — `moonshotai/kimi-k3` (chutes) and
+    `z-ai/glm-5.3` (tinfoil): the SDK's `supports_near_model_attestation` gate
+    requires `providerType == vllm` and `attestationSupported`
+    (`nearai_inference_sdk/core/cloud_api.py:77`; with `e2ee=True` a non-match
+    raises `policy.model_attestation_required`) in both **0.5.0 and 0.6.0**; no
+    `near-e2ee` list can make them usable without an SDK change;
+  - the **5 non-chat `vllm` endpoints** the predicate excludes:
+    `black-forest-labs/FLUX.2-klein-4B` (outputs image),
+    `openai/whisper-large-v3` (input audio),
+    `Qwen/Qwen3-Embedding-0.6B` (outputs embedding),
+    `Qwen/Qwen3-Reranker-0.6B` (no `supportedFeatures`), and
+    `openai/privacy-filter` (no `supportedFeatures`; probed HTTP 400 "Endpoint
+    not found");
+  - **aliases** (`x-no-aliasing: true`), and any id NEAR's catalog does not
+    carry. `anthropic/claude-opus-4-8` and `openai/gpt-5.4` — measured to fail
+    `policy.model_attestation_required` on 2026-12-25 — remain named refusals
+    for the tests.
+- **How a model becomes usable** (replaces "how an id is added"): a model is
+  usable when it is in the seed, or when NEAR lists it in its public catalog
+  and it satisfies the predicate — no code change, no configuration, no
+  discovery document and no release. Adding an id to the **seed** (the offline
+  floor and the picker's outage fallback) is a code change whose evidence
+  records a measurement of that exact canonical id with the constructor the
+  plugin sends (gateway and model attestations `UpToDate`,
+  `signature_kind == "provider_tee"`); a seed miss may cost one public catalog
+  GET before a refusal; a catalog-eligible id is then still subject to the SDK
+  gate. Configuration, `discover_models()` and a switch document cannot add a
+  model to the seed.
+- **The vision lane's model is in the seed.** `Qwen/Qwen3-VL-30B-A3B-Instruct`
+  is a seed id, so a vision request the plugin handles is a chat completion
   with an image content part inside `encrypted_request` (v4 encrypts the whole
   body) and is covered end to end; the tenant template pins
   `auxiliary.vision.provider: near-e2ee` and `auxiliary.vision.model:
   Qwen/Qwen3-VL-30B-A3B-Instruct`. While the plugin is present, a vision model
-  outside `ALLOWLIST` raises in `chat.completions.create` before any request.
-  **Allowlisting the model is not the same as the lane failing closed when the
+  that is not eligible (§4.3) raises in `chat.completions.create` before any
+  request. **Eligibility is not the same as the lane failing closed when the
   plugin is unavailable:** the pin's vision branch then walks the aggregator
   order (§6.2) — the measured behaviour, the controls and the guard card are
   there.
+- **The trust gate is unchanged.** The catalog only pre-filters what the picker
+  offers and what `_validate_model` refuses early. Every request still goes
+  through the SDK's `e2ee=True` path: gateway and model attestation
+  verification under the default TCB policy (`UpToDate`) before sending; the
+  plugin requires `signature_kind == "provider_tee"` with the matching id
+  before any text or tool call; `max_retries=0`, no retry in the adapter, no
+  plaintext fallback. A catalog entry that is wrong cannot make a request work
+  or go in clear: the SDK is the gate and refuses a model it cannot attest
+  before any prompt is sent.
 
 ### 4.4 The SDK pin and where it is installed
 
@@ -702,9 +847,9 @@ The sync client class therefore declares both:
 - `HERMES_ASYNC_CLIENT = NearE2eeAsyncClient` — a class whose
   `__init__(sync_client)` returns an async view exposing
   `await chat.completions.create(**kwargs)` that submits the same coroutine to
-  the same event-loop thread and applies the same allowlist gate, buffer-then-
-  verify ordering and `provider_tee` check. It constructs no OpenAI/httpx/anthropic
-  client and never exposes an API key.
+  the same event-loop thread and applies the same eligibility gate (§4.3),
+  buffer-then-verify ordering and `provider_tee` check. It constructs no
+  OpenAI/httpx/anthropic client and never exposes an API key.
 
 With those two class attributes present, `_to_async_client` returns
 `async_cls(sync_client)` (the pin's own seam test,
@@ -727,8 +872,8 @@ the enclave ran.**
 
 | # | Rule | Behaviour on the failure | The test (no real key) |
 |---|---|---|---|
-| A1 | Model not on the allowlist | `ValueError` before any request; error names the allowlist, not the upstream | `create(model="anthropic/claude-opus-4-8", …)` and `create(model="openai/gpt-5.4", …)` raise; a patched SDK constructor / socket fails the test if reached; a near-miss id raises too |
-| A2 | No discovery, no aliasing | `fetch_models()` returns `None` with no network; `discover_models()` returns `None`; `model_aliases == {}`; `fallback_models == ALLOWLIST`; `supports_model_listing is False` | assert the fields and that no `/models` call happens (patch `urllib.request`/socket) |
+| A1 | Model not eligible (§4.3): an unknown id, an alias, a 3P id, a non-chat catalog id, or an id outside the seed when the catalog fetch fails | `ValueError` before any SDK call; error names the eligible set, not the upstream; a seed miss may cost one public catalog GET before the refusal; a catalog-eligible id is then still subject to the SDK gate | `tests/test_near_e2ee_plugin.py`: `create(model="anthropic/claude-opus-4-8", …)`, `create(model="openai/gpt-5.4", …)`, an alias of an eligible id, a 3P id (`moonshotai/kimi-k3`, `z-ai/glm-5.3`), a non-chat catalog id (`Qwen/Qwen3-Reranker-0.6B`) and an unknown id with the catalog fetch failing each raise; a patched SDK constructor / socket fails the test if reached; a near-miss id raises too |
+| A2 | `discover_models()` returns `None`, no aliasing, and the catalog read is public and seed-gated | `discover_models()` returns `None`; `model_aliases == {}`; `fallback_models == SEED_MODELS`; `supports_model_listing is True`; `fetch_models` reads only `https://cloud-api.near.ai/v1/model/list` without an API key or any prompt data, and sends no request at import or on a seed id | `tests/test_near_e2ee_plugin.py`: assert the fields; patch `urllib.request`/socket and assert `fetch_models` calls only that URL with no `Authorization` header and no prompt/body data, no request happens at import or when a seed id validates; `discover_models()` returns `None` |
 | R1 | No text and no tool-call delta before the receipt verifies | non-stream: verify before returning; stream: buffer all chunks, verify, then yield in order; `signature_kind == "provider_tee"` required | a fake SDK stream with text + `tool_calls` deltas: assert nothing is yielded until `verify_response` resolves, and the chunk order after; `signature_kind="gateway"` raises and yields zero chunks; a raising `verify_response` yields zero chunks; a missing receipt raises |
 | R2 | Stream end is authenticated | truncated stream / missing `encrypted_end` / `chunk_count` mismatch / `encrypted_abort` raises; zero chunks emitted | fake SDK raises mid-stream or on end: `list(create(stream=True))` raises and the partial buffer never reaches Hermes |
 | R3 | No plaintext fallback | `strict_client is True`; `create_client` errors propagate; the adapter builds no OpenAI/httpx client; the async view is the plugin's, not `AsyncOpenAI` | profile field assert; mirror `test_provider_client_seam.py` through `create_openai_client` and `_api_key_profile_supplied_client`; assert `_to_async_client(client, model)[0]` is `NearE2eeAsyncClient`; assert no `openai.AsyncOpenAI` / `openai.OpenAI` instantiated (patch) |
@@ -821,7 +966,7 @@ plugins:
   `profile_describer`, `goal_judge`, `group_router`, `curator`, `monitor`,
   `background_review`, `moa_reference`, `moa_aggregator`). `model: ""
   (default)` falls to the profile's `default_aux_model` (`z-ai/glm-5.3-flash`,
-  allowlisted); `vision.model` is the Qwen id, which is allowlisted and
+  a seed id); `vision.model` is the Qwen id, which is a seed id and
   measured (§4.3).
 - **`auxiliary.transient_retries: 0`** — Hermes's default `2` re-sends a
   transient-failure auxiliary call on the same provider; a request the enclave
@@ -1032,9 +1177,13 @@ contract:
 - **Document:** `model/<slug>.json` schema 1 is unchanged (slug, model,
   optional reasoning_effort, generated_at, notes; the same signature and
   validation). `tools/cut_model.py` additionally refuses to cut a document
-  whose `model` is not in the `near-e2ee` `ALLOWLIST` — it reads the constant
-  from the repo's `plugins/model-providers/near-e2ee/__init__.py` on HQ (the
-  single source), so a switch cannot name a model the provider will refuse.
+  whose `model` is not eligible under §4.3 — the plugin's rule, not the seed
+  alone: a seed id is accepted offline, and a catalog-only id iff it passes
+  the same public-catalog predicate (for example `GET https://cloud-api.near.ai/v1/model/list?limit=100`;
+  a fetch failure leaves the seed only — the same fail-closed rule as
+  `_validate_model`). It reads `SEED_MODELS` and the predicate from
+  `plugins/model-providers/near-e2ee/__init__.py` on HQ (the single source) —
+  never a hard-coded list or the constant `ALLOWLIST` alone.
 - **Applier (`odile-update model apply`):** requires `model.provider:
   "near-e2ee"` in the live config (a switch document never reintroduces the
   plain `custom` route; a config still on `custom` is refused and the
@@ -1044,17 +1193,17 @@ contract:
   `custom_providers[0].model`**; post-checks `model.default` reads back equal;
   a second apply says `same`. Its byte-compatibility test is re-cut against
   the E1 template (`render_tenant_config` with the document's model and
-  effort). A document naming a non-allowlisted model that somehow verifies is
-  still refused at request time by the plugin before any request — the applier
-  check is usability, the provider gate is the control.
+  effort). A document naming a model not eligible under §4.3 that somehow
+  verifies is still refused at request time by the plugin before any request —
+  the applier check is usability, the provider gate is the control.
 - **ODL-957's DoD bullet 5 is re-cut with the same card.** It also pins the
   TEE-only set *"`models:` names only the pinned model, `discover_models:
   false`, and `x-no-aliasing: true` under `custom_providers[0]`"* — that block
   is removed by E1 (§6.1, §6.3). The three items move to the provider profile:
-  `fallback_models` = the allowlist, `supports_model_listing = False` /
-  `discover_models() → None` (no listing), `model_aliases = {}` (§4.1), and
-  `x-no-aliasing: true` is sent by the SDK's v4 request (§3.2, §4.3) — not a
-  config key at all. ODL-957's template-pin DoD item and its byte-compatibility
+  `fallback_models` = the seed (§4.3), `supports_model_listing = True` with
+  the `fetch_models` catalog override, `discover_models() → None` (no
+  discovery document), `model_aliases = {}` (§4.1), and `x-no-aliasing: true`
+  is sent by the SDK's v4 request (§3.2, §4.3) — not a config key at all. ODL-957's template-pin DoD item and its byte-compatibility
   test are re-cut against the E1 template (no `custom_providers`; the profile
   is the one list).
 - ADR-005 §4.5/§4.6's `custom_providers[0].model` rows are re-cut in the same
@@ -1063,7 +1212,7 @@ contract:
 ### 7.3 What it unblocks, and what comes after
 
 - **Unblocks ODL-1083** (the plugin; depends on ODL-1082): it builds the
-  directory, the sync client, the allowlist and the tests against §4–§5.
+  directory, the sync client, the eligibility rule and the tests against §4–§5.
 - **Unblocks ODL-1084** (the tenant; depends on ODL-1082, ODL-1083 and the
   guard card `t_931413f9`): it implements §6–§7.1, carries V1a, and proves a
   `provider_tee` turn on the bench.
@@ -1098,7 +1247,7 @@ contract:
 
 | Option | Shape | Cost | Reversibility | Fails closed |
 |---|---|---|---|---|
-| **A — Hermes model-provider plugin** (Product Lead's choice, `t_810794d3`) | one directory in this repo, `kind: model-provider`, `create_client()` → sync adapter over the SDK | L (plugin) + M (installer, release cut, bench probe) + S (this ADR) + S (the vision guard card `t_931413f9`: one fork commit and a re-pin); no daemon, no port, no new credential | one merge: delete the plugin dir, revert `model.provider` to `custom` and restore the `custom_providers` block; for a tenant, a release re-cut and re-sign; the guard commit reverts with the pin | yes on the main and text-auxiliary lanes: `strict_client = True`, allowlist gate, receipt gate, no fallback; the vision lane needs the guard (§6.2) |
+| **A — Hermes model-provider plugin** (Product Lead's choice, `t_810794d3`) | one directory in this repo, `kind: model-provider`, `create_client()` → sync adapter over the SDK | L (plugin) + M (installer, release cut, bench probe) + S (this ADR) + S (the vision guard card `t_931413f9`: one fork commit and a re-pin); no daemon, no port, no new credential | one merge: delete the plugin dir, revert `model.provider` to `custom` and restore the `custom_providers` block; for a tenant, a release re-cut and re-sign; the guard commit reverts with the pin | yes on the main and text-auxiliary lanes: `strict_client = True`, eligibility gate, receipt gate, no fallback; the vision lane needs the guard (§6.2) |
 | **B — keep the loopback shim** (`near_v4_shim.py` as the product) | a local HTTP server (`aiohttp`) Hermes reaches at loopback; `model.base_url` rewritten to it | the prototype exists; hardening + a second daemon to install, supervise, bind and authenticate on every tenant; the local socket needs its own access control; the template's "no local proxy" becomes false | one merge, but it leaves the daemon, the port and the supervisor behind | yes, if the shim is the only route — but the prototype verifies streaming receipts **after** forwarding tool calls, so it fails R1 until rebuilt |
 | **C — upstream into Hermes core** | a PR to the Hermes repository | unbounded and not our release cycle; Hermes's plugin policy puts vendor integrations in standalone plugins; our pin (`odile/v1.0.6`) has no E2EE and moves forward-only | not ours to reverse | n/a — depends on upstream review and a pin move |
 
@@ -1109,7 +1258,7 @@ contract:
 | **Key custody** | the machine generates a per-request client key in its own process; it encrypts to the model enclave key read from the attestation; the NEAR key is the existing one, read from the env var; no Odile key exists in the path; the plugin holds nothing at rest | same key custody for the NEAR key, plus a second local process holding it in memory and a loopback socket to protect; the prototype has no client auth | same as A if it lands, but the code that holds the key is core's and its pin is not ours |
 | **Operator access** | no change: no operator key, no escrow, no grant; the plugin runs as the tenant's own user in the gateway; a support grant still reads the machine, but prompts leave it encrypted | no change at HQ; a new root daemon is one more thing a support grant reads and must know | no change at HQ; no control over upstream policy |
 | **Data path** | machine → `cloud-api.near.ai` (ciphertext + metadata) → model enclave; no Odile service, no second process, no port | machine → loopback (plaintext inside the machine) → shim → NEAR (E2EE) → enclave; an extra local hop and a second network surface | the same as A, later, when and if merged |
-| **Proof** | gateway + model attestations verified before sending; `provider_tee` receipt verified before any text or tool call; allowlist refuses un-attested models before a request; bench probe records it (ODL-1084); the pin's vision auto-walk is a measured residual (§6.2) closed by the guard card | same SDK receipt in principle; today the shim forwards streamed text before verifying and has no allowlist | depends on upstream review and our pin; not testable here |
+| **Proof** | gateway + model attestations verified before sending; `provider_tee` receipt verified before any text or tool call; the eligibility gate refuses ineligible models before a request; bench probe records it (ODL-1084); the pin's vision auto-walk is a measured residual (§6.2) closed by the guard card | same SDK receipt in principle; today the shim forwards streamed text before verifying and has no eligibility gate | depends on upstream review and our pin; not testable here |
 | **Reboot / failure / support** | reboot: nothing persisted, next call re-attests; failure: no answer, no tool action, no plaintext fallback; lost key: existing recovery/rebuild; support: unchanged path, prompts still E2EE | the daemon must be supervised and restarted, a stopped shim breaks inference, `model.base_url` can drift to loopback; support must debug a second process | not ours to ship or support |
 
 ---
@@ -1118,9 +1267,12 @@ contract:
 
 | Failure | What happens | Control |
 |---|---|---|
-| a model outside the allowlist is requested (config, picker, aux route, switch document) | `ValueError` before any request; error names the allowlist | A1 gate on every `create` and async-view call; `ALLOWLIST` one list |
+| a model not eligible (§4.3) is requested (config, picker, aux route, switch document) — an unknown id, an alias, a 3P id, a non-chat catalog id, or an id outside the seed when the catalog fetch fails | `ValueError` before any SDK call; error names the eligible set; a seed miss may cost one public catalog GET before the refusal | A1 gate on every `create` and async-view call; seed ∪ last-known-good catalog-eligible |
+| catalog fetch failure or timeout (`GET https://cloud-api.near.ai/v1/model/list`) | the last-known-good set, else the seed — never an empty picker, never an unseeded id; an id outside the seed is refused before the SDK | Hermes provider-catalog path (`fallback_models` on failure, 1 h TTL, stale-while-revalidate); plugin in-memory last-known-good only (no disk file); `_validate_model` refreshes once, bounded, then refuses an unseeded id; `fetch_models` returns `None` on any error |
+| an ineligible id is requested (unknown, alias, 3P, non-chat, or outside the seed during a catalog outage) | refusal before the SDK; no request sent | A1; exact canonical string equality; `x-no-aliasing: true` |
+| a catalog-listed model is refused by the SDK (attestation missing, stale, or not `providerType == vllm`) | no request sent, nothing emitted; `policy.model_attestation_required` or the stale-attestation error surfaces | SDK 0.5.0 `e2ee=True` gate (`supports_near_model_attestation` requires `providerType == vllm` and `attestationSupported`); the catalog only pre-filters; default TCB policy `UpToDate`; no retry, no plaintext fallback |
 | attestation stale or failing (gateway or model not `UpToDate`) | the SDK raises before sending; nothing sent, nothing emitted | SDK 0.5.0 default policy; no custom `accepted_tcb_statuses`, no verifier override |
-| a non-TEE model is requested (`anthropic/claude-opus-4-8`, `openai/gpt-5.4`) | SDK `policy.model_attestation_required`; the plugin surfaces it; no plaintext retry | allowlist refusal happens earlier; the SDK is the second lock |
+| a non-TEE model is requested (`anthropic/claude-opus-4-8`, `openai/gpt-5.4`) | SDK `policy.model_attestation_required`; the plugin surfaces it; no plaintext retry | the eligibility gate refuses ids not in the seed or catalog-eligible before any SDK call; the SDK is the second lock |
 | receipt missing, `verify_response` raises, or `signature_kind == "gateway"` | buffer discarded; raise; zero chunks, zero text, zero tool-call deltas | R1: verify before return/yield; `signature_kind == "provider_tee"` and `id` match |
 | stream truncated / `encrypted_end` missing / `chunk_count` mismatch / `encrypted_abort` | SDK raises; the adapter discards the buffer; zero chunks | R2: drain-then-verify, no partial emission |
 | ephemeral key stale (`409 stale_model_key`), replica without the key (`503 ephemeral_replica_unavailable`), no ephemeral signers (`503 ephemeral_model_key_unavailable`) | not reachable while the plugin ships the default mode; if a later measured change turns on `model_key_mode="ephemeral"`, the call raises — **no automatic replay, no fallback to the default key mode**; the next call re-attests | default mode shipped; `max_retries=0`; no retry loop in the adapter |
@@ -1189,19 +1341,26 @@ ODL-1085, and the landing follows that answer.
 - **Product Lead's:** the milestone cut and the option-A choice
   (`docs/product/DECISION-near-e2ee-middle-layer.md`); the claims deck text
   once Savio answers.
-- **Architect's (this ADR):** the provider id, the allowlist, the fail-closed
-  rules, the transport flags, the tenant key set, the installer and ODL-957
-  interfaces, and the vision-lane control choice (§6.2: the tenant env plus
-  the guard card `t_931413f9`, not `auxiliary.vision.base_url`).
+- **The 2026-12-29 rule change:** the Product Lead's decision
+  (`docs/product/DECISION-near-e2ee-model-set.md`, option A, card
+  `t_a9c6055b`, implementing Savio's 06:28Z directive) sets the label
+  `NEAR AI (E2EE)` and the model set (measured 11-id seed plus catalog-derived
+  eligibility); the Architect owns this ADR-013 amendment (ODL-1106). No claim,
+  price, access-model or provider change; the trust gate is unchanged.
+- **Architect's (this ADR):** the provider id, the eligible model set (§4.3),
+  the fail-closed rules, the transport flags, the tenant key set, the installer
+  and ODL-957 interfaces, and the vision-lane control choice (§6.2: the tenant
+  env plus the guard card `t_931413f9`, not `auxiliary.vision.base_url`).
 
 ---
 
 ## 12. Reversibility of this decision
 
 - **Two-way until the first tenant runs E1.** The plugin directory, the
-  template keys and the allowlist are one merge; a tenant reverts by reverting
-  `model.provider` and restoring the `custom_providers` block, or by an older
-  installer re-run (§6.3).
+  template keys and the eligibility rule are one merge; a tenant reverts by
+  reverting `model.provider` and restoring the `custom_providers` block, or by
+  an older installer re-run (§6.3). The seed stays the 11 measured ids, so a
+  revert leaves all 11 usable with no catalog call.
 - **One-way after that in one sense only:** prompts already sent through E1
   were encrypted and the gateway did not read them; reverting does not un-send
   them, and a tenant moved back to `custom` would again send prompts the
@@ -1216,6 +1375,32 @@ ODL-1085, and the landing follows that answer.
 
 ## 13. Evidence
 
+- Measured, 2026-12-29 (all-models sweep; SDK 0.5.0, `e2ee=True` v4, the Odile
+  key): `docs/ops/evidence/2026-12-29-e2ee-all-models/README.md`,
+  `README-abliterated.md`, `results.json`, `abliterated-results.json`,
+  `model-list-2026-12-29.json` — `GET https://cloud-api.near.ai/v1/model/list?limit=100`
+  returned 65 models, `attestationSupported` true on 18 (16
+  `providerType: vllm` + 2 3P); the chat predicate yields 11 ids; 10 returned
+  `provider_tee` on 2026-12-29 and `z-ai/glm-5.3-flash` returned `provider_tee`
+  on 2026-12-25 and a transient HTTP 429 on 2026-12-29; the 2 3P ids failed the
+  SDK's `vllm` gate (`APIConnectionError`, `policy.model_attestation_required`);
+  `supports_near_model_attestation` requires `providerType == vllm` in 0.5.0
+  (`nearai_inference_sdk/core/cloud_api.py:77`) and in 0.6.0 (wheel fetched
+  from PyPI 2026-12-29).
+- Decision memo: `docs/product/DECISION-near-e2ee-model-set.md` (Option A,
+  Product Lead, card `t_a9c6055b`, 2026-12-29; Savio's 06:28Z directive). The
+  picker probe behind `fixed_catalog`:
+  `docs/ops/evidence/2026-12-29-model-picker-e2ee-only/README.md`
+  (`build_model_options_payload`, the two picker buttons, `nous.guest: true`,
+  re-measured on the pin `d654ed7c`).
+- Pinned Hermes `d654ed7c` provider-catalog path: `hermes_cli/models.py:1709`
+  `provider_model_ids`, `:1538` `_profile_live_catalog`, `:1571`
+  `probe_profile_catalog`, `:1583` `merge_profile_catalog`, `:1750`
+  `_PROVIDER_MODELS_CACHE_TTL = 3600`, `:1754`
+  `_PROVIDER_MODELS_STALE_SERVE_MAX`, `:1757`
+  `_PROVIDER_MODELS_FALLBACK_TTL = 60`, `:1977` `cached_provider_model_ids`;
+  `providers/base.py:644` `fetch_models`, `:677` the `supports_model_listing`
+  guard, `:206` `ProviderProfile`.
 - Measured, 2026-12-25: `docs/ops/evidence/2026-12-25-near-e2ee-middle-layer/README.md`
   (plain route; SDK 0.5.0 attestations, outer keys, `provider_tee`, the two
   refusals, `model_key_mode="ephemeral"`; the loopback prototype's Hermes
