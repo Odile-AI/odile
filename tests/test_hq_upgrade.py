@@ -49,6 +49,21 @@ TOOL = ROOT / "tools" / "hq_upgrade.sh"
 # A worker shell can carry GIT_DIR/GIT_WORK_TREE from its own checkout.
 GIT_ENV = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
 
+# The retired Webapp /api/health probe (ODL-1108). Assert the probe label is
+# gone, never a bare four-digit substring: the fixture's commit timestamps are
+# real time, so its 40-hex merge SHA is random per run and ~1 run in 1,800
+# contains "9120" by chance (GitHub run 52594596167, merge commit
+# 69120568007e582a3b8f025ab33b9088090d5ef5).
+RETIRED_9120_PROBE = "gateway 9120: /api/health"
+
+
+def assert_retired_probe_absent(case: unittest.TestCase, log: str) -> None:
+    case.assertNotIn(
+        RETIRED_9120_PROBE,
+        log,
+        "the log still carries the retired 9120 /api/health probe",
+    )
+
 
 def git(*args: str, cwd: Path) -> str:
     done = subprocess.run(("git", *args), cwd=str(cwd), env=GIT_ENV,
@@ -769,7 +784,7 @@ class ReleaseMoveTests(FixtureCase):
         self.assertIn(f"gateway: gateway_state.json code_sha {head}", log)
         self.assertIn(f"serve 9119: /api/health reports {head}", log)
         self.assertIn("canary: OK", log)
-        self.assertNotIn("9120", log)
+        assert_retired_probe_absent(self, log)
 
     def test_the_rerun_after_the_rebase_card_lands_the_completed_stage(self) -> None:
         self.fx.health_at("a" * 40)
@@ -833,6 +848,41 @@ class ReleaseMoveTests(FixtureCase):
         self.assertIn("fast-forward", done.stdout)
         self.assertEqual(self.checked_out(), ("odile/v1.0.3", new_head))
         self.assert_listeners_on(new_head)
+
+    def _seed_listener_log(self, head: str, extra: str = "") -> None:
+        """The listener records and log assert_listeners_on reads, without a run."""
+        self.fx.gateway.write(head)
+        (self.fx.state / "serve.commit").write_text(head + "\n", encoding="utf-8")
+        (self.fx.state / "order.log").write_text(
+            "systemctl --user restart hermes-gateway.service\n"
+            "systemctl restart hermes-serve.service\n",
+            encoding="utf-8",
+        )
+        (self.fx.logs / "hq-upgrade-20261229T192054Z.log").write_text(
+            f"switch: odile/v1.0.3 fast-forwarded to {head}, which contains v1.0.3\n"
+            f"gateway: gateway_state.json code_sha {head}\n"
+            f"serve 9119: /api/health reports {head}\n"
+            "canary: OK\n"
+            + extra,
+            encoding="utf-8",
+        )
+
+    def test_a_log_whose_commit_sha_contains_9120_is_accepted(self) -> None:
+        # The 19:23:29Z false positive: the fixture's merge commit SHA contains
+        # "9120" inside the hex, not a probe line.
+        head = "69120568007e582a3b8f025ab33b9088090d5ef5"
+        self.assertIn("9120", head)
+        self._seed_listener_log(head)
+        self.assert_listeners_on(head)
+
+    def test_a_log_carrying_the_retired_9120_probe_is_rejected(self) -> None:
+        head = "69120568007e582a3b8f025ab33b9088090d5ef5"
+        self._seed_listener_log(
+            head,
+            extra=f"FAIL gateway 9120: /api/health reports 'abc', the checkout is {head}\n",
+        )
+        with self.assertRaises(AssertionError):
+            self.assert_listeners_on(head)
 
     def test_check_names_a_completed_stage_as_ready_to_land_without_moving_hq(self) -> None:
         self.fx.health_at(self.fx.head)
@@ -1011,7 +1061,7 @@ class LandingTests(FixtureCase):
         self.assertIn(f"gateway: gateway_state.json code_sha {self.fx.head}", log)
         self.assertIn(f"serve 9119: /api/health reports {self.fx.head}", log)
         self.assertIn("canary: OK", log)
-        self.assertNotIn("9120", log)
+        assert_retired_probe_absent(self, log)
 
     def test_the_checker_runs_on_the_tree_before_any_restart(self) -> None:
         self.fx.health_at("a" * 40)
