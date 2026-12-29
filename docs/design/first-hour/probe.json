@@ -1041,7 +1041,7 @@
      900
     ],
     "scrollW": 1440,
-    "scrollH": 1957,
+    "scrollH": 1670,
     "h1": {
      "text": "Your machine is ready.",
      "size": "65.6px",
@@ -1082,7 +1082,7 @@
      364,
      526,
      712,
-     1258
+     971
     ],
     "buttons": [
      {
@@ -1100,24 +1100,17 @@
       "fill": "rgba(0, 0, 0, 0)"
      },
      {
-      "name": "CHANGE THE PASSWORD",
-      "w": 253,
-      "h": 44,
-      "y": 887,
-      "fill": "rgba(0, 0, 0, 0)"
-     },
-     {
       "name": "CHANGE THE EMAIL",
       "w": 217,
       "h": 44,
-      "y": 1293,
+      "y": 1006,
       "fill": "rgba(0, 0, 0, 0)"
      },
      {
       "name": "DELETE THE ACCOUNT",
       "w": 238,
       "h": 44,
-      "y": 1740,
+      "y": 1453,
       "fill": "rgba(0, 0, 0, 0)"
      }
     ],
@@ -1139,13 +1132,13 @@
       "h": 44
      },
      {
-      "name": "CHANGE THE PASSWORD",
-      "w": 253,
+      "name": "Forgot it? Reset it with your re",
+      "w": 348,
       "h": 44
      },
      {
-      "name": "Forgot it? Reset it with your re",
-      "w": 348,
+      "name": "Reset the sign-in on your machin",
+      "w": 277,
       "h": 44
      },
      {
@@ -1176,27 +1169,6 @@
     ],
     "small": [],
     "fields": [
-     {
-      "name": "current",
-      "h": 45,
-      "label": "Current password",
-      "invalid": null,
-      "describedby": null
-     },
-     {
-      "name": "password",
-      "h": 45,
-      "label": "New password (at least 16 characters)",
-      "invalid": null,
-      "describedby": null
-     },
-     {
-      "name": "password2",
-      "h": 45,
-      "label": "Repeat the new password",
-      "invalid": null,
-      "describedby": null
-     },
      {
       "name": "new_email",
       "h": 45,
@@ -1242,7 +1214,7 @@
      844
     ],
     "scrollW": 390,
-    "scrollH": 2281,
+    "scrollH": 1945,
     "h1": {
      "text": "Your machine is ready.",
      "size": "40px",
@@ -1283,7 +1255,7 @@
      18,
      715,
      354,
-     1409
+     1073
     ],
     "buttons": [
      {
@@ -1301,24 +1273,17 @@
       "fill": "rgba(0, 0, 0, 0)"
      },
      {
-      "name": "CHANGE THE PASSWORD",
-      "w": 253,
-      "h": 44,
-      "y": 1125,
-      "fill": "rgba(0, 0, 0, 0)"
-     },
-     {
       "name": "CHANGE THE EMAIL",
       "w": 217,
       "h": 44,
-      "y": 1557,
+      "y": 1221,
       "fill": "rgba(0, 0, 0, 0)"
      },
      {
       "name": "DELETE THE ACCOUNT",
       "w": 238,
       "h": 44,
-      "y": 2080,
+      "y": 1744,
       "fill": "rgba(0, 0, 0, 0)"
      }
     ],
@@ -1340,13 +1305,13 @@
       "h": 44
      },
      {
-      "name": "CHANGE THE PASSWORD",
-      "w": 253,
+      "name": "Forgot it? Reset it with your re",
+      "w": 348,
       "h": 44
      },
      {
-      "name": "Forgot it? Reset it with your re",
-      "w": 348,
+      "name": "Reset the sign-in on your machin",
+      "w": 277,
       "h": 44
      },
      {
@@ -1377,27 +1342,6 @@
     ],
     "small": [],
     "fields": [
-     {
-      "name": "current",
-      "h": 45,
-      "label": "Current password",
-      "invalid": null,
-      "describedby": null
-     },
-     {
-      "name": "password",
-      "h": 45,
-      "label": "New password (at least 16 characters)",
-      "invalid": null,
-      "describedby": null
-     },
-     {
-      "name": "password2",
-      "h": 45,
-      "label": "Repeat the new password",
-      "invalid": null,
-      "describedby": null
-     },
      {
       "name": "new_email",
       "h": 45,
@@ -1443,7 +1387,7 @@
      640
     ],
     "scrollW": 320,
-    "scrollH": 2380,
+    "scrollH": 2019,
     "h1": {
      "text": "Your machine is ready.",
      "size": "40px",
@@ -1484,7 +1428,7 @@
      18,
      756,
      284,
-     1468
+     1106
     ],
     "buttons": [
      {
@@ -1502,24 +1446,17 @@
       "fill": "rgba(0, 0, 0, 0)"
      },
      {
-      "name": "CHANGE THE PASSWORD",
-      "w": 253,
-      "h": 44,
-      "y": 1192,
-      "fill": "rgba(0, 0, 0, 0)"
-     },
-     {
       "name": "CHANGE THE EMAIL",
       "w": 217,
       "h": 44,
-      "y": 1630,
+      "y": 1269,
       "fill": "rgba(0, 0, 0, 0)"
      },
      {
       "name": "DELETE THE ACCOUNT",
       "w": 238,
       "h": 44,
-      "y": 2179,
+      "y": 1818,
       "fill": "rgba(0, 0, 0, 0)"
      }
     ],
@@ -1541,14 +1478,14 @@
       "h": 44
      },
      {
-      "name": "CHANGE THE PASSWORD",
-      "w": 253,
-      "h": 44
-     },
-     {
       "name": "Forgot it? Reset it with your re",
       "w": 284,
       "h": 51
+     },
+     {
+      "name": "Reset the sign-in on your machin",
+      "w": 277,
+      "h": 44
      },
      {
       "name": "CHANGE THE EMAIL",
@@ -1578,27 +1515,6 @@
     ],
     "small": [],
     "fields": [
-     {
-      "name": "current",
-      "h": 45,
-      "label": "Current password",
-      "invalid": null,
-      "describedby": null
-     },
-     {
-      "name": "password",
-      "h": 45,
-      "label": "New password (at least 16 characters)",
-      "invalid": null,
-      "describedby": null
-     },
-     {
-      "name": "password2",
-      "h": 45,
-      "label": "Repeat the new password",
-      "invalid": null,
-      "describedby": null
-     },
      {
       "name": "new_email",
       "h": 45,
@@ -8697,7 +8613,7 @@
      900
     ],
     "scrollW": 1440,
-    "scrollH": 1047,
+    "scrollH": 804,
     "h1": {
      "text": "Your machine is ready.",
      "size": "65.6px",
@@ -8728,7 +8644,7 @@
      364,
      468,
      560,
-     406
+     163
     ],
     "buttons": [
      {
@@ -8743,13 +8659,6 @@
       "w": 252,
       "h": 44,
       "y": 309,
-      "fill": "rgba(0, 0, 0, 0)"
-     },
-     {
-      "name": "CHANGE THE PASSWORD",
-      "w": 253,
-      "h": 44,
-      "y": 830,
       "fill": "rgba(0, 0, 0, 0)"
      }
     ],
@@ -8766,8 +8675,13 @@
       "h": 44
      },
      {
-      "name": "CHANGE THE PASSWORD",
-      "w": 253,
+      "name": "Forgot it? Reset it with your re",
+      "w": 348,
+      "h": 44
+     },
+     {
+      "name": "Reset the sign-in on your machin",
+      "w": 277,
       "h": 44
      },
      {
@@ -8792,29 +8706,7 @@
      }
     ],
     "small": [],
-    "fields": [
-     {
-      "name": "current",
-      "h": 45,
-      "label": "Current password",
-      "invalid": null,
-      "describedby": null
-     },
-     {
-      "name": "password",
-      "h": 45,
-      "label": "New password (at least 16 characters)",
-      "invalid": null,
-      "describedby": null
-     },
-     {
-      "name": "password2",
-      "h": 45,
-      "label": "Repeat the new password",
-      "invalid": null,
-      "describedby": null
-     }
-    ],
+    "fields": [],
     "h1count": 1,
     "scripts": 0,
     "imgs": 0,
@@ -8831,7 +8723,7 @@
      844
     ],
     "scrollW": 390,
-    "scrollH": 1067,
+    "scrollH": 775,
     "h1": {
      "text": "Your machine is ready.",
      "size": "40px",
@@ -8862,7 +8754,7 @@
      18,
      455,
      354,
-     455
+     163
     ],
     "buttons": [
      {
@@ -8877,13 +8769,6 @@
       "w": 252,
       "h": 44,
       "y": 312,
-      "fill": "rgba(0, 0, 0, 0)"
-     },
-     {
-      "name": "CHANGE THE PASSWORD",
-      "w": 253,
-      "h": 44,
-      "y": 866,
       "fill": "rgba(0, 0, 0, 0)"
      }
     ],
@@ -8900,8 +8785,13 @@
       "h": 44
      },
      {
-      "name": "CHANGE THE PASSWORD",
-      "w": 253,
+      "name": "Forgot it? Reset it with your re",
+      "w": 348,
+      "h": 44
+     },
+     {
+      "name": "Reset the sign-in on your machin",
+      "w": 277,
       "h": 44
      },
      {
@@ -8926,29 +8816,7 @@
      }
     ],
     "small": [],
-    "fields": [
-     {
-      "name": "current",
-      "h": 45,
-      "label": "Current password",
-      "invalid": null,
-      "describedby": null
-     },
-     {
-      "name": "password",
-      "h": 45,
-      "label": "New password (at least 16 characters)",
-      "invalid": null,
-      "describedby": null
-     },
-     {
-      "name": "password2",
-      "h": 45,
-      "label": "Repeat the new password",
-      "invalid": null,
-      "describedby": null
-     }
-    ],
+    "fields": [],
     "h1count": 1,
     "scripts": 0,
     "imgs": 0,
@@ -9189,7 +9057,7 @@
      900
     ],
     "scrollW": 1440,
-    "scrollH": 1957,
+    "scrollH": 1670,
     "h1": {
      "text": "Your machine is ready.",
      "size": "65.6px",
@@ -9230,7 +9098,7 @@
      364,
      526,
      712,
-     1258
+     971
     ],
     "buttons": [
      {
@@ -9248,24 +9116,17 @@
       "fill": "rgba(0, 0, 0, 0)"
      },
      {
-      "name": "CHANGE THE PASSWORD",
-      "w": 253,
-      "h": 44,
-      "y": 887,
-      "fill": "rgba(0, 0, 0, 0)"
-     },
-     {
       "name": "CHANGE THE EMAIL",
       "w": 217,
       "h": 44,
-      "y": 1293,
+      "y": 1006,
       "fill": "rgba(0, 0, 0, 0)"
      },
      {
       "name": "DELETE THE ACCOUNT",
       "w": 238,
       "h": 44,
-      "y": 1740,
+      "y": 1453,
       "fill": "rgba(0, 0, 0, 0)"
      }
     ],
@@ -9287,13 +9148,13 @@
       "h": 44
      },
      {
-      "name": "CHANGE THE PASSWORD",
-      "w": 253,
+      "name": "Forgot it? Reset it with your re",
+      "w": 348,
       "h": 44
      },
      {
-      "name": "Forgot it? Reset it with your re",
-      "w": 348,
+      "name": "Reset the sign-in on your machin",
+      "w": 277,
       "h": 44
      },
      {
@@ -9324,27 +9185,6 @@
     ],
     "small": [],
     "fields": [
-     {
-      "name": "current",
-      "h": 45,
-      "label": "Current password",
-      "invalid": null,
-      "describedby": null
-     },
-     {
-      "name": "password",
-      "h": 45,
-      "label": "New password (at least 16 characters)",
-      "invalid": null,
-      "describedby": null
-     },
-     {
-      "name": "password2",
-      "h": 45,
-      "label": "Repeat the new password",
-      "invalid": null,
-      "describedby": null
-     },
      {
       "name": "new_email",
       "h": 45,
@@ -9390,7 +9230,7 @@
      844
     ],
     "scrollW": 390,
-    "scrollH": 2281,
+    "scrollH": 1945,
     "h1": {
      "text": "Your machine is ready.",
      "size": "40px",
@@ -9431,7 +9271,7 @@
      18,
      715,
      354,
-     1409
+     1073
     ],
     "buttons": [
      {
@@ -9449,24 +9289,17 @@
       "fill": "rgba(0, 0, 0, 0)"
      },
      {
-      "name": "CHANGE THE PASSWORD",
-      "w": 253,
-      "h": 44,
-      "y": 1125,
-      "fill": "rgba(0, 0, 0, 0)"
-     },
-     {
       "name": "CHANGE THE EMAIL",
       "w": 217,
       "h": 44,
-      "y": 1557,
+      "y": 1221,
       "fill": "rgba(0, 0, 0, 0)"
      },
      {
       "name": "DELETE THE ACCOUNT",
       "w": 238,
       "h": 44,
-      "y": 2080,
+      "y": 1744,
       "fill": "rgba(0, 0, 0, 0)"
      }
     ],
@@ -9488,13 +9321,13 @@
       "h": 44
      },
      {
-      "name": "CHANGE THE PASSWORD",
-      "w": 253,
+      "name": "Forgot it? Reset it with your re",
+      "w": 348,
       "h": 44
      },
      {
-      "name": "Forgot it? Reset it with your re",
-      "w": 348,
+      "name": "Reset the sign-in on your machin",
+      "w": 277,
       "h": 44
      },
      {
@@ -9525,27 +9358,6 @@
     ],
     "small": [],
     "fields": [
-     {
-      "name": "current",
-      "h": 45,
-      "label": "Current password",
-      "invalid": null,
-      "describedby": null
-     },
-     {
-      "name": "password",
-      "h": 45,
-      "label": "New password (at least 16 characters)",
-      "invalid": null,
-      "describedby": null
-     },
-     {
-      "name": "password2",
-      "h": 45,
-      "label": "Repeat the new password",
-      "invalid": null,
-      "describedby": null
-     },
      {
       "name": "new_email",
       "h": 45,
@@ -10919,32 +10731,14 @@
      "solid"
     ],
     [
-     "INPUT",
-     "current",
-     "2px",
-     "solid"
-    ],
-    [
-     "INPUT",
-     "password",
-     "2px",
-     "solid"
-    ],
-    [
-     "INPUT",
-     "password2",
-     "2px",
-     "solid"
-    ],
-    [
-     "BUTTON",
-     "CHANGE THE PASSWORD",
+     "A",
+     "Forgot it? Reset it with",
      "2px",
      "solid"
     ],
     [
      "A",
-     "Forgot it? Reset it with",
+     "Reset the sign-in on you",
      "2px",
      "solid"
     ],

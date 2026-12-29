@@ -1106,7 +1106,6 @@ class SessionTests(FlowBase):
         ("/forgot", "/forgot", "Go to the reset page"),
         ("/account/retry", "/account", "Go to your account"),
         ("/account/resend", "/account", "Go to your account"),
-        ("/account/password", "/account", "Go to your account"),
         ("/account/email", "/account", "Go to your account"),
         ("/admin/repoint", "/admin", "Go to the console"),
         ("/admin/delete", "/admin", "Go to the console"),

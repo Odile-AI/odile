@@ -132,7 +132,9 @@ class KeyboardContractTests(unittest.TestCase):
         # (Brand gate round 2, should 2); one <main>, no named regions and no
         # <header>. ODL-578 adds the account's own actions as one named
         # region (`account-password`: the change form, the two reset links and
-        # the lost-code block). ODL-582 adds the re-pointed confirm state, a
+        # the lost-code block). ODL-1110 drops the change form, so that
+        # region is the two recovery-code reset links alone and the setting id
+        # stays. ODL-582 adds the re-pointed confirm state, a
         # sixth heading in the file (one visible per render). ODL-962 adds the
         # three mailed-link answers (pending, changed, closed — one visible per
         # render) and the change-of-address form as a second named region

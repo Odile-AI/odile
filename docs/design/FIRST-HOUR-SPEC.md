@@ -138,7 +138,7 @@ records.
 | Account, confirm | `account-confirm` | Check your email. | Send the email again (secondary) | 375 / 724 | 447 / 620 | Vercel · Linear |
 | Account, building | `account-building` | Building. | Send the email again (secondary) | 363 / 712 | 397 / 570 | Basecamp · Resend |
 | Account, failed | `account-failed` | The machine could not be built. | Try again (filled) | 390 / 573 | 492 / 706 | Vercel · Basecamp |
-| Account, ready | `account-ready` | Your machine is ready. | Open your machine (filled) | 267 / 2255 | 368 / 1957 | Vercel · Basecamp |
+| Account, ready | `account-ready` | Your machine is ready. | Open your machine (filled) | 267 / 1945 | 368 / 1670 | Vercel · Basecamp |
 | Signed-in 404 | `account-404` | That page is not here. | Go to your account (filled) | 296 / 453 | 301 / 474 | Vercel · Linear |
 | Sign in, empty | `signin-empty` | Open your account. | Sign in (filled) | 419 / 676 | 453 / 726 | Vercel · Linear |
 | Sign in, wrong password | `signin-wrong` | Open your account. | Sign in (filled) | 458 / 715 | 492 / 765 | Vercel · Linear |
@@ -209,9 +209,10 @@ action (D6-A).
   writes to help, the recovery page opens the workspace.
 - **The account's settings** sit below the state — 64 px down above 560, 48 px
   at ≤560 (`build.py:143`, `:214`) — each in its own
-  section with a 1 px `--line` above, a 21.44 px/600 h2, one note, and a
-  **secondary** button. Destructive (delete) is never the filled control and
-  is last.
+  section with a 1 px `--line` above and a 21.44 px/600 h2. The reset section
+  carries the two recovery-code reset links alone; the email and delete
+  sections carry their notes and a form with a **secondary** button.
+  Destructive (delete) is never the filled control and is last.
 
 ## 7. The record — the one panel
 
@@ -337,16 +338,16 @@ It must be worth landing on:
   record's `Check the report` link.
 - The record's report row is the only report link on the page; the lede uses
   the same D-7 reduction as the ready email, so the page and the mail agree.
-- The three sections, in order: **Change your password** (D-12's line, the
-  forgot link), **Change your email** (two fields), **Delete your account**
-  (D-16's lost-code block and the two-field confirm). Each button is a
-  secondary; each form is 560 px wide; the sections begin 64 px below the
-  grid at 1440 (grid bottom 462 → `.settings` 526) and 48 px at 390
+- The sections, in order: **Reset your password** (the `/forgot` link and the
+  machine's reset link, no form), **Change your email** (two fields), **Delete
+  your account** (D-16's lost-code block and the two-field confirm). Each
+  button is a secondary; each form is 560 px wide; the sections begin 64 px
+  below the grid at 1440 (grid bottom 462 → `.settings` 526) and 48 px at 390
   (667 → 715), and are separated by 48 px and a hairline.
 - At 1440 the state and record are one screen (record [816, 93, 260, 272]);
-  the first settings control is at 887 px, below the fold by design. At 390
+  the first settings control is at 592 px, below the fold by design. At 390
   the state, the action (223–267), the D-17 line, the record (410–666), the
-  settings block at 715 and the first settings control at 1125.
+  settings block at 715 and the first settings control at 781.
 
 ## 13. Sign in and forgot
 
@@ -460,9 +461,10 @@ It must be worth landing on:
   it returns to the skip link, cap 40): `register-empty` is 14 stops — skip
   link → wordmark → code → email → password → confirm → consent → terms →
   privacy → Create account → the four footer links (`odile.fyi`, Questions,
-  Privacy, Terms) — and `account-ready` is 19: the state's three controls,
-  then the three settings sections' eleven, then the three footer links. Every
-  stop paints the 2 px ink ring; the consent row's and the first-visit
+  Privacy, Terms) — and `account-ready` is 16: the skip link and wordmark, the
+  state's three controls, the settings block's eight (the two reset links, the
+  email form's three, the delete form's three), then the three footer links.
+  Every stop paints the 2 px ink ring; the consent row's and the first-visit
   saved-code row's ring is on the label because the native box is the visually
   hidden input, and the report card's scrollable `<pre>` — a region the
   browser makes tabbable — takes the same ring (`pre:focus-visible`,
@@ -534,7 +536,7 @@ words).
   state cell.
 - Put the machine address in a paragraph when the record is present; it is a
   mono value in the record.
-- Re-word D-12, D-13, D-15, D-16 or D-17; use the sentences as shipped.
+- Re-word D-13, D-15, D-16 or D-17; use the sentences as shipped.
 - Move the primary action below the fold with decoration. (The form pages'
   action follows their own fields; the measured ends are in §4.)
 

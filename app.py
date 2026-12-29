@@ -220,8 +220,8 @@ TRIAL_DAYS = 14
 SCRYPT_N, SCRYPT_R, SCRYPT_P, SCRYPT_DKLEN, SCRYPT_SALT = 2**14, 8, 1, 32, 16
 PASSWORD_MIN = 16
 # The session cookie is first-party and HttpOnly; its value carries the
-# account's `session_epoch`, so a password change (ODL-578) or a reset can end
-# every other browser by bumping one integer.
+# account's `session_epoch`, so a code reset can end every other browser by
+# bumping one integer.
 SESSION_COOKIE = "odile_account"
 SESSION_VERSION = "v1"
 SESSION_KEY_PATH = os.environ.get("ODILE_SESSION_KEY_FILE",
@@ -1822,18 +1822,17 @@ def failure_case(reason: str | None) -> str:
         return "soldout"
     return "build"
 
-# The account page's own actions (ODL-578): the change form and the two reset
-# links. D-12 is the change form's line and D-16 the lost-code block, both
-# verbatim from docs/product/DECISION-one-recovery-code.md §4 in web/account.html
-# — this page does not coin a fourth wording.
-ACCOUNT_PASSWORD_FIELDS = ("current", "password", "password2")
+# The account page's own actions (ODL-578, re-cut by ODL-1110): the two
+# recovery-code reset links and D-16's lost-code block, both verbatim from
+# docs/product/DECISION-one-recovery-code.md §4 in web/account.html — this page
+# does not coin a fourth wording.
 # The change-of-address form's own fields (ODL-962). They are separate from
-# the password form's so an error lands under the input it names in the right
-# form: the two forms sit on one page and both ask for a current password.
+# the delete form's so an error lands under the input it names in the right
+# form: the two forms sit on one page and both ask for the password.
 ACCOUNT_EMAIL_FIELDS = ("new_email", "current_password")
 # The delete form's own fields (ODL-982): the account's address typed exactly
 # and the password again. Their names are their own, for the same reason the
-# change form's are: two forms on one page, one error slot each.
+# email form's are: two forms on one page, one error slot each.
 ACCOUNT_DELETE_FIELDS = ("delete_email", "delete_password")
 
 
@@ -1903,7 +1902,7 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
                         error: str = "",
                         field: str = "", repointed: bool = False,
                         email_change: str | None = None,
-                        form: str = "password") -> str:
+                        form: str = "") -> str:
     """The finished account page, server-rendered from the account and tenant.
 
     The machine's address and IPv4 come from the tenant row (the record of the
@@ -1913,11 +1912,11 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
     third-party request. `state="missing"` renders the signed-in 404: the same
     paper page, one way back to `/account`, no machine named.
 
-    ODL-578 adds the account's own actions: the change form (D-12's line), the
-    code reset (`/forgot`) and the machine's reset. The two reset links name the
-    machine, so the `failed` state (which names no machine, ODL-583) and the
-    signed-in 404 drop them; the change form and the lost-code block (D-16)
-    carry no machine name. The whole actions block is nested inside the
+    ODL-578 adds the account's own actions: the code reset (`/forgot`) and the
+    machine's reset, with the lost-code block (D-16) in the delete section.
+    The two reset links name the machine, so the `failed` state (which names
+    no machine, ODL-583) and the signed-in 404 drop them; the lost-code block
+    carries no machine name. The whole actions block is nested inside the
     `<!--ready-->` state and renders on `ready` only (ODL-1009 C1), so nothing
     that must appear on every signed-in state lives in it — the header does
     (ODL-1010).
@@ -1925,7 +1924,7 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
     ODL-962 adds the change of address under those actions. `email_change` is
     `"pending"` while both inboxes still have to confirm, or the new address
     when the move has just landed — the one line the browser that made the
-    second confirmation sees. `form` says which of the page's two forms owns a
+    second confirmation sees. `form` says which of the page's forms owns a
     page-level error (a rate limit), so it lands beside the form that spent it.
 
     ODL-1011 adds the failure's own reason: a `failed` row renders
@@ -1984,12 +1983,9 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
         '<p class="note"><a href="https://%s%s">Reset the sign-in on your machine</a></p>'
         % (html.escape(host, quote=True), MACHINE_RESET_PATH),
     }
-    owner = field if field in (ACCOUNT_PASSWORD_FIELDS + ACCOUNT_EMAIL_FIELDS
+    owner = field if field in (ACCOUNT_EMAIL_FIELDS
                                + ACCOUNT_DELETE_FIELDS) else ""
     page_level = bool(error) and not owner
-    values["ACCOUNT_ERROR"] = (
-        err_slot(error, "account-password-err")
-        if page_level and form == "password" else "")
     values["EMAIL_CHANGE_FORM_ERROR"] = (
         err_slot(error, "account-email-err")
         if page_level and form == "email" else "")
@@ -2002,7 +1998,7 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
     values["STATE_ERROR"] = form_err_slot(error) if page_level and form == "state" else ""
     values["BACKUP_RETENTION"] = html.escape(BACKUP_RETENTION_SENTENCE)
     values["EMAIL_CHANGE_NOTICE"] = notice
-    for name in ACCOUNT_PASSWORD_FIELDS + ACCOUNT_EMAIL_FIELDS + ACCOUNT_DELETE_FIELDS:
+    for name in ACCOUNT_EMAIL_FIELDS + ACCOUNT_DELETE_FIELDS:
         hit = bool(error) and field == name
         slot_id = "%s-err" % name
         values["%s_INVALID" % name.upper()] = (
@@ -4118,7 +4114,7 @@ class Handler(BaseHTTPRequestHandler):
         if path not in ("/waitlist", "/claim", "/register", "/confirm", "/signin",
                         "/login", "/account/retry", "/account/resend",
                         "/account/signout",
-                        "/account/password", "/account/email", "/account/delete",
+                        "/account/email", "/account/delete",
                         "/forgot") + tuple(ADMIN_POST_ROUTES):
             self._drain_body()
             return self._send(405, "method not allowed\n", "text/plain; charset=utf-8",
@@ -4205,8 +4201,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._account_signout()
         if path == "/account/resend":
             return self._account_resend()
-        if path == "/account/password":
-            return self._account_password(fields)
         if path == "/account/email":
             return self._account_email_change(fields)
         if path == "/account/delete":
@@ -5344,28 +5338,26 @@ class Handler(BaseHTTPRequestHandler):
         Option A only: the server never learns that the sign-out happened. It
         reads no row and writes no row, so a second press answers the same 303
         and changes nothing — and a copied `odile_account` cookie still opens
-        `/account` until the account's `session_epoch` moves (the password
-        change's bump, ODL-578). One route serves the account page and the
-        console; the refusal names the account page because one route names one
-        surface (ODL-1009 §4.4). A cross-site POST is that 403 and ends nothing.
+        `/account` until the account's `session_epoch` moves (the code reset's
+        bump is the one account-side action that moves it, ODL-1110). One route
+        serves the account page and the console; the refusal names the account
+        page because one route names one surface (ODL-1009 §4.4). A cross-site
+        POST is that 403 and ends nothing.
         """
         if not self._same_origin():
             return self._cross_site_refused("account")
         return self._send(303, "", location="/login?signed-out=1",
                           headers={"Set-Cookie": _clear_cookie()})
 
-    def _account_answer(self, row, status, message, field="", *, form="password"):
+    def _account_answer(self, row, status, message, field="", *, form):
         """One refusal in the account page's own paper (429, 422).
 
         A rate limit and a field error both land on the finished page: a bare
         text/plain body would be the only page in this service that is not
-        designed, and the 429 on this form is reachable on its likeliest
-        mistake — the account-vs-machine sign-in confusion D-12 exists for
-        (Brand gate round 2, must 1). The template's `{{ACCOUNT_ERROR}}` slot
-        is the page-level one; a field error keeps its own slot under the
-        input it names. ODL-962's change form is the second form on the page,
-        so `form` picks which page-level slot a page-level error (a 429) lands
-        in: the one beside the form that spent the bucket.
+        designed (Brand gate round 2, must 1). A field error keeps its own slot
+        under the input it names; `form` picks which page-level slot a
+        page-level error (a 429) lands in: the one beside the form that spent
+        the bucket.
         """
         con = db()
         try:
@@ -5458,53 +5450,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(500, "The confirmation email could not be queued."
                                    " Try again?\n", "text/plain; charset=utf-8")
         return self._send(303, "", location="/account")
-
-    def _account_password(self, fields):
-        """The signed-in change: verify the current password, end every other browser.
-
-        D-12 is the page's line; this route is what makes it true. The write is
-        one UPDATE: the new verifier and `session_epoch + 1`, so every cookie
-        minted before it stops matching, including a second browser the person
-        forgot about. The browser that made the change is handed the fresh
-        epoch, so it stays signed in. No mail is queued (code-only alpha.0 has
-        no password-changed notice, decision §6).
-        """
-        if not self._same_origin():
-            return self._cross_site_refused("account")
-        row = self._session_account()
-        if row is None:
-            return self._send(303, "", location="/login",
-                              headers={"Set-Cookie": _clear_cookie()})
-        if not allow(self._client_ip(), "account-password"):
-            return self._account_answer(
-                row, 429, "Too many changes. Try again in ten minutes.")
-        current = (fields.get("current") or [""])[0]
-        password = (fields.get("password") or [""])[0]
-        repeat = (fields.get("password2") or [""])[0]
-
-        def refused(message, field):
-            return self._account_answer(row, 422, message, field)
-
-        if not verify_password_or_dummy(current, row["password_hash"]):
-            return refused("That password does not match.", "current")
-        if len(password) < PASSWORD_MIN:
-            return refused("Use at least %d characters." % PASSWORD_MIN, "password")
-        if password != repeat:
-            return refused("The two passwords do not match.", "password2")
-        con = db()
-        try:
-            con.execute(
-                "UPDATE accounts SET password_hash = ?,"
-                " session_epoch = session_epoch + 1 WHERE id = ?",
-                (hash_password(password), int(row["id"])),
-            )
-            con.commit()
-            fresh = con.execute("SELECT * FROM accounts WHERE id = ?",
-                                (int(row["id"]),)).fetchone()
-        finally:
-            con.close()
-        return self._send(303, "", location="/account",
-                          headers=self._cookie_pair(fresh))
 
     def _account_email_change(self, fields):
         """The owner's own change of address: two mails, no account write yet.

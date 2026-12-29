@@ -207,21 +207,7 @@ p.way a{display:inline-flex;align-items:center;min-height:44px}
 <!--actions-->
 <div class="settings">
 <section aria-labelledby="account-password">
-<h2 id="account-password">Change your password</h2>
-<p class="note">This changes your account password. Your machine's sign-in is unchanged; change it on the machine.</p>
-<form method="post" action="/account/password" novalidate>
-{{ACCOUNT_ERROR}}
-<label for="current">Current password</label>
-<input id="current" name="current" type="password" minlength="16" maxlength="1024" autocomplete="current-password"{{CURRENT_INVALID}}>
-{{CURRENT_ERROR}}
-<label for="new">New password (at least 16 characters)</label>
-<input id="new" name="password" type="password" minlength="16" maxlength="1024" autocomplete="new-password"{{PASSWORD_INVALID}}>
-{{PASSWORD_ERROR}}
-<label for="new2">Confirm password</label>
-<input id="new2" name="password2" type="password" minlength="16" maxlength="1024" autocomplete="new-password"{{PASSWORD2_INVALID}}>
-{{PASSWORD2_ERROR}}
-<button class="secondary" type="submit">Change the password</button>
-</form>
+<h2 id="account-password">Reset your password</h2>
 <p class="note next"><a href="/forgot">Forgot it? Reset it with your recovery code</a></p>
 {{MACHINE_RESET_LINK}}
 </section>
