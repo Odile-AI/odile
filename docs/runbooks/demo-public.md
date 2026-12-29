@@ -24,6 +24,7 @@ page a judge should be sent to. It does not demonstrate a user-held key.
 | TLS + proxy | Caddy on the tenant, block between `# BEGIN odile-demo-public` and `# END odile-demo-public` in `/etc/caddy/Caddyfile`; `admin off`, so a change needs `systemctl restart caddy` |
 | Webapp | `127.0.0.1:9130`, the `tenant` gateway; `webapp.public_url` is `https://demo.odile.fyi` |
 | Host check | Hermes refuses a Host header that is not the bound host or `webapp.public_url` (`400 Invalid Host header`); the demo host *is* the public_url, so the machine's own name `odl-69f886.test.odile.fyi` still answers `/verify`, `/first-visit` and `/manifest`, but its Webapp path is refused |
+| State row and ownership | `odl-69f886` is an operator-owned tenant in the **bench** state DB `/var/lib/odile-test/waitlist.db` (the machine's measured `odile.seed_url` is `https://test.odile.fyi/seed`): `tenant_state.role=demo`, `tenants.email=help@odile.fyi`, no `accounts` row joins the slug. Production holds no row for invoice abb16fdc's server `13474647`. The machine's own name `odl-69f886.test.odile.fyi` is intentional — it is the measured `bb.host`: it answers `/verify`, `/manifest` and `/first-visit`, `/login` answers 302 `/first-visit`, and the Webapp path refuses the Host. Never run `odilectl destroy odl-69f886`: the role refuses it (exit 4) and `--operator-tenant` would pool the demo (ODL-1114) |
 | Verification | release `2026.12.24-2`, 1 vCPU (the 1-vCPU Nano plan, `docs/runbooks/verify.md`); `/attestation` and `/verify` report measurement `208b3c8d1e6d2409a54347b951ce09b18ff2d8e609388f5589b24eaf1a90b86a87a59827de1be2d49a3303cdb5976a66`, `vcpus` 1; `./odile-verify https://demo.odile.fyi --expect 208b3c8d…` prints PASS on every row (ODL-1078) |
 | Fit | 2 GB RAM / 25 GB disk, 8 GiB root image: `free -m` 908 used / 932 available, `df` 5.2 G used / 1.8 G free (75 %), gateway RSS 466 MB, the seeded state 647 KB (ODL-1078) |
 | Gate | Hermes dashboard basic-auth provider (`HERMES_DASHBOARD_BASIC_AUTH_*` in `/home/tenant/.hermes/.env`, mode 0600) |
@@ -1567,3 +1568,47 @@ rebuilt the demo on the paid 1-vCPU Blackbox Nano (invoice abb16fdc) `13474647` 
    budget to 300 ms on 2026-12-26T17:00Z (measured worst 294 ms); ODL-1088 owns
    re-tightening both (evidence: `docs/ops/evidence/ODL-1081/README.md`;
    numbers in `install.md` §12.6).
+
+### The demo tenant is Odile's own, in the bench state DB (ODL-1114)
+
+`odl-69f886` is an operator-owned tenant, not a person's account:
+
+- its state row is in the **bench** state database
+  `/var/lib/odile-test/waitlist.db`, because the machine's measured
+  `odile.seed_url` is `https://test.odile.fyi/seed` (ODL-1078);
+- `tenant_state.role=demo`, `tenants.email=help@odile.fyi`, and no `accounts`
+  row joins the slug: `odilectl tenant adopt odl-69f886 --role demo --owner
+  help@odile.fyi --reason … --apply` retired the bench canary account 16 in
+  one transaction and left the machine, its DNS record, its NEAR key and
+  `machine_pool` untouched;
+- the machine's own name `odl-69f886.test.odile.fyi` is intentional: it is the
+  measured `bb.host`. It answers `/verify`, `/manifest` and `/first-visit`;
+  `/login` answers 302 to `/first-visit`; the Webapp path refuses the Host
+  (`/api/health` → 400 `Invalid Host header`);
+- production holds no row for invoice abb16fdc's server `13474647`. Its previous demo tenant (the lapsed
+  Core box) is recorded `state=destroyed` with every machine column cleared and
+  the released machine kept in `detail.released`; its production NEAR key is
+  revoked and its heartbeat key is dropped. The old demo's backup repository on
+  the storage box is left as it is (no purge, no `purge_after`).
+
+When an app-layer release moves the Webapp build, re-stage Caddy's `/assets`
+root from the moved dist: `sudo node /usr/local/lib/odile/odile-webapp-stage.mjs
+--dist /home/tenant/.hermes/hermes-agent/apps/desktop/dist-webapp --root
+/usr/local/lib/odile/webapp` (as root, detached under `systemd-run` for the
+~2,000 files). `odile-update` replaces the Hermes checkout and the Webapp
+between moves but does not run `install-stack.sh`'s staging, so the gateway's
+HTML names an `index-*.js` Caddy answers 404 and the signed-in landing is blank
+until the root matches the build — ODL-1105's move to `2026.12.29-1` left that
+drift and ODL-1114 re-staged it. After the staging run, `deploy_demo_public.py`
+uploads the current apply and restarts; `check_demo_public.py` is the proof.
+
+**Never run `odilectl destroy odl-69f886`.** Since ODL-1112 the console reads
+the role first and refuses an operator-owned tenant with exit 4
+(`odilectl destroy odl-69f886 …` → `is an operator-owned tenant (role='demo')`),
+touching neither the provider, DNS, the key, the state nor the pool. Passing
+`--operator-tenant` would override the refusal, release invoice abb16fdc's server
+`13474647` and write
+it `machine_pool.available` — the next provisioning run would draw and recycle
+the public demo. Do not pass it. The legacy bench accounts 1, 3 and 19 are
+unchanged by this repair (ODL-1114; evidence
+`docs/ops/evidence/ODL-1114/README.md`).
