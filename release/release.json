@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "709d320af81e7948263101beb0ca87039e262f24859e1499095d9887fded83be",
-      "size": 1993907,
+      "sha256": "9e363dede4d3917acca85c9c6be1b5f3f865833851a0d022e862496152ba76bc",
+      "size": 1999888,
       "url": "odile_install.py"
     },
     "skills": {
@@ -19,13 +19,13 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-29T07:10:00Z",
+  "generated_at": "2026-12-29T21:30:00Z",
   "manifest": {
-    "sha256": "56d3d34d6be9991e6cbd64cb270de7aeadfd9750135ef2d74a15232a5b755184",
+    "sha256": "c71dfca43b92733d34d95ad78ce0eaa2deeef71895fa1727b843d1d004c58430",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.29-1 (ODL-1105, card t_454c9d18) moves the tenant Hermes pin to fork commit 397119fc446731dd373fb509db932a5ddfdfc4c1 on odile/v1.0.6 (fixed-catalog provider profile closes the model picker exits and the /api/model/set main + auxiliary and switch_model gate, which reads the provider's resolved catalog-merged-with-seed model list), the near-e2ee plugin to the label NEAR AI (E2EE) with the 11-id measured seed plus catalog-derived eligibility over NEAR's public /v1/model/list (fetch_models, last-known-good in memory, no new disk file; _validate_model refuses an ineligible id before the SDK), and the tenant template to an eighth managed block nous.guest: false (the free Nous identity is never set up); HERMES_INSTALL_SHA256 re-pins the live vendor install.sh to 78579 bytes sha256 ac3ed76f7c61759dd2b7f3a1f50b1d1886e1b7337278738ee83f9c42a6d739c4 (progress/logging hardening only). Artifacts: installer sha256 709d320af81e7948263101beb0ca87039e262f24859e1499095d9887fded83be (1993907 bytes); manifest sha256 56d3d34d6be9991e6cbd64cb270de7aeadfd9750135ef2d74a15232a5b755184 (52787 bytes; rows differ from 2026.12.27-1 in generated_at, installer_sha256, hermes.commit, hermes.install_script_sha256, hermes.webapp.source_sha256 20a20b87f7635eaf62ded2f2574e1eaa7af3d0384fa24686047fad84b5d20578 and hermes.webapp.output_sha256 c53526f3a19f990d5fadfaa2a0dc6679c8745eb4a6f6b66be72a9712cbef23dd); skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875921 bytes, unchanged); webapp.tar.gz sha256 5fb7337ccca01156262c4fe990012b7d748e707784974e3f0070a2033c518499 (18404194 bytes, the optional artifact because the Hermes commit moves the Webapp build). No approved sentence, page, price, access model, provider or public template sentence moved.",
+  "notes": "Release 2026.12.29-1 re-cut at 2026-12-29T21:30:00Z for ODL-1115 (card t_97f7ac4d) - the password reveal on /register, /forgot, /account and /first-visit: one quiet text button per password field (class quiet reveal, type button, aria-controls, hidden), the first-party /reveal.js served by app.py and by the tenant's first_visit.py (embedded in the signed installer beside the page and odile.css), and each password page's CSP gains script-src 'self' while default-src 'none' stays and script-free pages keep no script-src; no approved sentence, page, price, access model, provider or public template sentence moved. Artifacts now: installer sha256 9e363dede4d3917acca85c9c6be1b5f3f865833851a0d022e862496152ba76bc (1999888 bytes), manifest sha256 c71dfca43b92733d34d95ad78ce0eaa2deeef71895fa1727b843d1d004c58430 (52787 bytes), skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875921 bytes, unchanged), webapp.tar.gz sha256 5fb7337ccca01156262c4fe990012b7d748e707784974e3f0070a2033c518499 (18404194 bytes, unchanged); installer/first_visit.py sha256 93294e41e9c7d20c78826778b28dd9a5bcfeb1c1eb0124e4e1367e02aea686b7 (134856 bytes).",
   "product": "odile",
   "release": "2026.12.29-1",
   "schema": 1

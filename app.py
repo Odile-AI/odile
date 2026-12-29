@@ -64,7 +64,37 @@ ICON_FILES = {
     "/icon-512.png": ("icon-512.png", "image/png"),
     "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
     "/odile.css": ("odile.css", "text/css"),
+    # The password-reveal script (ODL-1115, COMPONENTS-SPEC §3.1): first-party,
+    # loaded as `<script src="/reveal.js" defer></script>` by the four password
+    # surfaces. Served here and by installer/first_visit.py on a tenant.
+    "/reveal.js": ("reveal.js", "text/javascript; charset=utf-8"),
 }
+
+# BRAND.md §Interaction *Script is first-party, and the page stands without
+# it*: a page that carries the first-party reveal script (ODL-1115,
+# COMPONENTS-SPEC §3.1) re-cuts its own CSP to `script-src 'self'`; every other
+# response stays `default-src 'none'` and names no script-src. The page's meta
+# policy says the same; the header follows the body being sent, so a
+# script-free page cannot inherit a script grant from a sibling.
+REVEAL_SCRIPT_TAG = '<script src="/reveal.js" defer></script>'
+CSP_DEFAULT = (
+    "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+    "font-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+)
+CSP_SCRIPT = (
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; font-src data:; form-action 'self'; base-uri 'none'; "
+    "frame-ancestors 'none'"
+)
+
+
+def csp_for(body) -> str:
+    """The Content-Security-Policy header for one response body."""
+    if isinstance(body, str) and REVEAL_SCRIPT_TAG in body:
+        return CSP_SCRIPT
+    return CSP_DEFAULT
+
+
 DB_PATH = os.environ.get("ODILE_DB", "/var/lib/odile/waitlist.db")
 ATTEST_PATH = os.environ.get("ODILE_ATTEST", "/var/lib/odile/attestation.json")
 # The roadmap page is generated state, not a template: tools/roadmap_page.py
@@ -3949,8 +3979,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-            "font-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+            csp_for(body),
         )
         self.end_headers()
         if not head:

@@ -218,6 +218,24 @@ class Pages(unittest.TestCase):
                 self.assertIn("default-src 'none'", csp, page.name)
                 self.assertNotIn("script-src", csp, page.name)
 
+    def test_a_page_with_script_allows_only_its_own_origin(self) -> None:
+        """BRAND.md §Interaction: a page that carries script names
+        `script-src 'self'` — never `'unsafe-inline'`, never a third-party origin
+        — and keeps `default-src 'none'` for everything else (ODL-1115)."""
+        for page in self.pages() + sorted(TEMPLATES.glob("*.html")):
+            text = page.read_text(encoding="utf-8")
+            if "<script" not in text.lower():
+                continue
+            with self.subTest(page=page.name):
+                meta = CSP_META.search(text)
+                self.assertIsNotNone(meta, "%s has no CSP meta" % page.name)
+                csp = meta.group(1)
+                self.assertIn("default-src 'none'", csp, page.name)
+                directives = [part.strip() for part in csp.split(";") if part.strip()]
+                script = [d for d in directives if d.split()[0] == "script-src"]
+                self.assertEqual(script, ["script-src 'self'"], page.name)
+                self.assertNotIn("unsafe-inline", " ".join(script))
+
 
 class ScriptRuleTests(unittest.TestCase):
     """BRAND.md §Interaction, *Script is first-party, and the page stands
