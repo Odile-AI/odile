@@ -217,7 +217,7 @@ required because `.quiet`'s `display:inline-flex` outranks the browser's UA
 | Glyph | None — no eye, lock, shield, arrow or other icon; the label is the control |
 | Colour | Label `--ink` on `--paper`, 13.33:1; underline 1 px `--edge` at `.22em` offset (token composite 3.60:1 on paper; rendered boundary 3.61:1 at both widths) |
 | Type | `--text` 600 10 px / 1, uppercase, `.20em` (`2 px` at 10 px) |
-| Size / target | 131.8 × 44 px at 390 and 1440 (`min-height:44px`, `min-width:44px`); ≥44 × 44 px |
+| Size / target | 131.8 × 44 px at 390 and 1440 (`min-height:44px` only; width is the label, 131.8 px, `min-width:0`); ≥44 × 44 px |
 | Gaps | Field → control 8 px when no error; field → error 8 px and error → control 8 px when one shows; control → the next control 8 px |
 | Focus-visible | 2 px `--ink` outline, 3 px offset — 13.33:1 on paper; measured 768 ring pixels `rgb(28,24,19)` at both widths, 0 unfocused; `:focus-visible` only |
 | Hover / active | Hover: underline turns `--ink`, label stays `--ink`, no background, border, transform or shadow; active equals hover |
