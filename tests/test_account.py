@@ -1316,6 +1316,11 @@ class DeleteOwnershipTests(AccountBase):
         self.assertEqual(status, 200, body[:400])
         page = body.decode("utf-8")
         self.assertIn("Your account is deleted.", page)
+        # ODL-1113: no destroy ran, so the confirmation never claims the
+        # machine went back to the recycle pool.
+        self.assertIn("No machine was linked to this account.", page)
+        self.assertNotIn("back in the recycle pool", page)
+        self.assertNotIn("Your machine keeps running", page)
         self.assertIn(app.SESSION_COOKIE + "=;", headers.get("Set-Cookie", ""))
         self.assertIsNone(self.account(account_id), "the account row survived")
         self.assertEqual(len(self.destroy_calls()), before_calls,
@@ -1370,10 +1375,122 @@ class DeleteOwnershipTests(AccountBase):
         before_calls = len(self.destroy_calls())
         status, _headers, body = self.delete_account(cookie, email=address)
         self.assertEqual(status, 200, body[:400])
+        self.assertIn("The machine is back in the recycle pool and its address is gone.",
+                      body.decode("utf-8"))
         calls = self.destroy_calls()
         self.assertEqual(len(calls), before_calls + 1)
         self.assertEqual(calls[-1]["argv"][0], slug)
         self.assertIsNone(self.account(account_id))
+
+
+class UnlinkedOwnershipTests(AccountBase):
+    """ODL-1113: /account links a machine only while the account owns it.
+
+    The shared `account_owns_machine` predicate decides: the account is ready
+    with its own server id, the tenant row names the same machine and has not
+    churned, and the tenant_state spine is live with the account role. When it
+    is false the page renders ODL-1111's `unlinked` state and prints no
+    machine URL, report link or machine reset link.
+    """
+
+    UNLINKED_H1 = "<h1>No machine is linked to this account.</h1>"
+    UNLINKED_LEDE = ("Your account is still open, and you can change its email"
+                     " or delete it.")
+
+    def ready(self):
+        address = self.email()
+        row = self.seed_account(address, "ready")
+        return address, row, self.sign_in(address)
+
+    def update(self, sql: str, params: tuple = ()) -> None:
+        connection = self.connect()
+        try:
+            connection.execute(sql, params)
+            connection.commit()
+        finally:
+            connection.close()
+
+    def assert_unlinked(self, cookie: str, slug: str) -> str:
+        status, _headers, body = request(self.port, "GET", "/account", cookie=cookie)
+        self.assertEqual(status, 200, body[:300])
+        text = body.decode("utf-8")
+        page = re.sub(r"\s+", " ", text)
+        self.assertIn(self.UNLINKED_H1, text)
+        self.assertIn(self.UNLINKED_LEDE, page)
+        self.assertNotIn("https://%s." % slug, text)
+        self.assertNotIn("Open your machine", text)
+        self.assertNotIn("Check the report", text)
+        self.assertNotIn("Reset the sign-in", text)
+        self.assertNotIn("Your machine is ready", text)
+        self.assertNotIn(D17, page)
+        self.assertNotIn("first-visit/reset", text)
+        # ODL-1111 §2: the shared settings block renders under unlinked, with
+        # the machine clauses suppressed and one delete note in their place.
+        self.assertIn('<h2 id="account-password">Reset your password</h2>', text)
+        self.assertIn('href="/forgot"', text)
+        self.assertIn("This changes the email on your account.", page)
+        self.assertNotIn("Your machine, its sign-in and your backup are unchanged.",
+                         page)
+        self.assertIn("Deleting the account cannot be undone.", page)
+        self.assertNotIn("Your machine keeps running until you delete your account.",
+                         page)
+        self.assertNotIn("recycle pool", page)
+        self.assertIn(app.BACKUP_RETENTION_SENTENCE, page)
+        self.assertNotIn("{{", text)
+        return text
+
+    def test_the_healthy_ready_account_still_links_its_own_machine(self):
+        _address, row, cookie = self.ready()
+        slug = row["slug"]
+        _headers, text = self.page(cookie)
+        self.assertIn("<h1>Your machine is ready.</h1>", text)
+        self.assertIn("https://%s.test.odile.fyi/login" % slug, text)
+        self.assertIn("Check the report", text)
+        self.assertIn("Reset the sign-in", text)
+        page = re.sub(r"\s+", " ", text)
+        self.assertIn(D17, page)
+        self.assertIn("Your machine, its sign-in and your backup are unchanged.",
+                      page)
+        self.assertIn("Your machine keeps running until you delete your account.",
+                      page)
+        self.assertNotIn(self.UNLINKED_H1, text)
+
+    def test_each_predicate_failure_renders_unlinked_and_no_link(self):
+        cases = (
+            ("spine destroyed",
+             "UPDATE tenant_state SET state = 'destroyed' WHERE slug = ?"),
+            ("tenants server_id NULL",
+             "UPDATE tenants SET server_id = NULL WHERE slug = ?"),
+            ("tenants another machine",
+             "UPDATE tenants SET server_id = 'other-' || slug WHERE slug = ?"),
+            ("role demo",
+             "UPDATE tenant_state SET role = 'demo' WHERE slug = ?"),
+        )
+        for name, sql in cases:
+            with self.subTest(case=name):
+                _address, row, cookie = self.ready()
+                self.update(sql, (row["slug"],))
+                self.assert_unlinked(cookie, row["slug"])
+
+    def test_the_unlinked_resend_queues_nothing_and_returns_to_account(self):
+        _address, row, cookie = self.ready()
+        slug = row["slug"]
+        self.seed_provisioned_ready(row)
+        path = self.queued_ready(slug)
+        self.update("UPDATE tenant_state SET state = 'destroyed' WHERE slug = ?",
+                    (slug,))
+        # A healthy press would restore the ready mail from the facts sidecar;
+        # queue nothing means the removed .eml stays absent and no other
+        # outbox file moves.
+        path.unlink()
+        before = sorted(str(p) for p in self.outbox.rglob("*") if p.is_file())
+        status, headers, body = self.resend(
+            cookie, origin="http://127.0.0.1:%d" % self.port)
+        self.assertEqual(status, 303, body[:300])
+        self.assertEqual(headers.get("Location"), "/account")
+        self.assertFalse(path.exists(), "the unlinked resend queued the ready email")
+        after = sorted(str(p) for p in self.outbox.rglob("*") if p.is_file())
+        self.assertEqual(after, before, "the unlinked resend touched the outbox")
 
 
 class BrandSheetTests(AccountBase):

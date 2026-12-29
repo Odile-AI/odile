@@ -1679,8 +1679,8 @@ def render_account(*, title: str, body: str) -> str:
     return ACCOUNT_BODY_RE.sub(lambda match: body, shell)
 
 
-def render_deleted() -> str:
-    """The answer once the account is gone (ODL-982).
+def render_deleted(*, machine: bool = True) -> str:
+    """The answer once the account is gone (ODL-982; ODL-1113 lede variant).
 
     Served from `web/account.html`, not the sign-in seam: the finished page is
     the one that carries the `::selection` pair, the embedded display face, the
@@ -1688,6 +1688,11 @@ def render_deleted() -> str:
     Musts 1-2). The deleted block is kept, the signed-in furniture and the
     three forms are stripped with the page's own regexes, and the way back is
     `<p class="note way">` so it stays a 44 px target.
+
+    `machine=False` is an account whose delete ran no destroy because the
+    ownership predicate was false (ODL-1111 §3): its lede is `No machine was
+    linked to this account.` and never claims the recycle pool. The default
+    keeps the owner's sentence verbatim.
 
     The session cookie is cleared in the same response, so a second press of
     the form has no session and redirects harmlessly to /login. The sentence is
@@ -1700,6 +1705,8 @@ def render_deleted() -> str:
     body = ACCOUNT_ACTIONS_RE.sub("", body)
     body = ACCOUNT_RECORD_RE.sub("", body)
     body = ACCOUNT_BODY_RE.sub("", body)
+    body = body.replace("{{DELETED_LEDE}}", html.escape(
+        DELETED_LEDE_OWNER if machine else DELETED_LEDE_UNLINKED))
     body = body.replace("{{BACKUP_RETENTION}}", html.escape(BACKUP_RETENTION_SENTENCE))
     if "{{" in body:
         raise RuntimeError("the deleted answer has an unfilled slot")
@@ -1757,8 +1764,15 @@ def signin_body(*, email: str = "", error: str = "",
 # browser. `confirm` is the address that is not verified yet; it wins over
 # `provision_state`, which is still `unverified`.
 ACCOUNT_STATE_RE = re.compile(
-    r"<!--(confirm|repoint|building|ready|failed|missing|refused|link-pending|link-changed|link-closed|deleted)-->(.*?)<!--/\1-->", re.S)
+    r"<!--(confirm|repoint|building|ready|unlinked|failed|missing|refused|link-pending|link-changed|link-closed|deleted)-->(.*?)<!--/\1-->", re.S)
 ACCOUNT_ACTIONS_RE = re.compile(r"<!--(actions)-->(.*?)<!--/actions-->", re.S)
+# ODL-1113, ODL-1111 §2: the shared settings block is one markup for `ready`
+# and `unlinked`; these markers keep the machine clauses when the account owns
+# its machine and the unlinked replacement note when it does not.
+ACCOUNT_MACHINE_ONLY_RE = re.compile(
+    r"<!--machine-only-->(.*?)<!--/machine-only-->", re.S)
+ACCOUNT_UNLINKED_ONLY_RE = re.compile(
+    r"<!--unlinked-only-->(.*?)<!--/unlinked-only-->", re.S)
 # The one record panel (ODL-1001 §7): present only where the page holds a
 # machine state — confirm, building, ready. A dead link and the signed-in 404
 # have no machine to name.
@@ -1780,9 +1794,16 @@ ACCOUNT_PAGE_TITLES = {
     "repoint": "Confirm your new email \u2014 Odile",
     "building": "Building \u2014 Odile",
     "ready": "Your machine is ready \u2014 Odile",
+    "unlinked": "No machine is linked \u2014 Odile",
     "failed": "The machine could not be built \u2014 Odile",
     "missing": "That page is not here \u2014 Odile",
 }
+# ODL-1111 §3: the deletion confirmation's lede, true only when the delete ran
+# a destroy for an owned machine; the unlinked account's delete touched no
+# machine, so it says no machine was linked.
+DELETED_LEDE_OWNER = (
+    "The machine is back in the recycle pool and its address is gone.")
+DELETED_LEDE_UNLINKED = "No machine was linked to this account."
 
 # A failed provision is three different stories (ODL-1011), and the page keeps
 # them apart: the provider's code in `accounts.provision_reason` says which.
@@ -1902,7 +1923,7 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
                         error: str = "",
                         field: str = "", repointed: bool = False,
                         email_change: str | None = None,
-                        form: str = "") -> str:
+                        form: str = "", owns_machine: bool = False) -> str:
     """The finished account page, server-rendered from the account and tenant.
 
     The machine's address and IPv4 come from the tenant row (the record of the
@@ -1916,10 +1937,15 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
     machine's reset, with the lost-code block (D-16) in the delete section.
     The two reset links name the machine, so the `failed` state (which names
     no machine, ODL-583) and the signed-in 404 drop them; the lost-code block
-    carries no machine name. The whole actions block is nested inside the
-    `<!--ready-->` state and renders on `ready` only (ODL-1009 C1), so nothing
-    that must appear on every signed-in state lives in it — the header does
-    (ODL-1010).
+    carries no machine name. ODL-1113 moves the shared actions block out of
+    the `<!--ready-->` state once and renders it for `ready` and `unlinked`
+    only (ODL-1111 §2): `state != "missing"` also rendered it on confirm,
+    repoint, building and failed once the block sat outside the states.
+
+    ODL-1113: `owns_machine` is the caller's `account_owns_machine` answer; a
+    `ready` row whose predicate is false renders the `unlinked` state instead
+    (ODL-1111), so no machine URL, report link or reset link reaches the page.
+    Callers pass the predicate result (fail-closed default False).
 
     ODL-962 adds the change of address under those actions. `email_change` is
     `"pending"` while both inboxes still have to confirm, or the new address
@@ -1934,18 +1960,27 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
     three pages instead of one. The retry form is the same on all three.
     """
     state = state or account_state(row, repointed=repointed)
+    if state == "ready" and not owns_machine:
+        state = "unlinked"
     failure = failure_case(row["provision_reason"]) if state == "failed" else "build"
     title = FAILURE_CASES[failure][0] if state == "failed" else ACCOUNT_PAGE_TITLES[state]
     reason = (row["provision_reason"] or "").strip()
     slug = row["slug"]
-    host = "%s.%s" % (slug, TENANT_DOMAIN)
+    # ODL-1113: the unlinked state owns no machine, so no host is built for
+    # it; every other state keeps the machine host the page already printed.
+    host = "" if state == "unlinked" else "%s.%s" % (slug, TENANT_DOMAIN)
     ipv4 = (tenant["ipv4"] if tenant is not None and tenant["ipv4"] else row["ipv4"]) or ""
     body = page("account.html", TITLE=html.escape(title))
     body = ACCOUNT_STATE_RE.sub(
         lambda match: match.group(2) if match.group(1) == state else "", body)
     body = ACCOUNT_SIGNED_IN_RE.sub(lambda match: match.group(2), body)
     body = ACCOUNT_ACTIONS_RE.sub(
-        lambda match: match.group(2) if state != "missing" else "", body)
+        lambda match: match.group(2) if state in ("ready", "unlinked") else "",
+        body)
+    body = ACCOUNT_MACHINE_ONLY_RE.sub(
+        lambda match: match.group(1) if state == "ready" else "", body)
+    body = ACCOUNT_UNLINKED_ONLY_RE.sub(
+        lambda match: match.group(1) if state == "unlinked" else "", body)
     body = ACCOUNT_RECORD_RE.sub(
         lambda match: match.group(1) if state in ACCOUNT_RECORD_STATES else "",
         body)
@@ -1978,8 +2013,10 @@ def render_account_page(row: sqlite3.Row, tenant: sqlite3.Row | None = None,
             % html.escape(reason)
             if state == "failed" and reason else ""),
         # A failed build has no machine to reset, and the state must not name
-        # one (ODL-583); the link is dropped, not the whole block.
-        "MACHINE_RESET_LINK": "" if state in ("failed", "missing") else
+        # one (ODL-583); the link is dropped, not the whole block. ODL-1113:
+        # the unlinked state owns no machine, so its settings block prints no
+        # machine reset link either.
+        "MACHINE_RESET_LINK": "" if state in ("failed", "missing", "unlinked") else
         '<p class="note"><a href="https://%s%s">Reset the sign-in on your machine</a></p>'
         % (html.escape(host, quote=True), MACHINE_RESET_PATH),
     }
@@ -2102,6 +2139,19 @@ FORGOT_MISMATCH = "That email and recovery code do not match."
 FORGOT_RATE = "Too many attempts. Try again in an hour."
 FORGOT_FIELDS = ("email", "code", "password", "password2")
 FORGOT_BLOCK_RE = re.compile(r"<!--(form|done)-->(.*?)<!--/\1-->", re.S)
+# ODL-1113: the done page's machine sentences and its reset link. When the
+# account does not own a live machine the render gets no `machine_reset` URL,
+# and both the "your machine's sign-in did not change" lede and the link
+# paragraph are dropped together — the page names no machine and prints no
+# link. `web/forgot.html` is not in this card's touches, so the template's
+# exact done-block markup is matched here.
+FORGOT_MACHINE_DONE_RE = re.compile(
+    r'<div role="status">\s*'
+    r'<p class="lede">Your machine\'s sign-in did not change; reset it on the '
+    r'machine with the same code\.</p>\s*'
+    r'</div>\s*'
+    r'<p class="note next"><a href="\{\{MACHINE_RESET\}\}">'
+    r'Reset the sign-in on your machine</a></p>\s*')
 
 
 def render_forgot(*, state: str = "form", email: str = "", error: str = "",
@@ -2135,7 +2185,12 @@ def render_forgot(*, state: str = "form", email: str = "", error: str = "",
             "{{%s_ERROR}}" % name.upper(),
             err_slot(error, slot_id) if hit else "",
         )
-    body = body.replace("{{MACHINE_RESET}}", html.escape(machine_reset, quote=True))
+    if machine_reset:
+        body = body.replace("{{MACHINE_RESET}}",
+                            html.escape(machine_reset, quote=True))
+    else:
+        body = FORGOT_MACHINE_DONE_RE.sub("", body)
+        body = body.replace("{{MACHINE_RESET}}", "")
     # The address goes in last, so a literal `{{...}}` typed into the field is
     # never read back as a slot of ours (the ODL-457 rule).
     return body.replace("{{EMAIL}}", html.escape(email, quote=True))
@@ -2361,18 +2416,21 @@ def _row_field(row, name: str):
     return row[name] if name in keys else None
 
 
-def account_owns_machine(con, row) -> bool:
+def account_owns_machine(con, row, tenant=None, spine=None) -> bool:
     """True only when this account is still the person the machine belongs to.
 
-    ODL-1112: the delete routes destroy a machine only for its owner. All of
-    these must hold: the account is `ready` with a non-empty `server_id`; a
-    `tenants` row for the account's slug exists, names that same `server_id`
-    and has not churned; and, when the `tenant_state` spine table exists, its
-    row for the slug exists, is live (not invited, claimed, provisioning or
-    destroyed) and carries the `account` role — read from `tenant_state.role`
-    when the column exists, otherwise the default `account`. A database with
-    no `tenant_state` table is not a failure: the `tenants` clauses decide.
-    Accepts `sqlite3.Row` or plain mapping rows.
+    ODL-1112: the delete routes destroy a machine only for its owner; ODL-1113
+    reads the same predicate on every account-facing surface that would print
+    a machine URL, a machine fact or a machine reset link. All of these must
+    hold: the account is `ready` with a non-empty `server_id`; a `tenants` row
+    for the account's slug exists, names that same `server_id` and has not
+    churned; and, when the `tenant_state` spine table exists, its row for the
+    slug exists, is live (not invited, claimed, provisioning or destroyed) and
+    carries the `account` role — read from `tenant_state.role` when the column
+    exists, otherwise the default `account`. A database with no `tenant_state`
+    table is not a failure: the `tenants` clauses decide. Accepts `sqlite3.Row`
+    or plain mapping rows; `tenant` and `spine` let a caller pass rows it has
+    already read (ODL-1113). One predicate, never a second copy.
     """
     if _row_field(row, "provision_state") != "ready":
         return False
@@ -2382,8 +2440,11 @@ def account_owns_machine(con, row) -> bool:
     slug = _row_field(row, "slug")
     if not isinstance(slug, str) or not slug:
         return False
-    tenant = con.execute(
-        "SELECT server_id, state FROM tenants WHERE slug = ?", (slug,)).fetchone()
+    if tenant is None:
+        tenant = con.execute(
+            "SELECT * FROM tenants WHERE slug = ?", (slug,)).fetchone()
+    elif _row_field(tenant, "slug") not in (None, slug):
+        return False
     if tenant is None:
         return False
     tenant_server_id = _row_field(tenant, "server_id")
@@ -2396,14 +2457,17 @@ def account_owns_machine(con, row) -> bool:
         " AND name = 'tenant_state'").fetchone()
     if spine_exists is None:
         return True
-    columns = {info[1] for info in con.execute("PRAGMA table_info(tenant_state)")}
-    spine = con.execute(
-        "SELECT * FROM tenant_state WHERE slug = ?", (slug,)).fetchone()
+    if spine is None:
+        spine = con.execute(
+            "SELECT * FROM tenant_state WHERE slug = ?", (slug,)).fetchone()
+    elif _row_field(spine, "slug") not in (None, slug):
+        return False
     if spine is None:
         return False
     if _row_field(spine, "state") in (
             "invited", "claimed", "provisioning", "destroyed"):
         return False
+    columns = {info[1] for info in con.execute("PRAGMA table_info(tenant_state)")}
     role = _row_field(spine, "role") if "role" in columns else "account"
     return role == "account"
 
@@ -4643,6 +4707,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             tenant = con.execute("SELECT * FROM tenants WHERE slug = ?",
                                  (row["slug"],)).fetchone()
+            owns_machine = account_owns_machine(con, row, tenant=tenant)
             repointed = is_repoint(con, row)
             pending = pending_change(con, row["id"])
             tls = tenant_tls(con, row["slug"])
@@ -4650,7 +4715,8 @@ class Handler(BaseHTTPRequestHandler):
             con.close()
         return self._send(200, render_account_page(
             row, tenant=tenant, repointed=repointed, tls=tls,
-            email_change="pending" if pending is not None else None), head=head)
+            email_change="pending" if pending is not None else None,
+            owns_machine=owns_machine), head=head)
 
     def _repointed(self, row) -> bool:
         con = db()
@@ -5416,6 +5482,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             tenant = con.execute("SELECT * FROM tenants WHERE slug = ?",
                                  (row["slug"],)).fetchone()
+            owns_machine = account_owns_machine(con, row, tenant=tenant)
             repointed = is_repoint(con, row)
             pending = pending_change(con, row["id"])
         finally:
@@ -5424,7 +5491,8 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(status, render_account_page(
             row, tenant=tenant, error=message, field=field,
             repointed=repointed, form=form,
-            email_change="pending" if pending is not None else None),
+            email_change="pending" if pending is not None else None,
+            owns_machine=owns_machine),
             headers=headers)
 
     def _account_resend(self):
@@ -5435,10 +5503,13 @@ class Handler(BaseHTTPRequestHandler):
         same state; a second press is idempotent in effect). ODL-947: the mail
         is queued once by the account queue when the machine answers, so this
         press restores it from the facts sidecar rather than being its only
-        source. In `confirm` it re-sends the confirmation email with a fresh
-        24 h token — the mailed token is the only copy of its raw value, so the
-        previous link stops working. In `building` and `failed` there is no
-        email to send, so the press answers the page and changes nothing.
+        source. ODL-1113: a ready row whose ownership predicate is false has no
+        machine email to re-send — it queues nothing and returns to /account
+        like the states with no email. In `confirm` it re-sends the
+        confirmation email with a fresh 24 h token — the mailed token is the
+        only copy of its raw value, so the previous link stops working. In
+        `building` and `failed` there is no email to send, so the press
+        answers the page and changes nothing.
         """
         if not self._same_origin():
             return self._cross_site_refused("account")
@@ -5459,8 +5530,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             tenant = con.execute("SELECT * FROM tenants WHERE slug = ?",
                                  (row["slug"],)).fetchone()
+            owns_machine = account_owns_machine(con, row, tenant=tenant)
         finally:
             con.close()
+        if not owns_machine:
+            return self._send(303, "", location="/account")
         try:
             queue_ready(row, tenant)
         except (claim.ClaimError, OSError, ValueError, RuntimeError):
@@ -5658,7 +5732,7 @@ class Handler(BaseHTTPRequestHandler):
                 form="delete")
         finally:
             con.close()
-        return self._send(200, render_deleted(),
+        return self._send(200, render_deleted(machine=owns_machine),
                           headers={"Set-Cookie": _clear_cookie()})
 
     def _account_email_confirm(self, head, qs):
@@ -5742,9 +5816,16 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     con.close()
                 if fresh is not None:
+                    con = db()
+                    try:
+                        owns_machine = account_owns_machine(
+                            con, fresh, tenant=tenant)
+                    finally:
+                        con.close()
                     return self._send(200, render_account_page(
                         fresh, tenant=tenant, repointed=repointed,
-                        email_change=changed), head=head)
+                        email_change=changed, owns_machine=owns_machine),
+                        head=head)
             return self._send(200, render_change(state="changed", new_email=changed),
                               head=head)
         if mine:
@@ -5912,19 +5993,34 @@ class Handler(BaseHTTPRequestHandler):
         queue_confirm(dict(row), token)
         return self._send(200, render_register(state="done", email=row["email"]))
 
-    def _machine_login(self, row) -> str:
-        """The machine's own sign-in URL — where a ready confirm lands."""
+    def _machine_login(self, row) -> str | None:
+        """The machine's own sign-in URL, or None while the account owns none.
+
+        ODL-1113: the URL is built from `row["slug"]` only while the shared
+        `account_owns_machine` predicate says the tenant row is this account's
+        own live machine; otherwise a caller must not print a machine link.
+        """
+        con = db()
+        try:
+            if not account_owns_machine(con, row):
+                return None
+        finally:
+            con.close()
         return "https://%s.%s/login" % (row["slug"], TENANT_DOMAIN)
 
     def _confirm_already(self, row, head=False):
         """The 200 answer for an address already confirmed.
 
         The h1 is the answer (ODL-1001 §10); a machine that is already ready
-        offers the machine, every other one offers sign-in.
+        offers the machine, every other one offers sign-in. ODL-1113: a ready
+        account that no longer owns its live machine has no machine to offer,
+        so it answers the plain `used` state and prints no link.
         """
         if row["provision_state"] == "ready":
-            return self._send(200, render_register(
-                state="used-ready", open_url=self._machine_login(row)), head=head)
+            open_url = self._machine_login(row)
+            if open_url is not None:
+                return self._send(200, render_register(
+                    state="used-ready", open_url=open_url), head=head)
         return self._send(200, render_register(state="used"), head=head)
 
     def _spend_confirm(self, row) -> str:
@@ -5984,16 +6080,21 @@ class Handler(BaseHTTPRequestHandler):
         `ready` is checked on the fresh row: a machine that has already
         answered goes to its own `/login`, everything else to `/account`'s
         building state. The account cookies ride only the `/account` branch.
+        ODL-1113: a ready row that does not own its live machine lands on
+        `/account`, never the machine's `/login`.
         """
         if kind == "repointed":
             fresh = self._account_for_token(token)
             if fresh is not None and fresh["provision_state"] == "ready":
-                return self._send(303, "", location=self._machine_login(fresh),
+                open_url = self._machine_login(fresh)
+                return self._send(303, "", location=open_url or "/account",
                                   head=head)
             return self._send(303, "", location="/login", head=head)
         fresh = self._account_for_token(token)
         if fresh is not None and fresh["provision_state"] == "ready":
-            return self._send(303, "", location=self._machine_login(fresh), head=head)
+            open_url = self._machine_login(fresh)
+            if open_url is not None:
+                return self._send(303, "", location=open_url, head=head)
         headers = self._cookie_pair(fresh) if fresh is not None else {}
         return self._send(303, "", location="/account", headers=headers, head=head)
 
@@ -6171,15 +6272,27 @@ class Handler(BaseHTTPRequestHandler):
 
         It needs the browser that just reset (the cookie), so the page cannot be
         read as a free-standing "your password changed" notice by anyone else.
+        ODL-1113: the machine reset link (and the sentence naming the machine's
+        sign-in) is printed only while `account_owns_machine` says the account
+        owns its live machine; otherwise the done page names no machine and
+        prints no link.
         """
         row = self._session_account()
         if row is None:
             return self._send(303, "", head=head, location="/login",
                               headers={"Set-Cookie": _clear_cookie()})
-        host = "%s.%s" % (row["slug"], TENANT_DOMAIN)
+        con = db()
+        try:
+            owns_machine = account_owns_machine(con, row)
+        finally:
+            con.close()
+        machine_reset = ""
+        if owns_machine:
+            host = "%s.%s" % (row["slug"], TENANT_DOMAIN)
+            machine_reset = "https://%s%s" % (host, MACHINE_RESET_PATH)
         return self._send(200, render_forgot(
             state="done",
-            machine_reset="https://%s%s" % (host, MACHINE_RESET_PATH),
+            machine_reset=machine_reset,
         ), head=head)
 
     def _permanent_redirect(self, location):

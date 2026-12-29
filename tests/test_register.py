@@ -285,6 +285,37 @@ class FlowBase(unittest.TestCase):
         finally:
             connection.close()
 
+    def make_ready_machine(self, email: str, *, verified: bool = True):
+        """Make this registered account a ready owner of its machine.
+
+        ODL-1113: a ready row is a machine owner only when the tenant row
+        names the same server id and the tenant_state spine is live with the
+        account role. Registration leaves both machine ids NULL; this fixture
+        writes the healthy shape the provisioner and the spine record.
+        """
+        account = self.account(email)
+        machine = hashlib.sha256(("server:" + email).encode()).hexdigest()[:12]
+        connection = self.connect()
+        try:
+            connection.execute(
+                "UPDATE tenants SET server_id = ?, ipv4 = '203.0.113.41'"
+                " WHERE slug = ?", (machine, account["slug"]))
+            connection.execute(
+                "UPDATE accounts SET provision_state = 'ready', server_id = ?,"
+                " ipv4 = '203.0.113.41', email_verified_at = ? WHERE id = ?",
+                (machine, account["trial_started_at"] if verified else None,
+                 account["id"]))
+            connection.execute(
+                "INSERT OR REPLACE INTO tenant_state"
+                " (slug, state, server_id, hostname, created_at, updated_at)"
+                " VALUES (?, 'first_visit', ?, ?, ?, ?)",
+                (account["slug"], machine, account["slug"],
+                 account["trial_started_at"], account["trial_started_at"]))
+            connection.commit()
+        finally:
+            connection.close()
+        return self.account(email)
+
     def register(self, email: str, password: str = SIGN_IN, repeat: str | None = None,
                  consent: str = "yes", hp: str = "", code=MINT):
         fields = dict(
@@ -346,6 +377,33 @@ class FlowBase(unittest.TestCase):
             return []
         return sorted(directory.glob("%d.eml" % account_id))
 
+    def _assert_confirmed_repeat_answers(self, email: str, code: str,
+                                         href: str, action: str):
+        """A repeat registration of a confirmed address answers the designed
+        already-confirmed state (ODL-1001 §10) and writes or queues nothing."""
+        before_account = self.account(email)
+        before_counts = self.counts()
+        before_emails = self.confirmation_emails(before_account["id"])
+        status, _headers, body = self.register(email, code=code)
+        self.assertEqual(status, 200, body[:300])
+        text = body.decode("utf-8")
+        self.assertIn("<h1>This email is already confirmed.</h1>", text)
+        self.assertIn(action, text)
+        self.assertIn('href="%s"' % href, text)
+        for gone in ("Check your email", "Confirmation email sent",
+                     "Follow the link within 24 hours", "<form"):
+            self.assertNotIn(gone, text)
+        self.assertEqual(self.confirmation_emails(before_account["id"]),
+                         before_emails)
+        after_account = self.account(email)
+        for column in ("email_verified_at", "provision_state",
+                       "confirm_token_hash", "confirm_expires_at"):
+            self.assertEqual(after_account[column], before_account[column], column)
+        self.assertEqual(self.counts(), before_counts)
+        code_row = self.code_row(code)
+        self.assertIsNone(code_row["redeemed_at"])
+        self.assertIsNone(code_row["redeemed_by_account_id"])
+
 
 # ------------------------------------------------------------------ registration
 
@@ -397,33 +455,6 @@ class RegistrationTests(FlowBase):
         token = self.confirmation_token(first["id"])
         self.assertNotEqual(token, hashlib.sha256(b"").hexdigest())
 
-    def _assert_confirmed_repeat_answers(self, email: str, code: str,
-                                         href: str, action: str):
-        """A repeat registration of a confirmed address answers the designed
-        already-confirmed state (ODL-1001 §10) and writes or queues nothing."""
-        before_account = self.account(email)
-        before_counts = self.counts()
-        before_emails = self.confirmation_emails(before_account["id"])
-        status, _headers, body = self.register(email, code=code)
-        self.assertEqual(status, 200, body[:300])
-        text = body.decode("utf-8")
-        self.assertIn("<h1>This email is already confirmed.</h1>", text)
-        self.assertIn(action, text)
-        self.assertIn('href="%s"' % href, text)
-        for gone in ("Check your email", "Confirmation email sent",
-                     "Follow the link within 24 hours", "<form"):
-            self.assertNotIn(gone, text)
-        self.assertEqual(self.confirmation_emails(before_account["id"]),
-                         before_emails)
-        after_account = self.account(email)
-        for column in ("email_verified_at", "provision_state",
-                       "confirm_token_hash", "confirm_expires_at"):
-            self.assertEqual(after_account[column], before_account[column], column)
-        self.assertEqual(self.counts(), before_counts)
-        code_row = self.code_row(code)
-        self.assertIsNone(code_row["redeemed_at"])
-        self.assertIsNone(code_row["redeemed_by_account_id"])
-
     def test_a_repeat_registration_of_a_confirmed_address_answers_sign_in(self):
         email = self.email()
         self.assertEqual(self.register(email)[0], 200)
@@ -442,14 +473,7 @@ class RegistrationTests(FlowBase):
         token = self.confirmation_token(account["id"])
         self.assertEqual(request(self.port, "POST", "/confirm",
                                  form(token=token))[0], 303)
-        connection = self.connect()
-        try:
-            connection.execute(
-                "UPDATE accounts SET provision_state = 'ready' WHERE id = ?",
-                (account["id"],))
-            connection.commit()
-        finally:
-            connection.close()
+        self.make_ready_machine(email)
         self._assert_confirmed_repeat_answers(
             email, self.mint(),
             "https://%s.test.odile.fyi/login" % account["slug"],
@@ -990,14 +1014,7 @@ class ConfirmTests(FlowBase):
         self.register(email)
         account = self.account(email)
         token = self.confirmation_token(account["id"])
-        connection = self.connect()
-        try:
-            connection.execute(
-                "UPDATE accounts SET email_verified_at = ?, provision_state = 'ready'"
-                " WHERE id = ?", (account["trial_started_at"], account["id"]))
-            connection.commit()
-        finally:
-            connection.close()
+        self.make_ready_machine(email)
         status, _headers, body = request(self.port, "GET", "/confirm?t=" + token)
         self.assertEqual(status, 200, body[:300])
         text = body.decode("utf-8")
@@ -1006,6 +1023,109 @@ class ConfirmTests(FlowBase):
         self.assertIn('href="https://%s.test.odile.fyi/login"' % account["slug"],
                       text)
         self.assertNotIn("<form", text)
+
+    def test_a_ready_address_whose_spine_is_destroyed_answers_used_no_link(self):
+        """ODL-1113: a ready row that does not own its tenant gets `used`."""
+        for name, sql in (
+            ("destroyed", "UPDATE tenant_state SET state = 'destroyed'"
+                          " WHERE slug = ?"),
+            ("role demo", "UPDATE tenant_state SET role = 'demo' WHERE slug = ?"),
+        ):
+            with self.subTest(case=name):
+                email = self.email()
+                self.assertEqual(self.register(email)[0], 200)
+                account = self.account(email)
+                token = self.confirmation_token(account["id"])
+                self.make_ready_machine(email)
+                connection = self.connect()
+                try:
+                    connection.execute(sql, (account["slug"],))
+                    connection.commit()
+                finally:
+                    connection.close()
+                status, _headers, body = request(
+                    self.port, "GET", "/confirm?t=" + token)
+                self.assertEqual(status, 200, body[:300])
+                text = body.decode("utf-8")
+                self.assertIn("This email is already confirmed.", text)
+                self.assertIn("Sign in to your account", text)
+                self.assertIn('href="/signin"', text)
+                self.assertNotIn("Open your machine", text)
+                self.assertNotIn(account["slug"] + ".test.odile.fyi", text)
+
+    def test_a_ready_repeat_registration_whose_spine_is_destroyed_answers_used(self):
+        email = self.email()
+        self.assertEqual(self.register(email)[0], 200)
+        account = self.account(email)
+        token = self.confirmation_token(account["id"])
+        self.assertEqual(request(self.port, "POST", "/confirm",
+                                 form(token=token))[0], 303)
+        self.make_ready_machine(email)
+        connection = self.connect()
+        try:
+            connection.execute(
+                "UPDATE tenant_state SET state = 'destroyed' WHERE slug = ?",
+                (account["slug"],))
+            connection.commit()
+        finally:
+            connection.close()
+        self._assert_confirmed_repeat_answers(
+            email, self.mint(), "/signin", "Sign in to your account")
+        # The used state carries no machine URL at all.
+        status, _headers, body = self.register(email, code=self.mint())
+        self.assertEqual(status, 200)
+        text = body.decode("utf-8")
+        self.assertNotIn(account["slug"] + ".test.odile.fyi", text)
+        self.assertNotIn("Open your machine", text)
+
+    def confirm_landing_after_repoint(self, email: str, slug: str):
+        """A repointed account whose row is already ready lands after confirm."""
+        account = self.account(email)
+        connection = self.connect()
+        try:
+            connection.execute(
+                "INSERT INTO admin_log (account_id, actor, action,"
+                " previous_email, new_email, created_at, detail)"
+                " VALUES (?, ?, ?, ?, ?, ?, '{}')",
+                (account["id"], "admin@odile.fyi", app.REPOINT_ACTION,
+                 "old@example.com", email, account["trial_started_at"]))
+            connection.execute(
+                "UPDATE accounts SET email_verified_at = NULL WHERE email = ?",
+                (email,))
+            connection.commit()
+        finally:
+            connection.close()
+        token = self.confirmation_token(account["id"])
+        return request(self.port, "GET", "/confirm?t=" + token)
+
+    def test_a_confirm_landing_on_a_destroyed_spine_goes_to_account_not_machine(self):
+        email = self.email()
+        self.assertEqual(self.register(email)[0], 200)
+        account = self.make_ready_machine(email, verified=False)
+        connection = self.connect()
+        try:
+            connection.execute(
+                "UPDATE tenant_state SET state = 'destroyed' WHERE slug = ?",
+                (account["slug"],))
+            connection.commit()
+        finally:
+            connection.close()
+        status, headers, _body = self.confirm_landing_after_repoint(
+            email, account["slug"])
+        self.assertEqual(status, 303)
+        self.assertEqual(headers.get("Location"), "/account")
+        self.assertNotIn(account["slug"], headers.get("Location", ""))
+
+    def test_a_confirm_landing_on_a_healthy_machine_still_goes_to_its_login(self):
+        email = self.email()
+        self.assertEqual(self.register(email)[0], 200)
+        account = self.make_ready_machine(email, verified=False)
+        status, headers, _body = self.confirm_landing_after_repoint(
+            email, account["slug"])
+        self.assertEqual(status, 303)
+        self.assertEqual(
+            headers.get("Location"),
+            "https://%s.test.odile.fyi/login" % account["slug"])
 
     def test_the_way_back_is_a_full_size_target(self):
         """The way back is the whole content of its paragraph, so 44 px applies.
