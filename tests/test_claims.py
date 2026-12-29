@@ -421,10 +421,26 @@ class RecoveryCodeMemoTests(unittest.TestCase):
         memo = self.memo()
         rows = re.findall(r'^\| \*\*(D-1[2-7]|D-19)\*\* \| [^|]+ \| "(.*?)" \(', memo, re.M)
         self.assertEqual(sorted(rid for rid, _ in rows),
-                         ["D-12", "D-13", "D-14", "D-15", "D-16", "D-17", "D-19"])
+                         ["D-13", "D-14", "D-15", "D-16", "D-17", "D-19"])
         deck = self.deck()
         missing = [rid for rid, sentence in rows if normalise(sentence) not in deck]
         self.assertEqual(missing, [], "reductions the memo records and the deck does not carry")
+
+    def test_d12_the_change_forms_reduction_is_retired(self):
+        """The account page's change form is cut (t_479aacae, ODL-1110).
+
+        Its reduction has no surface, so the deck records the retirement in the
+        reductions intro and drops the sentence; no page may quote it again.
+        """
+        memo = self.memo()
+        self.assertTrue(
+            re.search(r"^\| \*\*D-12\*\* \| retired 29 December 2026", memo, re.M),
+            "the memo records D-12 as retired",
+        )
+        deck = (ROOT / "docs" / "CLAIMS.md").read_text(encoding="utf-8")
+        self.assertIn("**D-12 is retired**", deck)
+        self.assertNotIn("This changes your account password.", deck)
+        self.assertNotIn("This changes your account password.", memo)
 
     def test_the_deck_names_no_row_the_memo_does_not(self):
         memo = self.memo()
