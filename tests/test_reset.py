@@ -69,8 +69,7 @@ D13 = ("Enter your email and your recovery code, then choose a new account "
 D16 = ("Lost your code? There is no other way back: delete your account from "
        "your account page (or ask us to), then register again. Your backup is "
        "lost with it.")
-D12 = ("This changes your account password. Your machine's sign-in is "
-       "unchanged; change it on the machine.")
+D17 = "Your Odile password opens your machine too."
 MISMATCH = "That email and recovery code do not match."
 RATE = "Too many attempts. Try again in an hour."
 HELP = "Your code is shown once, at your first sign-in."
@@ -843,7 +842,7 @@ class ForgotFlowTests(ResetBase):
 
 
 # ---------------------------------------------------------------------------
-# the session epoch on every signed-in change
+# the session epoch on the code reset
 
 
 class SessionEpochTests(ResetBase):
@@ -862,43 +861,6 @@ class SessionEpochTests(ResetBase):
             self.assertEqual(status, 303)
             self.assertEqual(headers.get("Location"), "/login")
         self.assertEqual(request(self.port, "GET", "/account", cookie=fresh)[0], 200)
-
-    def test_a_change_with_the_current_password_ends_the_others(self):
-        email = self.email()
-        self.seed_account(email)
-        first = self.sign_in(email)
-        second = self.sign_in(email)
-        before = self.account(email)
-        status, headers, body = request(
-            self.port, "POST", "/account/password",
-            form(current=SIGN_IN, password=NEW_SIGN_IN, password2=NEW_SIGN_IN),
-            cookie=first, headers={"X-Forwarded-For": "203.0.113.112"})
-        self.assertEqual(status, 303, body[:300])
-        self.assertEqual(headers.get("Location"), "/account")
-        fresh = headers["Set-Cookie"].split(";")[0]
-        after = self.account(email)
-        self.assertTrue(app.verify_password(NEW_SIGN_IN, after["password_hash"]))
-        self.assertEqual(int(after["session_epoch"]), int(before["session_epoch"]) + 1)
-        self.assertEqual(request(self.port, "GET", "/account", cookie=second)[0], 303)
-        self.assertEqual(request(self.port, "GET", "/account", cookie=fresh)[0], 200)
-        self.sign_in(email, NEW_SIGN_IN)
-
-    def test_a_wrong_current_password_changes_nothing(self):
-        email = self.email()
-        self.seed_account(email)
-        cookie = self.sign_in(email)
-        before = self.account(email)
-        status, _headers, body = request(
-            self.port, "POST", "/account/password",
-            form(current="not the password", password=NEW_SIGN_IN,
-                 password2=NEW_SIGN_IN),
-            cookie=cookie, headers={"X-Forwarded-For": "203.0.113.113"})
-        self.assertIn(status, (401, 422), body[:300])
-        self.assertIn("That password does not match.", body.decode())
-        after = self.account(email)
-        self.assertEqual(after["password_hash"], before["password_hash"])
-        self.assertEqual(after["session_epoch"], before["session_epoch"])
-        self.assertEqual(request(self.port, "GET", "/account", cookie=cookie)[0], 200)
 
 
 # ---------------------------------------------------------------------------
@@ -1078,21 +1040,26 @@ class AccountPageTests(ResetBase):
         self.assertEqual(status, 200, body[:300])
         return row, body.decode("utf-8")
 
-    def test_the_ready_state_carries_the_change_form_and_the_lost_code_block(self):
-        """ODL-1001 §12: the three settings sections belong to the ready state.
+    def test_the_ready_state_carries_the_two_reset_links_and_the_lost_code_block(self):
+        """ODL-1001 §12, re-cut by ODL-1110: the settings block keeps the two
+        recovery-code resets and D-16's lost-code block, and carries no
+        password-change form.
 
         The comp renders the state and its record as one screen and puts the
-        settings below them (grid bottom 462 -> `.settings` 526 at 1440); the
-        shorter confirm and building frames carry no settings.
+        settings below them; the shorter confirm and building frames carry no
+        settings.
         """
         row, text = self.page("ready")
         page = flat(text)
         self.assertIn("<h1>Your machine is ready.</h1>", text)
-        self.assertIn("Change your password", text)
-        self.assertIn(D12, page)
+        self.assertIn(D17, page)
+        self.assertIn('<h2 id="account-password">Reset your password</h2>', text)
+        self.assertNotIn("Change your password", text)
+        self.assertNotIn('action="/account/password"', text)
+        self.assertNotIn("account-password-err", text)
         self.assertIn(D16, page)
-        self.assertIn('action="/account/password"', text)
         self.assertIn('href="/forgot"', text)
+        self.assertIn(">Reset the sign-in on your machine</a>", text)
         self.assertIn("https://%s.test.odile.fyi/first-visit/reset"
                       % row["slug"], text)
         self.assertNotIn("<script", text.lower())
@@ -1106,7 +1073,24 @@ class AccountPageTests(ResetBase):
                               % ("Check your email." if state == "confirm"
                                  else "Building."), text)
                 self.assertNotIn("Change your password", text)
+                self.assertNotIn("Reset your password", text)
                 self.assertNotIn('action="/account/password"', text)
+
+    def test_the_removed_change_route_answers_405_and_writes_nothing(self):
+        """ODL-1110: `POST /account/password` is gone; the row is unchanged."""
+        email = self.email()
+        self.seed_account(email)
+        cookie = self.sign_in(email)
+        before = self.account(email)
+        status, _headers, body = request(
+            self.port, "POST", "/account/password",
+            form(current=SIGN_IN, password=NEW_SIGN_IN, password2=NEW_SIGN_IN),
+            cookie=cookie, headers={"X-Forwarded-For": "203.0.113.114"})
+        self.assertEqual(status, 405, body[:300])
+        after = self.account(email)
+        self.assertEqual(after["password_hash"], before["password_hash"])
+        self.assertEqual(after["session_epoch"], before["session_epoch"])
+        self.assertEqual(request(self.port, "GET", "/account", cookie=cookie)[0], 200)
 
     def test_the_failed_state_names_no_machine_and_carries_the_retry(self):
         _row, text = self.page("failed")
@@ -1114,7 +1098,7 @@ class AccountPageTests(ResetBase):
         self.assertIn('action="/account/retry"', text)
         self.assertIn("Your trial ends on", text)
         self.assertNotIn('action="/account/password"', text)
-        self.assertNotIn(D12, flat(text))
+        self.assertNotIn("Reset your password", text)
         self.assertNotIn(D16, flat(text))
         self.assertNotIn("first-visit/reset", text)
 
@@ -1127,6 +1111,7 @@ class AccountPageTests(ResetBase):
         text = body.decode("utf-8")
         self.assertIn("<h1>That page is not here.</h1>", text)
         self.assertNotIn('action="/account/password"', text)
+        self.assertNotIn("Reset your password", text)
         self.assertNotIn(D16, flat(text))
 
     def test_the_sections_standalone_links_are_targets_and_its_rhythm_is_forgots(self):
@@ -1170,26 +1155,27 @@ class AccountRefusalPageTests(ResetBase):
     """The account page's own 429 is the finished page, not a bare body.
 
     The bucket is spent before the current password is verified, so a person
-    reaches this by mistyping it a few times — the account-vs-machine
-    confusion D-12 exists for. With the per-IP budget lowered to one press,
-    the second POST is the rate limit; no timing loop and two requests
-    (Brand gate round 2, must 1).
+    reaches this by mistyping it a few times. With the per-IP budget lowered
+    to one press, the second POST is the rate limit; no timing loop and two
+    requests (Brand gate round 2, must 1). ODL-1110: with the password-change
+    form gone, the account page's own 429 is the email-change form's, landing
+    in its own slot on the same paper.
     """
 
     RATE_LIMIT = "1"
 
-    def test_the_rate_limited_change_answers_the_account_page(self):
+    def test_the_rate_limited_email_change_answers_the_account_page(self):
         email = self.email()
         self.seed_account(email)
         cookie = self.sign_in(email)
         ip = "203.0.113.201"
-        fields = form(current="not the password", password=NEW_SIGN_IN,
-                      password2=NEW_SIGN_IN)
-        first = request(self.port, "POST", "/account/password", fields,
+        fields = form(current_password="not the password",
+                      new_email="not-yet@example.com")
+        first = request(self.port, "POST", "/account/email", fields,
                         cookie=cookie, headers={"X-Forwarded-For": ip})
         self.assertEqual(first[0], 422, first[2][:300])
         status, headers, body = request(
-            self.port, "POST", "/account/password", fields,
+            self.port, "POST", "/account/email", fields,
             cookie=cookie, headers={"X-Forwarded-For": ip})
         self.assertEqual(status, 429, body[:300])
         self.assertEqual(headers.get("Retry-After"), str(app.RATE_WINDOW))
@@ -1197,11 +1183,13 @@ class AccountRefusalPageTests(ResetBase):
         text = body.decode("utf-8")
         self.assertIn("<title>", text)
         self.assertIn("<h1>Your machine is ready.</h1>", text)
-        self.assertIn('id="account-password-err"', text)
+        self.assertIn('id="account-email-err"', text)
+        self.assertNotIn('id="account-password-err"', text)
         self.assertIn('role="alert"', text)
         self.assertIn("Too many changes. Try again in ten minutes.", text)
-        # The page is a way forward, not a dead end: the form and both resets.
-        self.assertIn('action="/account/password"', text)
+        # The page is a way forward, not a dead end: the email form and the
+        # two account resets.
+        self.assertIn('action="/account/email"', text)
         self.assertIn('href="/forgot"', text)
         self.assertNotIn("{{", text)
 
