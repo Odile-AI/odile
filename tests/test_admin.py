@@ -669,6 +669,57 @@ class AdminGateTests(AdminBase):
         self.assertEqual(counts(), before,
                          "a non-admin's POST wrote a code or a log line")
 
+    def test_a_refused_delete_runs_no_destroy_and_leaves_the_machine(self):
+        """A refused admin POST ends at the gate; the handler does not run on.
+
+        Measured 2026-12-29 (t_6fb77ca2): `_admin_gate` paired its refusal with
+        the return of `_send`, which returns None, so `if denied:` was false and
+        `_admin_delete` ran on with `actor=None`: an anonymous or non-admin POST
+        called the fake destroy (after the 303/403 had already gone out) and
+        crashed on `actor["email"]`. The late destroy landed in the next test's
+        shared log window and flaked `DeleteTests` under the 4-lane gate. Give a
+        handler that ran on past its refusal time to reach the destroy, then
+        assert the refusal left nothing moved.
+        """
+        target = self.email()
+        account = self.seed_account(target)
+        slug = account["slug"]
+        other = "non-admin@example.com"
+        self.seed_account(other)
+        cookie = self.sign_in(other)
+        before_calls = len(self.destroy_calls())
+        for label, options, expected, location in (
+                ("signed out", {"cookie": ""}, 303, "/login"),
+                ("non-admin", {"cookie": cookie}, 403, None)):
+            with self.subTest(who=label):
+                status, headers, body = self.delete(target, "keep30", **options)
+                self.assertEqual(status, expected, body[:300])
+                if location is not None:
+                    self.assertEqual(headers.get("Location"), location)
+
+        def spine_state() -> str:
+            connection = self.connect()
+            try:
+                return connection.execute(
+                    "SELECT state FROM tenant_state WHERE slug = ?",
+                    (slug,)).fetchone()["state"]
+            finally:
+                connection.close()
+
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline:
+            if len(self.destroy_calls()) != before_calls:
+                break
+            if spine_state() != "ready":
+                break
+            time.sleep(0.05)
+        self.assertEqual(len(self.destroy_calls()), before_calls,
+                         "a refused delete called the destroy")
+        self.assertEqual(spine_state(), "ready",
+                         "a refused delete moved the machine record")
+        self.assertIsNotNone(self.account(target),
+                             "a refused delete removed the account row")
+
     def test_a_cross_site_post_is_refused_even_for_the_admin(self):
         target = self.email()
         self.seed_account(target)
