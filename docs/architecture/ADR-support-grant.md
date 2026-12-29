@@ -792,7 +792,7 @@ holds on the machine — the machine's sign-in password, whose hash the guest ow
 copy is stale after a change on the machine); the guest's first-visit service still
 runs while the Webapp is down, so the "workspace stopped" case works. Rejected as the
 recommendation because it is two actions across two origins, the user may not remember
-a machine sign-in that has diverged from the account password (D-11/D-12), and it
+a machine sign-in that has diverged from the account password (D-11), and it
 fails S1 exit criterion 1 as written. Who pays: the tester (friction) and the roadmap
 (a re-cut). Held as the fallback if Savio declines the boundary in §3.5.
 **A5 — keep the CLI/agent path.** Cost nothing new; rejected because it fails exactly
