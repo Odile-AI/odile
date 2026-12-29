@@ -78,6 +78,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 from service_harness import start_on_a_free_port  # noqa: E402
+from test_web_pages import script_rule_problems  # noqa: E402
 
 import app  # noqa: E402
 
@@ -696,7 +697,7 @@ class AdminGateTests(AdminBase):
                       text)
         self.assertNotIn('action="/admin/repoint"', text,
                          "the action is on the account's page, not the list")
-        self.assertNotIn("<script", text.lower())
+        self.assertEqual(script_rule_problems(text), [])
         self.assertIsNone(re.search(
             r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', text))
 
@@ -926,7 +927,10 @@ class ConsoleCreditTests(AdminBase):
         # The org's remaining balance appears once, above the table.
         self.assertEqual(text.count("$9.75"), 1)
         self.assertIn(app.KEYS_USAGE_SOURCE, text)
-        self.assertNotIn("<script", text.lower())
+        self.assertEqual(script_rule_problems(text), [])
+        self.assertIsNone(re.search(
+            r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', text),
+            "a third-party asset request")
 
     def test_a_sub_cent_figure_keeps_every_nano_digit(self):
         # The provider bills in nano-USD (`scale: 9`) and its own console
@@ -1554,7 +1558,10 @@ class DeleteTests(AdminBase):
         self.assertIn("its NEAR AI key", page)
         self.assertIn("The account's email, typed exactly", page)
         self.assertIn("noindex", page)
-        self.assertNotIn("<script", page.lower())
+        self.assertEqual(script_rule_problems(page), [])
+        self.assertIsNone(re.search(
+            r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', page),
+            "a third-party asset request")
         # The typed-email field is empty on GET: the operator types the
         # address, so a pre-filled one would be a click away from a delete.
         self.assertIn('<input id="delete_email" name="email" type="email" value=""',
@@ -3382,7 +3389,10 @@ class LogViewTests(AdminBase):
         """
         status, _headers, text = self.get("/admin/log")
         self.assertEqual(status, 200)
-        self.assertNotIn("<script", text.lower())
+        self.assertEqual(script_rule_problems(text), [])
+        self.assertIsNone(re.search(
+            r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', text),
+            "a third-party asset request")
         table = log_table(text).lower()
         for tag in ("<form", "<button", "<input", "<select", "<textarea",
                     "<a ", "method=", "action=", "onclick", "onchange"):

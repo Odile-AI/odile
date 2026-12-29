@@ -38,7 +38,8 @@ if str(ROOT) not in sys.path:
 
 from odilectl import health, state  # noqa: E402
 from status import status as status_page  # noqa: E402
-from tests.test_web_pages import REGION, focus_order, main_id  # noqa: E402
+from tests.test_web_pages import (  # noqa: E402
+    REGION, focus_order, main_id, script_rule_problems)
 
 # 08:00 UTC on 8 November 2026.  A fixed clock makes every assertion
 # explainable: the window ends here and starts 30 days earlier.
@@ -539,10 +540,10 @@ class StatusTestCase(unittest.TestCase):
         self.assertNotIn("ada@example.com", body)
         self.assertNotRegex(body, r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
-    def test_page_is_static_self_contained_and_javascript_free(self) -> None:
+    def test_page_is_static_self_contained_and_observes_the_script_rule(self) -> None:
         body, _ = self.page()
 
-        self.assertNotIn("<script", body.lower())
+        self.assertEqual(script_rule_problems(body), [])
         self.assertNotIn("javascript:", body.lower())
         self.assertNotRegex(body.lower(), r"(?:src|href)=[\"']https?://")
 

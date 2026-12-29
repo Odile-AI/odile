@@ -8,8 +8,9 @@ redemption). This file pins the behaviour the card adds, one test per promise:
 
 * a route test per view: 200 for the admin, 403 for a signed-in non-admin, a
   303 to `/login` for a visitor with no session — on all four paths;
-* every view is `noindex`, carries no script and makes no third-party request,
-  and each view marks its own tab with `aria-current="page"`;
+* every view is `noindex`, carries only first-party script (none at this cut)
+  and makes no third-party request, and each view marks its own tab with
+  `aria-current="page"`;
 * `/admin` filters by email or slug (trimmed, case-insensitive), filters by the
   bucket the Status cell paints, sorts by email or used credit, and pages at
   fifty — with every link carrying the parameters it does not change;
@@ -38,6 +39,7 @@ for entry in (str(ROOT), str(TESTS)):
 import app  # noqa: E402
 from test_admin import (  # noqa: E402
     ADMIN, SIGN_IN, TRIAL_END, TRIAL_START, AdminBase, form, request)
+from test_web_pages import script_rule_problems  # noqa: E402
 
 LONG_LOCAL = "a" * 64
 LONG_EMAIL = (LONG_LOCAL + "@" + "b" * 59 + "." + "c" * 58 + "."
@@ -161,12 +163,12 @@ class ConsoleRouteTests(AdminBase):
         self.assertEqual(bodies[0], bodies[1],
                          "the refusal differs by whether the id exists")
 
-    def test_every_view_is_noindex_and_carries_no_script(self):
+    def test_every_view_is_noindex_and_carries_first_party_script_only(self):
         for path in VIEWS + ("/admin/accounts/1",):
             with self.subTest(path=path):
                 _status, _headers, text = self.get(path)
                 self.assertIn('<meta name="robots" content="noindex">', text)
-                self.assertNotIn("<script", text.lower())
+                self.assertEqual(script_rule_problems(text), [])
                 self.assertIsNone(re.search(
                     r'<(?:link|img)\b[^>]*\b(?:href|src)="https?://', text))
                 self.assertNotRegex(text, r"cloud\.near\.ai[^\"']*[?&]")

@@ -47,7 +47,8 @@ from odilectl import claim  # noqa: E402
 from odilectl.config import Config  # noqa: E402
 from odilectl.errors import ConfigError  # noqa: E402
 from odilectl.providers.base import validate_ssh_public_key  # noqa: E402
-from tests.test_web_pages import REGION, focus_order, main_id  # noqa: E402
+from tests.test_web_pages import (  # noqa: E402
+    REGION, focus_order, main_id, script_rule_problems)
 
 EMAIL = "ada@example.com"
 MEASUREMENT = "cd" * 48
@@ -209,7 +210,7 @@ class ClaimPageTests(unittest.TestCase):
         self.assertNotIn("your passphrase", clean.lower())
         self.assertNotIn("passphrase to type", clean.lower())
         self.assertNotIn("installer", clean.lower())
-        self.assertNotIn("<script", page.lower())
+        self.assertEqual(script_rule_problems(page), [])
         self.assertNotIn("{{", page)
         self.assertNotIn('href="http', page)
         self.assertNotIn('src="http', page)
@@ -471,7 +472,7 @@ class ClaimPageTests(unittest.TestCase):
         self.assertNotIn("app-layer gate", page)
         self.assertNotIn("tenant machine", page)
         clean = visible(page)
-        self.assertNotIn("<script", clean.lower())
+        self.assertEqual(script_rule_problems(page), [])
         self.assertNotIn("<code", clean.lower())
         self.assertIsNone(WORD_RE.search(clean.lower()))
         self.assertNotIn("setup token", clean.lower())

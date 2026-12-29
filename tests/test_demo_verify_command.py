@@ -26,6 +26,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+from test_web_pages import script_rule_problems  # noqa: E402
 DEMO = ROOT / "deploy" / "demo-host"
 COMMAND = DEMO / "verify-command.html"
 LEDE = DEMO / "verify-lede.html"
@@ -159,7 +161,7 @@ class CommandSectionTests(unittest.TestCase):
         self.assertEqual(self.apply.command_problem(self.text), "")
         self.assertEqual(self.text.count("{{MEASUREMENT}}"), 1)
         self.assertIn(COMMAND_SLOT, self.text)
-        self.assertNotIn("<script", self.text)
+        self.assertEqual(script_rule_problems(self.text), [])
         self.assertNotIn("<img", self.text)
 
     def test_a_section_without_the_slot_or_the_command_is_refused(self):
