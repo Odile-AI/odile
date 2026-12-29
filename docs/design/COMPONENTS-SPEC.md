@@ -154,8 +154,146 @@ a password page — fired on 2026-12-29; the row-2 exception in `BRAND.md`
 §Brand review and `docs/design/DESIGN-DEBT.md` §5 is closed. The four password
 surfaces — `/register`, `/forgot`, `/account`, `/first-visit` — fail row 2
 until the reveal lands, with no exception on file. The build is the named
-follow-up card **t_97f7ac4d** (after the enforcement lift t_b35d441e), which
-also takes the control's markup and behaviour from the Designer.
+follow-up card **t_97f7ac4d** (after the enforcement lift t_b35d441e).
+
+### 3.1 The pinned control — markup, values, state and placement
+
+**One text button per password field**, reusing the quiet / link button role
+(`web/odile.css`'s `.quiet`) plus the single `.reveal` class. It is not an
+icon, not a checkbox, not a filled or secondary button, and never a second
+primary action: no box, no fill, border 0, radius 0. There is **no glyph** —
+no eye, lock, shield, arrow or other icon, and no icon-only control (`BRAND.md`
+§Iconography). The label is the control. It serves `BRAND.md` §Brand review
+row 2: every password field carries a reveal.
+
+**Markup** — the field keeps its own label, hint, ARIA and attributes; the
+button sits **immediately after the field's error slot** (the error paragraph
+when one shows, its empty placeholder/marker when none does), one control per
+field, with `aria-controls` equal to the field's `id`:
+
+```html
+<label for="password">Password</label>
+<p class="hint" id="password-hint">At least 16 characters.</p>
+<input id="password" name="password" type="password" minlength="16" maxlength="1024"
+       autocomplete="new-password" aria-describedby="password-hint" required>
+<p class="err" id="password-err" role="alert">…</p>
+<button type="button" class="quiet reveal" aria-controls="password" hidden>Show password</button>
+```
+
+The page carries the first-party script in `<head>`:
+`<script src="/reveal.js" defer></script>`, and its CSP names
+`script-src 'self'` (no `'unsafe-inline'`, no third-party origin); `web/reveal.js`
+is served at `/reveal.js` by `app.py` and by `installer/first_visit.py`, the
+tenant service whose page is embedded by `installer/embed_first_visit.py` into
+`installer/odile_install.py`.
+
+**CSS** — two rules join `web/odile.css` (the one declaration site). The
+`.quiet` rule already there supplies the role's box, type, colour, underline
+and focus ring; `.reveal` adds placement, shrink-to-label block layout (so it
+never shares a line with a following inline-flex button, e.g. `/account`'s
+secondary submit), the 8 px margins and `transition:none`:
+
+```css
+.reveal{display:flex;width:max-content;max-width:100%;margin:8px 0;transition:none}
+.reveal[hidden]{display:none}
+```
+
+`[hidden]` is the default state in the HTML: the button is in the document
+`hidden`, and the script is the only thing that removes it. The second rule is
+required because `.quiet`'s `display:inline-flex` outranks the browser's UA
+`[hidden]` rule; without it a script-disabled page would paint a dead control.
+
+**Values** — measured on the reference at 390×844 and 1440×900, Chromium 1208,
+`device_scale_factor` 1 (`docs/evidence/design-quality-reveal-control.md`):
+
+| Property | Value |
+|---|---|
+| Role | Quiet / link button (`.quiet`): transparent, no box, border 0, radius 0; not primary, not secondary |
+| Element | `<button type="button" class="quiet reveal" aria-controls="<field id>" hidden>` |
+| Visible label — masked | `SHOW PASSWORD` (DOM text `Show password`; the quiet role's `text-transform:uppercase`) |
+| Accessible name — masked | `SHOW PASSWORD` (Chromium AX name; no `aria-label`) |
+| Visible label — revealed | `HIDE PASSWORD` (DOM text `Hide password`) |
+| Accessible name — revealed | `HIDE PASSWORD` (Chromium AX name) |
+| Glyph | None — no eye, lock, shield, arrow or other icon; the label is the control |
+| Colour | Label `--ink` on `--paper`, 13.33:1; underline 1 px `--edge` at `.22em` offset (token composite 3.60:1 on paper; rendered boundary 3.61:1 at both widths) |
+| Type | `--text` 600 10 px / 1, uppercase, `.20em` (`2 px` at 10 px) |
+| Size / target | 131.8 × 44 px at 390 and 1440 (`min-height:44px`, `min-width:44px`); ≥44 × 44 px |
+| Gaps | Field → control 8 px when no error; field → error 8 px and error → control 8 px when one shows; control → the next control 8 px |
+| Focus-visible | 2 px `--ink` outline, 3 px offset — 13.33:1 on paper; measured 768 ring pixels `rgb(28,24,19)` at both widths, 0 unfocused; `:focus-visible` only |
+| Hover / active | Hover: underline turns `--ink`, label stays `--ink`, no background, border, transform or shadow; active equals hover |
+| Motion | `transition:none`; measured `transition-duration: 0s` and 0 animations in the normal and `prefers-reduced-motion: reduce` contexts; the state swaps immediately |
+| State model | Label swap, no `aria-pressed`; the field `type` toggles between `password` and `text` |
+
+**State semantics.**
+
+- **Masked (default, and after Hide):** field `type="password"`; button DOM
+  text `Show password`, visible label and accessible name `SHOW PASSWORD`.
+- **Revealed:** field `type="text"`; button DOM text `Hide password`, visible
+  label and accessible name `HIDE PASSWORD`.
+- **No `aria-pressed`, no `aria-label`.** The label swap is the state; an
+  `aria-pressed` toggle would announce a second, duplicate state. `aria-controls`
+  names the field. The button keeps focus on itself while the label swaps and is
+  activated by pointer, Enter or Space (`type="button"` never submits the form).
+- **The field's role and attributes.** Its source markup stays
+  `type="password"` — the rejected `type="text"` source is not used. Show
+  changes the live `type` to `text` (the only reveal the engine supports, §3's
+  table above) and Hide changes it back to `password`, so the field is a
+  password field at rest and after Hide and a plain text field only while its
+  value is on screen. `autocomplete` (`new-password` on `/register`, `/forgot`,
+  first-visit setup and reset; `current-password` on first-visit sign-in and
+  replace and both `/account` fields), `name`, `id`, `minlength`, `maxlength`,
+  `aria-describedby`, `aria-invalid` and the value are never changed; the
+  script never writes `-webkit-text-security`, clears the value or moves focus
+  off the button.
+- **The script** — `web/reveal.js`, the whole of it:
+
+```js
+(function () {
+  var buttons = document.querySelectorAll('button.reveal[aria-controls]');
+  for (var i = 0; i < buttons.length; i++) {
+    (function (btn) {
+      var field = document.getElementById(btn.getAttribute('aria-controls'));
+      if (!field) return;
+      function paint() {
+        btn.textContent = field.type === 'text' ? 'Hide password' : 'Show password';
+      }
+      btn.addEventListener('click', function () {
+        field.type = field.type === 'password' ? 'text' : 'password';
+        paint();
+      });
+      paint();
+      btn.hidden = false;
+    })(buttons[i]);
+  }
+})();
+```
+
+- **Script disabled.** The button keeps `hidden` — `display:none`, 0 × 0 px,
+  no `SHOW PASSWORD` in the visible text or the accessibility tree — and the
+  form renders and submits exactly as before: the control is absent, not
+  broken. No page carries inline script, an `on*` attribute, a cookie or a
+  third-party request.
+
+**Placement on the four surfaces** — one control per password field, after the
+field's error slot (`aria-controls` equals the field's `id`; each first-visit
+state renders alone, so `password` / `password2` are unique in the DOM at any
+time):
+
+| Surface | File | Field → control | Anchor after the `<input>` |
+|---|---|---|---|
+| `/register` | `web/register.html`, `form#register` | `#password`, `#password2` (2) | `{{PASSWORD_ERROR}}`, `{{PASSWORD2_ERROR}}` |
+| `/forgot` | `web/forgot.html`, `form#forgot` | `#password`, `#password2` (2) | `{{PASSWORD_ERROR}}`, `{{PASSWORD2_ERROR}}` |
+| `/account` — change email | `web/account.html`, `/account/email` form | `#current_password` (1 of 2) | `{{CURRENT_PASSWORD_ERROR}}` |
+| `/account` — delete | `web/account.html`, `/account/delete` form | `#delete_password` (1 of 2) | `{{DELETE_PASSWORD_ERROR}}` |
+| `/first-visit` — setup | `web/first-visit.html` | `#password`, `#password2` (2 of 6) | `<!--password-error-->`, `<!--password2-error-->` |
+| `/first-visit` — sign-in | `web/first-visit.html` | `#password` (1 of 6) | `<!--signin-error-->` |
+| `/first-visit` — reset | `web/first-visit.html` | `#password`, `#password2` (2 of 6) | `<!--password-error-->`, `<!--password2-error-->` |
+| `/first-visit` — replace | `web/first-visit.html` | `#password` (1 of 6) | `<!--password-error-->` |
+
+The tenant `/first-visit` page is served by `installer/first_visit.py` (its
+own CSP header; it also serves `/reveal.js` and `/odile.css`) and embedded by
+`installer/embed_first_visit.py` into `installer/odile_install.py`, so its
+reveal ships with the installer re-cut, not `app.py`.
 
 - The rejected pattern stays the record of what was measured and rejected:
   `<input type="text" class="masked" aria-describedby="…">` with
@@ -766,7 +904,7 @@ sheet now owns.
 | `templates/verify.html`, `web/verify.html`, `web/verify-public.html` | the same component copies | the sheet; the page keeps its report shell |
 | `templates/status.html` | its own link rule and report tables | untouched (outside the lane's pages; the owned list leaves it clean) |
 | `web/first-visit.html` | `.consent`, `.progress`, the disabled gate; `main` at `:263` carries no `aria-busy` | `.check`, the sheet's `.progress`, the sheet's `.disabled-reason`, and `aria-busy="true"` on the state's `<main>` (§4.1's target markup); the embed and the release re-cut are ODL-1049's |
-| `/register` (ODL-1050) | rows 1, 2, 3, 5, 8 fail at the seed head | re-measured against this spec; row 2 keeps the exception of §3 |
+| `/register` (ODL-1050) | rows 1, 2, 3, 5, 8 fail at the seed head | re-measured against this spec; row 2's exception is closed (2026-12-29) and its reveal is the pinned control in §3, built by t_97f7ac4d |
 | `/first-visit` (ODL-1051) | rows 1, 2, 6, 7, 8 fail | re-measured; the page is §4.1's visual reference and takes `aria-busy` (§9, first-visit row) |
 
 `BRAND.md` §Component states carries the values once, re-cut in this commit;
@@ -779,7 +917,7 @@ in §3.
 | Row | Answered by |
 |---|---|
 | 1 field boundary visible | §2, §6.2 (the four-sided `--edge` boundary, 3.61:1) |
-| 2 password reveal, or exception | §3 — exception, measured; the register and the reviews carry it |
+| 2 password reveal | §3 — the pinned control (§3.1: markup, values, state model, placement); the exception is closed and the build is t_97f7ac4d |
 | 3 error in place | §6.4 (8 px under the field, the ARIA triad), §6.5 (the checkbox's own error) |
 | 4 one primary action | §6.1 (one filled; secondary and quiet are the other roles), §6.8 |
 | 5 targets ≥ 44 px | §6.1, §6.2, §6.5 (the row is the target), §6.6, §6.7 (the row link) |
