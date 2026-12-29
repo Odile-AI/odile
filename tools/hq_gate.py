@@ -96,8 +96,10 @@ commits, when:
     patch does not survive the updater;
   * an update marker, checkout lock, pull marker or owed
     `source-completion-pending` tail is present, live or stale;
-  * the gateway (9120) or serve (9119) `/api/health` commit differs from the
-    checkout's HEAD;
+  * the gateway's own runtime record `<HERMES_HOME>/gateway_state.json`
+    (`code_sha`, live `pid`, `gateway_state`, fresh `updated_at`) or serve
+    (9119) `/api/health` names another commit than the checkout's HEAD, or the
+    gateway record is missing, unparseable, stale, dead-pid or not running;
   * `hermes -z "Reply with exactly: OK"` does not answer `OK`, or the first
     dispatcher pass that spawned a worker **after a restart** reports
     `crashed>0` (a later pass's crashes are board churn — three workers' callers
@@ -118,13 +120,16 @@ picker that lists one-shot sessions.
 Usage:  ./tools/hq_gate.py [--hq DIR] [--tree DIR] [--list] [--keep]
         ./tools/hq_gate.py [--runtime | --no-runtime] [--runtime-only]
                            [--hermes-checkout DIR] [--hermes-home DIR]
-                           [--gateway-url URL] [--serve-url URL]
-                           [--gateway-log PATH] [--branch NAME]
-                           [--canary CMD | --no-canary]
+                           [--serve-url URL] [--gateway-log PATH]
+                           [--branch NAME] [--canary CMD | --no-canary]
         `--runtime`/`--no-runtime` override the default, which runs the live
         check only when neither `--hq` nor `--tree` is given (a fixture passes
         one and stays hermetic); `--runtime-only` checks the live install and
-        exits, for a caller that wants the checker without the modules.
+        exits, for a caller that wants the checker without the modules. The
+        gateway's booted commit and liveness come from
+        `<HERMES_HOME>/gateway_state.json` (`code_sha`, live `pid`,
+        `gateway_state`, `updated_at`); serve is probed at `--serve-url`
+        (`/api/health`).
 Exit:   0 every HQ-only module and every live check passed (or HQ/the modules
         are absent); 1 a module or a live check failed; 2 the tree is not a
         checkout or the worktree could not be created.
@@ -141,6 +146,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 DEFAULT_TMP = "/var/tmp"
@@ -805,9 +811,23 @@ RUNTIME_ANCHOR = "docs/ops/OPERATING.md#hermes-upgrades--forward-only"
 
 DEFAULT_HERMES_CHECKOUT = "/root/.hermes/hermes-agent"
 DEFAULT_HERMES_HOME = "/root/.hermes"
-DEFAULT_GATEWAY_URL = "http://127.0.0.1:9120/api/health"
 DEFAULT_SERVE_URL = "http://127.0.0.1:9119/api/health"
 DEFAULT_GATEWAY_LOG = "/root/.hermes/logs/gateway.log"
+
+#: The gateway's own runtime record under `HERMES_HOME`: `code_sha` is the code
+#: identity the running process booted with (`_get_code_identity_fields()` →
+#: `get_code_identity()`, cached at import), `pid` its process, `gateway_state`
+#: its state and `updated_at` the housekeeping heartbeat (re-stamped every 60 s).
+#: This replaces the retired Webapp `/api/health` probe (ODL-1108): with
+#: `webapp.enabled: false` the gateway's one listener is an ephemeral loopback
+#: port (`api_origin` over `gateway.sock` `identify`), so a fixed URL stops
+#: answering while this record stays current.
+GATEWAY_STATE_FILE = "gateway_state.json"
+#: 2x the 60 s housekeeping interval, the gateway's own staleness TTL
+#: (`gateway/status.py::_RUNTIME_STATUS_STALE_TTL_S`): an older record outlived
+#: an ungracefully-killed writer, or the housekeeping thread wedged.
+GATEWAY_STATE_TTL_S = 120
+GATEWAY_STATE_LIVE = ("running", "degraded")
 
 #: The canary the runbook names — one cheap turn, and its answer is the verdict.
 CANARY_ARGV = ("-z", "Reply with exactly: OK")
@@ -974,6 +994,74 @@ def health_commit(url: str, timeout: float = 5.0) -> tuple[str | None, str]:
     if not COMMIT_RE.fullmatch(commit):
         return None, f"{url} names no 40-hex commit (got {commit or 'nothing'!r})"
     return commit, ""
+
+
+def heartbeat_age(updated_at: object) -> float | None:
+    """Seconds since an ISO-8601 `updated_at` stamp, or None when unusable."""
+    if not isinstance(updated_at, str) or not updated_at.strip():
+        return None
+    text = updated_at.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        when = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return max(0.0, (datetime.now(timezone.utc) - when).total_seconds())
+
+
+def gateway_state_commit(hermes_home: Path, head: str,
+                         ttl_s: int = GATEWAY_STATE_TTL_S) -> tuple[bool, str]:
+    """`(ok, detail)` for the gateway's runtime record `<hermes_home>/gateway_state.json`.
+
+    The record must be readable JSON, `gateway_state` running or degraded, `pid`
+    a live process (`pid_alive`), `updated_at` no older than `ttl_s` and
+    `code_sha` a 40-hex commit equal to `head`. Anything else is a fail whose
+    detail names the observed value — the gateway process is gone, wedged, not
+    booted or running another commit than the checkout.
+    """
+    path = hermes_home / GATEWAY_STATE_FILE
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as error:
+        return False, f"{GATEWAY_STATE_FILE} is missing or unreadable at {path}: {error}"
+    try:
+        record = json.loads(text)
+    except ValueError as error:
+        return False, f"{GATEWAY_STATE_FILE} at {path} is not JSON: {error}"
+    if not isinstance(record, dict):
+        return False, f"{GATEWAY_STATE_FILE} at {path} is not a JSON object"
+    state = record.get("gateway_state")
+    pid = record.get("pid")
+    sha = record.get("code_sha")
+    observed = f"pid {pid!r}, gateway_state {state!r}, code_sha {sha!r}"
+    if state not in GATEWAY_STATE_LIVE:
+        return False, (f"{GATEWAY_STATE_FILE} gateway_state is {state!r}, not running or "
+                       f"degraded ({observed})")
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return False, f"{GATEWAY_STATE_FILE} has no live pid ({observed})"
+    if not pid_alive(pid):
+        return False, (f"{GATEWAY_STATE_FILE} pid {pid} is not a live process "
+                       f"({observed}; the gateway is gone)")
+    age = heartbeat_age(record.get("updated_at"))
+    if age is None:
+        return False, (f"{GATEWAY_STATE_FILE} updated_at {record.get('updated_at')!r} is "
+                       f"missing or unparseable ({observed})")
+    if age > ttl_s:
+        return False, (f"{GATEWAY_STATE_FILE} updated_at is {int(age)} s old, stale after "
+                       f"{ttl_s} s: the heartbeat stopped while the record still says "
+                       f"{observed}")
+    if not isinstance(sha, str) or not COMMIT_RE.fullmatch(sha):
+        return False, (f"{GATEWAY_STATE_FILE} code_sha {sha!r} is not a 40-hex commit "
+                       f"({observed})")
+    if sha != head:
+        return False, (f"{GATEWAY_STATE_FILE} code_sha {sha}, the checkout is {head} — "
+                       f"restart the gateway onto the tree, or the tree onto the "
+                       f"gateway, never leave the split")
+    return True, (f"{GATEWAY_STATE_FILE} pid {pid} {state} code_sha {sha}, "
+                  f"the checkout is {head}")
 
 
 def canary_command(explicit: str | None, checkout: Path) -> list[str] | None:
@@ -1150,7 +1238,6 @@ def pending_tails(hermes_home: Path) -> list[Path]:
 
 
 def runtime_checks(checkout: Path, *, branch: str | None = None,
-                   gateway_url: str = DEFAULT_GATEWAY_URL,
                    serve_url: str = DEFAULT_SERVE_URL,
                    hermes_home: Path = Path(DEFAULT_HERMES_HOME),
                    gateway_log: Path = Path(DEFAULT_GATEWAY_LOG),
@@ -1159,12 +1246,13 @@ def runtime_checks(checkout: Path, *, branch: str | None = None,
 
     Six questions, in the order a worker would ask them: whether the tree is on
     the newest fork branch at its tip; whether the tree is dirty; whether an
-    update left a marker, lock or owed tail; whether the gateway and serve run
-    that commit; whether the CLI still answers; and whether the first spawning
-    dispatcher pass after a restart crashed anything. A missing checkout is a
-    skip (a public clone has no live install). Nothing here writes to the
-    checkout; the canary is the one write, a spend row under `HERMES_HOME` (the
-    one-shot session it stored is deleted right after the answer).
+    update left a marker, lock or owed tail; whether the gateway (its
+    `gateway_state.json` record) and serve (its `/api/health`) run that commit;
+    whether the CLI still answers; and whether the first spawning dispatcher
+    pass after a restart crashed anything. A missing checkout is a skip (a
+    public clone has no live install). Nothing here writes to the checkout; the
+    canary is the one write, a spend row under `HERMES_HOME` (the one-shot
+    session it stored is deleted right after the answer).
     """
     report = RuntimeReport()
     if not checkout.is_dir():
@@ -1246,16 +1334,18 @@ def runtime_checks(checkout: Path, *, branch: str | None = None,
     if not artifacts and not tails:
         report.ok("update", f"no marker, lock or owed tail under {hermes_home}")
 
-    for label, url in (("gateway 9120", gateway_url), ("serve 9119", serve_url)):
-        commit, detail = health_commit(url)
-        if commit is None:
-            report.fail(label, detail)
-        elif commit != head:
-            report.fail(label, f"/api/health reports {commit}, the checkout is {head} — "
-                                f"restart the service onto the tree, or the tree onto the "
-                                f"service, never leave the split")
-        else:
-            report.ok(label, f"/api/health reports {commit}, the checkout is {head}")
+    ok, detail = gateway_state_commit(hermes_home, head)
+    (report.ok if ok else report.fail)("gateway", detail)
+
+    commit, detail = health_commit(serve_url)
+    if commit is None:
+        report.fail("serve 9119", detail)
+    elif commit != head:
+        report.fail("serve 9119", f"/api/health reports {commit}, the checkout is {head} — "
+                                  f"restart serve onto the tree, or the tree onto serve, "
+                                  f"never leave the split")
+    else:
+        report.ok("serve 9119", f"/api/health reports {commit}, the checkout is {head}")
 
     if canary:
         answered, detail = canary_reply(canary)
@@ -1304,9 +1394,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--hermes-checkout", default=DEFAULT_HERMES_CHECKOUT,
                         help=f"the live Hermes checkout (default: {DEFAULT_HERMES_CHECKOUT})")
     parser.add_argument("--hermes-home", default=DEFAULT_HERMES_HOME,
-                        help=f"the live HERMES_HOME (default: {DEFAULT_HERMES_HOME})")
-    parser.add_argument("--gateway-url", default=DEFAULT_GATEWAY_URL,
-                        help=f"the gateway's health URL (default: {DEFAULT_GATEWAY_URL})")
+                        help=f"the live HERMES_HOME whose {GATEWAY_STATE_FILE} the gateway "
+                             f"check reads (default: {DEFAULT_HERMES_HOME})")
     parser.add_argument("--serve-url", default=DEFAULT_SERVE_URL,
                         help=f"serve's health URL (default: {DEFAULT_SERVE_URL})")
     parser.add_argument("--gateway-log", default=DEFAULT_GATEWAY_LOG,
@@ -1330,7 +1419,6 @@ def main(argv: list[str] | None = None) -> int:
         report = runtime_checks(
             checkout,
             branch=args.branch,
-            gateway_url=args.gateway_url,
             serve_url=args.serve_url,
             hermes_home=Path(args.hermes_home).expanduser(),
             gateway_log=Path(args.gateway_log).expanduser(),

@@ -8,11 +8,18 @@ Every case builds its own world under a temp directory:
   * a `checkout` clone on the newest fork branch (`odile/v1.0.2`, built from
     `odile/v1.0.1` at the `v1.0.1` tag) — the shape HQ runs;
   * a fake `hermes` (update check, pm, webapp, pause/resume/send, `-z` canary),
-    a fake `systemctl` that moves each listener's reported commit, and a fake
+    a fake `systemctl` that writes the gateway's `gateway_state.json` record and
+    serve's reported commit when it restarts a listener, and a fake
     `systemd-run` that runs its command — so the transient-unit path is
     exercised without touching this host's units;
-  * two loopback `/api/health` servers whose `commit` is a file the fake
-    `systemctl` writes when it restarts a listener.
+  * the gateway's own runtime record (`$HERMES_HOME/gateway_state.json`:
+    `code_sha`, live `pid`, `gateway_state`, fresh `updated_at`) and one
+    loopback `/api/health` server for serve whose `commit` is a file the fake
+    `systemctl` writes.
+
+The gateway half of the landing polls `gateway_state.json` (`code_sha` == the
+checkout HEAD, live pid, fresh heartbeat, running/degraded), never the retired
+Webapp listener on 9120 (ODL-1108).
 
 The wrapper is a shell program, so these are subprocess cases: exit codes, git
 state, the log file, the order of the two restarts, and the one Matrix line.
@@ -33,6 +40,7 @@ import tempfile
 import threading
 import time
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -65,8 +73,40 @@ def dead_pid() -> int:
     raise AssertionError("could not find a dead pid")
 
 
+class GatewayState:
+    """A fixture `gateway_state.json`: the gateway's own booted-commit record.
+
+    The record's pid is the test runner's own process (alive for the case), so
+    the wrapper's live-pid check sees a real process, as it would on the host.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.pid = os.getpid()
+
+    def write(self, commit: str, *, state: str = "running", age_s: int = 0,
+              pid: int | None = None, code_sha: str | None = None) -> None:
+        stamp = (datetime.now(timezone.utc) - timedelta(seconds=age_s)).isoformat()
+        record = {
+            "pid": self.pid if pid is None else pid,
+            "kind": "hermes-gateway",
+            "gateway_state": state,
+            "updated_at": stamp,
+            "code_sha": commit if code_sha is None else code_sha,
+            "code_version": "1.0.2",
+        }
+        self.path.write_text(json.dumps(record) + "\n", encoding="utf-8")
+
+    def commit(self) -> str:
+        try:
+            record = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return ""
+        return str(record.get("code_sha") or "") if isinstance(record, dict) else ""
+
+
 class HealthServer:
-    """A loopback /api/health whose commit is whatever the state file says."""
+    """A loopback /api/health whose commit is whatever the state file says (serve)."""
 
     def __init__(self, commit_file: Path) -> None:
         self.commit_file = commit_file
@@ -187,7 +227,11 @@ case " $* " in
     *" hermes-gateway.service "*)
         [ -f "$STATE/gateway-fails" ] && exit 1
         if [ ! -f "$STATE/gateway-stays-old" ]; then
-            printf '%s\n' "$head" >"$STATE/gateway.commit"
+            pid=$(cat "$STATE/gateway.pid" 2>/dev/null) || pid=""
+            [ -n "$pid" ] || pid=$$
+            updated=$(date -u +%Y-%m-%dT%H:%M:%S.000000+00:00)
+            printf '{"pid": %s, "kind": "hermes-gateway", "gateway_state": "running", "updated_at": "%s", "code_sha": "%s", "code_version": "1.0.2"}\n' \
+                "$pid" "$updated" "$head" >"${HQ_UPGRADE_GATEWAY_STATE:-${HQ_UPGRADE_HERMES_HOME:?}/gateway_state.json}"
         fi
         ;;
     *" hermes-serve.service "*)
@@ -278,7 +322,7 @@ class Fixture:
             directory.mkdir(parents=True, exist_ok=True)
         self._repos()
         self._fakes()
-        self.gateway = HealthServer(self.state / "gateway.commit")
+        self.gateway = GatewayState(self.hermes_home / "gateway_state.json")
         self.serve = HealthServer(self.state / "serve.commit")
 
     # -- repositories ------------------------------------------------------
@@ -337,6 +381,7 @@ class Fixture:
         checker.write_text(FAKE_CHECKER, encoding="utf-8")
         checker.chmod(0o755)
         (self.state / "board.rc").write_text("0\n", encoding="utf-8")
+        (self.state / "gateway.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
         self.outside_cgroup = self.state / "cgroup.outside"
         self.gateway_cgroup = self.state / "cgroup.gateway"
         self.outside_cgroup.write_text(
@@ -355,7 +400,7 @@ class Fixture:
     # -- state -------------------------------------------------------------
 
     def health_at(self, commit: str) -> None:
-        (self.state / "gateway.commit").write_text(commit + "\n", encoding="utf-8")
+        self.gateway.write(commit)
         (self.state / "serve.commit").write_text(commit + "\n", encoding="utf-8")
 
     def head_short(self) -> str:
@@ -393,7 +438,7 @@ class Fixture:
             "HQ_UPGRADE_CHECKOUT": str(self.checkout),
             "HQ_UPGRADE_HERMES_HOME": str(self.hermes_home),
             "HQ_UPGRADE_HERMES_BIN": str(self.bin / "hermes"),
-            "HQ_UPGRADE_GATEWAY_URL": self.gateway.url,
+            "HQ_UPGRADE_GATEWAY_STATE": str(self.gateway.path),
             "HQ_UPGRADE_SERVE_URL": self.serve.url,
             "HQ_UPGRADE_LOG_DIR": str(self.logs),
             "HQ_UPGRADE_STAGE_ROOT": str(self.stage_root),
@@ -427,7 +472,6 @@ class Fixture:
         )
 
     def close(self) -> None:
-        self.gateway.close()
         self.serve.close()
 
 
@@ -594,6 +638,37 @@ class ReleaseCheckTests(FixtureCase):
         self.assertIn("FAIL serve 9119", done.stdout)
         self.assertIn("FAIL check", done.stdout)
 
+    def test_check_fails_when_the_gateway_record_is_split(self) -> None:
+        self.fx.gateway.write("f" * 40)
+        done = self.fx.run("--check")
+        self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+        self.assertIn("FAIL gateway", done.stdout)
+        self.assertIn("gateway_state.json", done.stdout)
+        self.assertIn("f" * 40, done.stdout)
+        self.assertIn("FAIL check", done.stdout)
+
+    def test_check_fails_when_the_gateway_heartbeat_is_stale(self) -> None:
+        self.fx.gateway.write(self.fx.head, age_s=300)
+        done = self.fx.run("--check")
+        self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+        self.assertIn("FAIL gateway", done.stdout)
+        self.assertIn("gateway_state.json", done.stdout)
+        self.assertNotIn("PASS", done.stdout)
+
+    def test_check_fails_when_the_gateway_pid_is_dead(self) -> None:
+        self.fx.gateway.write(self.fx.head, pid=dead_pid())
+        done = self.fx.run("--check")
+        self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+        self.assertIn("FAIL gateway", done.stdout)
+        self.assertIn("gateway_state.json", done.stdout)
+
+    def test_check_fails_when_the_gateway_state_file_is_missing(self) -> None:
+        self.fx.gateway.path.unlink()
+        done = self.fx.run("--check")
+        self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+        self.assertIn("FAIL gateway", done.stdout)
+        self.assertIn("gateway_state.json", done.stdout)
+
     def test_check_fails_when_the_canary_does_not_answer_ok(self) -> None:
         done = self.fx.run("--check", FAKE_CANARY="Not OK")
         self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
@@ -691,9 +766,10 @@ class ReleaseMoveTests(FixtureCase):
         serve = next(i for i, line in enumerate(order) if "hermes-serve.service" in line)
         self.assertLess(gateway, serve, "serve is restarted last")
         log = self.fx.log_text()
-        self.assertIn(f"gateway 9120: /api/health reports {head}", log)
+        self.assertIn(f"gateway: gateway_state.json code_sha {head}", log)
         self.assertIn(f"serve 9119: /api/health reports {head}", log)
         self.assertIn("canary: OK", log)
+        self.assertNotIn("9120", log)
 
     def test_the_rerun_after_the_rebase_card_lands_the_completed_stage(self) -> None:
         self.fx.health_at("a" * 40)
@@ -932,9 +1008,10 @@ class LandingTests(FixtureCase):
         self.assertIn("landed", self.fx.matrix())
 
         log = self.fx.log_text()
-        self.assertIn(f"gateway 9120: /api/health reports {self.fx.head}", log)
+        self.assertIn(f"gateway: gateway_state.json code_sha {self.fx.head}", log)
         self.assertIn(f"serve 9119: /api/health reports {self.fx.head}", log)
         self.assertIn("canary: OK", log)
+        self.assertNotIn("9120", log)
 
     def test_the_checker_runs_on_the_tree_before_any_restart(self) -> None:
         self.fx.health_at("a" * 40)
@@ -986,6 +1063,7 @@ class LandingTests(FixtureCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual(self.fx.restarts(), [])
         self.assertIn("no restart", done.stdout)
+        self.assertIn(f"gateway: gateway_state.json code_sha {self.fx.head}", done.stdout)
 
     def test_serve_failing_to_report_head_is_exit_4_and_one_matrix_line(self) -> None:
         self.fx.health_at("a" * 40)
@@ -1015,6 +1093,28 @@ class LandingTests(FixtureCase):
         self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
         self.assertIn("gateway restart unit failed", done.stdout)
         self.assertNotIn("hermes-serve.service", "".join(self.fx.order()))
+
+    def test_a_gateway_that_never_reports_head_after_restart_is_exit_4(self) -> None:
+        # The restart unit succeeds, but the gateway_state.json record keeps the
+        # old code_sha: the poll times out and the landing fails before serve.
+        self.fx.health_at("a" * 40)
+        (self.fx.state / "gateway-stays-old").write_text("1\n", encoding="utf-8")
+        done = self.fx.run("--release", "v1.0.1")
+        self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+        self.assertIn("FAIL gateway", done.stdout)
+        self.assertIn("gateway_state.json", done.stdout)
+        self.assertIn("a" * 40, done.stdout)
+        self.assertIn("FAILED", self.fx.matrix())
+        self.assertNotIn("hermes-serve.service", "".join(self.fx.order()))
+        self.assert_on_branch()
+
+    def test_the_gateway_state_knob_defaults_to_hermes_home_gateway_state_json(self) -> None:
+        self.fx.health_at("a" * 40)
+        done = self.fx.run_with(("--release", "v1.0.1"), {},
+                                drop=("HQ_UPGRADE_GATEWAY_STATE",))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.fx.gateway.commit(), self.fx.head)
+        self.assertIn(f"gateway: gateway_state.json code_sha {self.fx.head}", done.stdout)
 
     def test_the_log_is_named_after_the_run_and_the_release_is_never_checked_out(self) -> None:
         self.fx.health_at(self.fx.head)

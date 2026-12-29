@@ -85,11 +85,13 @@ branch that already contains the release can be landed.
    and `hermes webapp --build-only` (a release can move `uv.lock` and the
    bundle), the `deploy/hermes-gateway/check-takeover.py` checker on the tree
    *before* the restart, then the gateway restarted from a transient unit outside
-   the gateway cgroup, `127.0.0.1:9120/api/health` polling until it reports
-   `git rev-parse HEAD`, then **serve last** and `9119/api/health` the same way,
-   then `hermes resume`, and finally the canary `hermes -z "Reply with exactly:
-   OK"`.
-7. **Proof.** Exit 0 means both listeners report the branch HEAD and the worker
+   the gateway cgroup, `$HERMES_HOME/gateway_state.json` polling until its
+   `code_sha` (a live `pid`, `gateway_state` running/degraded, fresh
+   `updated_at`) reports `git rev-parse HEAD`, then **serve last** and
+   `9119/api/health` the same way, then `hermes resume`, and finally the canary
+   `hermes -z "Reply with exactly: OK"`.
+7. **Proof.** Exit 0 means the gateway's `gateway_state.json` `code_sha` and
+   serve's `9119/api/health` both report the branch HEAD, and the worker
    answered `OK`. Every run writes `/var/log/odile/hq-upgrade-<UTC>.log`, and
    the CoS room gets one Matrix line: `HQ upgrade landed: …` or
    `HQ upgrade FAILED: …`.

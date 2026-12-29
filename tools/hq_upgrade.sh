@@ -33,10 +33,13 @@
 # section 6), because a restart certifies whatever tree it finds:
 #   gate -> checker on the tree -> pm install + webapp build -> the owed tail
 #   cleared -> gateway restart (transient unit outside the gateway cgroup) ->
-#   9120 health == HEAD -> serve restart last -> 9119 health == HEAD -> resume
-#   the board -> `hermes -z` canary.
-# Exit 0 means both listeners report the branch HEAD and a fresh worker answered
-# `OK`; anything else is 2 (refused), 3 (staged, rebase needed) or 4 (landed or
+#   gateway_state.json code_sha == HEAD -> serve restart last -> 9119 health ==
+#   HEAD -> resume the board -> `hermes -z` canary.
+# The gateway's booted commit is read from its own runtime record
+# ($HERMES_HOME/gateway_state.json: code_sha, a live pid, gateway_state running
+# or degraded, a fresh updated_at), never from the retired Webapp listener.
+# Exit 0 means the gateway record and serve report the branch HEAD and a fresh
+# worker answered `OK`; anything else is 2 (refused), 3 (staged, rebase needed) or 4 (landed or
 # checked and the proof failed).
 #
 # Every run writes /var/log/odile/hq-upgrade-<UTC>.log and the CoS gets one
@@ -65,7 +68,7 @@ HERMES_HOME=${HQ_UPGRADE_HERMES_HOME:-/root/.hermes}
 # wrapper uses to the hermes CLI subprocesses explicitly.
 export HERMES_HOME
 HERMES_BIN=${HQ_UPGRADE_HERMES_BIN:-$CHECKOUT/.hermes/bin/hermes}
-GATEWAY_URL=${HQ_UPGRADE_GATEWAY_URL:-http://127.0.0.1:9120/api/health}
+GATEWAY_STATE=${HQ_UPGRADE_GATEWAY_STATE:-$HERMES_HOME/gateway_state.json}
 SERVE_URL=${HQ_UPGRADE_SERVE_URL:-http://127.0.0.1:9119/api/health}
 LOG_DIR=${HQ_UPGRADE_LOG_DIR:-/var/log/odile}
 STAGE_ROOT=${HQ_UPGRADE_STAGE_ROOT:-/var/tmp}
@@ -910,6 +913,77 @@ except Exception:
     raise SystemExit(1)' 2>/dev/null
 }
 
+# The gateway's own runtime record: `code_sha` is the identity the running
+# process booted with, `pid` its process, `gateway_state` its state and
+# `updated_at` the housekeeping heartbeat (re-stamped every 60 s). Prints the
+# code_sha only when the record is healthy — running/degraded, a live pid, a
+# heartbeat no older than 120 s and a 40-hex code_sha — and exits 1 otherwise.
+gateway_state_sha() {
+    "$PYTHON" - "$GATEWAY_STATE" <<'PY' 2>/dev/null
+import datetime as dt
+import json
+import os
+import re
+import sys
+
+path = sys.argv[1]
+try:
+    with open(path, encoding="utf-8") as handle:
+        record = json.load(handle)
+except (OSError, ValueError):
+    raise SystemExit(1)
+if not isinstance(record, dict):
+    raise SystemExit(1)
+if record.get("gateway_state") not in ("running", "degraded"):
+    raise SystemExit(1)
+pid = record.get("pid")
+if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+    raise SystemExit(1)
+try:
+    os.kill(pid, 0)
+except ProcessLookupError:
+    raise SystemExit(1)
+except PermissionError:
+    pass
+sha = record.get("code_sha")
+if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+    raise SystemExit(1)
+stamp = record.get("updated_at")
+if not isinstance(stamp, str) or not stamp.strip():
+    raise SystemExit(1)
+text = stamp.strip()
+if text.endswith("Z"):
+    text = text[:-1] + "+00:00"
+try:
+    when = dt.datetime.fromisoformat(text)
+except ValueError:
+    raise SystemExit(1)
+if when.tzinfo is None:
+    when = when.replace(tzinfo=dt.timezone.utc)
+if (dt.datetime.now(dt.timezone.utc) - when).total_seconds() > 120:
+    raise SystemExit(1)
+print(sha)
+PY
+}
+
+wait_gateway_state() {
+    local timeout=$1 seen deadline
+    deadline=$(( $(date +%s) + timeout ))
+    seen=""
+    while :; do
+        seen=$(gateway_state_sha) || seen=""
+        if [ "$seen" = "$head" ]; then
+            say "gateway: gateway_state.json code_sha $seen"
+            return 0
+        fi
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+            say "FAIL gateway: gateway_state.json code_sha '${seen:-unreadable}', the checkout is $head (record $GATEWAY_STATE is missing, stale, not running or its pid is dead)"
+            return 1
+        fi
+        sleep "$POLL"
+    done
+}
+
 wait_health() {
     local label=$1 url=$2 timeout=$3 seen deadline
     deadline=$(( $(date +%s) + timeout ))
@@ -956,11 +1030,11 @@ canary_ok() {
 
 verify_live() {
     local ok=1 gw sv
-    gw=$(health_commit "$GATEWAY_URL") || gw=""
+    gw=$(gateway_state_sha) || gw=""
     if [ "$gw" = "$head" ]; then
-        say "gateway 9120: /api/health reports $gw"
+        say "gateway: gateway_state.json code_sha $gw"
     else
-        say "FAIL gateway 9120: /api/health reports '${gw:-unreadable}', the checkout is $head"
+        say "FAIL gateway: gateway_state.json code_sha '${gw:-unreadable}', the checkout is $head (record $GATEWAY_STATE is missing, stale, not running or its pid is dead)"
         ok=0
     fi
     sv=$(health_commit "$SERVE_URL") || sv=""
@@ -1242,18 +1316,18 @@ land() {
     fi
 
     local gw sv
-    gw=$(health_commit "$GATEWAY_URL") || gw=""
+    gw=$(gateway_state_sha) || gw=""
     if [ "$gw" != "$head" ]; then
         if ! restart_unit user "odile-hq-upgrade-$STAMP-gw" "systemctl --user restart $GATEWAY_UNIT"; then
             fail_land "the gateway restart unit failed"
             return 4
         fi
-        if ! wait_health "gateway 9120" "$GATEWAY_URL" "$GATEWAY_TIMEOUT"; then
+        if ! wait_gateway_state "$GATEWAY_TIMEOUT"; then
             fail_land "the gateway did not report $head after its restart"
             return 4
         fi
     else
-        say "gateway 9120: already reports $head; no restart"
+        say "gateway: gateway_state.json code_sha $head; already reports it, no restart"
     fi
 
     sv=$(health_commit "$SERVE_URL") || sv=""
@@ -1276,8 +1350,8 @@ land() {
         return 4
     fi
     dispatcher_tail
-    matrix_line "HQ upgrade landed: $release on $branch $head; gateway 9120 and serve 9119 report it; canary OK. Log: $LOG"
-    say "landed: $release on $branch $head; both listeners report it; canary OK"
+    matrix_line "HQ upgrade landed: $release on $branch $head; gateway (gateway_state.json code_sha) and serve 9119 report it; canary OK. Log: $LOG"
+    say "landed: $release on $branch $head; gateway_state.json code_sha and serve 9119 report it; canary OK"
     return 0
 }
 
