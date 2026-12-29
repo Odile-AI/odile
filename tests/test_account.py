@@ -220,6 +220,16 @@ class AccountBase(unittest.TestCase):
         connection.execute("PRAGMA foreign_keys = ON")
         return connection
 
+    @staticmethod
+    def ensure_tenant_state_role(connection: sqlite3.Connection) -> None:
+        """Add the spine's `role` column when this throwaway DB lacks it."""
+        columns = {row[1] for row in connection.execute(
+            "PRAGMA table_info(tenant_state)")}
+        if "role" not in columns:
+            connection.execute(
+                "ALTER TABLE tenant_state ADD COLUMN role TEXT NOT NULL"
+                " DEFAULT 'account'")
+
     def email(self) -> str:
         type(self)._counter += 1
         return "account%d@example.com" % type(self)._counter
@@ -261,6 +271,17 @@ class AccountBase(unittest.TestCase):
                  reason or None, machine if state == "ready" else None,
                  ipv4 if state == "ready" else None, stamp),
             )
+            if state == "ready":
+                # ODL-1112: a ready account is the owner of its machine only
+                # while the live spine row carries the account role.
+                self.ensure_tenant_state_role(connection)
+                connection.execute(
+                    "INSERT OR REPLACE INTO tenant_state"
+                    " (slug, state, server_id, hostname, role, detail,"
+                    " created_at, updated_at)"
+                    " VALUES (?, 'ready', ?, ?, 'account', '{}', ?, ?)",
+                    (slug, machine, slug, stamp, stamp),
+                )
             connection.commit()
             return connection.execute(
                 "SELECT * FROM accounts WHERE email = ?", (email,)).fetchone()
@@ -1239,6 +1260,120 @@ class DeleteTests(AccountBase):
         self.assertNotIn("{{", page)
         self.assertNotIn("<script", page.lower())
         self.assertNotIn("http://", page)
+
+
+class DeleteOwnershipTests(AccountBase):
+    """ODL-1112 dod bullet 5: the account delete only destroys an owned machine.
+
+    A person whose machine is no longer theirs can still close the account:
+    the account row goes and the admin log line is appended as today, while
+    no destroy runs and the tenant rows stay untouched.
+    """
+
+    def ready_account(self) -> tuple[str, str, str]:
+        address = self.email()
+        self.seed_account(address, "ready")
+        return address, self.slug_for(address), self.sign_in(address)
+
+    def tenant_state_row(self, slug: str):
+        connection = self.connect()
+        try:
+            return connection.execute(
+                "SELECT * FROM tenant_state WHERE slug = ?", (slug,)).fetchone()
+        finally:
+            connection.close()
+
+    def update(self, sql: str, params: tuple) -> None:
+        connection = self.connect()
+        try:
+            connection.execute(sql, params)
+            connection.commit()
+        finally:
+            connection.close()
+
+    @staticmethod
+    def snapshot(row):
+        return dict(row) if row is not None else None
+
+    def account_id_for(self, address: str) -> int:
+        connection = self.connect()
+        try:
+            row = connection.execute(
+                "SELECT id FROM accounts WHERE email = ?", (address,)).fetchone()
+            assert row is not None
+            return int(row["id"])
+        finally:
+            connection.close()
+
+    def assert_closes_without_destroy(self, cookie: str, address: str,
+                                      slug: str):
+        account_id = self.account_id_for(address)
+        before_calls = len(self.destroy_calls())
+        before_lines = len(self.log_rows())
+        spine_before = self.snapshot(self.tenant_state_row(slug))
+        tenant_before = self.snapshot(self.tenant(slug))
+        status, headers, body = self.delete_account(cookie, email=address)
+        self.assertEqual(status, 200, body[:400])
+        page = body.decode("utf-8")
+        self.assertIn("Your account is deleted.", page)
+        self.assertIn(app.SESSION_COOKIE + "=;", headers.get("Set-Cookie", ""))
+        self.assertIsNone(self.account(account_id), "the account row survived")
+        self.assertEqual(len(self.destroy_calls()), before_calls,
+                         "a non-owner account delete ran the destroy")
+        lines = self.log_rows()
+        self.assertEqual(len(lines), before_lines + 1,
+                         "a non-owner account delete wrote no log line")
+        line = lines[-1]
+        self.assertEqual(line["action"], "delete")
+        self.assertEqual(line["actor"], address)
+        self.assertEqual(line["previous_email"], address)
+        self.assertIsNone(line["account_id"])
+        self.assertEqual(json.loads(line["detail"]),
+                         {"email": address, "backup_choice": "keep30",
+                          "slug": slug, "surface": "account page"})
+        self.assertEqual(self.snapshot(self.tenant_state_row(slug)), spine_before,
+                         "a non-owner account delete moved tenant_state")
+        self.assertEqual(self.snapshot(self.tenant(slug)), tenant_before,
+                         "a non-owner account delete moved tenants")
+
+    def test_a_demo_role_tenant_is_not_destroyed_and_the_account_still_closes(self):
+        address, slug, cookie = self.ready_account()
+        self.update("UPDATE tenant_state SET role = 'demo' WHERE slug = ?",
+                    (slug,))
+        self.assert_closes_without_destroy(cookie, address, slug)
+
+    def test_a_tenants_row_naming_another_machine_is_not_destroyed(self):
+        address, slug, cookie = self.ready_account()
+        self.update("UPDATE tenants SET server_id = ? WHERE slug = ?",
+                    ("another-machine-" + slug, slug))
+        self.assert_closes_without_destroy(cookie, address, slug)
+
+    def test_a_destroyed_spine_row_is_not_destroyed_again(self):
+        address, slug, cookie = self.ready_account()
+        self.update("UPDATE tenant_state SET state = 'destroyed' WHERE slug = ?",
+                    (slug,))
+        self.assert_closes_without_destroy(cookie, address, slug)
+
+    def test_an_unlinked_account_without_a_tenants_row_closes_without_destroy(self):
+        address, slug, cookie = self.ready_account()
+        self.update("DELETE FROM tenants WHERE slug = ?", (slug,))
+        self.assert_closes_without_destroy(cookie, address, slug)
+
+    def test_an_unlinked_account_without_a_spine_row_closes_without_destroy(self):
+        address, slug, cookie = self.ready_account()
+        self.update("DELETE FROM tenant_state WHERE slug = ?", (slug,))
+        self.assert_closes_without_destroy(cookie, address, slug)
+
+    def test_an_owner_account_runs_the_destroy_once(self):
+        address, slug, cookie = self.ready_account()
+        account_id = self.account_id_for(address)
+        before_calls = len(self.destroy_calls())
+        status, _headers, body = self.delete_account(cookie, email=address)
+        self.assertEqual(status, 200, body[:400])
+        calls = self.destroy_calls()
+        self.assertEqual(len(calls), before_calls + 1)
+        self.assertEqual(calls[-1]["argv"][0], slug)
+        self.assertIsNone(self.account(account_id))
 
 
 class BrandSheetTests(AccountBase):

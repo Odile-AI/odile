@@ -107,7 +107,14 @@ from .health import (
 from .providers.base import CreateSpec, Machine, Provider, validate_ssh_public_key
 from .provision import DEFAULT_PIN, BackupPair, pinned_release, _provision_backup
 from .state import SCHEMA as STATE_SCHEMA
-from .state import StateError, StateStore, UnknownTenant
+from .state import (
+    StateError,
+    StateStore,
+    TransferConflict,
+    UnknownTenant,
+    machine_transfer_conflict,
+    retire_machine_for,
+)
 
 # `open_db` imports app.py, and `odilectl` may be invoked from any directory:
 # the tree root is the one path that makes `import app` and the recovery-kit
@@ -1461,6 +1468,12 @@ def _provision_pooled(
     )
     if lease is None:
         return None
+    # ODL-1112: never take a machine another tenant owns; a destroyed zombie
+    # is retired in the record transaction below, a live or operator row is
+    # refused here before the recycle or any write.
+    conflict = machine_transfer_conflict(con, lease.server_id, slug)
+    if conflict:
+        raise TransferConflict(conflict)
 
     domain = dns_module.tenant_zone(config)
     name = record_name(slug, domain)
@@ -1549,9 +1562,15 @@ def _provision_pooled(
             at=moment,
         )
 
-        # One connection, one commit: the tenant row, its event and the pool
-        # row's deletion land together (crash before it = reaper drops the
-        # bound row; crash after it = a complete record).
+        # One connection, one commit: the prior owner of the machine is
+        # retired (ODL-1112), the tenant row, its event and the pool row's
+        # deletion land together (crash before it = reaper drops the bound
+        # row; crash after it = a complete record).
+        retire_machine_for(
+            con, server_id, slug,
+            reason=f"claim: machine transfer to {slug}",
+            stamp=iso(datetime.fromtimestamp(moment, timezone.utc)),
+        )
         con.execute(
             "UPDATE tenants SET server_id = ?, ipv4 = ?, expires_at = ?,"
             " state = 'provisioned', release = COALESCE(release, ?) WHERE id = ?",
@@ -1573,6 +1592,9 @@ def _provision_pooled(
         # `bind` commits, so the UPDATE and the event above ride the same
         # transaction as the pool row's deletion.
         pool_module.bind(con, server_id)
+    except TransferConflict:
+        con.rollback()
+        raise
     except Exception as error:  # the one place a drawn failure becomes a clean state
         con.rollback()
         reason = _reason(error)
@@ -1730,6 +1752,15 @@ def provision_tenant(
         # One provider list for both the draw and the adoption (§4.9): a gate
         # and an adoption that read two lists can disagree.
         machines = provider.list()
+        # ODL-1112: a machine named for this slug that another tenant owns (an
+        # operator tenant or a live one) refuses here, after the one list and
+        # before the draw, the key mint, the recycle or any write.
+        for listed in machines:
+            if listed.hostname != slug or listed.state == "terminated":
+                continue
+            conflict = machine_transfer_conflict(con, listed.server_id, slug)
+            if conflict:
+                raise TransferConflict(conflict)
         drawn = _provision_pooled(
             con,
             slug,
@@ -1786,6 +1817,14 @@ def provision_tenant(
         # value on this machine's behalf — and `_advance_state_provisioned`
         # converges both rows on the order's release before the run is done, so
         # a rebuilt tenant does not keep the dead machine's release (ODL-947).
+        # ODL-1112: the prior owner of the machine is retired in the same
+        # transaction that records this tenant (the zombie-marker case), and a
+        # live or operator prior owner is refused before anything is written.
+        retire_machine_for(
+            con, server_id, slug,
+            reason=f"claim: machine transfer to {slug}",
+            stamp=iso(datetime.fromtimestamp(moment, timezone.utc)),
+        )
         con.execute(
             "UPDATE tenants SET server_id = ?, ipv4 = ?, expires_at = ?,"
             " state = 'provisioned', setup_token_hash = NULL,"
@@ -1846,6 +1885,9 @@ def provision_tenant(
             at=moment,
         )
         con.commit()
+    except TransferConflict:
+        con.rollback()
+        raise
     except Exception as error:  # the one place a failure becomes a clean state
         con.rollback()  # discard a Stage A write whose commit did not land
         reason = _reason(error)

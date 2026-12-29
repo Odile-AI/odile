@@ -1427,5 +1427,149 @@ class ReconcileCliTest(unittest.TestCase):
         self.assertIn("pass --apply", out)
 
 
+class RoleMigrationTest(unittest.TestCase):
+    """ODL-1112: `tenant_state.role`, default `account`, additive and idempotent."""
+
+    def test_the_schema_version_is_four_and_a_new_row_defaults_to_account(self):
+        self.assertEqual(state.STATE_SCHEMA_VERSION, 4)
+        directory = tempfile.mkdtemp(prefix="odile-state-role-")
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        store = state.StateStore.open(Path(directory) / "waitlist.db")
+        try:
+            store.invite("odl-aa11bb")
+            self.assertEqual(store.get("odl-aa11bb").role, "account")
+            columns = {row[1] for row in store.connection.execute(
+                "PRAGMA table_info(tenant_state)")}
+            self.assertIn("role", columns)
+        finally:
+            store.close()
+
+    def test_open_adds_role_to_a_previous_table_once_and_keeps_the_row(self):
+        directory = tempfile.mkdtemp(prefix="odile-state-role-migrate-")
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        db_path = Path(directory) / "waitlist.db"
+        con = sqlite3.connect(db_path)
+        try:
+            con.executescript(state.SCHEMA)
+            con.execute("ALTER TABLE tenant_state DROP COLUMN role")
+            con.execute(
+                "INSERT INTO tenant_state (slug, state, detail, created_at, updated_at)"
+                " VALUES ('odl-aa11bb', 'invited', '{}',"
+                " '2026-11-08T00:00:00Z', '2026-11-08T00:00:00Z')"
+            )
+            con.commit()
+            columns = {row[1] for row in con.execute("PRAGMA table_info(tenant_state)")}
+            self.assertNotIn("role", columns)
+        finally:
+            con.close()
+
+        first = state.StateStore.open(db_path)
+        try:
+            self.assertEqual(first.get("odl-aa11bb").role, "account")
+            self.assertEqual(first.get("odl-aa11bb").state, "invited")
+        finally:
+            first.close()
+        raw = sqlite3.connect(db_path)
+        try:
+            raw.execute("UPDATE tenant_state SET role = 'demo' WHERE slug = 'odl-aa11bb'")
+            raw.commit()
+        finally:
+            raw.close()
+        second = state.StateStore.open(db_path)
+        try:
+            self.assertEqual(second.get("odl-aa11bb").role, "demo",
+                             "a second open reset an operator role")
+        finally:
+            second.close()
+
+
+class TransferRetireTest(TempStoreMixin):
+    """ODL-1112: the prior owner of a machine is retired or refused."""
+
+    def _web_tables(self) -> None:
+        self.store.connection.executescript(
+            "CREATE TABLE IF NOT EXISTS tenants (slug TEXT PRIMARY KEY,"
+            " state TEXT, server_id TEXT UNIQUE, ipv4 TEXT);"
+            "CREATE TABLE IF NOT EXISTS machine_pool (server_id TEXT PRIMARY KEY,"
+            " state TEXT);"
+        )
+        self.store.connection.commit()
+
+    def test_a_destroyed_zombie_is_released_in_the_same_transaction(self):
+        self._web_tables()
+        self.active_tenant("odl-prior1", server_id=SERVER_ID)
+        self.store.destroy("odl-prior1", reason="gone")
+        self.store.connection.execute(
+            "INSERT INTO tenants (slug, state, server_id, ipv4)"
+            " VALUES ('odl-prior1', 'active', ?, '203.0.113.120')", (SERVER_ID,))
+        self.store.connection.execute(
+            "INSERT INTO machine_pool (server_id, state) VALUES (?, 'available')",
+            (SERVER_ID,))
+        self.store.connection.commit()
+        self.store.invite("odl-next01")
+        self.store.claim("odl-next01")
+
+        summary = self.store.retire_for_transfer(SERVER_ID, "odl-next01")
+        self.store.provision("odl-next01", server_id=SERVER_ID, hostname="odl-next01")
+
+        prior = self.store.get("odl-prior1")
+        self.assertEqual(prior.state, "destroyed")
+        self.assertIsNone(prior.server_id)
+        self.assertEqual(prior.detail["released"]["server_id"], SERVER_ID)
+        row = self.store.connection.execute(
+            "SELECT server_id, state FROM tenants WHERE slug = 'odl-prior1'").fetchone()
+        self.assertIsNone(row["server_id"])
+        pool = self.store.connection.execute(
+            "SELECT 1 FROM machine_pool WHERE server_id = ?", (SERVER_ID,)).fetchone()
+        self.assertIsNone(pool)
+        self.assertEqual([item["slug"] for item in summary["released"]], ["odl-prior1"])
+        self.assertEqual(self.store.get("odl-next01").server_id, SERVER_ID)
+        destroyed = [event for event in self.store.events("odl-prior1")
+                     if event.to_state == "destroyed"]
+        self.assertEqual(len(destroyed), 1, "the zombie release moved the state")
+
+    def test_a_live_prior_tenant_refuses_and_names_destroy_or_release(self):
+        self.active_tenant("odl-live01", server_id=SERVER_ID)
+        self.store.invite("odl-next01")
+        self.store.claim("odl-next01")
+        with self.assertRaises(state.TransferConflict) as raised:
+            self.store.retire_for_transfer(SERVER_ID, "odl-next01")
+        text = str(raised.exception)
+        self.assertIn("odl-live01", text)
+        self.assertIn("ready", text)
+        self.assertIn("odilectl destroy", text)
+        self.assertIn("odilectl release", text)
+        self.assertEqual(self.store.get("odl-live01").server_id, SERVER_ID)
+        self.assertEqual(self.store.get("odl-next01").server_id, None)
+
+    def test_an_operator_tenant_refuses_by_role(self):
+        self.active_tenant("odl-demo01", server_id=SERVER_ID)
+        self.store.connection.execute(
+            "UPDATE tenant_state SET role = 'demo' WHERE slug = 'odl-demo01'")
+        self.store.connection.commit()
+        self.store.invite("odl-next01")
+        self.store.claim("odl-next01")
+        with self.assertRaises(state.TransferConflict) as raised:
+            self.store.retire_for_transfer(SERVER_ID, "odl-next01")
+        text = str(raised.exception)
+        self.assertIn("operator-owned", text)
+        self.assertIn("demo", text)
+        self.assertIn("odl-demo01", text)
+        self.assertEqual(self.store.get("odl-demo01").server_id, SERVER_ID)
+
+    def test_a_prior_tenants_row_alone_has_its_machine_columns_cleared(self):
+        self._web_tables()
+        self.store.connection.execute(
+            "INSERT INTO tenants (slug, state, server_id, ipv4)"
+            " VALUES ('odl-legacy', 'active', ?, '203.0.113.120')", (SERVER_ID,))
+        self.store.connection.commit()
+        summary = self.store.retire_for_transfer(SERVER_ID, "odl-next01")
+        row = self.store.connection.execute(
+            "SELECT server_id, ipv4 FROM tenants WHERE slug = 'odl-legacy'").fetchone()
+        self.assertIsNone(row["server_id"])
+        self.assertIsNone(row["ipv4"])
+        self.assertEqual(summary["cleared_web"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

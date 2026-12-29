@@ -97,8 +97,10 @@ DEFAULT_STATE_DB = "/var/lib/odile/waitlist.db"
 # adds its tables to the same SQLite file as the waitlist but never edits the
 # web schema. v2 added `tenant_state.release` (ODL-398); v3 is the strict-flow
 # vocabulary (ODL-460), and is rebuilt on open because a CHECK cannot be
-# altered in place.
-STATE_SCHEMA_VERSION = 3
+# altered in place; v4 adds `tenant_state.role` (ODL-1112): `account` by
+# default, any other value meaning an operator-owned tenant (only `demo` is
+# written today; every reader branches on `role != 'account'`).
+STATE_SCHEMA_VERSION = 4
 
 # A release id comes from the pin (`provision_release`) or the guest's boot
 # report, never from the provider. 2026.12, 2026.12.0 and 2026.11.23-5 are all
@@ -178,6 +180,7 @@ CREATE TABLE IF NOT EXISTS tenant_state (
                                         'first_boot', 'first_visit', 'ready',
                                         'waiting_for_owner',
                                         'suspended', 'destroyed')),
+    role               TEXT    NOT NULL DEFAULT 'account',
     server_id          TEXT    UNIQUE,
     hostname           TEXT,
     ipv4               TEXT,
@@ -275,6 +278,7 @@ CREATE TABLE tenant_state_v3 (
                                         'first_boot', 'first_visit', 'ready',
                                         'waiting_for_owner',
                                         'suspended', 'destroyed')),
+    role               TEXT    NOT NULL DEFAULT 'account',
     server_id          TEXT    UNIQUE,
     hostname           TEXT,
     ipv4               TEXT,
@@ -389,6 +393,10 @@ class HostKeyMismatch(StateError):
     """The port-22 key is not the key recorded at provision: not the known initramfs."""
 
 
+class TransferConflict(StateError):
+    """Another tenant owns the machine a record would name; nothing was written."""
+
+
 @dataclass(frozen=True)
 class Tenant:
     """One tenant row: the machine facts and the state they belong to."""
@@ -406,6 +414,9 @@ class Tenant:
     detail: dict[str, Any]
     created_at: str
     updated_at: str
+    # `account` by default; any other value marks an operator-owned tenant
+    # (only `demo` is written today). Every reader branches on `!= 'account'`.
+    role: str = "account"
 
 
 @dataclass(frozen=True)
@@ -539,6 +550,7 @@ def _truthy(value: Any) -> bool:
 
 
 def _tenant(row: sqlite3.Row) -> Tenant:
+    keys = row.keys()
     return Tenant(
         slug=row["slug"],
         state=row["state"],
@@ -553,6 +565,7 @@ def _tenant(row: sqlite3.Row) -> Tenant:
         detail=_detail(row["detail"]),
         created_at=row["created_at"],
         updated_at=row["updated_at"],
+        role=(row["role"] if "role" in keys else "account") or "account",
     )
 
 
@@ -600,6 +613,24 @@ def _migrate_release(connection: sqlite3.Connection) -> None:
         connection.commit()
 
 
+def _migrate_role(connection: sqlite3.Connection) -> None:
+    """Add `tenant_state.role` (ODL-1112) to an older table, idempotently.
+
+    The same additive `ALTER TABLE` shape as `_migrate_release`: a fresh table
+    already carries the column, a v3 table gains it once, and every existing
+    row defaults to `account` (an operator-owned tenant is written only by
+    `odilectl tenant adopt`). The migration lives here as well as in
+    `StateStore.open` because claim and provision paths construct a store
+    around a connection they already opened.
+    """
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(tenant_state)")}
+    if columns and "role" not in columns:
+        connection.execute(
+            "ALTER TABLE tenant_state ADD COLUMN role TEXT NOT NULL DEFAULT 'account'"
+        )
+        connection.commit()
+
+
 def _migrate_states(connection: sqlite3.Connection) -> None:
     """Rebuild a v2 state database with the strict-flow vocabulary (ODL-460).
 
@@ -636,6 +667,184 @@ def _migrate_states(connection: sqlite3.Connection) -> None:
         connection.execute("PRAGMA foreign_keys = ON")
 
 
+def _clear_web_machine_rows(connection: sqlite3.Connection, slug: str) -> int:
+    """NULL one web row's machine columns inside the caller's transaction."""
+    if not _table_exists(connection, "tenants"):
+        return 0
+    cursor = connection.execute(
+        "UPDATE tenants SET server_id = NULL, ipv4 = NULL"
+        " WHERE slug = ? AND (server_id IS NOT NULL OR ipv4 IS NOT NULL)",
+        (slug,),
+    )
+    return cursor.rowcount
+
+
+def _release_write(
+    connection: sqlite3.Connection, tenant: Tenant, *, reason: str, stamp: str
+) -> tuple[dict[str, Any] | None, int, bool]:
+    """The write half of `StateStore.release`, inside the caller's transaction.
+
+    Commits nothing and rolls nothing back: the caller owns the transaction, so
+    a machine transfer can retire the prior tenant and record the new owner in
+    one commit (ODL-1112). Returns `(released_record, web_rows_cleared, changed)`;
+    an already-released destroyed row is `(existing record, 0, False)`.
+    """
+    machine = {
+        name: getattr(tenant, name)
+        for name in _FIELDS
+        if getattr(tenant, name) is not None
+    }
+    slug = tenant.slug
+    web = None
+    if _table_exists(connection, "tenants"):
+        row = connection.execute(
+            "SELECT state, server_id, ipv4 FROM tenants WHERE slug = ?", (slug,)
+        ).fetchone()
+        web = dict(row) if row is not None else None
+    web_machine = bool(web and (web.get("server_id") or web.get("ipv4")))
+    released = tenant.detail.get("released")
+    if tenant.state == "destroyed" and not machine and not web_machine:
+        return (released if isinstance(released, dict) else None), 0, False
+
+    detail = dict(tenant.detail)
+    record: dict[str, Any] | None = None
+    if machine:
+        record = dict(released) if isinstance(released, dict) else {}
+        record.update(machine)
+        record["at"] = stamp
+        record["reason"] = reason or "handover"
+        detail["released"] = record
+
+    assignments = ["state = 'destroyed'"]
+    assignments.extend(f"{name} = NULL" for name in _FIELDS)
+    assignments.extend(["detail = ?", "updated_at = ?"])
+    values: list[Any] = [json.dumps(detail, sort_keys=True), stamp, slug]
+    event_detail: dict[str, Any] = {"reason": reason or "handover"}
+    if record is not None:
+        event_detail["released"] = {
+            name: record[name]
+            for name in ("server_id", "hostname", "ipv4")
+            if record.get(name) is not None
+        }
+    cursor = connection.execute(
+        f"UPDATE tenant_state SET {', '.join(assignments)} WHERE slug = ?", values
+    )
+    if cursor.rowcount != 1:
+        raise StateError(f"{slug}: the row moved while it was released")
+    if tenant.state != "destroyed":
+        connection.execute(
+            "INSERT INTO tenant_state_events (slug, kind, from_state, to_state,"
+            " detail, created_at) VALUES (?, 'destroyed', ?, 'destroyed', ?, ?)",
+            (
+                slug,
+                tenant.state,
+                json.dumps(event_detail, sort_keys=True),
+                stamp,
+            ),
+        )
+    cleared = _clear_web_machine_rows(connection, slug)
+    return record, cleared, True
+
+
+def machine_transfer_conflict(
+    connection: sqlite3.Connection, server_id: str | None, slug: str
+) -> str | None:
+    """Why `slug` may not record `server_id`, or None (read-only).
+
+    One account owns a machine: another `tenant_state` row that names it is
+    either an operator-owned tenant (any role other than `account` — refused
+    for every transfer) or a live tenant (a state in `MACHINE_STATES` —
+    refused; never silently retired from another tenant's record). A destroyed
+    row is the zombie marker and is retired by `retire_machine_for` instead.
+    """
+    if not server_id or not _table_exists(connection, "tenant_state"):
+        return None
+    columns = {
+        row[1] for row in connection.execute("PRAGMA table_info(tenant_state)")
+    }
+    if "role" in columns:
+        row = connection.execute(
+            "SELECT slug, state, role FROM tenant_state"
+            " WHERE server_id = ? AND slug != ? ORDER BY slug",
+            (server_id, slug),
+        ).fetchone()
+        other_slug, state, role = (row[0], row[1], row[2]) if row else (None, None, None)
+    else:
+        row = connection.execute(
+            "SELECT slug, state FROM tenant_state"
+            " WHERE server_id = ? AND slug != ? ORDER BY slug",
+            (server_id, slug),
+        ).fetchone()
+        other_slug, state, role = ((row[0], row[1], "account") if row else (None, None, None))
+    if row is None:
+        return None
+    if role != "account":
+        return (
+            f"{other_slug} is an operator-owned tenant (role={role!r}) and names "
+            f"machine {server_id}; another tenant never records it — "
+            f"`odilectl tenant` owns operator tenants"
+        )
+    if state in MACHINE_STATES:
+        return (
+            f"{slug} cannot record machine {server_id}: {other_slug} is {state} "
+            f"and names it; free it first with `odilectl destroy {other_slug}` "
+            f"or `odilectl release {other_slug}`"
+        )
+    return None
+
+
+def retire_machine_for(
+    connection: sqlite3.Connection,
+    server_id: str | None,
+    slug: str,
+    *,
+    reason: str = "machine transfer",
+    stamp: str | None = None,
+) -> dict[str, Any]:
+    """Retire any prior owner of `server_id` inside the caller's transaction.
+
+    Refuses (raises `TransferConflict`) when the prior owner is operator-owned
+    or live. A destroyed prior row is the zombie marker: it is released with
+    the `StateStore.release` write shape (machine columns cleared in
+    `tenant_state` and `tenants`, `detail.released` kept, no state move), one
+    `machine_pool` row naming the machine is deleted, and a prior `tenants`
+    row alone has its `server_id`/`ipv4` cleared. Commits nothing: the caller
+    writes the new owner's row and commits once, so both sides land together.
+    """
+    conflict = machine_transfer_conflict(connection, server_id, slug)
+    if conflict:
+        raise TransferConflict(conflict)
+    summary: dict[str, Any] = {"released": [], "cleared_web": 0, "pool_deleted": 0}
+    if not server_id:
+        return summary
+    when = stamp or _iso(int(time.time()))
+    if _table_exists(connection, "tenant_state"):
+        row = connection.execute(
+            "SELECT * FROM tenant_state WHERE server_id = ? AND slug != ?",
+            (server_id, slug),
+        ).fetchone()
+        if row is not None:
+            tenant = _tenant(row)
+            record, _cleared, _changed = _release_write(
+                connection, tenant, reason=reason, stamp=when
+            )
+            summary["released"].append({"slug": tenant.slug, "released": record})
+            if _table_exists(connection, "machine_pool"):
+                cursor = connection.execute(
+                    "DELETE FROM machine_pool WHERE server_id = ?", (server_id,)
+                )
+                summary["pool_deleted"] = cursor.rowcount
+    if _table_exists(connection, "tenants"):
+        cursor = connection.execute(
+            "UPDATE tenants SET server_id = NULL, ipv4 = NULL"
+            " WHERE server_id = ? AND slug != ?",
+            (server_id, slug),
+        )
+        if cursor.rowcount:
+            summary["cleared_web"] = cursor.rowcount
+    return summary
+
+
 class StateStore:
     """One SQLite connection to the tenant spine and its transition log."""
 
@@ -644,6 +853,7 @@ class StateStore:
         self._clock = clock
         _migrate_release(connection)
         _migrate_states(connection)
+        _migrate_role(connection)
 
     # ------------------------------------------------------------- lifecycle
 
@@ -709,8 +919,13 @@ class StateStore:
 
     # ------------------------------------------------------------------ write
 
-    def invite(self, slug: str, *, detail: dict[str, Any] | None = None) -> Tenant:
-        """Create the tenant at `invited`; asking twice is the same row."""
+    def invite(self, slug: str, *, detail: dict[str, Any] | None = None,
+               commit: bool = True) -> Tenant:
+        """Create the tenant at `invited`; asking twice is the same row.
+
+        `commit=False` keeps the write in the caller's open transaction, so a
+        composite record (ODL-1112's machine transfer) is one commit.
+        """
         slug = slug.strip()
         if not slug:
             raise ValueError("a tenant slug cannot be empty")
@@ -737,9 +952,11 @@ class StateStore:
                 " VALUES (?, 'invited', NULL, 'invited', ?, ?)",
                 (slug, payload, stamp),
             )
-            self._con.commit()
+            if commit:
+                self._con.commit()
         except Exception:
-            self._con.rollback()
+            if commit:
+                self._con.rollback()
             raise
         return self.get(slug)
 
@@ -749,6 +966,7 @@ class StateStore:
         to_state: str,
         *,
         detail: dict[str, Any] | None = None,
+        commit: bool = True,
         **fields: Any,
     ) -> Tenant:
         """Move one tenant along one declared edge and write one event.
@@ -825,15 +1043,17 @@ class StateStore:
                     stamp,
                 ),
             )
-            self._con.commit()
+            if commit:
+                self._con.commit()
         except Exception:
-            self._con.rollback()
+            if commit:
+                self._con.rollback()
             raise
         return self.get(slug)
 
     # -------------------------------------------------------- named moves
 
-    def claim(self, slug: str) -> Tenant:
+    def claim(self, slug: str, *, commit: bool = True) -> Tenant:
         """The claim step: `invited -> claimed`, a no-op on an already-claimed row.
 
         A destroyed tenant does not come back through this door. The one edge
@@ -847,7 +1067,7 @@ class StateStore:
                 f"{slug}: destroyed -> claimed is the reopen; call "
                 "reopen(reason), which records why"
             )
-        return self.transition(slug, "claimed")
+        return self.transition(slug, "claimed", commit=commit)
 
     def provision(
         self,
@@ -861,6 +1081,7 @@ class StateStore:
         expires_at: int | None = None,
         initramfs_host_key: str | None = None,
         detail: dict[str, Any] | None = None,
+        commit: bool = True,
     ) -> Tenant:
         """Record the provider's order: the one moment the host key is learned.
 
@@ -872,6 +1093,7 @@ class StateStore:
             slug,
             "provisioning",
             detail=detail,
+            commit=commit,
             server_id=server_id,
             hostname=hostname,
             ipv4=ipv4,
@@ -881,7 +1103,7 @@ class StateStore:
             initramfs_host_key=initramfs_host_key,
         )
 
-    def record_release(self, slug: str, release: str) -> Tenant:
+    def record_release(self, slug: str, release: str, *, commit: bool = True) -> Tenant:
         """Record the release the machine was ordered to boot when the row exists.
 
         Used by `provision` on a second run: the state has already moved past
@@ -923,9 +1145,11 @@ class StateStore:
                     "UPDATE tenants SET release = ? WHERE slug = ?",
                     (chosen, slug),
                 )
-            self._con.commit()
+            if commit:
+                self._con.commit()
         except Exception:
-            self._con.rollback()
+            if commit:
+                self._con.rollback()
             raise
         return self.get(slug)
 
@@ -964,16 +1188,16 @@ class StateStore:
             raise
         return moved
 
-    def await_boot(self, slug: str) -> Tenant:
+    def await_boot(self, slug: str, *, commit: bool = True) -> Tenant:
         """The order exists; the machine now runs its zero-touch first boot."""
-        return self.transition(slug, "first_boot")
+        return self.transition(slug, "first_boot", commit=commit)
 
     def start_first_visit(self, slug: str, *, detail: dict[str, Any] | None = None) -> Tenant:
         """The image finished; the user's first visit sets the sign-in."""
         return self.transition(slug, "first_visit", detail=detail)
 
     def note(self, slug: str, *, detail: dict[str, Any] | None = None,
-             **fields: Any) -> Tenant:
+             commit: bool = True, **fields: Any) -> Tenant:
         """Merge facts into the row without moving the state.
 
         A ready tenant's machine facts (the boot record the first boot
@@ -1008,9 +1232,11 @@ class StateStore:
                 f"UPDATE tenant_state SET {', '.join(assignments)} WHERE slug = ?",
                 values,
             )
-            self._con.commit()
+            if commit:
+                self._con.commit()
         except Exception:
-            self._con.rollback()
+            if commit:
+                self._con.rollback()
             raise
         return self.get(slug)
 
@@ -1250,7 +1476,9 @@ class StateStore:
         The slug, the detail's other keys, and the web row's `state` column are
         untouched. A second call, an already released row and an absent row all
         converge to `changed=False`. The provider is never called: this command
-        cannot terminate, power or create a machine.
+        cannot terminate, power or create a machine. The write half is
+        `_release_write`, which commits nothing, so a machine transfer can run
+        it inside its own transaction (ODL-1112).
         """
         try:
             tenant = self.get(slug)
@@ -1259,69 +1487,39 @@ class StateStore:
             if web is None or not (web.get("server_id") or web.get("ipv4")):
                 return Release(None, None, 0, False)
             try:
-                cleared = self._clear_web_machine(slug)
+                cleared = _clear_web_machine_rows(self._con, slug)
                 self._con.commit()
             except Exception:
                 self._con.rollback()
                 raise
             return Release(None, None, cleared, True)
 
-        machine = {
-            name: getattr(tenant, name)
-            for name in _FIELDS
-            if getattr(tenant, name) is not None
-        }
-        web = self.web_row(slug)
-        web_machine = bool(web and (web.get("server_id") or web.get("ipv4")))
-        released = tenant.detail.get("released")
-        if tenant.state == "destroyed" and not machine and not web_machine:
-            record = released if isinstance(released, dict) else None
-            return Release(tenant, record, 0, False)
-
-        stamp = _iso(self.now())
-        detail = dict(tenant.detail)
-        record: dict[str, Any] | None = None
-        if machine:
-            record = dict(released) if isinstance(released, dict) else {}
-            record.update(machine)
-            record["at"] = stamp
-            record["reason"] = reason or "handover"
-            detail["released"] = record
-
-        assignments = ["state = 'destroyed'"]
-        assignments.extend(f"{name} = NULL" for name in _FIELDS)
-        assignments.extend(["detail = ?", "updated_at = ?"])
-        values: list[Any] = [json.dumps(detail, sort_keys=True), stamp, slug]
-        event_detail: dict[str, Any] = {"reason": reason or "handover"}
-        if record is not None:
-            event_detail["released"] = {
-                name: record[name]
-                for name in ("server_id", "hostname", "ipv4")
-                if record.get(name) is not None
-            }
         try:
-            cursor = self._con.execute(
-                f"UPDATE tenant_state SET {', '.join(assignments)} WHERE slug = ?", values
+            record, cleared, changed = _release_write(
+                self._con, tenant, reason=reason, stamp=_iso(self.now())
             )
-            if cursor.rowcount != 1:
-                raise StateError(f"{slug}: the row moved while it was released")
-            if tenant.state != "destroyed":
-                self._con.execute(
-                    "INSERT INTO tenant_state_events (slug, kind, from_state, to_state,"
-                    " detail, created_at) VALUES (?, 'destroyed', ?, 'destroyed', ?, ?)",
-                    (
-                        slug,
-                        tenant.state,
-                        json.dumps(event_detail, sort_keys=True),
-                        stamp,
-                    ),
-                )
-            cleared = self._clear_web_machine(slug)
-            self._con.commit()
+            if changed:
+                self._con.commit()
         except Exception:
             self._con.rollback()
             raise
+        if not changed:
+            return Release(tenant, record, 0, False)
         return Release(self.get(slug), record, cleared, True)
+
+    def transfer_conflict(self, server_id: str, slug: str) -> str | None:
+        """Why `slug` may not record `server_id`, or None (read-only)."""
+        return machine_transfer_conflict(self._con, server_id, slug)
+
+    def retire_for_transfer(self, server_id: str, slug: str, *,
+                            reason: str = "machine transfer") -> dict[str, Any]:
+        """Retire any prior owner of `server_id` without committing.
+
+        The caller owns the transaction; see `retire_machine_for`.
+        """
+        return retire_machine_for(
+            self._con, server_id, slug, reason=reason, stamp=_iso(self.now())
+        )
 
     def _clear_web_machine(self, slug: str) -> int:
         """NULL the web row's machine columns inside the caller's transaction.
@@ -1329,14 +1527,7 @@ class StateStore:
         The row's `state` is not this module's to move: `destroy` does not move
         it either, and the handover only needs the two `UNIQUE` columns free.
         """
-        if not _table_exists(self._con, "tenants"):
-            return 0
-        cursor = self._con.execute(
-            "UPDATE tenants SET server_id = NULL, ipv4 = NULL"
-            " WHERE slug = ? AND (server_id IS NOT NULL OR ipv4 IS NOT NULL)",
-            (slug,),
-        )
-        return cursor.rowcount
+        return _clear_web_machine_rows(self._con, slug)
 
     def reopen(self, slug: str, *, reason: str) -> Tenant:
         """Bring a destroyed tenant back under the same slug (ADR-007).

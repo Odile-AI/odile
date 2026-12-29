@@ -69,6 +69,11 @@ def add_arguments(parser: ArgumentParser) -> None:
         help="destroy although the tenant reports a live support grant",
     )
     parser.add_argument(
+        "--operator-tenant",
+        action="store_true",
+        help="destroy an operator-owned tenant (role != 'account'); refused without it (ODL-1112)",
+    )
+    parser.add_argument(
         "--db",
         metavar="PATH",
         help="tenant state database (default: the config's state_db)",

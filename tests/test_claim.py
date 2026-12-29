@@ -2318,6 +2318,113 @@ def transcript() -> None:
         shutil.rmtree(directory, ignore_errors=True)
 
 
+class TransferOwnershipTests(ClaimBase):
+    """ODL-1112: a claim record retires or refuses the machine's prior tenant."""
+
+    PRIOR = "odl-prior1"
+    S = "srv-prior001"
+
+    def seed_prior(self, *, state_name: str = "destroyed", role: str = "account") -> None:
+        self.con.execute(
+            "INSERT INTO tenant_state (slug, state, role, server_id, hostname,"
+            " ipv4, detail, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, '203.0.113.9', '{}',"
+            " '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            (self.PRIOR, state_name, role, self.S, self.PRIOR),
+        )
+        self.con.execute(
+            "INSERT INTO tenants (slug, email, ssh_public_key, state, plan,"
+            " server_id, ipv4, release, created_at)"
+            " VALUES (?, 'prior@example.com', ?, 'active', 'alpha', ?,"
+            " '203.0.113.9', '2026.11.1', '2026-12-01T00:00:00Z')",
+            (self.PRIOR, KEY_TEXT, self.S),
+        )
+        self.con.commit()
+
+    def adopted_provider(self) -> FixtureProvider:
+        provider = FixtureProvider()
+        provider.machines[self.S] = Machine(
+            server_id=self.S, hostname=SLUG, state="active",
+            ipv4="203.0.113.9", plan_id=113, expires_at=MACHINE_EXPIRES,
+            raw_status="active",
+        )
+        return provider
+
+    def snapshot(self):
+        return {
+            "tenant_state": [dict(r) for r in self.con.execute(
+                "SELECT * FROM tenant_state ORDER BY slug")],
+            "tenants": [dict(r) for r in self.con.execute(
+                "SELECT * FROM tenants ORDER BY slug")],
+            "events": [dict(r) for r in self.con.execute(
+                "SELECT * FROM events ORDER BY id")],
+            "alerts": self.alerts(),
+        }
+
+    def test_a_destroyed_zombie_is_released_when_the_machine_is_recorded(self):
+        self.paid_claim()
+        self.seed_prior(state_name="destroyed")
+        pool.record_pool(
+            self.con, self.PRIOR,
+            {"server_id": self.S, "ipv4": "203.0.113.9", "hostname": self.PRIOR},
+            reason="offboard", at="2026-12-01T00:00:00Z",
+        )
+        provider = self.adopted_provider()
+
+        result = self.provision(provider)
+
+        self.assertTrue(result.ok, result.reason)
+        self.assertEqual(result.server_id, self.S)
+        prior = self.con.execute(
+            "SELECT * FROM tenant_state WHERE slug = ?", (self.PRIOR,)).fetchone()
+        self.assertEqual(prior["state"], "destroyed")
+        self.assertIsNone(prior["server_id"])
+        self.assertEqual(
+            json.loads(prior["detail"])["released"]["server_id"], self.S)
+        prior_web = self.con.execute(
+            "SELECT server_id, ipv4 FROM tenants WHERE slug = ?",
+            (self.PRIOR,)).fetchone()
+        self.assertIsNone(prior_web["server_id"])
+        self.assertIsNone(prior_web["ipv4"])
+        self.assertIsNone(pool.row(self.con, self.S))
+        self.assertEqual(self.tenant()["server_id"], self.S)
+        spine = self.con.execute(
+            "SELECT server_id FROM tenant_state WHERE slug = ?", (SLUG,)).fetchone()
+        self.assertEqual(spine["server_id"], self.S)
+
+    def test_a_live_prior_tenant_refuses_with_zero_writes(self):
+        self.paid_claim()
+        self.seed_prior(state_name="ready")
+        provider = self.adopted_provider()
+        before = self.snapshot()
+
+        with self.assertRaises(claim.TransferConflict) as raised:
+            self.provision(provider)
+
+        text = str(raised.exception)
+        self.assertIn(self.PRIOR, text)
+        self.assertIn("ready", text)
+        self.assertIn("odilectl destroy", text)
+        self.assertIn("odilectl release", text)
+        self.assertEqual(provider.calls, [], "the provider was called")
+        self.assertEqual(self.snapshot(), before, "a refusal wrote to the database")
+
+    def test_an_operator_owned_prior_tenant_refuses_with_zero_writes(self):
+        self.paid_claim()
+        self.seed_prior(state_name="ready", role="demo")
+        provider = self.adopted_provider()
+        before = self.snapshot()
+
+        with self.assertRaises(claim.TransferConflict) as raised:
+            self.provision(provider)
+
+        text = str(raised.exception)
+        self.assertIn("operator-owned", text)
+        self.assertIn("demo", text)
+        self.assertEqual(provider.calls, [])
+        self.assertEqual(self.snapshot(), before)
+
+
 class NanoDefaultTests(unittest.TestCase):
     """The config's provisioning defaults describe a Nano, never a Core.
 

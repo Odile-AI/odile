@@ -409,6 +409,90 @@ class DeployAndCheckTests(unittest.TestCase):
             self.assertIn("beside the deploy program", deploy.apply_problem())
 
 
+class RolePreconditionTests(unittest.TestCase):
+    """ODL-1112: the demo deploy refuses a tenant that is not `role='demo'`."""
+
+    def _state_db(self, role: str | None) -> Path:
+        directory = Path(tempfile.mkdtemp(prefix="odile-demo-role-"))
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        path = directory / "waitlist.db"
+        con = sqlite3.connect(path)
+        try:
+            con.execute(
+                "CREATE TABLE tenant_state (slug TEXT PRIMARY KEY, state TEXT,"
+                " role TEXT NOT NULL DEFAULT 'account')")
+            if role is not None:
+                con.execute(
+                    "INSERT INTO tenant_state (slug, state, role) VALUES"
+                    " ('odl-69f886', 'first_visit', ?)", (role,))
+            con.commit()
+        finally:
+            con.close()
+        return path
+
+    def test_the_default_state_database_is_the_bench_one(self):
+        deploy = load(DEMO / "deploy_demo_public.py", "demo_deploy_role_default")
+        self.assertEqual(deploy.DEFAULT_STATE_DB, "/var/lib/odile-test/waitlist.db")
+        self.assertEqual(deploy.DEMO_SLUG, "odl-69f886")
+
+    def test_a_role_account_tenant_is_refused_before_dns_or_any_upload(self):
+        deploy = load(DEMO / "deploy_demo_public.py", "demo_deploy_role_account")
+        path = self._state_db("account")
+        self.assertIn("odilectl tenant adopt odl-69f886 --role demo",
+                      deploy.role_problem(path))
+        with mock.patch.object(deploy.create_dns, "ensure",
+                               side_effect=AssertionError("DNS ran before the role gate")), \
+             mock.patch.object(deploy.tenant_console, "connect_any",
+                               side_effect=AssertionError("a console opened")), \
+             mock.patch.object(deploy.serial_console, "connect",
+                               side_effect=AssertionError("a root transport opened")), \
+             contextlib.redirect_stderr(io.StringIO()) as stderr, \
+             contextlib.redirect_stdout(io.StringIO()) as stdout:
+            self.assertEqual(deploy.main(["--state-db", str(path)]), 2)
+        text = stderr.getvalue() + stdout.getvalue()
+        self.assertIn("odilectl tenant adopt odl-69f886 --role demo", text)
+        self.assertIn("role='account'", text)
+
+    def test_the_refusal_also_reaches_the_dry_run_output(self):
+        deploy = load(DEMO / "deploy_demo_public.py", "demo_deploy_role_dry")
+        path = self._state_db("account")
+        with mock.patch.object(deploy.create_dns, "ensure",
+                               side_effect=AssertionError("DNS ran before the role gate")), \
+             mock.patch.object(deploy.tenant_console, "connect_any",
+                               side_effect=AssertionError("a console opened")), \
+             contextlib.redirect_stderr(io.StringIO()) as stderr, \
+             contextlib.redirect_stdout(io.StringIO()) as stdout:
+            self.assertEqual(deploy._run(["--dry-run", "--state-db", str(path)]), 2)
+        self.assertIn("odilectl tenant adopt odl-69f886 --role demo",
+                      stderr.getvalue())
+        self.assertIn("odilectl tenant adopt odl-69f886 --role demo",
+                      stdout.getvalue())
+
+    def test_a_role_demo_tenant_passes_the_precondition_and_the_dry_run_proceeds(self):
+        deploy = load(DEMO / "deploy_demo_public.py", "demo_deploy_role_demo")
+        path = self._state_db("demo")
+        self.assertEqual(deploy.role_problem(path), "")
+        console = DryRunCleanupTests._Console()
+        root = mock.Mock(server="servury-test", relay="relay-test")
+        with mock.patch.object(deploy.serial_console, "connect", return_value=root), \
+             mock.patch.object(deploy.tenant_console, "set_root"), \
+             mock.patch.object(deploy.create_dns, "ensure", return_value=0), \
+             mock.patch.object(deploy.tenant_console, "connect_any",
+                               return_value=console), \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(
+                deploy._run(["--dry-run", "--state-db", str(path)]), 0,
+                output.getvalue())
+        self.assertTrue(console.uploads, console.commands)
+
+    def test_a_missing_state_database_refuses_and_names_the_adopt_command(self):
+        deploy = load(DEMO / "deploy_demo_public.py", "demo_deploy_role_missing")
+        missing = Path(tempfile.mkdtemp(prefix="odile-demo-missing-")) / "none.db"
+        self.addCleanup(shutil.rmtree, missing.parent, ignore_errors=True)
+        problem = deploy.role_problem(missing)
+        self.assertIn("odilectl tenant adopt odl-69f886 --role demo", problem)
+
+
 class DryRunCleanupTests(unittest.TestCase):
     """A dry run leaves the tenant as it found it, by its own command.
 
@@ -466,6 +550,25 @@ class DryRunCleanupTests(unittest.TestCase):
             self.commands.append(
                 f"sudo install -m {mode} -o root -g root {local} {remote}")
 
+    def state_db(self, deploy, role: str | None = "demo") -> Path:
+        """A fixture tenant state database for the demo slug's role (ODL-1112)."""
+        directory = tempfile.mkdtemp(prefix="odile-demo-state-")
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        path = Path(directory) / "waitlist.db"
+        con = sqlite3.connect(path)
+        try:
+            con.execute(
+                "CREATE TABLE tenant_state (slug TEXT PRIMARY KEY, state TEXT,"
+                " role TEXT NOT NULL DEFAULT 'account')")
+            if role is not None:
+                con.execute(
+                    "INSERT INTO tenant_state (slug, state, role) VALUES (?,"
+                    " 'first_visit', ?)", (deploy.DEMO_SLUG, role))
+            con.commit()
+        finally:
+            con.close()
+        return path
+
     def dry_run(self, deploy, *args: str) -> "DryRunCleanupTests._Console":
         """`_run --dry-run` over a recording console, with the transport stubbed.
 
@@ -480,7 +583,10 @@ class DryRunCleanupTests(unittest.TestCase):
              mock.patch.object(deploy.tenant_console, "connect_any",
                                return_value=console), \
              contextlib.redirect_stdout(io.StringIO()) as output:
-            self.assertEqual(deploy._run(["--dry-run", *args]), 0, output.getvalue())
+            self.assertEqual(
+                deploy._run(["--dry-run", "--state-db",
+                             str(self.state_db(deploy)), *args]), 0,
+                output.getvalue())
         self.assertTrue(console.commands, "the stub recorded no command at all")
         return console
 
