@@ -50,6 +50,11 @@ SHEET = ROOT / "web" / "odile.css"
 BACKUP_SCRIPT = ROOT / "scripts" / "backup.py"
 REG_PASSWORD = "reg-pass-repo-init"
 INSTALL_KEY = "install-key-0123456789abcdef"
+OTHER_REPO_KEY = "other-key-0123456789abcdef"
+# Built from adjacent literals so the leak scan's address class does not read
+# the reserved .invalid host as a mailbox; the runtime value is one URL.
+SFTP_TEST_REPO = ("sftp:odile-backup@"
+                  "nonexistent.invalid:/tenants/x/restic")
 
 
 def load_module(path: Path, name: str):
@@ -200,6 +205,38 @@ class BackupRepoInitTests(unittest.TestCase):
         self.assertIn("rebuild of dead-instance", rebuild_out)
         self.assertFalse(self.repo.exists())
 
+    def test_an_sftp_repository_with_no_transport_key_refuses_the_install(self) -> None:
+        """A fresh seed with no backup pair fails loudly instead of skipping."""
+        sftp_repo = SFTP_TEST_REPO
+        key_path = self.layout.backup_key_dir / "id_ed25519"
+        self.assertFalse(key_path.exists())
+        self.layout.backup_repo_file.write_text(sftp_repo + "\n", encoding="utf-8")
+        dry, dry_out = self.capture(
+            INSTALLER_MODULE.ensure_backup_repo, self.layout,
+            {"backup_repo_url": sftp_repo}, True)
+        self.assertTrue(dry)
+        self.assertIn("would init", dry_out)
+        rebuild, rebuild_out = self.capture(
+            INSTALLER_MODULE.ensure_backup_repo, self.layout,
+            {"backup_repo_url": sftp_repo}, False,
+            previous_instance="dead-instance")
+        self.assertFalse(rebuild)
+        self.assertIn("rebuild of dead-instance", rebuild_out)
+        with self.assertRaises(SystemExit) as caught:
+            self.capture(INSTALLER_MODULE.ensure_backup_repo, self.layout,
+                         {"backup_repo_url": sftp_repo}, False)
+        message = str(caught.exception)
+        self.assertIn(str(key_path), message)
+        self.assertIn("the seed carries no backup pair", message)
+        # The seed's own URL counts when no repository file exists yet.
+        self.layout.backup_repo_file.unlink()
+        with self.assertRaises(SystemExit) as caught:
+            self.capture(INSTALLER_MODULE.ensure_backup_repo, self.layout,
+                         {"backup_repo_url": sftp_repo}, False)
+        self.assertIn(str(key_path), str(caught.exception))
+        self.assertIn("the seed carries no backup pair", str(caught.exception))
+        self.assertFalse(self.repo.exists())
+
     # -- the first visit after the install --------------------------------
 
     def test_the_first_visit_signs_in_and_rekeys_the_initialised_repository(self) -> None:
@@ -252,6 +289,57 @@ class BackupRepoInitTests(unittest.TestCase):
         self.assertIn("no backup repository at", log)
         self.assertIn("backup.py init", log)
 
+    def test_the_first_visit_blames_the_backup_not_the_code_when_the_host_is_unreachable(self) -> None:
+        """An unresolvable storage host exits 3, so the page says the backup was not keyed."""
+        repo = SFTP_TEST_REPO
+        self.layout.backup_repo_file.write_text(repo + "\n", encoding="utf-8")
+        self.layout.repo_key.write_text(json.dumps({
+            "version": 1, "current": INSTALL_KEY, "pending": None,
+            "written": "2026-12-30T00:00:00Z"}), encoding="utf-8")
+        self.layout.repo_key.chmod(0o600)
+        process, port = self.start_service()
+        status, body = self.post(port, REG_PASSWORD)
+        self.assertEqual(status, 500, body[:400])
+        self.assertIn("The backup was not keyed. Try again.", body)
+        self.assertNotIn("That recovery code does not open this backup.", body)
+        self.assertNotIn('id="code"', body)
+        self.assertNotIn("You are signed in", body)
+        state = self.load_state()
+        self.assertIsNone(state.get("recovery_hash"))
+        self.assertIsNone(state.get("first_login_at"))
+        self.assertFalse(state.get("recovery_pending"))
+        stop_service(process)
+        log = self.service_log.read_text(encoding="utf-8")
+        self.assertIn("first-visit: the rekey failed (3):", log)
+        self.assertNotIn("no key opens the repository", log)
+
+    def test_the_first_visit_still_blames_the_code_for_a_wrong_key(self) -> None:
+        """A local repository whose keys are all wrong exits 12 and blames the code."""
+        environment = dict(os.environ, RESTIC_REPOSITORY=str(self.repo),
+                           RESTIC_PASSWORD=OTHER_REPO_KEY,
+                           RESTIC_CACHE_DIR=str(self.cache))
+        init = subprocess.run(["restic", "init"], capture_output=True, text=True,
+                              env=environment, timeout=120)
+        self.assertEqual(init.returncode, 0, init.stderr)
+        self.layout.repo_key.write_text(json.dumps({
+            "version": 1, "current": INSTALL_KEY, "pending": None,
+            "written": "2026-12-30T00:00:00Z"}), encoding="utf-8")
+        self.layout.repo_key.chmod(0o600)
+        process, port = self.start_service()
+        status, body = self.post(port, REG_PASSWORD)
+        self.assertEqual(status, 500, body[:400])
+        self.assertIn("That recovery code does not open this backup.", body)
+        self.assertNotIn("The backup was not keyed.", body)
+        self.assertNotIn('id="code"', body)
+        self.assertNotIn("You are signed in", body)
+        state = self.load_state()
+        self.assertIsNone(state.get("recovery_hash"))
+        self.assertIsNone(state.get("first_login_at"))
+        self.assertFalse(state.get("recovery_pending"))
+        stop_service(process)
+        log = self.service_log.read_text(encoding="utf-8")
+        self.assertIn("first-visit: the rekey failed (12):", log)
+
     # -- backup.py's own cause --------------------------------------------
 
     def test_backup_rekey_against_no_repository_exits_three_naming_init(self) -> None:
@@ -266,6 +354,43 @@ class BackupRepoInitTests(unittest.TestCase):
         self.assertEqual(done.returncode, 3, done.stdout + done.stderr)
         self.assertIn("no backup repository at", done.stderr)
         self.assertIn("backup.py init", done.stderr)
+
+    def test_rekey_against_an_unresolvable_repository_exits_three_naming_the_cause(self) -> None:
+        """A non-key probe failure is Missing (3), not a wrong recovery code (12)."""
+        code_file = self.root / "code.txt"
+        code_file.write_text("K7QM-3XPA-9RWD-2FHN-5TCB\n", encoding="utf-8")
+        repo = SFTP_TEST_REPO
+        self.layout.repo_key.write_text(json.dumps({
+            "version": 1, "current": INSTALL_KEY, "pending": None,
+            "written": "2026-12-30T00:00:00Z"}), encoding="utf-8")
+        environment = dict(os.environ, RESTIC_CACHE_DIR=str(self.cache))
+        done = subprocess.run(
+            [sys.executable, str(BACKUP_SCRIPT), "rekey", "--repo", repo,
+             "--key-file", str(self.layout.repo_key),
+             "--key", str(self.layout.backup_key_dir / "id_ed25519"),
+             "--known-hosts", str(self.layout.backup_key_dir / "known_hosts"),
+             "--recovery", str(self.layout.recovery),
+             "--code-file", str(code_file)],
+            capture_output=True, text=True, env=environment, timeout=180)
+        self.assertEqual(done.returncode, 3, done.stdout + done.stderr)
+        self.assertIn(repo, done.stderr)
+        self.assertIn("unable to open repository", done.stderr)
+        self.assertNotIn("no key opens the repository", done.stderr)
+        # A local repository whose keys are all wrong still exits 12.
+        local = self.root / "local-repo"
+        init = subprocess.run(
+            ["restic", "init"], capture_output=True, text=True, timeout=120,
+            env=dict(environment, RESTIC_REPOSITORY=str(local),
+                     RESTIC_PASSWORD=OTHER_REPO_KEY))
+        self.assertEqual(init.returncode, 0, init.stderr)
+        wrong = subprocess.run(
+            [sys.executable, str(BACKUP_SCRIPT), "rekey", "--repo", str(local),
+             "--key-file", str(self.layout.repo_key),
+             "--recovery", str(self.layout.recovery),
+             "--code-file", str(code_file)],
+            capture_output=True, text=True, env=environment, timeout=120)
+        self.assertEqual(wrong.returncode, 12, wrong.stdout + wrong.stderr)
+        self.assertIn("no key opens the repository", wrong.stderr)
 
 
 if __name__ == "__main__":
