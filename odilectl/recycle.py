@@ -570,6 +570,42 @@ def pinned_document_sha256(config, release: str | None = None) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
+def unpinned_boot_release(config, release: str) -> str | None:
+    """One warning line when the pin has no `releases` entry for `release`.
+
+    A UKI built from `release/release.json` bakes `bb.release=<release>` into
+    the measured line (`deploy/image/sealed-image.sh`), so a tenant built at a
+    release the pin does not carry fails `odile-verify --expect` at the
+    `release` row — `release not pinned: <release>` — until its entry is added
+    (`docs/runbooks/verify.md` §The tenant release pin). The first machine at a
+    new release has to exist to be measured, so this warns once at build time
+    rather than refusing the build. Returns None when the pin names `release`.
+    """
+    from .provision import DEFAULT_PIN
+
+    path = Path(config.path_value("release_pin", DEFAULT_PIN) or DEFAULT_PIN).expanduser()
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        reason = error.strerror if isinstance(error, OSError) and error.strerror else str(error)
+        return (
+            f"warning: cannot read odile-verify.pin at {path} for release {release}: "
+            f"{reason}; the releases entry cannot be checked — a tenant built at "
+            f"{release} fails odile-verify with 'release not pinned: {release}' "
+            "until the pin is readable and the entry is added "
+            "(docs/runbooks/verify.md §The tenant release pin)"
+        )
+    releases = document.get("releases") if isinstance(document, dict) else None
+    if not isinstance(releases, dict) or release not in releases:
+        return (
+            f"warning: release {release} is not pinned in odile-verify.pin's "
+            f"releases — a tenant built at this release fails odile-verify with "
+            f"'release not pinned: {release}' until its releases entry is added "
+            "(docs/runbooks/verify.md §The tenant release pin)"
+        )
+    return None
+
+
 def require_baked_release(config, release: str,
                           release_sha256: str | None = None) -> tuple[Path, str]:
     """Refuse a build whose release the root does not bake, naming both.
@@ -882,6 +918,9 @@ def recycle(config, *, lease, public_key, token, release, out=print,
                           else pinned_document_sha256(config, release))
             pair = build_pair(config, line=line_path, release=release,
                               release_sha256=pinned_sha, out=build_dir, env=env)
+            warning = unpinned_boot_release(config, release)
+            if warning is not None:
+                out(warning)
             out(
                 redact(
                     f"recycle {slug}: snpreport {SNPRREPORT_PIN_SHOWN}"

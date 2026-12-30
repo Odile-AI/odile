@@ -355,7 +355,7 @@ attached to the ready email (`templates/recovery-kit.md`). The commands are:
 
 ```sh
 curl -fsSLO https://odile.fyi/odile-verify.tar.gz
-echo '80d5d74cdd3e17ed496007ff8c6d1e13ffad401129af22e47075182c443ae8e9  odile-verify.tar.gz' | sha256sum -c -
+echo '593132be624545546ccd2d744fab03f3a313db155e457c92a1fc3533ef489172  odile-verify.tar.gz' | sha256sum -c -
 tar xzf odile-verify.tar.gz
 cd odile-verify && ./odile-verify --expect <measurement from your recovery kit> https://<slug>.odile.fyi
 ```
@@ -412,6 +412,15 @@ writes here at every cut, and which `deploy/image/sealed-image.sh` derives the
 measured line's `bb.release=` from (ODL-398 reads it when it orders; the pool's
 recycle refuses a build whose root bakes another release). This verifier never
 reads it.
+
+An entry is keyed by the release id the machine reports (`bb.release=`), which
+after the Odile release namespace diverged from Servury's is the Odile id; the
+tree's current release `2026.12.29-1` carries one (§The 2026.12.29-1 release
+pin (30 December 2026)). A UKI built at a new release therefore needs its
+`releases` entry before a tenant's `./odile-verify --expect` run passes, and
+the recycle prints one warning line at build time when the pin lacks it
+(`odilectl/recycle.py::unpinned_boot_release`, `docs/runbooks/recycle.md`
+§2.4); `--expect` remains required for a tenant run.
 
 ## What it does not prove
 
@@ -560,7 +569,9 @@ command line. `vcpu_counts` lists only the plan sizes that were actually
 measured: 2026.11.1 carries `[4]`; 2026.11.2 carries `[2, 4, 6]` for the
 lapsed 2-vCPU Core that served the demo, the tenant's 4-vCPU Plus and the
 6-vCPU plan the HQ host ran; `2026.12.24-2` carries `[1]` for the 1-vCPU Nano
-the demo now runs (see §The 1-vCPU Nano plan). `provision_release` is the release a build bakes,
+the demo now runs (see §The 1-vCPU Nano plan); `2026.12.29-1` carries `[1]` for
+the 1-vCPU Blackbox Nano a fresh bench tenant drew (see §The 2026.12.29-1
+release pin (30 December 2026)). `provision_release` is the release a build bakes,
 `release/release.json`'s `release`: `tools/recut_release.py` writes it here at
 every cut and `make check` fails when the two differ, because a pool-drawn build
 refuses a line whose release its root does not bake (ODL-398 reads it when it
@@ -846,6 +857,70 @@ built from, and its `measurement_parameters` and `inputs` are the 2026.11.1
 entry's (kernel `6.12.115+deb13.1-amd64`, Debian snapshot `20261108T144109Z`).
 `vcpu_counts [1]` is the only plan measured for this release. The 2-vCPU
 `83bd3fce…` plan stays the record of the lapsed Core.
+
+### The 2026.12.29-1 release pin (30 December 2026)
+
+The tree provisions `release/release.json`'s `2026.12.29-1` (re-cut
+`2026-12-30T12:53:17Z`, ODL-1119; `f09ee822ad400e4af01715658bd41e2f804d5675da3f88149dbafcd0310919dc`),
+so a fresh tenant built by the pool recycle bakes `bb.release=2026.12.29-1`
+into its measured line (`deploy/image/sealed-image.sh`) and its served document
+names `release: 2026.12.29-1`. On the fresh bench tenant `smart-spring-33`
+(Blackbox Nano 1 vCPU) measured 2026-12-30, every report
+row passed and the release row failed: `release FAIL release not pinned:
+2026.12.29-1` — `odile-verify` selects `releases[<id>]` by the served
+document's `release` and a missing key is a FAIL, never a fallback
+(`docs/ops/evidence/2026-12-30-first-visit-pairs-fix/README.md` §8). The pin
+now carries `releases["2026.12.29-1"]`: the key is the release id the machine
+reports (the Odile id, the `2026.12.24-2` precedent), `release_url`
+`https://odile.fyi/releases/release-2026.12.29-1/`, `release_json_sha256`
+`f09ee822ad400e4af01715658bd41e2f804d5675da3f88149dbafcd0310919dc` (= the
+pin's `provision_release_sha256` = `release/release.json` at this tree),
+`artifacts` the Servury 2026.11.1 loose artifacts the UKI is built from
+(`OVMF.amdsev.fd` `8731846c…958b`, `vmlinuz` `96758c40…14f2`, `initrd.img`
+`8c2aff57…eaf7`), `measurement_parameters` EPYC-v4 / `0x1` / `0x30000` /
+QEMU, `vcpu_counts [1]` (the Blackbox Nano plan it was measured on), `inputs` the
+2026.11.1 rows (kernel `6.12.115+deb13.1-amd64`, Debian snapshot
+`20261108T144109Z` — the tree's `OS_SNAPSHOT`, `edk2 edk2-stable202505
+unknown`), `pinned_at` `2026-12-30` and `evidence` this section. The three
+existing entries are byte-identical.
+
+The bench tenant measured
+`47301cdc576a2586d87346fcb7087daa28d5cad4c1842e643227fe74a81606fc7f30c7a4e9ff72ae6e256dfa08785a55`.
+The live bench leg could not be re-run on this card: the bench's Nano machine
+is held by the ODL-1117 cold-walk tenant and the only pooled machine is a
+Blackbox Core, never
+drawn for a person. The verifier itself, against the signed tenant fixture
+with only the unsigned `release` and `vcpus` fields changed (loopback KDS),
+prints the PASS rows the entry is for:
+
+```sh
+$ ./odile-verify --report <fixture with release 2026.12.29-1, vcpus 1> \
+    --expect 9f01725a…f137 --kds-base http://127.0.0.1:<port>
+...
+release     PASS  2026.12.29-1 is pinned (3 artifacts, vcpu_counts [1])
+expected    PASS  matches --expect 9f01725a…f137
+PASS — the CPU signed this report and the launch measurement matches the pin.
+$ echo $?
+0
+```
+
+The same document reporting `vcpus` 2 fails the release row —
+`release FAIL the pin entry was measured at vcpu_counts [1]; the machine
+reports 2 vCPUs` — exit 1.
+
+**The rule for the next release.** A UKI built at a new release reports its
+own `bb.release` (from `release/release.json` the build root bakes) and needs
+its `releases` entry before a tenant's run passes; a missing entry is
+`release not pinned: <id>`, never a fallback to the newest entry.
+`odilectl/recycle.py::unpinned_boot_release` prints one warning line through
+`out(...)` after `build_pair` when the pin has no entry for the release it
+just built — naming the release id, `odile-verify.pin`'s `releases` and
+`release not pinned` — or when the pin cannot be read (one line naming the
+path and that the entry cannot be checked); `docs/runbooks/recycle.md` §2.4
+names the step it points at. `--expect` remains required for a tenant run: the
+measurement is per machine (the measured line carries the machine's own
+`bb.key`, hostname and address), so a tenant run without it is a usage error
+(exit 2), not a PASS on the AMD chain alone.
 
 ### The audit behind the pin (13 November 2026)
 
@@ -1263,3 +1338,5 @@ Cut 29 December 2026 at 07:10:00Z on fork head commit `397119fc446731dd373fb509d
 **Re-cut, 29 December 2026 (ODL-1115 follow-up, card `t_fd8b4275`).** Release `2026.12.29-1` was re-cut at `2026-12-29T23:31:54Z` for the hover-selector repair on the ODL-1115 password reveal: the base filled-button hover/active rule in `web/odile.css` now skips `button.quiet` and `button.secondary` (`button:not(:disabled):not(.quiet):not(.secondary):hover` and `:active`), so the quiet reveal and the account page's secondary controls keep their own `BRAND.md` §Component states hover rows (quiet: underline `--ink`, no fill; secondary: `rgba(28,24,19,.05)` fill, border `--ink`, label `--ink`) and the `.quiet.reveal:hover,.quiet.reveal:active` declaration stays as the reveal's own rule. Artifacts now: installer `36a75b3f44f184b43f763b3607ab9bb7b1476756950f140bd5b255813653ce2c` (2,000,550 B), manifest `1b0eada0c292b1a2d10514bf09d90addcdb6cf29fb03f2b9b676ff29f5858b37` (52,787 B), `skills.tar.gz` `3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f` (875,921 B, unchanged), `webapp.tar.gz` `5fb7337ccca01156262c4fe990012b7d748e707784974e3f0070a2033c518499` (18,404,194 B, unchanged), `release.json` `3dde5e9cb962ebbbe60d4af6d494b453b119947bde9f26ea5ed2e784dc407ffb` (2,295 B), pin `e96ab9d2acee14fa4bf1d3912a8c62333c214d041026863b741fccdd45afb64e` (3,775 B); `tools/recut_release.py --check` is rc=0 with the four signatures verifying. The verifier bundle is `075940f6d590c732d9c5959159fe0fe8f5fdce0f402a77aa5b5d331660640760` (20,741 B); §4.4's line above checks it. No approved sentence moved.
 
 **Re-cut, 30 December 2026 (ODL-1119, card `t_72c03d71`).** Release `2026.12.29-1` was re-cut at `2026-12-30T12:53:17Z` for two fixes: a fresh tenant whose seed carries no backup pair now fails loudly at install (`installer/odile_install.py`'s `ensure_backup_repo` raises `SystemExit` naming the missing SFTP key path and that the seed carries no backup pair when the repository is `sftp:` and the transport key is absent; the dry run still prints `would init` and a rebuild still skips), and `scripts/backup.py`'s `command_rekey` classifies a restic probe failure as `WrongPassword` (exit 12, `no key opens the repository`) only when restic exited 12 or the combined stderr+stdout carries `wrong password` or `no key found`, otherwise as `Missing` (exit 3) naming the repository and the failure's last output line, so `/first-visit` answers 500 `The backup was not keyed. Try again.` on an unreachable repository and still answers 500 `That recovery code does not open this backup.` for a genuine wrong key. `installer/embed_backup.py` re-embedded `scripts/backup.py` (sha256 `209a7700dfd6b0e2b2171caea843f1629f9be3d259cc12d5078f40f486a2e526`, 71,591 B). Artifacts now: installer `5ee1e47f15d60826140e77fddf97db14dd418731c60868e9750f47f0f518b6ad` (2,002,328 B), manifest `cc5d8a47ef780a22eeed88d25df568b4daf26ca8319a8f8b3447a1f25eff64f2` (52,787 B), `skills.tar.gz` `3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f` (875,921 B, unchanged), `webapp.tar.gz` `5fb7337ccca01156262c4fe990012b7d748e707784974e3f0070a2033c518499` (18,404,194 B, unchanged), `release.json` `f09ee822ad400e4af01715658bd41e2f804d5675da3f88149dbafcd0310919dc` (2,928 B), pin `fde3974014b18332da08b01001f1815bbd4168730dfe7c4dfbd2a7f9d565006f` (3,775 B); `tools/recut_release.py --check` is rc=0 with the four signatures verifying. The verifier bundle is `80d5d74cdd3e17ed496007ff8c6d1e13ffad401129af22e47075182c443ae8e9` (20,744 B); §4.4's line above checks it. No approved sentence moved.
+
+**Pin addition, 30 December 2026 (ODL-1120, card `t_a5e47033`).** `odile-verify.pin` gains `releases["2026.12.29-1"]` (§The 2026.12.29-1 release pin (30 December 2026)) — the release the tree currently provisions (`release/release.json` `f09ee822…`), with the Servury 2026.11.1 loose artifacts the UKI is built from, `vcpu_counts [1]`, `inputs` the 2026.11.1 rows and `release_json_sha256` `f09ee822ad400e4af01715658bd41e2f804d5675da3f88149dbafcd0310919dc`; the three existing entries are byte-identical and `odile-verify`, `tools/snp_report.py` and the pin policy are unchanged. `odilectl/recycle.py::unpinned_boot_release` warns once at build time when the pin's `releases` lacks the release just built. The pin is one of the five reviewed files in the archive, so the verifier bundle is now `593132be624545546ccd2d744fab03f3a313db155e457c92a1fc3533ef489172` (20,773 B); §4.4's line above checks it. No approved sentence moved; the live bench leg was not run because the bench's Nano machine is held by the ODL-1117 cold-walk tenant.

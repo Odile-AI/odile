@@ -531,7 +531,7 @@ class RecycleOrderTests(unittest.TestCase):
             (target / "odile-tenant.efi").write_bytes(b"uki bytes")
         return mock.Mock(returncode=0, stdout="", stderr="")
 
-    def run_recycle(self, provider=None):
+    def run_recycle(self, provider=None, config=None):
         patches = [
             mock.patch.object(pool, "LOCK_PATH", self.lock),
             mock.patch.object(dns, "DEFAULT_TOKEN_FILE", self.directory / "token"),
@@ -558,7 +558,7 @@ class RecycleOrderTests(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         return recycle.recycle(
-            self.config, lease=self.lease, public_key=KEY, token=TOKEN,
+            config or self.config, lease=self.lease, public_key=KEY, token=TOKEN,
             release=RELEASE, out=self.lines.append,
         )
 
@@ -684,6 +684,61 @@ class RecycleOrderTests(unittest.TestCase):
         self.assertEqual(caught.exception.reason, "held")
         self.assertEqual(self.state()["state"], "available")
         self.assertEqual(self.state()["failures"], 0)
+
+
+    def write_pin(self, releases: dict) -> Path:
+        path = self.directory / "odile-verify.pin"
+        path.write_text(json.dumps({"schema": 2, "releases": releases}),
+                        encoding="utf-8")
+        return path
+
+    def test_an_unpinned_boot_release_prints_a_warning(self) -> None:
+        # A UKI built at a release the pin has no `releases` entry for bakes
+        # that id into `bb.release=`, so its tenant fails `odile-verify` at
+        # `release not pinned`; the recycle names the missing entry once after
+        # the pair is built instead of letting the first verify be the alarm.
+        missing = self.write_pin({"2026.11.1": {}})
+        config = Config(
+            self.config.path,
+            dict(self.config.values, release_pin=str(missing)),
+        )
+        line = recycle.unpinned_boot_release(config, RELEASE)
+        self.assertIsInstance(line, str)
+        self.assertIn(RELEASE, line)
+        self.assertIn("releases", line)
+        self.assertIn("release not pinned", line)
+        outcome = self.run_recycle(config=config)
+        self.assertEqual(outcome.server_id, SERVER)
+        self.assertEqual(
+            [item for item in self.lines if "release not pinned" in item],
+            [line],
+        )
+
+        unreadable = self.directory / "absent" / "odile-verify.pin"
+        broken = Config(
+            self.config.path,
+            dict(self.config.values, release_pin=str(unreadable)),
+        )
+        message = recycle.unpinned_boot_release(broken, RELEASE)
+        self.assertIsInstance(message, str)
+        self.assertIn(str(unreadable), message)
+        self.assertIn("cannot be checked", message)
+
+        pinned = self.write_pin(
+            {RELEASE: {"release_url": "https://odile.fyi/releases/release-x/"}}
+        )
+        pinned_config = Config(
+            self.config.path,
+            dict(self.config.values, release_pin=str(pinned)),
+        )
+        self.assertIsNone(recycle.unpinned_boot_release(pinned_config, RELEASE))
+        self.lines.clear()
+        self.run_recycle(config=pinned_config)
+        self.assertFalse(
+            any("release not pinned" in item or "odile-verify.pin" in item
+                for item in self.lines),
+            self.lines,
+        )
 
 
 class RedactSeamTests(unittest.TestCase):

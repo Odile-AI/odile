@@ -1844,6 +1844,50 @@ class TenantVcekTests(unittest.TestCase):
         self.assertRegex(result.stdout, r"release\s+PASS")
         self.assertIn("2026.11.2 is pinned", result.stdout)
 
+    def test_a_tenant_built_at_the_current_release_is_pinned(self) -> None:
+        """A UKI-built tenant reports its `bb.release`; the pin must carry it.
+
+        Measured 2026-12-30 on the fresh bench tenant `smart-spring-33`
+        (Blackbox Nano, release `2026.12.29-1`): every row passed except
+        `release not pinned: 2026.12.29-1`, because `releases` carried
+        `2026.11.1`, `2026.11.2` and `2026.12.24-2` only. The document is the
+        tenant fixture with only the unsigned `release` and `vcpus` fields
+        changed; the signed bytes are the fixture's own.
+        """
+        data = dict(TENANT_DOC)
+        data["release"] = "2026.12.29-1"
+        data["vcpus"] = 1
+        handle = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False,
+                                             encoding="utf-8", dir=TENANT_FIXTURE.parent)
+        with handle:
+            json.dump(data, handle)
+        try:
+            result, _ = self.run_against_kds(document=Path(handle.name))
+        finally:
+            Path(handle.name).unlink()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"release\s+PASS")
+        self.assertIn("2026.12.29-1 is pinned", result.stdout)
+        self.assertIn("vcpu_counts [1]", result.stdout)
+        self.assertRegex(result.stdout, r"expected\s+PASS")
+        self.assertIn("PASS — the CPU signed this report", result.stdout)
+
+        # The same document reporting 2 vCPUs is not a plan this release was
+        # measured at: the release row fails and names the measured count.
+        data["vcpus"] = 2
+        handle = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False,
+                                             encoding="utf-8", dir=TENANT_FIXTURE.parent)
+        with handle:
+            json.dump(data, handle)
+        try:
+            result, _ = self.run_against_kds(document=Path(handle.name))
+        finally:
+            Path(handle.name).unlink()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"release\s+FAIL")
+        self.assertIn("vcpu_counts [1]", result.stdout)
+        self.assertNotRegex(result.stdout, r"release\s+PASS")
+
     def test_the_kds_path_is_the_raw_chip_id_and_reported_tcb(self) -> None:
         _, seen = self.run_against_kds()
         self.assertEqual(len(seen), 1)
