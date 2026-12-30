@@ -13,9 +13,16 @@
 # it when it is not. A box named in deploy/servury/run-off.txt is retired
 # whatever this file says.
 #
-# The bench was removed on 2026-12-29: its account row is destroyed, the
-# machine is in the recycle pool, and ODL-1014 is parked at alpha.1.
+# e444ed7d is the bench's first-hour machine (ODL-1117): a Blackbox Nano
+# (plan 138, hostname odlnano365), Savio's 365-day pre-order of 2026-12-29,
+# paid to 2027-12-29T08:03:23Z, auto_renew false. A confirmed bench
+# registration draws it from machine_pool and is adopted onto it with no order;
+# its role is the bench in R&D use.
 # 13474647 is the public demo (demo.odile.fyi), rebuilt on the shipped release
-# on 2026-12-24 (ODL-1078), and is the only box in active use. The idle
-# pool-draw test tenant is not named here and lapses at term end.
+# on 2026-12-24 (ODL-1078).
+# The earlier bench Blackbox Core 168020b4 left this list on 2026-12-29: its
+# account row is destroyed, the machine is in the recycle pool, and ODL-1014 is
+# parked at alpha.1. The idle pool-draw test tenant is not named here and
+# lapses at term end.
 13474647
+e444ed7d
