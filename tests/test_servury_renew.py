@@ -634,12 +634,26 @@ class RunOffFileTests(unittest.TestCase):
 class InUseFileTests(unittest.TestCase):
     """The committed active-use list is the data the daily job reads: pin it."""
 
-    def test_the_committed_list_names_the_demo_only(self) -> None:
-        # The destroyed bench box left the list on 2026-12-29; only the public
-        # demo is in active use.
+    def test_the_committed_list_names_the_demo_and_the_bench_first_hour_machine(self) -> None:
+        # 13474647 is the public demo (ODL-1078); e444ed7d is the bench's
+        # first-hour machine (ODL-1117 — the 365-day Blackbox Nano paid to
+        # 2027-12-29T08:03:23Z). The destroyed bench Core left on 2026-12-29
+        # and is named in the comment only, never as a live id.
         ids, notes = renew.read_in_use(ROOT / "deploy" / "servury" / "in-use.txt")
         self.assertEqual(notes, [])
-        self.assertEqual(ids, {"13474647"})
+        self.assertEqual(ids, {"13474647", "e444ed7d"})
+
+    def test_the_committed_comment_names_the_bench_machines_role_and_term(self) -> None:
+        # The list is the policy carrier: the comment says what each box is and
+        # how long the bench machine is paid for, so a reader can tell why it is
+        # in active use.
+        text = (ROOT / "deploy" / "servury" / "in-use.txt").read_text(encoding="utf-8")
+        comments = "\n".join(line for line in text.splitlines() if line.lstrip().startswith("#"))
+        self.assertIn("e444ed7d", comments)
+        self.assertIn("bench's first-hour machine", comments)
+        self.assertIn("Blackbox Nano", comments)
+        self.assertIn("plan 138", comments)
+        self.assertIn("2027-12-29T08:03:23Z", comments)
 
     def test_the_committed_comment_states_the_rule_and_who_maintains_it(self) -> None:
         # The file is the policy carrier a human edits; its comment must state
