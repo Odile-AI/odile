@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "36a75b3f44f184b43f763b3607ab9bb7b1476756950f140bd5b255813653ce2c",
-      "size": 2000550,
+      "sha256": "5ee1e47f15d60826140e77fddf97db14dd418731c60868e9750f47f0f518b6ad",
+      "size": 2002328,
       "url": "odile_install.py"
     },
     "skills": {
@@ -19,13 +19,13 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-29T23:31:54Z",
+  "generated_at": "2026-12-30T12:53:17Z",
   "manifest": {
-    "sha256": "1b0eada0c292b1a2d10514bf09d90addcdb6cf29fb03f2b9b676ff29f5858b37",
+    "sha256": "cc5d8a47ef780a22eeed88d25df568b4daf26ca8319a8f8b3447a1f25eff64f2",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.29-1 re-cut at 2026-12-29T23:31:54Z for ODL-1115 follow-up (card t_fd8b4275) - the base filled-button hover/active selector in web/odile.css now skips button.quiet and button.secondary (button:not(:disabled):not(.quiet):not(.secondary):hover and :active), so the quiet password-reveal control and the account page's secondary controls keep their own BRAND.md Component states hover rows (quiet: underline --ink, no fill; secondary: rgba(28,24,19,.05) fill, border --ink, label --ink) instead of the --ink-hover fill; the scoped .quiet.reveal:hover,.quiet.reveal:active declaration stays as the reveal's own rule and COMPONENTS-SPEC 3.1 carries it as the third rule; no approved sentence, page, price, access model, provider or public template sentence moved. Artifacts now: installer sha256 36a75b3f44f184b43f763b3607ab9bb7b1476756950f140bd5b255813653ce2c (2000550 bytes), manifest sha256 1b0eada0c292b1a2d10514bf09d90addcdb6cf29fb03f2b9b676ff29f5858b37 (52787 bytes), skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875921 bytes, unchanged), webapp.tar.gz sha256 5fb7337ccca01156262c4fe990012b7d748e707784974e3f0070a2033c518499 (18404194 bytes, unchanged); installer/first_visit.py sha256 93294e41e9c7d20c78826778b28dd9a5bcfeb1c1eb0124e4e1367e02aea686b7 (134856 bytes, unchanged); web/odile.css sha256 207cdc776e4c75a6a360f852f929751a2a2b96142b58ab6508ed67bf255cd0ec (10883 bytes).",
+  "notes": "Release 2026.12.29-1 re-cut at 2026-12-30T12:53:17Z for ODL-1119 (card t_72c03d71) - a fresh tenant whose seed carries no backup pair fails loudly at install instead of skipping: installer/odile_install.py's ensure_backup_repo raises SystemExit naming the missing SFTP key path at /etc/odile/backup-ssh/id_ed25519 and that the seed carries no backup pair when the repository is sftp: and the transport key file is absent (the dry run still prints would init; a rebuild still prints its skip), and scripts/backup.py's command_rekey classifies a restic snapshots probe failure as WrongPassword (exit 12, no key opens the repository) only when restic exited 12 or the combined stderr+stdout carries wrong password or no key found, and otherwise as Missing (exit 3) naming the repository and the failure's last output line, so a POST /first-visit with the registration password on an unreachable repository answers 500 The backup was not keyed. Try again. with recovery_hash NULL while a genuine wrong key still answers 500 That recovery code does not open this backup.; the old skip line is gone from the installer. installer/embed_backup.py re-embedded scripts/backup.py (sha256 209a7700dfd6b0e2b2171caea843f1629f9be3d259cc12d5078f40f486a2e526, 71591 bytes) and tools/recut_release.py re-derived and re-signed the chain. Artifacts now: installer sha256 5ee1e47f15d60826140e77fddf97db14dd418731c60868e9750f47f0f518b6ad (2002328 bytes), manifest sha256 cc5d8a47ef780a22eeed88d25df568b4daf26ca8319a8f8b3447a1f25eff64f2 (52787 bytes; rows differ from the previous cut only in installer_sha256 and backup_sha256), skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875921 bytes, unchanged), webapp.tar.gz sha256 5fb7337ccca01156262c4fe990012b7d748e707784974e3f0070a2033c518499 (18404194 bytes, unchanged); installer/first_visit.py sha256 93294e41e9c7d20c78826778b28dd9a5bcfeb1c1eb0124e4e1367e02aea686b7 (134856 bytes, unchanged). No approved sentence, page, price, access model, provider or public template sentence moved; web/ is untouched.",
   "product": "odile",
   "release": "2026.12.29-1",
   "schema": 1

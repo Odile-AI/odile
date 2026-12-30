@@ -519,6 +519,20 @@ which exits **12**; `backup.py rekey` propagates that code, and the page shows
 `This file does not open this backup.` The home is untouched on every refusal,
 and a retry converges: restic overwrites into the same target.
 
+`backup.py rekey` classifies each candidate `snapshots` probe the way
+`snapshot-info` does: `WrongPassword` (exit 12, `no key opens the repository`)
+only when restic exited 12 or the combined stderr+stdout carries `wrong
+password` or `no key found`. A missing repository still exits 3 naming
+`backup.py init`; any other probe failure (an unresolvable host, an `ssh` or
+connection error) is `Missing` (exit 3) naming the repository and the failure's
+last output line, and the first-visit page shows `The backup was not keyed. Try
+again.` — never "That recovery code does not open this backup." On a fresh
+install whose seed carries no backup pair, `ensure_backup_repo` refuses loudly
+instead of skipping: with a repository URL starting `sftp:` and no key at
+`/etc/odile/backup-ssh/id_ed25519`, the installer raises `SystemExit` naming
+the key path and that the seed carries no backup pair (the dry run still prints
+`would init`, and a rebuild still prints its `skip … rebuild of <instance>`).
+
 `odile-restore.service` is one oneshot, root, admitted only by
 `ConditionPathExists=/etc/odile/repo-key` (the key the typed code derived and
 proved). It runs
@@ -1101,6 +1115,8 @@ sentence is quoted (ODL-474 lands it).
 | `backup: no repository key: /etc/odile/repo-key has no key and no legacy recovery file carries one` | `ls -l /etc/odile/repo-key` | the key file is missing (a rebuilt machine before the code is typed, or the file was deleted): type the recovery code on `/first-visit`, which derives `P` and writes it; the repository is unreadable without it |
 | `backup: … does not open the existing repository` | `grep -c '"current"' /etc/odile/repo-key` | the key file is from another machine, is truncated, or holds a key the repository was re-keyed away from; type the recovery code on `/first-visit` (it derives and rewrites `P`), never re-`init`. The program's exact prefix is `t_d97b2ad1`'s re-cut |
 | `restic init failed: … unable to start the sftp session` | `ssh -i /etc/odile/backup-ssh/id_ed25519 … -s sftp odile-backup@host` | the guest's public key is not in the box's `authorized_keys`; register it (§3) |
+| `backup: the backup repository at <url> did not open (restic exit 1): …` | `backup.py snapshots --json --no-lock` against the same URL; check the host resolves and the SFTP key and known_hosts files exist | the repository did not answer (unresolvable host, ssh or connection error); `rekey` exits 3 (Missing) and the first-visit page says `The backup was not keyed. Try again.` — a wrong recovery code still exits 12 |
+| `error: the backup repository <url> was not initialised: no SFTP key at … (the seed carries no backup pair)` | `ls -l /etc/odile/backup-ssh/id_ed25519` and the seed's `backup` block | the seed carries no backup pair; re-issue it with the pair before installing (the install refuses rather than skipping `backup.py init`) |
 | `Host key verification failed` | `ssh-keygen -F host -f /etc/odile/backup-ssh/known_hosts` | the box was rebuilt; re-run `init` to record the new host key, then a run |
 | `repository is already locked` | `restic list locks` | `restic unlock` when no run is active |
 | `no space left on device` | `df -h /home /var/cache/odile` | the cache and the stage live under `/var/cache/odile`; prune the cache, not the repository |

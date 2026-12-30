@@ -1907,7 +1907,7 @@ if __name__ == "__main__":
     raise SystemExit(main())
 '''
 # END HEARTBEAT (ODL-926)
-BACKUP_SHA256 = "76b60410ee9673451cc2eaefb0144e52a784a024e7da37a99e317f2c78d224e7"
+BACKUP_SHA256 = "209a7700dfd6b0e2b2171caea843f1629f9be3d259cc12d5078f40f486a2e526"
 BACKUP_SOURCE = r'''#!/usr/bin/python3
 """Tenant backup — restic on the guest, a key only the machine holds (ODL-215).
 
@@ -3021,13 +3021,37 @@ def _restic_for(args, repo: str, password: str) -> Restic:
                   connections=args.sftp_connections)
 
 
-def _probe(restic: Restic) -> tuple[bool, str]:
+def _probe(restic: Restic) -> tuple[int, str, str]:
+    """Run `snapshots`; return (exit code, combined stderr+stdout, last line).
+
+    The combined text is what the classifier reads for `wrong password` /
+    `no key found`; the last line is restic's last word (stderr when it spoke,
+    else stdout), the cause a person sees.
+    """
     done = restic.run(["snapshots", "--json", "--no-lock"])
-    return done.returncode == 0, (done.stderr or done.stdout).strip()
+    combined = "\n".join(part.strip() for part in (done.stderr, done.stdout)
+                         if part and part.strip())
+    lines = (done.stderr or done.stdout or "").strip().splitlines()
+    detail = lines[-1].strip() if lines else "no output"
+    return done.returncode, combined, detail
 
 
 def _opens(restic: Restic) -> bool:
-    return _probe(restic)[0]
+    return _probe(restic)[0] == 0
+
+
+def _key_failure(code: int, output: str) -> bool:
+    """True when the probe failed because the key did not open the repository.
+
+    The split `command_snapshot_info` uses: restic's own exit 12, or its
+    `wrong password` / `no key found` sentence when a transport wrapper lost
+    the code. Any other failure — an unresolvable host, an ssh error, a
+    connection refused — is not a key failure.
+    """
+    if code == 12:
+        return True
+    lowered = output.lower()
+    return "wrong password" in lowered or "no key found" in lowered
 
 
 def _repository_missing(output: str) -> bool:
@@ -3113,21 +3137,32 @@ def command_rekey(args) -> int:
             return 0
 
         live: str | None = None
-        failures: list[str] = []
+        failures: list[tuple[int, str, str]] = []
         for candidate in candidates:
-            opens, output = _probe(_restic_for(args, repo, candidate))
-            if opens:
+            code, output, detail = _probe(_restic_for(args, repo, candidate))
+            if code == 0:
                 live = candidate
                 break
-            failures.append(output)
+            failures.append((code, output, detail))
         if live is None:
-            if failures and all(_repository_missing(output) for output in failures):
+            if failures and all(_repository_missing(output)
+                                for _, output, _ in failures):
                 raise Missing(
                     "no backup repository at %s: run `backup.py init` on the "
                     "machine (a fresh install initialises it)" % repo)
-            raise WrongPassword(
-                "no key opens the repository: the key file's current/pending and "
-                "the legacy file's password were all refused (restic exit 12)")
+            if failures and all(_key_failure(code, output)
+                                for code, output, _ in failures):
+                raise WrongPassword(
+                    "no key opens the repository: the key file's current/pending and "
+                    "the legacy file's password were all refused (restic exit 12)")
+            # restic did not refuse the key: the host is unreachable, ssh
+            # failed, or the output names no key problem at all. The backup is
+            # missing, not the person's recovery code (exit 3, so the page
+            # says the backup was not keyed).
+            code, _, detail = failures[-1]
+            raise Missing(
+                "the backup repository at %s did not open (restic exit %d): %s"
+                % (repo, code, detail))
         if live == new:
             # A retry after the promote (or after a crash just before it): the
             # repository already opens with the derived key. Promote and finish.
@@ -19616,10 +19651,10 @@ def ensure_backup_repo(layout: Layout, seed: dict, dry: bool,
         return False
     key = layout.backup_key_dir / "id_ed25519"
     known_hosts = layout.backup_key_dir / "known_hosts"
-    if repo.startswith("sftp:") and not key.is_file():
-        print(f"skip         the backup repository (no SFTP transport key at {key}; "
-              "the seed carries no backup pair)")
-        return False
+    if repo.startswith("sftp:") and not key.is_file() and not dry:
+        raise SystemExit(
+            f"error: the backup repository {repo} was not initialised: "
+            f"no SFTP key at {key} (the seed carries no backup pair)")
     command = [
         sys.executable, str(layout.backup_source), "init",
         "--repo-file", str(layout.backup_repo_file),
