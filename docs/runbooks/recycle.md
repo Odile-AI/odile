@@ -227,6 +227,34 @@ Note that root SSH on this image works only after
 key line in `/root/.ssh/authorized_keys`); a `Permission denied (publickey)`
 a minute earlier is that step not having run yet, not a bad key.
 
+### 2.4 The build-time pin warning — an unpinned boot release (ODL-1120, 30 December 2026)
+
+`odilectl/recycle.py`'s `recycle()` builds the pair from the tree it runs from
+and bakes that tree's `release/release.json` id into the measured line's
+`bb.release=`. `odile-verify` selects `releases[<id>]` by the served
+document's `release`, so a tenant built at a release `odile-verify.pin`'s
+`releases` map does not carry fails its verify run at the `release` row —
+`release not pinned: <id>` — until the entry is added
+(`docs/runbooks/verify.md` §The 2026.12.29-1 release pin (30 December 2026)).
+The first machine at a new release has to exist to be measured, so the recycle
+does not refuse the build: after `build_pair`, `recycle()` calls
+`unpinned_boot_release(config, release)` (pin path from
+`config.path_value("release_pin", DEFAULT_PIN)`) and prints its line once
+through `out(...)`:
+
+* the pin names `release` in `releases` → no line;
+* missing → one line naming the release id, `odile-verify.pin`'s `releases`
+  and `release not pinned`, pointing at the runbook step above;
+* unreadable pin → one line naming the path and that the entry cannot be
+  checked.
+
+The step it points at is the verify runbook's: add `releases["<id>"]` to
+`odile-verify.pin` (key = the release id the machine reports, `artifacts` the
+loose artifacts the UKI is built from, `vcpu_counts` the plans actually
+measured, `release_json_sha256` = the pin's `provision_release_sha256`), then
+the tenant's `./odile-verify --expect <measurement>` run passes; `--expect`
+stays required for a tenant run.
+
 ## 3. The empty-`.cmdline` shape, measured
 
 The spike left this shape unmeasured (§10). Measured 2026-11-19 on
