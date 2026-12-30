@@ -330,3 +330,16 @@ drains confirmed accounts with `odilectl.provision --worker --apply --config
   page, the address typed exactly) returns the machine to `machine_pool` as
   `available` (`released_at`, detail `{"reason": "offboard", "slug": "<slug>"}`)
   and removes the account row.
+- **The two backup-pair paths must name the same file (ODL-1118).**
+  `ODILE_SEED_BACKUP_PAIRS` in `/etc/odile-bench/bench.env` (rendered from
+  `deploy/bench/bench.env:22`, `/var/lib/odile-test/seed-backup-pairs.json`)
+  is the file `odile-bench-seed.service` reads, and `seed_backup_pairs` in
+  `/root/.odile/config.test.yaml` is the file the register worker
+  (`odilectl provision --worker --apply --config /root/.odile/config.test.yaml`)
+  writes; without the key the worker falls back to production's
+  `/var/lib/odile/seed-backup-pairs.json` and a fresh bench tenant has no
+  backup pair. `./deploy/bench/deploy_bench.py` now compares the key with the
+  rendered env line: it adds the absent `seed_backup_pairs: <path>` line on
+  apply (`would add` in `--dry-run`), prints `same` when the paths agree, and
+  refuses before its first write when the key names another path or the file
+  is missing.

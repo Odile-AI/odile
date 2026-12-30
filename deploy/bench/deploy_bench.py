@@ -1391,6 +1391,95 @@ def production_config(role: str) -> dict:
     return production
 
 
+def worker_config_pairs(text: str) -> str | None:
+    """The flat `seed_backup_pairs` value in a worker config, or None.
+
+    `odilectl/config.py` parses this file as flat `key: value` lines (an
+    indented line is refused), so the deployer reads the same shape: comments
+    and blank lines are skipped and a duplicate key is an error.
+    """
+    found = None
+    for lineno, raw in enumerate(text.splitlines(), 1):
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        if raw[0] in " \t":
+            raise SystemExit(
+                f"error: {WORKER_CONFIG}:{lineno}: indented lines are not part of "
+                "the config; write one flat 'key: value' per line")
+        key, separator, value = raw.partition(":")
+        if not separator:
+            raise SystemExit(
+                f"error: {WORKER_CONFIG}:{lineno}: expected 'key: value'")
+        if key.strip() != "seed_backup_pairs":
+            continue
+        if found is not None:
+            raise SystemExit(
+                f"error: {WORKER_CONFIG}:{lineno}: duplicate key 'seed_backup_pairs'")
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        found = value
+    return found
+
+
+def env_pairs_path() -> str:
+    """The pairs path the rendered bench.env names, the one source of truth."""
+    prefix = "ODILE_SEED_BACKUP_PAIRS="
+    values = [line[len(prefix):].strip() for line in render_env().splitlines()
+              if line.startswith(prefix)]
+    if len(values) != 1 or not values[0]:
+        raise SystemExit(
+            f"error: {HERE / 'bench.env'} must carry exactly one "
+            f"{prefix}<path> line")
+    return values[0]
+
+
+def ensure_worker_config(dry: bool) -> bool:
+    """Keep the register worker's pairs file on the bench seed's own path.
+
+    ODL-1118: `odilectl provision --worker` writes each tenant's backup pair to
+    `seed_backup_pairs` in `WORKER_CONFIG`, whose default is production's
+    `/var/lib/odile/seed-backup-pairs.json`, while `odile-bench-seed.service`
+    reads `ODILE_SEED_BACKUP_PAIRS` from bench.env. The expected path is read
+    from the rendered env line, never a second literal; an absent key is
+    appended (0600, existing bytes kept) and a key naming another path is
+    refused before any write.
+    """
+    expected = env_pairs_path()
+    if not WORKER_CONFIG.is_file():
+        raise SystemExit(
+            f"error: missing bench worker config {WORKER_CONFIG}; the register "
+            f"worker reads seed_backup_pairs from it and the bench seed reads "
+            f"{expected}")
+    try:
+        current = WORKER_CONFIG.read_bytes()
+        actual = worker_config_pairs(current.decode("utf-8"))
+    except UnicodeDecodeError as exc:
+        raise SystemExit(
+            f"error: {WORKER_CONFIG} is not UTF-8 text; rewrite it as UTF-8") from exc
+    except OSError as exc:
+        raise SystemExit(f"error: cannot read {WORKER_CONFIG}: {exc}") from exc
+    label = f"{WORKER_CONFIG} (seed_backup_pairs: {expected})"
+    if actual == expected:
+        print(f"same         {label}")
+        return False
+    if actual is not None:
+        raise SystemExit(
+            f"error: {WORKER_CONFIG} sets seed_backup_pairs: {actual!r}, but the "
+            f"bench seed reads {expected} (ODILE_SEED_BACKUP_PAIRS in {ENV_FILE})\n"
+            f"       the register worker would write every bench pair to "
+            f"{actual!r}; fix: set seed_backup_pairs: {expected} in "
+            f"{WORKER_CONFIG} and re-run")
+    if current and not current.endswith(b"\n"):
+        current += b"\n"
+    addition = f"seed_backup_pairs: {expected}\n".encode("utf-8")
+    print(f"{'would add' if dry else 'add':<12} {label}")
+    if dry:
+        return True
+    write_atomic(WORKER_CONFIG, current + addition, 0o600)
+    return True
+
+
 def ensure_config(dry: bool, source: Path) -> bool:
     module = seed_module(source)
     if CONFIG_FILE.is_file():
@@ -2122,6 +2211,9 @@ def main(argv: list[str] | None = None) -> int:
     # The guard precedes the first write (craft: a fence after the write has
     # already touched the machine it meant to refuse).
     changed = ensure_port_free(args.dry_run)
+    # ODL-1118: read the worker config before the first write so a pairs path
+    # naming another file refuses the whole deploy, not half of it.
+    changed |= ensure_worker_config(args.dry_run)
     before = snapshot_production() if not args.dry_run else {}
     changed |= ensure_dirs(args.dry_run)
     env_changed = ensure_env(args.dry_run)

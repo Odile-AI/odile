@@ -63,6 +63,10 @@ def load(name: str, path: Path):
 
 
 deploy = load("odile_deploy_bench", SCRIPT)
+#: The host's worker config the tracked drop-in/sudoers templates pin. The test
+#: fixture rebinds WORKER_CONFIG to a temp file for main(), so assertions on
+#: the literal templates keep comparing against the real path.
+DEFAULT_WORKER_CONFIG = deploy.WORKER_CONFIG
 #: The seed module the deployer ships, and therefore the loader it validates a
 #: bench config with. Imported here so the tests can ask the same authority.
 SEED_MODULE_PATH = ROOT / "seed" / "seed.py"
@@ -462,6 +466,7 @@ class DeployerTests(unittest.TestCase):
         self.caddyfile = base / "etc/caddy/Caddyfile"
         self.config = base / "root/.odile/seed-config.test.json"
         self.prod_config = base / "root/.odile/seed-config.json"
+        self.worker_config = base / "root/.odile/config.test.yaml"
         self.seed_key = base / "root/.odile/seed-signing.pem"
         self.token = base / "root/.odile/cloudflare_dns_token"
         self.db = self.state / "waitlist.db"
@@ -482,6 +487,10 @@ class DeployerTests(unittest.TestCase):
         (self.source / "web" / "index.html").write_text("<h1>Odile</h1>\n", encoding="utf-8")
         self.prod_config.write_text(json.dumps(PRODUCTION_CONFIG), encoding="utf-8")
         os.chmod(self.prod_config, 0o600)
+        # ODL-1118: the bench worker's flat config starts without the pairs key,
+        # so the deploy adds it on apply and converges on the second run.
+        self.worker_config.write_text("provider: fixture\n", encoding="utf-8")
+        os.chmod(self.worker_config, 0o600)
         self.seed_key.write_text("fixture key\n", encoding="utf-8")
         self.token.write_text("fixture token\n", encoding="utf-8")
         self.caddyfile.write_text(PRODUCTION_CADDY, encoding="utf-8")
@@ -496,7 +505,7 @@ class DeployerTests(unittest.TestCase):
             "TIMER_PROBE", "UNIT_ROADMAP", "TIMER_ROADMAP",
             "UNIT_REGISTER", "TIMER_REGISTER", "CADDYFILE",
             "UNIT_DROPIN_DELETE", "SUDOERS_FILE",
-            "CONFIG_FILE", "PROD_CONFIG", "SEED_KEY_FILE", "TOKEN_FILE",
+            "CONFIG_FILE", "PROD_CONFIG", "WORKER_CONFIG", "SEED_KEY_FILE", "TOKEN_FILE",
             "DNS_IP", "ROADMAP_CANDIDATES", "run", "require_root",
             "service_ids", "chown", "resolve_a", "primary_ipv4",
             "port_holders", "is_bench_unit", "terminate",
@@ -526,6 +535,7 @@ class DeployerTests(unittest.TestCase):
         deploy.CADDYFILE = self.caddyfile
         deploy.CONFIG_FILE = self.config
         deploy.PROD_CONFIG = self.prod_config
+        deploy.WORKER_CONFIG = self.worker_config
         deploy.SEED_KEY_FILE = self.seed_key
         deploy.TOKEN_FILE = self.token
         deploy.DNS_IP = ""
@@ -701,7 +711,7 @@ class DeployerTests(unittest.TestCase):
         environment = one(unit, "Service", "Environment")
         self.assertEqual((environment[0], environment[-1]), ('"', '"'))
         self.assertIn("ODILE_DESTROY_CMD=", environment)
-        self.assertIn(f"--config {deploy.WORKER_CONFIG} destroy", environment)
+        self.assertIn(f"--config {DEFAULT_WORKER_CONFIG} destroy", environment)
 
     def test_the_sudoers_rule_admits_the_argv_the_bench_app_builds(self) -> None:
         code, out, err = self.apply()
@@ -725,7 +735,7 @@ class DeployerTests(unittest.TestCase):
         self.assertEqual(argv[3:5], ["-m", "odilectl"])
         # The bench's own control plane, not odilectl's production default.
         self.assertEqual(argv[argv.index("--config") + 1],
-                         str(deploy.WORKER_CONFIG))
+                         str(DEFAULT_WORKER_CONFIG))
         # The rule: one alias, one program/verb prefix and a trailing `*` for
         # the verb's own arguments, and one user line naming that alias only.
         lines = self.sudoers.read_text(encoding="utf-8").splitlines()
@@ -776,7 +786,7 @@ class DeployerTests(unittest.TestCase):
         production_rule = (ROOT / "deploy" / "console" / "odile-delete.sudoers"
                            ).read_text(encoding="utf-8")
         bench_rule = DELETE_SUDOERS_TEMPLATE.read_text(encoding="utf-8")
-        self.assertIn(f"--config {deploy.WORKER_CONFIG}", bench_rule)
+        self.assertIn(f"--config {DEFAULT_WORKER_CONFIG}", bench_rule)
         self.assertNotIn("--config", production_rule)
         self.assertNotEqual(bench_rule, production_rule)
         self.assertEqual(self.unit_dropin.parent.name, "odile-bench.service.d")
@@ -1154,6 +1164,111 @@ class SeedConfigUpgradeTests(unittest.TestCase):
             self.write(self.config, without)
             with self.assertRaises(seedmod.ConfigError, msg=".".join(required)):
                 seedmod.load_config(str(self.config))
+
+
+class WorkerConfigTests(unittest.TestCase):
+    """ODL-1118: the register worker writes pairs where the bench seed reads them.
+
+    `odilectl provision --worker` reads `seed_backup_pairs` from
+    `/root/.odile/config.test.yaml` and falls back to the production path when
+    the key is absent, while `odile-bench-seed.service` reads
+    `ODILE_SEED_BACKUP_PAIRS` from bench.env. The deploy pins the two together:
+    an absent key is appended (0600, existing bytes kept), a key naming another
+    path is refused with nothing written, and the expected path is the rendered
+    env line rather than a second literal.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.path = base / "root/.odile/config.test.yaml"
+        self.path.parent.mkdir(parents=True)
+        self.original = b"provider: fixture\nreseller_key: fixture\n"
+        self.path.write_bytes(self.original)
+        os.chmod(self.path, 0o600)
+        self.saved = deploy.WORKER_CONFIG
+        deploy.WORKER_CONFIG = self.path
+
+    def tearDown(self) -> None:
+        deploy.WORKER_CONFIG = self.saved
+        self.tmp.cleanup()
+
+    @staticmethod
+    def env_pairs_path() -> str:
+        prefix = "ODILE_SEED_BACKUP_PAIRS="
+        values = [line[len(prefix):] for line in deploy.render_env().splitlines()
+                  if line.startswith(prefix)]
+        assert len(values) == 1, values
+        return values[0]
+
+    def ensure(self, dry: bool = False) -> tuple[bool | None, str | None, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            try:
+                return deploy.ensure_worker_config(dry), None, out.getvalue()
+            except SystemExit as exc:
+                self.assertIsInstance(exc.code, str)
+                return None, str(exc.code), out.getvalue()
+
+    def test_the_worker_config_pairs_path_is_the_env_path(self) -> None:
+        expected = self.env_pairs_path()
+
+        changed, refusal, out = self.ensure()
+
+        self.assertIsNone(refusal)
+        self.assertTrue(changed)
+        self.assertIn("add", out)
+        raw = self.path.read_bytes()
+        self.assertTrue(raw.startswith(self.original),
+                        "the existing config bytes are kept as a prefix")
+        self.assertEqual(raw, self.original +
+                         f"seed_backup_pairs: {expected}\n".encode("utf-8"))
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        # The worker's own loader resolves the same path the bench env names.
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from odilectl.config import Config
+        self.assertEqual(Config.load(self.path).path_value("seed_backup_pairs"),
+                         Path(expected))
+        # A second run converges.
+        changed, refusal, out = self.ensure()
+        self.assertEqual((changed, refusal), (False, None))
+        self.assertIn("same", out)
+
+    def test_a_worker_config_naming_another_pairs_file_is_refused(self) -> None:
+        expected = self.env_pairs_path()
+        configured = "/var/lib/odile/seed-backup-pairs.json"
+        self.path.write_text(
+            f"provider: fixture\nseed_backup_pairs: {configured}\n",
+            encoding="utf-8")
+        os.chmod(self.path, 0o600)
+        before = self.path.read_bytes()
+
+        changed, refusal, out = self.ensure()
+
+        self.assertIsNone(changed)
+        self.assertIn(configured, refusal or "")
+        self.assertIn(expected, refusal or "")
+        self.assertIn(str(self.path), refusal or "")
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_a_dry_run_names_the_added_line_and_writes_nothing(self) -> None:
+        expected = self.env_pairs_path()
+
+        changed, refusal, out = self.ensure(dry=True)
+
+        self.assertEqual((changed, refusal), (True, None))
+        self.assertIn("would add", out)
+        self.assertIn(expected, out)
+        self.assertEqual(self.path.read_bytes(), self.original)
+
+    def test_a_missing_worker_config_is_named(self) -> None:
+        self.path.unlink()
+
+        changed, refusal, out = self.ensure()
+
+        self.assertIsNone(changed)
+        self.assertIn(str(self.path), refusal or "")
 
 
 class PortGuardTests(unittest.TestCase):
