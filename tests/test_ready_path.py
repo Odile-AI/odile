@@ -45,7 +45,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import app  # noqa: E402
-from odilectl import claim, provision  # noqa: E402
+from odilectl import claim, pool, provision  # noqa: E402
 from odilectl.config import Config  # noqa: E402
 from odilectl.health import GuestAnswer, guest_answer  # noqa: E402
 
@@ -84,6 +84,12 @@ class ReadyPathTests(FlowBase):
         # ODL-924: the queue mints the BX11 pair through `provision.run`; the
         # fake Box API and a per-test store keep the suite off the live box.
         box_fixture.patchers(self)
+        # `order()` runs the worker's top-of-run reap, which reads the host's
+        # recycle lock (/var/lib/odile/recycle.lock) and defers while a live
+        # recycle holds it; keep the fixture on its own temp lock (t_5320825b).
+        patcher = mock.patch.object(pool, "LOCK_PATH", self.dir / "recycle.lock")
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def write_config(self) -> Path:
         path = self.dir / "config.yaml"
