@@ -15,11 +15,15 @@
 #
 # --releases-only runs just section 7, the release retention prune: no lock,
 # no board, no other section. tests/test_disk_care.py drives it over a fixture
-# release root through RELEASES_ROOT, RELEASE_PINS, USED_PCT and WALL_PCT.
+# release root through RELEASES_ROOT, RELEASE_PINS, USED_PCT, WALL_PCT and
+# RECYCLE_LOCK_PATH.
 # Section 7 itself also runs at the end of every full sweep: when `df -P /` is
 # >= WALL_PCT (90) used, it invokes deploy/caddy/deploy_releases.py --retention
 # (dry run logged first, then --apply), so the sweeper clears the ODL-356
-# image retention rule without a hand run.
+# image retention rule without a hand run. While /var/lib/odile/recycle.lock
+# (RECYCLE_LOCK_PATH) is held, a recycle is between publish and the panel
+# write — the freshly published pair is pinned by nothing — so section 7
+# skips with a logged reason and prunes nothing that run.
 #
 # Rules encoded here, learned the hard way on this host:
 #  * A loop device backed by a "(deleted)" file still pins its blocks until detached.
@@ -71,10 +75,28 @@ before=$(df -Pm / | awk 'NR==2{print $4}')
 
 # Section 7 overrides: RELEASES_ROOT is the served release directory, RELEASE_PINS
 # a panel-facts TSV (absent: deploy_releases.py reads the panel itself), WALL_PCT
-# the used-percent wall (90), USED_PCT a test-only stand-in for `df -P /`.
+# the used-percent wall (90), USED_PCT a test-only stand-in for `df -P /`, and
+# RECYCLE_LOCK_PATH the recycle lock the prune must not race.
 RELEASES_ROOT=${RELEASES_ROOT:-/srv/odile-releases}
 RELEASE_PINS=${RELEASE_PINS:-}
 WALL_PCT=${WALL_PCT:-90}
+RECYCLE_LOCK_PATH=${RECYCLE_LOCK_PATH:-/var/lib/odile/recycle.lock}
+
+# recycle_in_flight: 0 while a recycle holds RECYCLE_LOCK_PATH, or when an
+# existing lock cannot be probed (fail closed, like pool.reap). The probe is
+# read-only: it never creates the lock, and `flock -n` takes the exclusive
+# lock only for the instant before the subshell closes the descriptor, and
+# only when nobody else (recycle.py's _take_lock) holds it.
+recycle_in_flight() {
+  [ -e "$RECYCLE_LOCK_PATH" ] || return 1
+  local rc=0
+  (
+    exec 8<"$RECYCLE_LOCK_PATH" || exit 2
+    flock -n 8 || exit 0
+    exit 1
+  ) || rc=$?
+  [ "$rc" -ne 1 ]
+}
 
 # retention_run <tool> <root> <pins|-> [extra tool args...]: run the tool and log
 # every output line with a UTC timestamp. Returns the tool's own exit status.
@@ -101,6 +123,10 @@ release_retention() {
   local pins_arg=${RELEASE_PINS:--} rc=0
   if [ "${used_now:-0}" -lt "$WALL_PCT" ]; then
     log "release retention: skipped — volume ${used_now:-?}% used, below the ${WALL_PCT}% wall"
+    return 0
+  fi
+  if recycle_in_flight; then
+    log "release retention: skipped — a recycle is in flight"
     return 0
   fi
   if [ ! -d "$RELEASES_ROOT/disks" ]; then
