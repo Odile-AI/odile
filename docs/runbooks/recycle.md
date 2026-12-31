@@ -255,6 +255,31 @@ measured, `release_json_sha256` = the pin's `provision_release_sha256`), then
 the tenant's `./odile-verify --expect <measurement>` run passes; `--expect`
 stays required for a tenant run.
 
+### 2.5 The `/verify` wait bound — 1800 s (ODL-1121, 31 December 2026)
+
+`odilectl.recycle._wait_verify` polls `https://<slug>.<zone>/verify` every
+15 s (`VERIFY_INTERVAL_SECONDS`) and raises
+`verify: <url> did not answer 200 within <bound>s` at the deadline. The bound
+`VERIFY_TIMEOUT_SECONDS` is **1800 s (30 min)**, raised from 900 s on
+31 December 2026 after a fresh bench draw outlived the old bound. Measured
+that day for `fleet-rowan-45`:
+
+* `_wait_verify` began at ~04:11:00Z, after the panel step returned at
+  04:10:59Z;
+* the guest booted at **04:12:12Z**;
+* `/verify` answered **200 at 04:27:31Z** — **990 s** after the wait began —
+  while the old 900 s bound had already raised at **04:26:05Z** (`verify:
+  https://fleet-rowan-45.test.odile.fyi/verify did not answer 200 within
+  900s`), 78 s before the installer ended;
+* the guest installer ran **14m49s** (console: `elapsed 14m 49s`,
+  `tenant: provisioned`) and ended at **04:28:48Z**.
+
+The bound is the wait's own timer; the 420 s panel wait (§2.2) is separate.
+A `/verify` 200 can arrive before the installer's last steps (on 2026-12-31
+the backup repository key was written at 04:28:48Z, so a first-visit POST at
+04:27:57Z answered 500 `The backup was not keyed. Try again.`) — that is the
+installer still running, not the verify wait.
+
 ## 3. The empty-`.cmdline` shape, measured
 
 The spike left this shape unmeasured (§10). Measured 2026-11-19 on
