@@ -322,9 +322,13 @@ EnvironmentFile={{ETC}}/bench.env
 Environment=PYTHONUNBUFFERED=1
 Environment=ODILECTL_CONFIG={{WORKER_CONFIG}}
 ExecStart=/usr/bin/python3 -m odilectl.provision --worker --apply --config {{WORKER_CONFIG}}
-# The measured recycle is 25 m 06 s (ADR-009 §2) plus the up-to-900 s provider
-# poll and headroom. A killed run is safe: pool.reap and Fence.recover repair it.
-TimeoutStartSec=3600
+# ODL-1121 raised the /verify wait to 1800 s: the 9 m 02 s of non-panel/non-
+# verify steps measured 2026-12-07 (ADR-009 §2: 25 m 06 s less its 16 m 04 s
+# panel+/verify span) + 420 s panel wait + 1800 s /verify + up-to-900 s
+# provider poll = 3662 s (61 m 02 s); 5400 s keeps the ~1.5x headroom the old
+# 3600 s gave 25 m 06 s + 900 s. A killed run is safe: pool.reap and
+# Fence.recover repair it.
+TimeoutStartSec=5400
 Nice=10
 NoNewPrivileges=yes
 PrivateTmp=yes

@@ -1361,7 +1361,7 @@ class ClaimWorkerUnitTests(unittest.TestCase):
         """ADR-009 §6: PrivateTmp keeps its chroot and its 9.5 GB scratch."""
         text = self.UNIT.read_text(encoding="utf-8")
         self.assertIn("PrivateTmp=yes", text)
-        self.assertIn("TimeoutStartSec=3600", text)
+        self.assertIn("TimeoutStartSec=5400", text)
         self.assertEqual(self.directives(text, "BindPaths"),
                          ["/var/tmp/bb", "/var/lib/odile/recycle:/var/tmp/odile-build"])
         environment = self.directives(text, "Environment")
