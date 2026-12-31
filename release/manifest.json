@@ -1407,7 +1407,7 @@
       "source_sha256": "20a20b87f7635eaf62ded2f2574e1eaa7af3d0384fa24686047fad84b5d20578"
     }
   },
-  "installer_sha256": "aa4a1fe13572be2b3d41ecdc455c3e1e57f66ca25abd3b2de4e0e80bb46f7ae5",
+  "installer_sha256": "ea98b8c8bf79b13e374ffbc08c350027131d8f6a29d482b6c6eb5029884f3baa",
   "mode": "scratch",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
   "packages": {

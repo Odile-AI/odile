@@ -1276,8 +1276,12 @@ class Handler(BaseHTTPRequestHandler):
     audit_cache: AuditCache | None = None
     stamp: datetime | None = None
     template_path: Path = TEMPLATE_PATH
-    #: None disables the fresh-tenant gate (a mounted/built fixture root);
-    #: the live machine root and an explicit --provisioned-file enable it.
+    #: None disables the fresh-tenant gate. The gate is opt-in on purpose:
+    #: the tenant's `odile-verify.service` unit passes
+    #: `--provisioned-file /etc/odile/provisioned.json` (the installer writes
+    #: the unit and the marker), while a host that runs the program without
+    #: the flag — the demo host's existing unit, a fixture `--root` — serves
+    #: the page with no gate.
     provisioned_file: Path | None = None
     server_version = "odile-verify"
     sys_version = ""
@@ -1402,10 +1406,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--template", default=str(TEMPLATE_PATH),
                         help="the page template (default %s)" % TEMPLATE_PATH)
     parser.add_argument("--provisioned-file",
-                        help="answer 503 until this installer completion marker "
-                             "exists (default %s on the live root; a built or "
-                             "mounted --root fixture has no gate unless named)"
-                             % PROVISIONED)
+                        help="answer 503 on / and /verify until this installer "
+                             "completion marker exists; the installed "
+                             "odile-verify.service passes %s, and without the "
+                             "flag the page has no gate (opt-in)" % PROVISIONED)
     parser.add_argument("--check-template", metavar="PAGE",
                         help="exit 0 when every slot PAGE carries is one this "
                              "program fills; install-stack.sh's guard")
@@ -1440,12 +1444,13 @@ def main(argv: list[str] | None = None) -> int:
     template_path = Path(args.template).resolve()
 
     if args.serve:
-        if args.provisioned_file:
-            provisioned = Path(args.provisioned_file).resolve()
-        elif root == Path("/"):
-            provisioned = Path(PROVISIONED)
-        else:
-            provisioned = None
+        # Opt-in gate (ODL-1123 follow-up): only an explicit --provisioned-file
+        # gates the page. The tenant's odile-verify.service unit names
+        # /etc/odile/provisioned.json, so a fresh tenant stays 503 until the
+        # installer writes it; a host whose unit carries no flag (the demo
+        # host) and a fixture --root keep serving 200.
+        provisioned = (Path(args.provisioned_file).resolve()
+                       if args.provisioned_file else None)
         return serve(machine, template_path, args.bind, args.port, args.audit_ttl,
                      provisioned_file=provisioned)
     if not template_path.is_file():

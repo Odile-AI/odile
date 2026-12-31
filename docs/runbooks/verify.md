@@ -118,6 +118,14 @@ font or image fetch, no third-party request. The page is the reviewed
 `templates/verify.html`, embedded in the signed installer with the program, and
 installed at `/usr/local/lib/odile/verify.{py,html}`.
 
+On a fresh tenant the unit passes `--provisioned-file
+/etc/odile/provisioned.json` (the installer's `VERIFY_UNIT_TEMPLATE` and
+`deploy/image/odile-verify.service`), so `/` and `/verify` answer 503 with
+`Retry-After: 15` until the installer writes that marker last, after
+`ensure_repo_key` and `ensure_backup_repo` (ODL-1123). The flag is opt-in: a
+host whose `odile-verify.service` unit omits it — the demo host's installed
+unit — and a fixture `--root` serve the page with no gate.
+
 The page reads, per request: `/var/lib/odile/attestation.json`, the installer's
 `/etc/odile/boot-record.json`, `/proc/cmdline`, the SSH host key, `/etc/passwd`
 and `/etc/shadow`, `/run/bb/sealed-unlock.state`, the tenant's `.hermes/.env`
@@ -355,7 +363,7 @@ attached to the ready email (`templates/recovery-kit.md`). The commands are:
 
 ```sh
 curl -fsSLO https://odile.fyi/odile-verify.tar.gz
-echo 'db499014b10782489f23b292d31acf3d585322dd190ed24a71db5e9c98d354b5  odile-verify.tar.gz' | sha256sum -c -
+echo '151242f3b59ebc6f87ce75755197046f920c8c101424dc4a5c2e0fecbdd9c661  odile-verify.tar.gz' | sha256sum -c -
 tar xzf odile-verify.tar.gz
 cd odile-verify && ./odile-verify --expect <measurement from your recovery kit> https://<slug>.odile.fyi
 ```
@@ -861,7 +869,7 @@ entry's (kernel `6.12.115+deb13.1-amd64`, Debian snapshot `20261108T144109Z`).
 ### The 2026.12.29-1 release pin (30 December 2026)
 
 The tree provisions `release/release.json`'s `2026.12.29-1` (re-cut
-`2026-12-31T06:32:24Z`, ODL-1123; `44da9e32d1b450f1e5ebe0ea30dfee4226c2c7845cd77b4164bee9014d94bc4b`),
+`2026-12-31T07:16:00Z`, ODL-1123; `847fa01b6a7207b500ef0f73d09ef10ffb1fad669c7ff32b6fe0f60f1b22314c`),
 so a fresh tenant built by the pool recycle bakes `bb.release=2026.12.29-1`
 into its measured line (`deploy/image/sealed-image.sh`) and its served document
 names `release: 2026.12.29-1`. On the fresh bench tenant `smart-spring-33`
@@ -873,7 +881,7 @@ document's `release` and a missing key is a FAIL, never a fallback
 now carries `releases["2026.12.29-1"]`: the key is the release id the machine
 reports (the Odile id, the `2026.12.24-2` precedent), `release_url`
 `https://odile.fyi/releases/release-2026.12.29-1/`, `release_json_sha256`
-`44da9e32d1b450f1e5ebe0ea30dfee4226c2c7845cd77b4164bee9014d94bc4b` (= the
+`847fa01b6a7207b500ef0f73d09ef10ffb1fad669c7ff32b6fe0f60f1b22314c` (= the
 pin's `provision_release_sha256` = `release/release.json` at this tree),
 `artifacts` the Servury 2026.11.1 loose artifacts the UKI is built from
 (`OVMF.amdsev.fd` `8731846c…958b`, `vmlinuz` `96758c40…14f2`, `initrd.img`
@@ -1341,4 +1349,4 @@ Cut 29 December 2026 at 07:10:00Z on fork head commit `397119fc446731dd373fb509d
 
 **Pin addition, 30 December 2026 (ODL-1120, card `t_a5e47033`).** `odile-verify.pin` gains `releases["2026.12.29-1"]` (§The 2026.12.29-1 release pin (30 December 2026)) — the release the tree currently provisions (`release/release.json` `f09ee822…`), with the Servury 2026.11.1 loose artifacts the UKI is built from, `vcpu_counts [1]`, `inputs` the 2026.11.1 rows and `release_json_sha256` `f09ee822ad400e4af01715658bd41e2f804d5675da3f88149dbafcd0310919dc`; the three existing entries are byte-identical and `odile-verify`, `tools/snp_report.py` and the pin policy are unchanged. `odilectl/recycle.py::unpinned_boot_release` warns once at build time when the pin's `releases` lacks the release just built. The pin is one of the five reviewed files in the archive, so the verifier bundle is now `593132be624545546ccd2d744fab03f3a313db155e457c92a1fc3533ef489172` (20,773 B); §4.4's line above checks it. No approved sentence moved; the live bench leg was not run because the bench's Nano machine is held by the ODL-1117 cold-walk tenant.
 
-**Re-cut, 31 December 2026 (ODL-1123, card `t_c66f2f51`).** Release `2026.12.29-1` was re-cut at `2026-12-31T06:32:24Z` for the fresh-tenant install window measured on `fleet-rowan-45` (`/verify` 200 at 04:27:31Z, `/first-visit` POST at 04:27:57Z 500 `The backup was not keyed. Try again.`, installer wrote `/etc/odile/repo-key` and ran `backup.py init` 47 s later, `tenant: provisioned` at 04:28:48Z): `installer/odile_install.py` writes `/etc/odile/provisioned.json` after `ensure_repo_key` and `ensure_backup_repo`, `installer/first_visit.py` gates GET and POST `/first-visit` on that marker beside `repo-key` and answers a retryable 503 still-finishing page with a `Try again` control, and `verify/verify.py` answers 503 on `/verify` and `/` until the marker exists so the recycle wait and the account queue's readiness probe cannot record `provision_state = ready` before the installer ends. `installer/embed_first_visit.py` re-embedded `installer/first_visit.py` (sha256 `80e83f56e9e07e9322c90fec98fb55dc199992e155f1fb67d21199f2a86cf297`, 139,811 B) and `installer/embed_verify.py` re-embedded `verify/verify.py` (sha256 `516cbaa5f0a41aeda5c6bd02a82a2d5e81a138d20692d67a9de8452f1f5d5fea`, 68,575 B); the pin's `releases["2026.12.29-1"].release_json_sha256` follows the new document. Artifacts now: installer `aa4a1fe13572be2b3d41ecdc455c3e1e57f66ca25abd3b2de4e0e80bb46f7ae5` (2,010,969 B; `--self-test` PASS; `--verify-signature` OK), manifest `444b00802b2ed26ec473dacf3b98c074244db9dc3af7a4e874aa9bac1bb628e2` (52,787 B), `skills.tar.gz` `3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f` (875,921 B, unchanged), `webapp.tar.gz` `5fb7337ccca01156262c4fe990012b7d748e707784974e3f0070a2033c518499` (18,404,194 B, unchanged), `release/release.json` `44da9e32d1b450f1e5ebe0ea30dfee4226c2c7845cd77b4164bee9014d94bc4b` (2,792 B) and pin `bba7618f6e206daa9ae8bcf748dcbaa53b795b47b2c6da5faa6e74213559b5f7` (4,878 B); `tools/recut_release.py --check` is rc=0 with the four signatures verifying. The verifier bundle is `db499014b10782489f23b292d31acf3d585322dd190ed24a71db5e9c98d354b5` (20,774 B); §4.4's line above checks it. No approved sentence moved; `web/` and `templates/` are untouched.
+**Re-cut, 31 December 2026 (ODL-1123, card `t_c66f2f51`).** Release `2026.12.29-1` was re-cut at `2026-12-31T07:16:00Z` for the fresh-tenant install window measured on `fleet-rowan-45` (`/verify` 200 at 04:27:31Z, `/first-visit` POST at 04:27:57Z 500 `The backup was not keyed. Try again.`, installer wrote `/etc/odile/repo-key` and ran `backup.py init` 47 s later, `tenant: provisioned` at 04:28:48Z): `installer/odile_install.py` writes `/etc/odile/provisioned.json` after `ensure_repo_key` and `ensure_backup_repo`, `installer/first_visit.py` gates GET and POST `/first-visit` on that marker beside `repo-key` and answers a retryable 503 still-finishing page with a `Try again` control, and `verify/verify.py` answers 503 on `/verify` and `/` until the marker exists (the gate is opt-in via `--provisioned-file`; the tenant `odile-verify.service` unit in `VERIFY_UNIT_TEMPLATE` and `deploy/image/odile-verify.service` passes `/etc/odile/provisioned.json`, so a fresh tenant stays 503 while a host whose unit omits the flag — the demo host — keeps 200) so the recycle wait and the account queue's readiness probe cannot record `provision_state = ready` before the installer ends. `installer/embed_first_visit.py` re-embedded `installer/first_visit.py` (sha256 `80e83f56e9e07e9322c90fec98fb55dc199992e155f1fb67d21199f2a86cf297`, 139,811 B) and `installer/embed_verify.py` re-embedded `verify/verify.py` (sha256 `ec73e7bb9f3a6e51a1fd8e1adfd0e5b63bd4412bf85f0c0ea62c7e0a550eae27`, 69,107 B); the pin's `releases["2026.12.29-1"].release_json_sha256` follows the new document. Artifacts now: installer `ea98b8c8bf79b13e374ffbc08c350027131d8f6a29d482b6c6eb5029884f3baa` (2,012,338 B; `--self-test` PASS; `--verify-signature` OK), manifest `3e8d5fd717694c9b252085aa0a6d5186f195deaff12c3a9c7a0437355ea0eb63` (52,787 B), `skills.tar.gz` `3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f` (875,921 B, unchanged), `webapp.tar.gz` `5fb7337ccca01156262c4fe990012b7d748e707784974e3f0070a2033c518499` (18,404,194 B, unchanged), `release/release.json` `847fa01b6a7207b500ef0f73d09ef10ffb1fad669c7ff32b6fe0f60f1b22314c` (2,916 B) and pin `939a4c285e861133795564496b1d3592d5638a7a0f5f73aa3019518dc5440df1` (4,878 B); `tools/recut_release.py --check` is rc=0 with the four signatures verifying. The verifier bundle is `151242f3b59ebc6f87ce75755197046f920c8c101424dc4a5c2e0fecbdd9c661` (20,821 B); §4.4's line above checks it. No approved sentence moved; `web/` and `templates/` are untouched.

@@ -8905,7 +8905,7 @@ ICON_SET = (
 # audit, are the reviewed files, byte for byte, so the signed installer
 # carries exactly the surface it writes under /usr/local/. --self-test
 # fails on a one-byte edit.
-VERIFY_PROGRAM_SHA256 = "516cbaa5f0a41aeda5c6bd02a82a2d5e81a138d20692d67a9de8452f1f5d5fea"
+VERIFY_PROGRAM_SHA256 = "ec73e7bb9f3a6e51a1fd8e1adfd0e5b63bd4412bf85f0c0ea62c7e0a550eae27"
 VERIFY_PROGRAM = r'''#!/usr/bin/python3
 """The machine's own /verify page: every claim, with where it was checked.
 
@@ -10184,8 +10184,12 @@ class Handler(BaseHTTPRequestHandler):
     audit_cache: AuditCache | None = None
     stamp: datetime | None = None
     template_path: Path = TEMPLATE_PATH
-    #: None disables the fresh-tenant gate (a mounted/built fixture root);
-    #: the live machine root and an explicit --provisioned-file enable it.
+    #: None disables the fresh-tenant gate. The gate is opt-in on purpose:
+    #: the tenant's `odile-verify.service` unit passes
+    #: `--provisioned-file /etc/odile/provisioned.json` (the installer writes
+    #: the unit and the marker), while a host that runs the program without
+    #: the flag — the demo host's existing unit, a fixture `--root` — serves
+    #: the page with no gate.
     provisioned_file: Path | None = None
     server_version = "odile-verify"
     sys_version = ""
@@ -10310,10 +10314,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--template", default=str(TEMPLATE_PATH),
                         help="the page template (default %s)" % TEMPLATE_PATH)
     parser.add_argument("--provisioned-file",
-                        help="answer 503 until this installer completion marker "
-                             "exists (default %s on the live root; a built or "
-                             "mounted --root fixture has no gate unless named)"
-                             % PROVISIONED)
+                        help="answer 503 on / and /verify until this installer "
+                             "completion marker exists; the installed "
+                             "odile-verify.service passes %s, and without the "
+                             "flag the page has no gate (opt-in)" % PROVISIONED)
     parser.add_argument("--check-template", metavar="PAGE",
                         help="exit 0 when every slot PAGE carries is one this "
                              "program fills; install-stack.sh's guard")
@@ -10348,12 +10352,13 @@ def main(argv: list[str] | None = None) -> int:
     template_path = Path(args.template).resolve()
 
     if args.serve:
-        if args.provisioned_file:
-            provisioned = Path(args.provisioned_file).resolve()
-        elif root == Path("/"):
-            provisioned = Path(PROVISIONED)
-        else:
-            provisioned = None
+        # Opt-in gate (ODL-1123 follow-up): only an explicit --provisioned-file
+        # gates the page. The tenant's odile-verify.service unit names
+        # /etc/odile/provisioned.json, so a fresh tenant stays 503 until the
+        # installer writes it; a host whose unit carries no flag (the demo
+        # host) and a fixture --root keep serving 200.
+        provisioned = (Path(args.provisioned_file).resolve()
+                       if args.provisioned_file else None)
         return serve(machine, template_path, args.bind, args.port, args.audit_ttl,
                      provisioned_file=provisioned)
     if not template_path.is_file():
@@ -17681,7 +17686,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=root
-ExecStart=/usr/bin/python3 {source} --serve --bind 127.0.0.1 --port {port} --template {template}
+ExecStart=/usr/bin/python3 {source} --serve --bind 127.0.0.1 --port {port} --template {template} --provisioned-file {provisioned}
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true
@@ -21998,7 +22003,8 @@ def ensure_units(layout: Layout, slug: str, dry: bool, first_visit: bool = False
                                detail="(every five minutes until acknowledged)")
         verify_unit = VERIFY_UNIT_TEMPLATE.format(
             source=layout.verify_program, template=layout.verify_page,
-            port=layout.verify_port)
+            port=layout.verify_port,
+            provisioned=layout.etc / "provisioned.json")
         changed |= ensure_file(layout.verify_unit, verify_unit.encode("utf-8"),
                                0o644, *current_ids(layout), dry,
                                detail="(the machine's own /verify page, root, loopback)")
@@ -23695,7 +23701,8 @@ def self_test() -> int:
         verify_unit = VERIFY_UNIT_TEMPLATE.format(
             source=Path("/usr/local/lib/odile/verify.py"),
             template=Path("/usr/local/lib/odile/verify.html"),
-            port=VERIFY_PORT)
+            port=VERIFY_PORT,
+            provisioned=Path("/etc/odile/provisioned.json"))
         check.ok("the /verify unit runs the page as root on loopback, no-store by Caddy",
                  "User=root" in verify_unit
                  and "ExecStart=/usr/bin/python3 /usr/local/lib/odile/verify.py --serve "
@@ -23705,6 +23712,15 @@ def self_test() -> int:
                  and "ProtectHome=read-only" in verify_unit
                  and "WantedBy=multi-user.target" in verify_unit
                  and "0.0.0.0" not in verify_unit)
+        # ODL-1123: the gate is opt-in, and the tenant's unit is what opts in.
+        # Without this flag verify/verify.py serves 200 as soon as Caddy has a
+        # certificate, so the recycle wait could record provision_state = ready
+        # before the installer writes repo-key and initialises the backup repo.
+        check.ok("the /verify unit gates the page on the installer completion marker",
+                 "ExecStart=/usr/bin/python3 /usr/local/lib/odile/verify.py --serve "
+                 "--bind 127.0.0.1 --port 8098 "
+                 "--template /usr/local/lib/odile/verify.html "
+                 "--provisioned-file /etc/odile/provisioned.json" in verify_unit)
         # ProtectSystem=strict mounts /run read-only, and `cryptsetup luksDump`
         # takes its read lock in /run/cryptsetup: without the writable path the
         # page's LUKS row read FAIL on a machine whose header was readable

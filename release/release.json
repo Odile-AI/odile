@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "aa4a1fe13572be2b3d41ecdc455c3e1e57f66ca25abd3b2de4e0e80bb46f7ae5",
-      "size": 2010969,
+      "sha256": "ea98b8c8bf79b13e374ffbc08c350027131d8f6a29d482b6c6eb5029884f3baa",
+      "size": 2012338,
       "url": "odile_install.py"
     },
     "skills": {
@@ -19,13 +19,13 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-31T06:32:24Z",
+  "generated_at": "2026-12-31T07:16:00Z",
   "manifest": {
-    "sha256": "444b00802b2ed26ec473dacf3b98c074244db9dc3af7a4e874aa9bac1bb628e2",
+    "sha256": "3e8d5fd717694c9b252085aa0a6d5186f195deaff12c3a9c7a0437355ea0eb63",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.29-1 re-cut at 2026-12-31T06:32:24Z for ODL-1123 (card t_c66f2f51) - a fresh tenant that opens /first-visit while the installer is still running gets a retryable 503 still-finishing page with a Try again link instead of HTTP 500 The backup was not keyed. Try again., and /verify answers 503 until the installer ends so provision_state is not recorded ready early: installer/odile_install.py writes /etc/odile/provisioned.json after ensure_repo_key and ensure_backup_repo; installer/first_visit.py treats a reachable fresh tenant with /etc/odile/backup-repo.txt configured, no repo-key and no completion marker as the install window and serves GET and POST /first-visit the 503 retry page (with Retry-After 15) without touching the key or repository, while a present key or marker proceeds; verify/verify.py gates /verify and / on /etc/odile/provisioned.json (live root; a fixture --root has no gate unless --provisioned-file names one); odilectl/recycle.py documents that a 200 now means the installer ended. installer/embed_first_visit.py re-embedded installer/first_visit.py (sha256 80e83f56e9e07e9322c90fec98fb55dc199992e155f1fb67d21199f2a86cf297, 139811 bytes) and installer/embed_verify.py re-embedded verify/verify.py (sha256 516cbaa5f0a41aeda5c6bd02a82a2d5e81a138d20692d67a9de8452f1f5d5fea, 68575 bytes). Artifacts now: installer sha256 aa4a1fe13572be2b3d41ecdc455c3e1e57f66ca25abd3b2de4e0e80bb46f7ae5 (2010969 bytes), manifest sha256 444b00802b2ed26ec473dacf3b98c074244db9dc3af7a4e874aa9bac1bb628e2 (52787 bytes; rows differ from the 12:53:17Z cut only in installer_sha256), skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875921 bytes, unchanged), webapp.tar.gz sha256 5fb7337ccca01156262c4fe990012b7d748e707784974e3f0070a2033c518499 (18404194 bytes, unchanged). No approved sentence, price, access model, provider or release id moved; web/ and templates/ are untouched.",
+  "notes": "Release 2026.12.29-1 re-cut at 2026-12-31T07:16:00Z for ODL-1123 (card t_c66f2f51, round 2) - a fresh tenant that opens /first-visit while the installer is still running gets a retryable 503 still-finishing page with a Try again link instead of HTTP 500 The backup was not keyed. Try again., and /verify answers 503 until the installer ends so provision_state is not recorded ready early: installer/odile_install.py writes /etc/odile/provisioned.json after ensure_repo_key and ensure_backup_repo; installer/first_visit.py treats a reachable fresh tenant with /etc/odile/backup-repo.txt configured, no repo-key and no completion marker as the install window and serves GET and POST /first-visit the 503 retry page (with Retry-After 15) without touching the key or repository, while a present key or marker proceeds; verify/verify.py gates / and /verify on --provisioned-file (opt-in), and the tenant odile-verify.service unit in VERIFY_UNIT_TEMPLATE and deploy/image/odile-verify.service passes /etc/odile/provisioned.json, so a host without the flag (the demo host) keeps 200; odilectl/recycle.py documents that a 200 now means the installer ended. installer/embed_first_visit.py re-embedded installer/first_visit.py (sha256 80e83f56e9e07e9322c90fec98fb55dc199992e155f1fb67d21199f2a86cf297, 139811 bytes) and installer/embed_verify.py re-embedded verify/verify.py (sha256 ec73e7bb9f3a6e51a1fd8e1adfd0e5b63bd4412bf85f0c0ea62c7e0a550eae27, 69107 bytes). Artifacts now: installer sha256 ea98b8c8bf79b13e374ffbc08c350027131d8f6a29d482b6c6eb5029884f3baa (2012338 bytes), manifest sha256 3e8d5fd717694c9b252085aa0a6d5186f195deaff12c3a9c7a0437355ea0eb63 (52787 bytes; rows differ from the 12:53:17Z cut only in installer_sha256), skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875921 bytes, unchanged), webapp.tar.gz sha256 5fb7337ccca01156262c4fe990012b7d748e707784974e3f0070a2033c518499 (18404194 bytes, unchanged). No approved sentence, price, access model, provider or release id moved; web/ and templates/ are untouched.",
   "product": "odile",
   "release": "2026.12.29-1",
   "schema": 1

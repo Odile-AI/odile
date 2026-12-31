@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import fcntl
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -850,6 +851,11 @@ class VerifyPageReadinessTests(unittest.TestCase):
     04:28:48Z (`tenant: provisioned`), so the page itself must stay non-200
     until the installer writes `/etc/odile/provisioned.json` after
     `ensure_repo_key` and `ensure_backup_repo`.
+
+    The gate is opt-in via `--provisioned-file` (review round 1): the
+    tenant's `odile-verify.service` unit passes the marker, while the demo
+    host's existing unit and a fixture `--root` run without it and keep
+    serving 200.
     """
 
     def get(self, port: int, path: str):
@@ -902,6 +908,71 @@ class VerifyPageReadinessTests(unittest.TestCase):
                         process.kill()
                 if process.stdout is not None:
                     process.stdout.close()
+
+    def _serve(self, arguments: list[str]):
+        process = subprocess.Popen(
+            [sys.executable, str(ROOT / "verify" / "verify.py"),
+             "--serve", "--bind", "127.0.0.1", "--port", "0",
+             "--template", str(ROOT / "templates" / "verify.html"),
+             "--now", "2026-12-31T04:27:31Z", *arguments],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        assert process.stdout is not None
+        line = process.stdout.readline().strip()
+        match = re.search(r"http://\S+:(\d+)/", line)
+        self.assertIsNotNone(match, "no server address printed: %r" % line)
+        return process, int(match.group(1))
+
+    def _stop(self, process) -> None:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+        if process.stdout is not None:
+            process.stdout.close()
+
+    def test_without_the_provisioned_flag_the_page_is_not_gated(self):
+        """The gate is opt-in: no flag, no marker, still 200 (the demo host).
+
+        The demo host's installed `odile-verify.service` has no
+        `--provisioned-file` and its installer converged before the marker
+        existed. A live-root default gate would turn its `/verify` 503 on the
+        next `deploy_demo_icons.py` run and fail that deploy's own 200 check.
+        """
+        with tempfile.TemporaryDirectory(prefix="odl1123-optin-") as tmp:
+            root = Path(tmp)
+            process, port = self._serve(["--root", str(root)])
+            try:
+                status, _headers, body = self.get(port, "/verify")
+                self.assertEqual(status, 200, body)
+                self.assertIn("<!doctype html>", body.lower())
+            finally:
+                self._stop(process)
+
+    def test_the_tenant_verify_unit_opts_in_to_the_gate(self):
+        """The tenant's unit passes the marker; the image's copy matches.
+
+        The installer renders `VERIFY_UNIT_TEMPLATE` for the fresh tenant
+        before the marker exists, so the 503 window stays closed there while
+        the demo host (no flag) stays 200.
+        """
+        spec = importlib.util.spec_from_file_location(
+            "odile_install_odl1123", ROOT / "installer" / "odile_install.py")
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(spec.loader)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        unit = module.VERIFY_UNIT_TEMPLATE.format(
+            source="/usr/local/lib/odile/verify.py",
+            template="/usr/local/lib/odile/verify.html",
+            port=8098,
+            provisioned="/etc/odile/provisioned.json")
+        self.assertIn("--provisioned-file /etc/odile/provisioned.json", unit)
+        image_unit = (ROOT / "deploy" / "image" / "odile-verify.service").read_text(
+            encoding="utf-8")
+        self.assertIn("--provisioned-file /etc/odile/provisioned.json", image_unit)
 
 
 class RedactSeamTests(unittest.TestCase):
