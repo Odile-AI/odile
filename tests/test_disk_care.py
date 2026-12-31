@@ -22,11 +22,20 @@ proc-mode sweep of a one-file fixture on this host and allows 60 of them (floor
 `/proc` fallback forked a `readlink` per fd per candidate, so under a gate with
 seven suites at once one sweep took longer than two minutes (t_031c589a).
 `ProcScanCostTest` is the regression guard and is red on that pre-fix script.
+
+ODL-1125 adds the release-retention step: at ≥90 % used the sweeper runs
+`deploy_releases.py --retention` (dry run logged first, then `--apply`) over a
+temporary release root and a pins fixture, so stale images are pruned while the
+panel-named pair stays byte-identical; below the wall nothing is deleted and
+the log says why; an empty pin set is refused. Those cases drive the committed
+script in its `--releases-only` mode through `RELEASES_ROOT`, `RELEASE_PINS`,
+`USED_PCT` and `WALL_PCT`.
 """
 
 from __future__ import annotations
 
 import glob
+import hashlib
 import os
 import pathlib
 import re
@@ -349,6 +358,173 @@ class ProcScanCostTest(SweepFixture):
             f"so a scan that forks per fd costs {population * unit:.2f}s per candidate "
             f"(budget {FORK_FRACTION} x {population} x {unit * 1000:.2f} ms = {budget:.2f}s)",
         )
+
+
+class ReleaseRetentionFixture(unittest.TestCase):
+    """A temporary /srv/odile-releases root and a panel-pins TSV beside it.
+
+    Files are content-addressed like the real directory: the name is the first
+    16 hex of the SHA-256 and a `.sha256` sidecar names the file and full
+    digest. The pins fixture writes the panel's `server disk disk_sha256 uki
+    uki_sha256` TSV with the served URLs, which is what `--pins` reads.
+    """
+
+    def setUp(self) -> None:
+        self.work = pathlib.Path(tempfile.mkdtemp(prefix="odile-disk-care-rel-"))
+        self.releases = self.work / "releases"
+        (self.releases / "disks").mkdir(parents=True)
+        (self.releases / "uki").mkdir()
+        self.log = self.work / "sweeper.log"
+        self.pins_path = self.work / "pins.tsv"
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.work, ignore_errors=True)
+
+    def image(self, directory: str, suffix: str, data: bytes) -> tuple[pathlib.Path, str]:
+        digest = hashlib.sha256(data).hexdigest()
+        path = self.releases / directory / f"{digest[:16]}{suffix}"
+        path.write_bytes(data)
+        path.with_name(path.name + ".sha256").write_text(f"{digest}  {path.name}\n", encoding="utf-8")
+        return path, digest
+
+    def write_pins(self, rows: list[tuple[str, pathlib.Path | None, pathlib.Path | None]]) -> pathlib.Path:
+        lines = ["# server\tdisk\tdisk_sha256\tuki\tuki_sha256"]
+        for server, disk, uki in rows:
+            if disk is None:
+                disk_field = ["-", "-"]
+            else:
+                disk_field = [
+                    f"https://odile.fyi/releases/disks/{disk.name}",
+                    hashlib.sha256(disk.read_bytes()).hexdigest(),
+                ]
+            if uki is None:
+                uki_field = ["-", "-"]
+            else:
+                uki_field = [
+                    f"https://odile.fyi/releases/uki/{uki.name}",
+                    hashlib.sha256(uki.read_bytes()).hexdigest(),
+                ]
+            lines.append("\t".join([server, *disk_field, *uki_field]))
+        self.pins_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return self.pins_path
+
+    def sweep(self, dry: bool = False, **overrides: object) -> str:
+        env = dict(os.environ)
+        env.update(
+            {
+                "RELEASES_ROOT": str(self.releases),
+                "RELEASE_PINS": str(self.pins_path),
+                "REPO": str(ROOT),
+                "LOG": str(self.log),
+                "TMP_ROOT": str(self.work / "tmp"),
+            }
+        )
+        env.update({key: str(value) for key, value in overrides.items()})
+        command = ["bash", str(SCRIPT), "--releases-only"]
+        if dry:
+            command.append("--dry-run")
+        done = subprocess.run(command, capture_output=True, text=True, env=env, timeout=120)
+        self.assertEqual(
+            done.returncode, 0, f"sweeper exited {done.returncode}: {done.stderr or done.stdout}"
+        )
+        return self.log.read_text() if self.log.exists() else ""
+
+    def kept_pair(self) -> tuple[pathlib.Path, str, pathlib.Path, str]:
+        disk, disk_digest = self.image("disks", ".raw", b"keep-disk-image")
+        uki, uki_digest = self.image("uki", ".efi", b"keep-uki")
+        self.write_pins([("e444ed7d", disk, uki)])
+        return disk, disk_digest, uki, uki_digest
+
+
+class ReleaseRetentionTest(ReleaseRetentionFixture):
+    """At the wall the sweeper runs the ODL-356 retention rule itself."""
+
+    def test_at_the_wall_dry_run_is_logged_then_apply_prunes_stale_and_keeps_pair(self) -> None:
+        keep_disk, keep_disk_digest, keep_uki, keep_uki_digest = self.kept_pair()
+        stale_disk, _ = self.image("disks", ".raw", b"stale-disk-image")
+        stale_uki, _ = self.image("uki", ".efi", b"stale-uki")
+        stale_disk_sidecar = stale_disk.with_name(stale_disk.name + ".sha256")
+        stale_uki_sidecar = stale_uki.with_name(stale_uki.name + ".sha256")
+
+        log = self.sweep(USED_PCT="91")
+
+        self.assertFalse(stale_disk.exists(), log)
+        self.assertFalse(stale_disk_sidecar.exists(), log)
+        self.assertFalse(stale_uki.exists(), log)
+        self.assertFalse(stale_uki_sidecar.exists(), log)
+        self.assertEqual(keep_disk.read_bytes(), b"keep-disk-image", "the kept disk must be byte-identical")
+        self.assertEqual(keep_uki.read_bytes(), b"keep-uki", "the kept UKI must be byte-identical")
+        self.assertEqual(hashlib.sha256(keep_disk.read_bytes()).hexdigest(), keep_disk_digest)
+        self.assertEqual(hashlib.sha256(keep_uki.read_bytes()).hexdigest(), keep_uki_digest)
+        self.assertIn("release retention: dry run", log)
+        self.assertIn(f"would     rm {stale_disk}", log)
+        self.assertIn("release retention: apply", log)
+        self.assertIn(
+            f"kept      {keep_disk.name} sha256 {keep_disk_digest} (byte-identical to the panel)", log
+        )
+        self.assertIn(f"kept      {keep_uki.name} sha256 {keep_uki_digest} (byte-identical to the panel)", log)
+        self.assertRegex(log, r"freed\s+\d+\.\d GB; images ")
+        self.assertLess(
+            log.index("release retention: dry run"),
+            log.index(f"would     rm {stale_disk}"),
+            "the dry-run plan must be logged before the apply",
+        )
+        self.assertLess(
+            log.index(f"would     rm {stale_disk}"),
+            log.index("release retention: apply"),
+            "the dry-run plan must be logged before the apply",
+        )
+
+    def test_nothing_stale_logs_nothing_to_prune_and_deletes_nothing(self) -> None:
+        keep_disk, _, keep_uki, _ = self.kept_pair()
+
+        log = self.sweep(USED_PCT="91")
+
+        self.assertIn("nothing to prune", log)
+        self.assertEqual(keep_disk.read_bytes(), b"keep-disk-image", log)
+        self.assertEqual(keep_uki.read_bytes(), b"keep-uki", log)
+        self.assertNotIn("would     rm ", log)
+        self.assertNotIn("rm        ", log)
+
+    def test_below_the_wall_logs_why_and_deletes_nothing(self) -> None:
+        keep_disk, _, keep_uki, _ = self.kept_pair()
+        stale_disk, _ = self.image("disks", ".raw", b"stale-disk-image")
+
+        log = self.sweep(USED_PCT="40")
+
+        self.assertTrue(stale_disk.exists(), log)
+        self.assertTrue(keep_disk.exists() and keep_uki.exists(), log)
+        self.assertIn("release retention: skipped", log)
+        self.assertIn("below the 90% wall", log)
+        self.assertNotIn("would     rm ", log)
+        self.assertNotIn("release retention: apply", log)
+
+    def test_empty_keep_set_is_refused_and_deletes_nothing(self) -> None:
+        keep_disk, _, keep_uki, _ = self.kept_pair()
+        stale_disk, _ = self.image("disks", ".raw", b"stale-disk-image")
+        self.write_pins([("e444ed7d", None, None)])
+
+        log = self.sweep(USED_PCT="91")
+
+        self.assertTrue(stale_disk.exists(), log)
+        self.assertTrue(keep_disk.exists() and keep_uki.exists(), log)
+        self.assertIn("keep set is empty", log)
+        self.assertIn("refused", log)
+        self.assertIn("dry run exit 2", log)
+        self.assertIn("not applying", log)
+        self.assertNotIn("release retention: apply", log)
+
+    def test_sweeper_dry_run_plans_the_prune_and_deletes_nothing(self) -> None:
+        keep_disk, _, keep_uki, _ = self.kept_pair()
+        stale_disk, _ = self.image("disks", ".raw", b"stale-disk-image")
+
+        log = self.sweep(dry=True, USED_PCT="91")
+
+        self.assertTrue(stale_disk.exists(), "a sweeper --dry-run must not unlink anything")
+        self.assertTrue(keep_disk.exists() and keep_uki.exists(), log)
+        self.assertIn(f"would     rm {stale_disk}", log)
+        self.assertIn("nothing deleted", log)
+        self.assertNotIn("release retention: apply", log)
 
 
 if __name__ == "__main__":

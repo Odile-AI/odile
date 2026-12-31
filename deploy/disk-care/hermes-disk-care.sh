@@ -13,6 +13,14 @@
 # TMP_ROOT, TMP_MIN_BYTES and TMP_STALE_HOURS; TMP_FD_CHECK=proc forces the
 # /proc scan for hosts without lsof.
 #
+# --releases-only runs just section 7, the release retention prune: no lock,
+# no board, no other section. tests/test_disk_care.py drives it over a fixture
+# release root through RELEASES_ROOT, RELEASE_PINS, USED_PCT and WALL_PCT.
+# Section 7 itself also runs at the end of every full sweep: when `df -P /` is
+# >= WALL_PCT (90) used, it invokes deploy/caddy/deploy_releases.py --retention
+# (dry run logged first, then --apply), so the sweeper clears the ODL-356
+# image retention rule without a hand run.
+#
 # Rules encoded here, learned the hard way on this host:
 #  * A loop device backed by a "(deleted)" file still pins its blocks until detached.
 #  * /var/tmp holds multi-GB one-shot test roots; only trees with no live reference and
@@ -30,6 +38,7 @@ for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY=1 ;;
     --tmp-only) ONLY=tmp ;;
+    --releases-only) ONLY=releases ;;
     *) echo "hermes-disk-care.sh: unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -60,11 +69,70 @@ log() { echo "$(date -u +%FT%TZ) $*" >>"$LOG"; }
 run() { if [ "$DRY" = 1 ]; then echo "DRY: $*"; else "$@"; fi; }
 before=$(df -Pm / | awk 'NR==2{print $4}')
 
+# Section 7 overrides: RELEASES_ROOT is the served release directory, RELEASE_PINS
+# a panel-facts TSV (absent: deploy_releases.py reads the panel itself), WALL_PCT
+# the used-percent wall (90), USED_PCT a test-only stand-in for `df -P /`.
+RELEASES_ROOT=${RELEASES_ROOT:-/srv/odile-releases}
+RELEASE_PINS=${RELEASE_PINS:-}
+WALL_PCT=${WALL_PCT:-90}
+
+# retention_run <tool> <root> <pins|-> [extra tool args...]: run the tool and log
+# every output line with a UTC timestamp. Returns the tool's own exit status.
+retention_run() {
+  local tool=$1 root=$2 pins=$3 status
+  shift 3
+  local pin_args=()
+  [ "$pins" != "-" ] && pin_args=(--pins "$pins")
+  /usr/bin/python3 "$tool" --retention --dir "$root" "${pin_args[@]}" "$@" 2>&1 |
+    while IFS= read -r line; do log "$line"; done
+  status=${PIPESTATUS[0]}
+  return "$status"
+}
+
+# 7. release images — the ODL-356 retention rule at the 90 % wall.
+# The panel's Boot image / Disk image fields are the live release manifest, so
+# the tool keeps the pair each live machine names and deletes the rest, after
+# checking every kept file's SHA-256 and refusing an empty keep set. Below the
+# wall nothing is touched; a refused dry run is never followed by an apply;
+# `--dry-run` stops after the logged plan.
+release_retention() {
+  local tool=${RELEASE_TOOL:-$REPO/deploy/caddy/deploy_releases.py}
+  local used_now=${USED_PCT:-$(df -P / 2>/dev/null | awk 'NR==2{gsub("%","",$5); print $5}')}
+  local pins_arg=${RELEASE_PINS:--} rc=0
+  if [ "${used_now:-0}" -lt "$WALL_PCT" ]; then
+    log "release retention: skipped — volume ${used_now:-?}% used, below the ${WALL_PCT}% wall"
+    return 0
+  fi
+  if [ ! -d "$RELEASES_ROOT/disks" ]; then
+    log "release retention: skipped — $RELEASES_ROOT/disks does not exist"
+    return 0
+  fi
+  if [ ! -f "$tool" ]; then
+    log "release retention: skipped — $tool is missing"
+    return 0
+  fi
+  log "release retention: dry run on $RELEASES_ROOT (used ${used_now}% >= ${WALL_PCT}% wall)"
+  retention_run "$tool" "$RELEASES_ROOT" "$pins_arg"
+  rc=$?
+  log "release retention: dry run exit $rc"
+  if [ "$rc" -ne 0 ]; then
+    log "release retention: dry run refused (exit $rc) — not applying"
+    return 0
+  fi
+  if [ "$DRY" = 1 ]; then
+    log "release retention: sweeper --dry-run — nothing deleted"
+    return 0
+  fi
+  log "release retention: apply on $RELEASES_ROOT"
+  retention_run "$tool" "$RELEASES_ROOT" "$pins_arg" --apply
+  log "release retention: apply exit $?"
+}
+
 log "=== start (dry=$DRY, stale=${STALE_HOURS}h, free=${before}MB) ==="
 
-# --tmp-only jumps straight to section 2b: sections 1-2 touch loops, /dev and
-# the board, and a fixture run must touch none of them.
-if [ "$ONLY" != tmp ]; then
+# --tmp-only and --releases-only each run one section: sections 1-2 touch loops,
+# /dev and the board, and a fixture run must touch none of them.
+if [ "$ONLY" = all ]; then
 
 # ---------------------------------------------------------------- 1. loop devices
 # detach loops whose backing file is already gone and which nothing mounts
@@ -379,6 +447,9 @@ fi
 # than 2 h and has no open fd is removed outright; there is no quarantine,
 # because a copy on the same tmpfs frees nothing. A file younger than 2 h, or
 # one a process holds open (a running QEMU's disk), is kept.
+# 2b and the rest of the sweep do not run for --releases-only: section 7 alone.
+if [ "$ONLY" != releases ]; then
+
 TMP_STALE_HOURS=${TMP_STALE_HOURS:-2}
 TMP_MIN_BYTES=${TMP_MIN_BYTES:-1073741824}
 # open_fd uses lsof when it exists; TMP_FD_CHECK=proc forces the /proc scan,
@@ -434,8 +505,16 @@ done
 tmp_after=$(df -P "$TMP_ROOT" 2>/dev/null | awk 'NR==2{print $3}')
 log "tmpfs $TMP_ROOT used ${tmp_before:-?}KB -> ${tmp_after:-?}KB (files >= $((TMP_MIN_BYTES / 1073741824))GB, older than ${TMP_STALE_HOURS}h, no open fd)"
 
+fi
+
 # --tmp-only ends here: the rest is board work, scratch, worktrees and caches.
 [ "$ONLY" = tmp ] && exit 0
+
+# --releases-only ends after section 7: no board, no scratch, no worktrees.
+if [ "$ONLY" = releases ]; then
+  release_retention
+  exit 0
+fi
 
 # ------------------------------------------------------ 3. profile scratch (>24 h idle)
 python3 - "$PROFILES_DIR" "$BOARD_DB" "$DRY" <<'PY' >>"$LOG" 2>&1
@@ -622,6 +701,11 @@ run podman image prune -f >/dev/null 2>&1 || true
 
 # ---------------------------------------------------------------- 6. old text logs
 find /root/.hermes/logs "$PROFILES_DIR"/*/logs -type f -mtime +14 -delete 2>/dev/null || true
+
+# ------------------------------------------------- 7. release images at the 90 % wall
+# The ODL-356 retention rule applied by the sweeper itself: a full run that
+# reached the wall clears the release directory before the final free reading.
+release_retention
 
 after=$(df -Pm / | awk 'NR==2{print $4}')
 used_after=$(df -P / | awk 'NR==2{gsub("%","",$5); print $5}')
