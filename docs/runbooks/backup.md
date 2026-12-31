@@ -554,8 +554,31 @@ key before it writes the destroyed row:
   initialises a new repository with it, and `/first-visit` serves the normal
   sign-in form that mints a recovery code. A repository already absent records
   `"absent"` and is treated the same way. Reading the repository is
-  conservative: an unreadable listing records `"unchecked"` and keeps the
-  marker rather than deleting bytes it could not inspect.
+  conservative: an unreadable listing records `"unchecked"` (and `no_pair`
+  records that there was no pair to read) rather than deleting bytes it could
+  not inspect.
+
+The destroyed row's record decides the next same-slug registration:
+
+* `empty_deleted`, `absent`, `no_pair`, or a repository `purge` has since
+  deleted (`detail.backup.purged`, or the BX11 exit's
+  `detail.backup.subaccount_deleted_at`) → the marker is cleared in the row
+  detail, pair store, store file and seed, and the guest takes the fresh path;
+* `kept` with at least one snapshot → the dead machine's id is the marker and
+  the guest takes the rebuild path;
+* **no snapshot fact** — a row destroyed before ODL-1124 (no
+  `backup.repository`) or one recorded `unchecked`/`unreadable` → provision
+  reads the repository itself over SFTP before any paid call: snapshots keep
+  the rebuild marker, zero snapshots delete the old-keyed directory and take
+  the fresh path, `absent`/`no_pair` take the fresh path, and a repository
+  that still cannot be read refuses the provision (naming the error) rather
+  than guessing between a rebuild and a fresh install.
+
+`StateStore.reopen` stamps the dead id and that repository fact
+(`detail.previous_repository`) into the `claimed` row, so a retry after a
+crash between the reopen and the pair write reads the same decision and
+cannot turn a rebuild into a fresh install or an empty-repository clear into
+a rebuild.
 
 This closes the account-20 failure measured on 2026-12-31: a same-address
 re-registration after `/admin/delete` was built as a fresh install against the

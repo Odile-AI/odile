@@ -54,6 +54,7 @@ from service_harness import start_on_a_free_port  # noqa: E402
 
 from odilectl import claim as claim_module  # noqa: E402
 from odilectl import cli as odilectl_cli  # noqa: E402
+from odilectl import offboard as offboard_module  # noqa: E402
 from odilectl import pool as pool_module  # noqa: E402
 from odilectl import state as state_module  # noqa: E402
 from odilectl.config import Config  # noqa: E402
@@ -1950,8 +1951,12 @@ class ProvisionBinding(unittest.TestCase):
 
         # After the first visit the tenant is destroyed by release, the way
         # `/admin/delete` leaves it: server_id NULL, dead id in
-        # detail.released.server_id (ODL-1124). No repository cleanup marker,
-        # so the repository is a rebuild with snapshots to restore.
+        # detail.released.server_id (ODL-1124). Destroy recorded a kept
+        # repository with one snapshot, so this is a rebuild to restore.
+        with state_module.StateStore.open(self.db) as store:
+            store.note(self.slug, detail={"backup": {
+                "repository": {"state": "kept", "snapshots": 1,
+                               "repo": "sftp:repo@host:data/restic"}}})
         con = sqlite3.connect(self.db)
         con.row_factory = sqlite3.Row
         try:
@@ -2076,6 +2081,257 @@ class ProvisionBinding(unittest.TestCase):
         spec.loader.exec_module(fv)
         self.assertFalse(fv.is_rebuild(
             {"restore": {"previous_instance": seed["backup"]["previous_instance"]}}))
+
+    # -- ODL-1124 round 2: the destroyed row shapes and the reopen stamp ----
+
+    def adopted_pair(self) -> str:
+        """Adopt a pair, provision once, and return the old machine's id."""
+        self.add_tenant()
+        box = self.box()
+        box.add_pair(self.slug)
+        keys = Path(self.tmp.name) / "keys" / self.slug
+        keys.mkdir(parents=True, exist_ok=True)
+        (keys / ("odile-%s-rw" % self.slug)).write_text(box_fixture.PRIVATE_KEY,
+                                                         encoding="utf-8")
+        (keys / ("odile-%s-ro" % self.slug)).write_text(box_fixture.PRIVATE_KEY,
+                                                         encoding="utf-8")
+        (keys / "known_hosts").write_text(box_fixture.HOST_LINE + "\n", encoding="utf-8")
+        code, out, err, _transport = self.provision()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["backup"]["state"], "adopted")
+        with state_module.StateStore.open(self.db) as store:
+            return store.get(self.slug).server_id or self.server_id
+
+    def destroy_row(self, backup: dict | None = None) -> str:
+        """Release the row the way destroy leaves it; returns the dead id."""
+        with state_module.StateStore.open(self.db) as store:
+            old_id = store.get(self.slug).server_id or self.server_id
+            if backup is not None:
+                store.note(self.slug, detail={"backup": backup})
+            store.release(self.slug, reason="offboard: test")
+            released = store.get(self.slug)
+        self.assertEqual(released.state, "destroyed")
+        self.assertIsNone(released.server_id, "release leaves server_id NULL")
+        self.assertEqual(released.detail["released"]["server_id"], old_id)
+        return old_id
+
+    def stamp_stale_marker(self, marker: str = "srv-stale-marker") -> None:
+        """A marker an earlier rebuild left in the pair store and store file."""
+        pairs = json.loads(self.pairs_path().read_text(encoding="utf-8"))
+        pairs[self.slug]["previous_instance"] = marker
+        self.pairs_path().write_text(json.dumps(pairs), encoding="utf-8")
+        store_text = self.store_path().read_text(encoding="utf-8")
+        self.store_path().write_text(
+            re.sub(r"^BACKUP_PREVIOUS_INSTANCE=.*$",
+                   "BACKUP_PREVIOUS_INSTANCE=%s" % marker,
+                   store_text, flags=re.M), encoding="utf-8")
+
+    def row_detail(self) -> dict:
+        con = sqlite3.connect(self.db)
+        try:
+            return json.loads(con.execute(
+                "SELECT detail FROM tenant_state WHERE slug = ?", (self.slug,)
+            ).fetchone()[0])
+        finally:
+            con.close()
+
+    def assert_marker(self, out: str, old_id: str) -> dict:
+        """The rebuild marker reached the row, pair store, seed and page."""
+        backup = json.loads(out)["backup"]
+        self.assertEqual(backup["previous_instance"], old_id)
+        self.assertEqual(self.row_detail()["previous_instance"], old_id)
+        entry = json.loads(self.pairs_path().read_text(encoding="utf-8"))[self.slug]
+        self.assertEqual(entry["previous_instance"], old_id)
+        self.assertIn("BACKUP_PREVIOUS_INSTANCE=%s" % old_id,
+                      self.store_path().read_text(encoding="utf-8"))
+        token = json.loads(out)["seed"]["token"]
+        status, seed = exchange(self.port, token, self.server_id)
+        self.assertEqual(status, 200, seed)
+        self.assertEqual(seed["backup"]["previous_instance"], old_id)
+        spec = importlib.util.spec_from_file_location(
+            "first_visit_odl1124_rebuild2",
+            os.path.join(ROOT, "installer", "first_visit.py"))
+        fv = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fv)
+        self.assertTrue(fv.is_rebuild(
+            {"restore": {"previous_instance": seed["backup"]["previous_instance"]}}))
+        return seed
+
+    def assert_fresh(self, out: str) -> dict:
+        """Every marker is cleared and the first visit takes the fresh path."""
+        backup = json.loads(out)["backup"]
+        self.assertEqual(backup["previous_instance"], "")
+        self.assertEqual(self.row_detail()["previous_instance"], "")
+        entry = json.loads(self.pairs_path().read_text(encoding="utf-8"))[self.slug]
+        self.assertEqual(entry["previous_instance"], "")
+        self.assertIn("BACKUP_PREVIOUS_INSTANCE=\n",
+                      self.store_path().read_text(encoding="utf-8"))
+        token = json.loads(out)["seed"]["token"]
+        status, seed = exchange(self.port, token, self.server_id)
+        self.assertEqual(status, 200, seed)
+        self.assertEqual(seed["backup"]["previous_instance"], "")
+        spec = importlib.util.spec_from_file_location(
+            "first_visit_odl1124_fresh2",
+            os.path.join(ROOT, "installer", "first_visit.py"))
+        fv = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fv)
+        self.assertFalse(fv.is_rebuild(
+            {"restore": {"previous_instance": seed["backup"]["previous_instance"]}}))
+        return seed
+
+    def test_a_purged_destroyed_repository_re_registers_as_a_fresh_install(self):
+        """A kept row whose repository `purge` deleted is a fresh install.
+
+        `destroy` recorded `repository.state = "kept"` with one snapshot;
+        `odilectl purge --due` then deleted the repository and merged
+        `backup.purged` into the destroyed row, leaving `repository.state`
+        itself at "kept". The next same-slug registration must clear the
+        marker instead of offering a restore page with no snapshot.
+        """
+        old_id = self.adopted_pair()
+        self.destroy_row(backup={
+            "repository": {"state": "kept", "snapshots": 1,
+                           "repo": "sftp:repo@host:data/restic"}})
+        with state_module.StateStore.open(self.db) as store:
+            store.note(self.slug, detail={"backup": {
+                "repository": {"state": "kept", "snapshots": 1,
+                               "repo": "sftp:repo@host:data/restic"},
+                "purged": {"at": "2026-12-31T15:00:00Z",
+                           "path": "tenants/%s/data/restic" % self.slug,
+                           "repo": "sftp:repo@host:data/restic",
+                           "restic": "opened", "snapshots": 1,
+                           "snapshot_present": None, "sftp_keys_dropped": 0,
+                           "already_absent": False}}})
+        self.assertEqual(self.row_detail()["released"]["server_id"], old_id)
+        self.stamp_stale_marker()
+        code, out, err, _transport = self.provision()
+        self.assertEqual(code, 0, out + err)
+        self.assert_fresh(out)
+
+    def test_a_bx11_purged_repository_re_registers_as_a_fresh_install(self):
+        """The BX11 exit records `subaccount_deleted_at`, not `purged`."""
+        self.adopted_pair()
+        self.destroy_row(backup={
+            "subaccount_deleted_at": "2026-12-31T15:00:00Z",
+            "repo": "sftp:odile-backup@backup.odile.fyi:data/restic"})
+        self.stamp_stale_marker()
+        code, out, err, _transport = self.provision()
+        self.assertEqual(code, 0, out + err)
+        self.assert_fresh(out)
+
+    def test_a_legacy_destroyed_row_reads_its_empty_repository_and_deletes_it(self):
+        """A row destroyed before ODL-1124 records no repository fact.
+
+        With 0 snapshots still on the box, the next registration must delete
+        the old-keyed directory (so `backup.py init` starts clean) and take
+        the fresh path — never a restore page for an empty repository.
+        """
+        self.adopted_pair()
+        self.destroy_row()  # the legacy shape: no detail.backup.repository
+        self.stamp_stale_marker()
+        calls: list[tuple] = []
+
+        def inspect(_ctx, slug):
+            calls.append(("inspect", slug))
+            return {"state": "empty", "snapshots": 0, "will_delete": True,
+                    "repo": "sftp:repo@host:data/restic"}
+
+        def delete(_ctx, slug, plan):
+            calls.append(("delete", slug, plan["state"]))
+            return {**plan, "state": "empty_deleted", "snapshots": 0,
+                    "deleted_at": "2026-12-31T15:00:00Z"}
+
+        with mock.patch.object(offboard_module, "inspect_repository", inspect), \
+                mock.patch.object(offboard_module, "delete_empty_repository", delete):
+            code, out, err, _transport = self.provision()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(calls, [("inspect", self.slug), ("delete", self.slug, "empty")])
+        self.assert_fresh(out)
+
+    def test_a_legacy_destroyed_row_with_a_snapshot_keeps_the_rebuild_marker(self):
+        """The same legacy shape with a snapshot keeps the rebuild page."""
+        old_id = self.adopted_pair()
+        self.destroy_row()
+        with mock.patch.object(
+                offboard_module, "inspect_repository",
+                lambda _ctx, _slug: {"state": "kept", "snapshots": 2,
+                                     "will_delete": False,
+                                     "repo": "sftp:repo@host:data/restic"}):
+            code, out, err, _transport = self.provision()
+        self.assertEqual(code, 0, out + err)
+        self.assert_marker(out, old_id)
+
+    def test_an_uninspectable_repository_refuses_before_ordering_a_machine(self):
+        """No recorded snapshot fact and no readable repository: refuse.
+
+        Guessing fresh could meet an old-keyed repository (init refuses);
+        guessing rebuild could meet an empty one (the restore loop). The
+        refusal lands before the paid order.
+        """
+        old_id = self.adopted_pair()
+        self.destroy_row()
+        transport = RecordedProvision(self.db, self.slug, self.server_id)
+        with mock.patch.object(
+                offboard_module, "inspect_repository",
+                lambda _ctx, _slug: {"state": "unchecked", "snapshots": None,
+                                     "will_delete": False,
+                                     "repo": "sftp:repo@host:data/restic",
+                                     "error": "sftp: connection refused"}):
+            code, out, err = run_odilectl(
+                ["provision", self.slug, "--key", self.key_file,
+                 "--pin", self.pin, "--interval", "0", "--apply"],
+                self.config,
+                lambda _cfg: ServuryProvider("fixture-reseller-key",
+                                             transport=transport))
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("could not be inspected", err)
+        self.assertIn("sftp: connection refused", err)
+        self.assertIn("refusing to guess", err)
+        self.assertEqual(transport.calls, [], "a paid order was placed")
+        # The reopen stamp survives for the retry.
+        detail = self.row_detail()
+        self.assertEqual(detail["previous_instance"], old_id)
+        self.assertEqual(detail["previous_repository"], "unknown")
+
+    def test_a_reopen_retry_keeps_the_rebuild_marker_for_a_snapshotted_tenant(self):
+        """A crash between `reopen` and the pair write must not lose the marker.
+
+        The row is `claimed` with the reopen stamp, the pair store still
+        empty. A retry reads the stamp and keeps the rebuild path.
+        """
+        old_id = self.adopted_pair()
+        self.destroy_row(backup={
+            "repository": {"state": "kept", "snapshots": 1,
+                           "repo": "sftp:repo@host:data/restic"}})
+        with state_module.StateStore.open(self.db) as store:
+            reopened = store.reopen(
+                self.slug, reason="reprovision: the provider lost the machine")
+        self.assertEqual(reopened.state, "claimed")
+        self.assertEqual(reopened.detail.get("previous_repository"), "snapshots")
+        self.assertEqual(reopened.detail["previous_instance"], old_id)
+        # The pair store was never written for this rebuild yet.
+        entry = json.loads(self.pairs_path().read_text(encoding="utf-8"))[self.slug]
+        self.assertEqual(entry["previous_instance"], "")
+        code, out, err, _transport = self.provision()
+        self.assertEqual(code, 0, out + err)
+        self.assert_marker(out, old_id)
+
+    def test_a_reopen_retry_after_an_empty_repository_still_registers_fresh(self):
+        """The stamp carries the empty decision too, so a retry stays fresh."""
+        old_id = self.adopted_pair()
+        self.destroy_row(backup={
+            "repository": {"state": "empty_deleted", "snapshots": 0,
+                           "repo": "sftp:repo@host:data/restic"}})
+        self.stamp_stale_marker()
+        with state_module.StateStore.open(self.db) as store:
+            reopened = store.reopen(
+                self.slug, reason="reprovision: the provider lost the machine")
+        self.assertEqual(reopened.state, "claimed")
+        self.assertEqual(reopened.detail.get("previous_repository"), "empty")
+        self.assertEqual(reopened.detail["previous_instance"], old_id)
+        code, out, err, _transport = self.provision()
+        self.assertEqual(code, 0, out + err)
+        self.assert_fresh(out)
 
     def test_at_the_ceiling_a_recorded_slug_still_reads_back_as_same(self):
         """Review 1, must 2: 50 pairs recorded, one of them this slug.

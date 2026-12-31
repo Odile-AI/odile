@@ -115,6 +115,7 @@ from .state import (
     StateStore,
     Tenant,
     UnknownTenant,
+    destroyed_repository_evidence,
 )
 
 NAME = "provision"
@@ -1806,53 +1807,95 @@ def _reopen_destroyed(ctx: Context, slug: str) -> tuple[bool, Tenant | None, dic
         store.close()
 
 
-def _repository_was_empty(detail: dict) -> bool:
-    """True when the old repository holds no snapshot to restore (ODL-1124).
+def _settle_unknown_repository(
+    ctx: Context, slug: str, marker: str,
+) -> tuple[str, bool]:
+    """Read the old repository when the destroyed row records no snapshot fact.
 
-    Destroy records `empty_deleted` after deleting a zero-snapshot repository,
-    or `absent` when the directory was already gone (a repeat destroy or an
-    operator-cleaned one). Both mean there is nothing to restore, so the next
-    registration must be a fresh install (its own repository key, the normal
-    sign-in form), never a restore page with no snapshot to restore from.
+    A row destroyed before ODL-1124 (no `backup.repository`) or one whose
+    listing failed (`unchecked`/`unreadable`) says nothing about whether a
+    snapshot exists. Reading the repository is the only honest way to choose:
+    snapshots → keep the rebuild marker; 0 snapshots → delete the old-keyed
+    directory now so the fresh install's `backup.py init` starts clean, then
+    the fresh path; absent or no pair → the fresh path; unreadable → refuse
+    before any paid call rather than guess between a rebuild and a fresh
+    install.
     """
-    backup = detail.get("backup") if isinstance(detail, dict) else None
-    repository = backup.get("repository") if isinstance(backup, dict) else None
-    return (isinstance(repository, dict)
-            and repository.get("state") in ("empty_deleted", "absent"))
+    from . import offboard as offboard_module  # offboard imports provision
+
+    result = offboard_module.inspect_repository(ctx, slug)
+    state = result.get("state")
+    if state == "kept":
+        return marker, False
+    if state == "empty":
+        offboard_module.delete_empty_repository(ctx, slug, result)
+        return "", True
+    if state in ("absent", "no_pair"):
+        return "", True
+    raise ProviderError(
+        f"provision: {slug}'s destroyed row records no repository snapshot fact "
+        f"and the old repository could not be inspected "
+        f"({result.get('error') or state}); refusing to guess between a rebuild "
+        "and a fresh install"
+    )
 
 
 def _previous_instance_for_reprovision(
-    destroyed_detail: dict, row_before: tuple[str, str | None] | None,
+    ctx: Context, slug: str, destroyed_detail: dict,
+    row_before: tuple[str, str | None] | None,
     tenant_before: Tenant | None,
 ) -> tuple[str, bool]:
     """(marker, clear_recorded) for a destroyed tenant being re-provisioned.
 
     The marker is read from the row `release` leaves: `server_id` is NULL and
-    the dead machine's id is `detail.released.server_id` (ODL-1124). A row
-    whose repository held no snapshot was deleted by destroy, so its next
-    registration is a fresh install: no marker and an explicit clear of any
-    marker the pair store kept from an earlier rebuild.
+    the dead machine's id is `detail.released.server_id` (ODL-1124). What the
+    old repository holds decides the path:
+
+    * `empty` → no marker and an explicit clear of any marker the pair store
+      kept from an earlier rebuild, so the guest takes the fresh-install path;
+    * `snapshots` → the dead machine's id, the rebuild path;
+    * `unknown` → read the repository now (`_settle_unknown_repository`).
+
+    A retry after `StateStore.reopen` (the row is `claimed` with the
+    `reprovision` stamp reopen wrote) reads the same two facts from that
+    stamp, so a crash between the reopen and the pair write cannot turn a
+    rebuild into a fresh install — or an empty-repository clear into a rebuild.
     """
-    if not (row_before and row_before[0] == "destroyed"):
+    if not row_before:
         return "", False
-    if _repository_was_empty(destroyed_detail):
+    state_before = row_before[0]
+    reopened_retry = False
+    if state_before == "claimed":
+        stamp = destroyed_detail if isinstance(destroyed_detail, dict) else {}
+        if stamp.get("reprovision") is True and "previous_repository" in stamp:
+            reopened_retry = True
+    elif state_before != "destroyed":
+        return "", False
+    if reopened_retry:
+        evidence = str(destroyed_detail.get("previous_repository") or "unknown")
+        marker = destroyed_detail.get("previous_instance")
+        marker = marker if isinstance(marker, str) else ""
+    else:
+        evidence = destroyed_repository_evidence(destroyed_detail)
+        marker = ""
+        if tenant_before is not None and isinstance(tenant_before.detail, dict):
+            # `StateStore.reopen` carries `destroyed_previous_instance` into
+            # the new detail; the pre-reopen row's released id is the same.
+            marker = tenant_before.detail.get("previous_instance") or ""
+        if not marker:
+            released = destroyed_detail.get("released")
+            if isinstance(released, dict) and isinstance(released.get("server_id"), str):
+                marker = released["server_id"]
+        if not marker and row_before[1]:
+            marker = row_before[1]
+        if not marker:
+            recorded = destroyed_detail.get("previous_instance")
+            marker = recorded if isinstance(recorded, str) else ""
+    if evidence == "empty":
         return "", True
-    marker = ""
-    if tenant_before is not None:
-        # `StateStore.reopen` carries `destroyed_previous_instance` into the
-        # new detail; the pre-reopen row's released id is the same value.
-        marker = (tenant_before.detail.get("previous_instance")
-                  if isinstance(tenant_before.detail, dict) else "") or ""
-    if not marker:
-        released = destroyed_detail.get("released")
-        if isinstance(released, dict) and isinstance(released.get("server_id"), str):
-            marker = released["server_id"]
-    if not marker and row_before[1]:
-        marker = row_before[1]
-    if not marker:
-        recorded = destroyed_detail.get("previous_instance")
-        marker = recorded if isinstance(recorded, str) else ""
-    return marker, False
+    if evidence == "snapshots":
+        return marker, False
+    return _settle_unknown_repository(ctx, slug, marker)
 
 
 def _has_table(connection: sqlite3.Connection, name: str) -> bool:
@@ -2426,7 +2469,7 @@ def run(ctx: Context, args) -> Report:
     # and "" on a fresh install, including a destroy that deleted an empty
     # repository because there was no snapshot to restore.
     previous_instance, clear_marker = _previous_instance_for_reprovision(
-        destroyed_detail, row_before, tenant_before
+        ctx, spec.hostname, destroyed_detail, row_before, tenant_before
     )
     backup = _provision_backup(
         ctx, spec.hostname, previous_instance,

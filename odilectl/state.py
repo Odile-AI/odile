@@ -1547,13 +1547,19 @@ class StateStore:
                 f"{slug}: {tenant.state} -> claimed is not a reprovision "
                 "(only a destroyed tenant reopens)"
             )
-        detail: dict[str, Any] = {"reason": reason, "reprovision": True}
+        detail: dict[str, Any] = {
+            "reason": reason,
+            "reprovision": True,
+            # ODL-1124: the repository fact the fresh/rebuild choice rests on,
+            # stamped with the dead machine so a retry after a crash between
+            # this reopen and the pair write reads the same decision instead
+            # of guessing from an emptied row.
+            "previous_repository": destroyed_repository_evidence(tenant.detail),
+        }
         dead = destroyed_previous_instance(tenant)
         if dead:
-            # ODL-1124: release clears `server_id` and keeps the dead machine
-            # only in `detail.released`. Carry its id into the new detail so a
-            # crash between the reopen and the pair write cannot lose the
-            # rebuild marker the first visit restores from.
+            # release clears `server_id` and keeps the dead machine only in
+            # `detail.released`. Carry its id into the new detail too.
             detail["previous_instance"] = dead
         return self.transition(slug, "claimed", detail=detail)
 
@@ -1639,6 +1645,39 @@ def _released_machine(tenant: Tenant) -> dict[str, Any]:
     """The machine a released row let go, as `release` recorded it."""
     value = tenant.detail.get("released") if isinstance(tenant.detail, dict) else None
     return value if isinstance(value, dict) else {}
+
+
+def destroyed_repository_evidence(detail: Any) -> str:
+    """What a destroyed row records about the old backup repository (ODL-1124).
+
+    * `"empty"` — there is no snapshot to restore: destroy deleted a
+      zero-snapshot repository (`empty_deleted`), the directory was already
+      gone (`absent`), the tenant had no backup pair (`no_pair`), or `purge`
+      has since deleted the repository (`detail.backup.purged`, or the BX11
+      exit's `detail.backup.subaccount_deleted_at`).
+    * `"snapshots"` — destroy recorded a kept repository with at least one
+      snapshot, so a rebuild restores from it.
+    * `"unknown"` — the row carries no fact either way: destroyed before this
+      card (no `backup.repository`), a listing that failed (`unchecked` or
+      `unreadable`), or a record that names no snapshot count. The caller
+      must read the repository itself for this value, never guess.
+    """
+    backup = detail.get("backup") if isinstance(detail, dict) else None
+    if not isinstance(backup, dict):
+        return "unknown"
+    if backup.get("purged") or backup.get("subaccount_deleted_at"):
+        return "empty"
+    repository = backup.get("repository")
+    if not isinstance(repository, dict):
+        return "unknown"
+    state = repository.get("state")
+    if state in ("empty_deleted", "absent", "no_pair"):
+        return "empty"
+    if state == "kept":
+        snapshots = repository.get("snapshots")
+        if isinstance(snapshots, int) and not isinstance(snapshots, bool) and snapshots > 0:
+            return "snapshots"
+    return "unknown"
 
 
 def destroyed_previous_instance(tenant: Tenant) -> str:

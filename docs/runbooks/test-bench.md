@@ -368,8 +368,20 @@ password is the user's and not needed (`docs/runbooks/backup.md` §2.2):
 `odilectl destroy --dry-run`/`--json` prints the `backup.repository` action
 (`state`, `snapshots`, `will_delete`, `result`) and deletes nothing; the plan
 and the apply output name the two states in one line. An unreadable listing
-records `"unchecked"` and keeps the repository and marker rather than deleting
-bytes it could not inspect.
+records `"unchecked"` and keeps the repository rather than deleting bytes it
+could not inspect.
+
+On the next same-slug registration, a destroyed row with no snapshot fact — a
+row destroyed before ODL-1124 (no `backup.repository` key, account 20's
+original shape) or one recorded `unchecked` — is read over SFTP at provision
+time before any paid call: snapshots keep the rebuild marker, zero snapshots
+delete the old-keyed directory and take the fresh path, and a repository that
+still cannot be read refuses the provision with its error rather than guessing.
+A repository `purge` has since deleted (`detail.backup.purged`, or the BX11
+exit's `detail.backup.subaccount_deleted_at`) is a fresh install without
+reading the box. `StateStore.reopen` stamps the dead id and the repository
+fact (`detail.previous_repository`) on the `claimed` row, so a retry after a
+crash between the reopen and the pair write keeps the same decision.
 
 Measured on the bench 2026-12-31 (release `109e880d0c04`, this worktree):
 
@@ -397,3 +409,20 @@ The full delete takes about three minutes of SFTP round trips because restic
 lays out 256 empty `data/<2 hex>/` directories even before the first snapshot;
 the batch sends one `rmdir` per directory in one SFTP session instead of
 opening a new session per directory.
+
+Round 2 measured 2026-12-31 16:19Z–17:28Z on the bench (`cbcf85fd064c`,
+`docs/ops/evidence/ODL-1124/README.md` §7): a fresh address (account 21, slug
+`quick-salmon-54`) went register → confirm → `ready` 16:54:08Z → `/first-visit`
+GET 200 "Sign in" → POST 200 `<h1>Save your recovery code</h1>` (prefix
+`TSLV`) → `/admin/delete` 16:58:03Z (zero-snapshot repository deleted,
+`empty_deleted`, released the dead machine, pair `previous_instance=""`) → the
+same address re-registered 16:58:03Z as the same slug → `ready` 17:27:23Z with
+`previous_instance=""` in the row and pair store → `/first-visit` GET 200
+"Sign in" → POST 200 with a recovery code (prefix `UQM6`). The earlier
+address on the reused slug still failed ACME for 15 min on every boot (three
+fresh builds over 3.5 h, `no valid certificate … within 15 minutes`, rc=1);
+a fresh hostname gets its certificate in two attempts. On that branch the
+destroyed row's `previous_repository` stamp (written by `reopen`) is what a
+retry reads; a legacy or `unchecked` row is read over SFTP at provision time
+and an unreadable repository refuses the provision before a machine is
+ordered.
