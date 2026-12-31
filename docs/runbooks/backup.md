@@ -533,6 +533,35 @@ instead of skipping: with a repository URL starting `sftp:` and no key at
 the key path and that the seed carries no backup pair (the dry run still prints
 `would init`, and a rebuild still prints its `skip … rebuild of <instance>`).
 
+**A rebuild only when there is a snapshot to restore (ODL-1124).** The marker
+`backup.previous_instance` comes from the destroyed row's
+`detail.released.server_id` — `release` NULLs `tenant_state.server_id` and keeps
+the dead id only there — not from the now-NULL `server_id` column. `odilectl
+destroy` reads `snapshots/` in the repository with the pair's read-write SFTP
+key before it writes the destroyed row:
+
+* **one or more snapshots**: the repository is left untouched and the row
+  records `detail.backup.repository = {"state": "kept", "snapshots": N}`; the
+  next same-slug provision carries `previous_instance` into the row detail,
+  the pair store and the seed, and the first visit asks for the recovery code
+  and restores as §2.2 describes;
+* **zero snapshots**: the empty repository directory is deleted over SFTP
+  before any other destroy write and the row records
+  `detail.backup.repository = {"state": "empty_deleted", "snapshots": 0}`; the
+  next provision under the same slug clears every `previous_instance` (row
+  detail, pair store and seed), so the installer takes the **fresh** path:
+  `ensure_repo_key` mints the new machine's own key, `ensure_backup_repo`
+  initialises a new repository with it, and `/first-visit` serves the normal
+  sign-in form that mints a recovery code. A repository already absent records
+  `"absent"` and is treated the same way. Reading the repository is
+  conservative: an unreadable listing records `"unchecked"` and keeps the
+  marker rather than deleting bytes it could not inspect.
+
+This closes the account-20 failure measured on 2026-12-31: a same-address
+re-registration after `/admin/delete` was built as a fresh install against the
+old-keyed zero-snapshot repository, so `backup.py init` refused it and the
+first visit answered 500 `That recovery code does not open this backup.`
+
 `odile-restore.service` is one oneshot, root, admitted only by
 `ConditionPathExists=/etc/odile/repo-key` (the key the typed code derived and
 proved). It runs
@@ -1150,7 +1179,12 @@ sentence is quoted (ODL-474 lands it).
   (ODL-982; `docs/CLAIMS.md` §1 *Money and place* is v3.11g, 1 December 2026):
   the encrypted repository is kept 30 days — `purge_after = run + 30 days` on
   the destroyed row — and the daily `odile-purge.timer` runs `odilectl purge
-  --due`, which deletes it on that day. The user's own restic route is gone
+  --due`, which deletes it on that day. Before the row moves, destroy also lists
+  the repository's `snapshots/` with the pair's read-write key: a repository
+  with **zero snapshots** has nothing to keep or restore and is deleted at once
+  (ODL-1124, §2.2), so the next same-slug registration is a fresh install; a
+  repository with a snapshot is left for the rebuild or the purge. The user's
+  own restic route is gone
   (v3.13 dropped it with the file): the code opens the backup only through a
   machine Odile rebuilt, so nothing the user holds reads the repository before
   the purge. Odile can delete it, not read it. The manual path's

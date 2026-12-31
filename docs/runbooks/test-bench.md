@@ -343,3 +343,57 @@ drains confirmed accounts with `odilectl.provision --worker --apply --config
   apply (`would add` in `--dry-run`), prints `same` when the paths agree, and
   refuses before its first write when the key names another path or the file
   is missing.
+
+## 12. A deleted account's same-address re-registration (ODL-1124)
+
+`/admin/delete` releases the row the way `odilectl/state.py`'s `release` does:
+`tenant_state.server_id` is NULL and the dead machine's id stays in
+`detail.released.server_id`. Before the row moves, `odilectl destroy` now reads
+the repository's `snapshots/` through the pair's read-write SFTP key — the
+password is the user's and not needed (`docs/runbooks/backup.md` §2.2):
+
+- **zero snapshots** (or the directory already absent): the old-keyed
+  repository is deleted before any other destroy write and the row records
+  `detail.backup.repository = {"state": "empty_deleted", "snapshots": 0,
+  "deleted_files": N, "deleted_at": …}` (or `"absent"`); the next provision
+  under the same slug clears every `previous_instance` (row detail, pair store,
+  seed) so the installer takes the fresh path: its own repository key,
+  `backup.py init`, and the ordinary "Sign in" first-visit form;
+- **one or more snapshots**: the repository is untouched, the row records
+  `{"state": "kept", "snapshots": N}`, and the next same-slug provision carries
+  the dead id into `tenant_state.detail.previous_instance`, the pair store and
+  `seed.backup.previous_instance`, so `/first-visit` asks for the recovery code
+  and restores.
+
+`odilectl destroy --dry-run`/`--json` prints the `backup.repository` action
+(`state`, `snapshots`, `will_delete`, `result`) and deletes nothing; the plan
+and the apply output name the two states in one line. An unreadable listing
+records `"unchecked"` and keeps the repository and marker rather than deleting
+bytes it could not inspect.
+
+Measured on the bench 2026-12-31 (release `109e880d0c04`, this worktree):
+
+- 11:27:49Z cleanup `/admin/delete` of the old account 20: row `destroyed`,
+  `server_id` NULL, `released.server_id=<dead-machine-id>`, repository `absent`
+  (the fixture's renamed directory), `will_delete=false`.
+- 11:27:56Z register → confirm → `ready` 11:58:41Z → `/first-visit` GET 200
+  "Sign in" → POST 200 `<h1>Save your recovery code</h1>` (code present).
+- 11:59:07Z `/admin/delete` of that fresh install: survey listed
+  `data/restic` with 0 snapshots → deleted 2 top files plus the 256 empty
+  `data/<2 hex>/` directories over SFTP; row `destroyed`,
+  `detail.released.server_id=<dead-machine-id>`,
+  `detail.backup.repository.state=empty_deleted` (deleted_at 12:07:27Z),
+  pair store `previous_instance=""`.
+- 12:08:01Z the same address registered again: same slug `easy-salmon-54`,
+  `previous_instance` empty in row and pair store, provision reopened the
+  destroyed row and drew the same released machine. The guest's own ACME
+  certificate wait failed by 15 min (the bench had already issued one for the
+  same host an hour earlier), so the first attempt ended `failed: verify … did
+  not answer 200 within 1800s` at 12:55:47Z; `POST /account/retry` re-queued
+  it; see `docs/ops/evidence/ODL-1124/README.md` §5 for the transcript and the
+  remaining retry result.
+
+The full delete takes about three minutes of SFTP round trips because restic
+lays out 256 empty `data/<2 hex>/` directories even before the first snapshot;
+the batch sends one `rmdir` per directory in one SFTP session instead of
+opening a new session per directory.

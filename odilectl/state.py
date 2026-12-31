@@ -1547,11 +1547,15 @@ class StateStore:
                 f"{slug}: {tenant.state} -> claimed is not a reprovision "
                 "(only a destroyed tenant reopens)"
             )
-        return self.transition(
-            slug,
-            "claimed",
-            detail={"reason": reason, "reprovision": True},
-        )
+        detail: dict[str, Any] = {"reason": reason, "reprovision": True}
+        dead = destroyed_previous_instance(tenant)
+        if dead:
+            # ODL-1124: release clears `server_id` and keeps the dead machine
+            # only in `detail.released`. Carry its id into the new detail so a
+            # crash between the reopen and the pair write cannot lose the
+            # rebuild marker the first visit restores from.
+            detail["previous_instance"] = dead
+        return self.transition(slug, "claimed", detail=detail)
 
     # ------------------------------------------------------- heartbeat
 
@@ -1635,6 +1639,25 @@ def _released_machine(tenant: Tenant) -> dict[str, Any]:
     """The machine a released row let go, as `release` recorded it."""
     value = tenant.detail.get("released") if isinstance(tenant.detail, dict) else None
     return value if isinstance(value, dict) else {}
+
+
+def destroyed_previous_instance(tenant: Tenant) -> str:
+    """The machine a destroyed tenant let go, the way `release` leaves it.
+
+    `release` NULLs `tenant_state.server_id` and keeps the dead machine's id in
+    `detail.released.server_id` (ODL-1122/ODL-1124). A row that never went
+    through release (a reconcile-marked destroy or a legacy row) may still
+    carry `server_id`, so that is the fallback; `detail.previous_instance` is
+    the last resort for a row that already recorded the marker.
+    """
+    if tenant.state != "destroyed":
+        return ""
+    released = _released_machine(tenant)
+    for value in (released.get("server_id"), tenant.server_id):
+        if isinstance(value, str) and value:
+            return value
+    recorded = tenant.detail.get("previous_instance") if isinstance(tenant.detail, dict) else None
+    return recorded if isinstance(recorded, str) and recorded else ""
 
 
 def _match(tenant: Tenant, machines: Iterable[Machine]) -> Machine | None:

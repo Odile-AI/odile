@@ -1312,7 +1312,8 @@ def _pair_keys(settings: BackupSettings, slug: str) -> tuple[str, str]:
     return (rw.read_text(encoding="utf-8"), ro.read_text(encoding="utf-8"))
 
 
-def _provision_backup(ctx: Context, slug: str, previous_instance: str) -> BackupResult:
+def _provision_backup(ctx: Context, slug: str, previous_instance: str,
+                      *, clear_previous_instance: bool = False) -> BackupResult:
     """Mint (or adopt, or read back) the tenant's pair. Idempotent by name.
 
     The order is the measured one: read the box, refuse the 51st, adopt a pair
@@ -1371,9 +1372,11 @@ def _provision_backup(ctx: Context, slug: str, previous_instance: str) -> Backup
         pinned = _seed_host_keys(settings.keys / slug / "known_hosts",
                                  [str(facts["rw"].get("server")),
                                   str(facts["ro"].get("server"))])
+        marker = previous_instance if (previous_instance or clear_previous_instance) \
+            else recorded.previous_instance
         reopened = replace(
             recorded,
-            previous_instance=previous_instance or recorded.previous_instance,
+            previous_instance=marker,
             known_hosts=pinned,
         )
         if reopened != recorded:
@@ -1765,7 +1768,7 @@ def _refuse_a_transfer_owned_elsewhere(
         store.close()
 
 
-def _reopen_destroyed(ctx: Context, slug: str) -> tuple[bool, Tenant | None]:
+def _reopen_destroyed(ctx: Context, slug: str) -> tuple[bool, Tenant | None, dict]:
     """Move a destroyed row to `claimed` before the order (ADR-007).
 
     The order must land on a row that can record it. A destroyed row is
@@ -1774,7 +1777,10 @@ def _reopen_destroyed(ctx: Context, slug: str) -> tuple[bool, Tenant | None]:
     URL and the repository keep their names.
 
     Returns the row as it now stands, read through the same store that wrote
-    it. `_refuse_an_unrecordable_order` uses that row, not the dry run's
+    it, and the destroyed row's detail before the reopen replaced it: the
+    marker (`detail.released.server_id`) and the backup's repository record
+    live there and must survive the reopen (ODL-1124).
+    `_refuse_an_unrecordable_order` uses that row, not the dry run's
     read-only peek: SQLite's `mode=ro` needs the WAL side files, so the peek
     can miss a row that exists, and the guard must not.
     """
@@ -1789,14 +1795,64 @@ def _reopen_destroyed(ctx: Context, slug: str) -> tuple[bool, Tenant | None]:
         try:
             tenant = store.get(slug)
         except UnknownTenant:
-            return (False, None)
+            return (False, None, {})
         if tenant.state != "destroyed":
-            return (False, tenant)
-        return (True, store.reopen(slug, reason=REPROVISION_REASON))
+            return (False, tenant, dict(tenant.detail))
+        destroyed_detail = dict(tenant.detail)
+        return (True, store.reopen(slug, reason=REPROVISION_REASON), destroyed_detail)
     except StateError as error:
         raise ProviderError(f"provision: {slug} could not be reopened: {error}") from None
     finally:
         store.close()
+
+
+def _repository_was_empty(detail: dict) -> bool:
+    """True when the old repository holds no snapshot to restore (ODL-1124).
+
+    Destroy records `empty_deleted` after deleting a zero-snapshot repository,
+    or `absent` when the directory was already gone (a repeat destroy or an
+    operator-cleaned one). Both mean there is nothing to restore, so the next
+    registration must be a fresh install (its own repository key, the normal
+    sign-in form), never a restore page with no snapshot to restore from.
+    """
+    backup = detail.get("backup") if isinstance(detail, dict) else None
+    repository = backup.get("repository") if isinstance(backup, dict) else None
+    return (isinstance(repository, dict)
+            and repository.get("state") in ("empty_deleted", "absent"))
+
+
+def _previous_instance_for_reprovision(
+    destroyed_detail: dict, row_before: tuple[str, str | None] | None,
+    tenant_before: Tenant | None,
+) -> tuple[str, bool]:
+    """(marker, clear_recorded) for a destroyed tenant being re-provisioned.
+
+    The marker is read from the row `release` leaves: `server_id` is NULL and
+    the dead machine's id is `detail.released.server_id` (ODL-1124). A row
+    whose repository held no snapshot was deleted by destroy, so its next
+    registration is a fresh install: no marker and an explicit clear of any
+    marker the pair store kept from an earlier rebuild.
+    """
+    if not (row_before and row_before[0] == "destroyed"):
+        return "", False
+    if _repository_was_empty(destroyed_detail):
+        return "", True
+    marker = ""
+    if tenant_before is not None:
+        # `StateStore.reopen` carries `destroyed_previous_instance` into the
+        # new detail; the pre-reopen row's released id is the same value.
+        marker = (tenant_before.detail.get("previous_instance")
+                  if isinstance(tenant_before.detail, dict) else "") or ""
+    if not marker:
+        released = destroyed_detail.get("released")
+        if isinstance(released, dict) and isinstance(released.get("server_id"), str):
+            marker = released["server_id"]
+    if not marker and row_before[1]:
+        marker = row_before[1]
+    if not marker:
+        recorded = destroyed_detail.get("previous_instance")
+        marker = recorded if isinstance(recorded, str) else ""
+    return marker, False
 
 
 def _has_table(connection: sqlite3.Connection, name: str) -> bool:
@@ -2357,7 +2413,7 @@ def run(ctx: Context, args) -> Report:
     # order this run places has a row that can record it (ADR-007). The row
     # this returns is the one the guard below reads: the store that writes it,
     # not the read-only peek the dry run uses.
-    reopened, tenant_before = _reopen_destroyed(ctx, spec.hostname)
+    reopened, tenant_before, destroyed_detail = _reopen_destroyed(ctx, spec.hostname)
     _ensure_invited_row(ctx, spec.hostname)
     state_now, machine_now = (
         (tenant_before.state, tenant_before.server_id) if tenant_before else (None, None)
@@ -2365,11 +2421,17 @@ def run(ctx: Context, args) -> Report:
 
     # The tenant's pair, before any paid call: the 51st refusal, a half pair or
     # a login HQ cannot match all leave no machine billed. `previous_instance`
-    # is the dead machine a rebuild replaces (the reopen kept the slug, not the
-    # id), and "" on a first install.
-    previous_instance = (row_before[1] or "") if (
-        row_before and row_before[0] == "destroyed") else ""
-    backup = _provision_backup(ctx, spec.hostname, previous_instance)
+    # is the dead machine a rebuild replaces — read from the row release
+    # leaves (`server_id` NULL, `detail.released.server_id` set; ODL-1124) —
+    # and "" on a fresh install, including a destroy that deleted an empty
+    # repository because there was no snapshot to restore.
+    previous_instance, clear_marker = _previous_instance_for_reprovision(
+        destroyed_detail, row_before, tenant_before
+    )
+    backup = _provision_backup(
+        ctx, spec.hostname, previous_instance,
+        clear_previous_instance=clear_marker,
+    )
 
     machines = ctx.provider.list()
     existing = [machine for machine in machines if machine.hostname == spec.hostname]
@@ -2384,6 +2446,12 @@ def run(ctx: Context, args) -> Report:
     # operator tenant or a live one) is refused before the draw, the key mint
     # or any write — the one provider list above is the only call made.
     _refuse_a_transfer_owned_elsewhere(ctx, spec.hostname, machines)
+    # Write the pair's cache (and the marker) onto the row before the machine
+    # can boot: a drawn machine redeems its seed during the recycle, and a
+    # stale `previous_instance` on the row would outrank the pair entry the
+    # seed service reads (ODL-1124). `_record_machine` replaces detail, so
+    # `_remember_backup` runs again after it.
+    backup = _remember_backup(ctx, backup)
 
     # The draw (ADR-009 §4): one provider list, then the pool before the
     # hostname-reuse list, so a freed machine serves this account instead of a

@@ -34,7 +34,12 @@ backup 30 days; the daily `odile-purge.timer` deletes it on the day.
    the machine before ordering. If adoption overruns, this table and the
    release stay and adoption is a runbook step; the machine is not terminated
    either way.
-8. `backup.retain` — the encrypted repository's own retention date (`keep_until`,
+8. `backup.repository` — ODL-1124: when the tenant's repository holds **no
+   snapshot**, the old-keyed directory is deleted before the row moves, so the
+   next registration under the same slug is a fresh install whose own key
+   initialises the repository. A repository with a snapshot is kept untouched
+   and a rebuild restores from it.
+9. `backup.retain` — the encrypted repository's own retention date (`keep_until`,
    30 days) and the choice; the daily `odile-purge.timer` runs
    `odilectl purge --due`, which deletes every snapshot with the tenant's
    read-write key on the day the row's `purge_after` passes and records
@@ -58,6 +63,7 @@ import json
 import re
 import sqlite3
 import tarfile
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -69,8 +75,9 @@ from typing import Any, Callable
 from . import dns as dns_module
 from . import keys as keys_module
 from . import pool as pool_module
+from . import purge as purge_module
 from .core import Context, Report, applied, plan
-from .errors import ProviderError, UsageError
+from .errors import OdileError, ProviderError, UsageError
 from .health import HeartbeatStore
 from .providers.base import Machine
 from .state import DEFAULT_STATE_DB, StateStore, UnknownTenant
@@ -415,6 +422,7 @@ class Survey:
     copy_is_backup: bool = False
     key_record: Any | None = None
     key_account: Any | None = None
+    repository: dict[str, Any] | None = None
 
 
 def _state_path(ctx: Context, args) -> Path:
@@ -480,6 +488,135 @@ class _NoFlags:
     token_file = None
 
 
+def inspect_repository(ctx: Context, slug: str) -> dict[str, Any]:
+    """What the tenant's repository holds, read with the stored read-write key.
+
+    ODL-1124: destroy needs to know whether the old repository has anything to
+    restore before it decides whether the next same-slug registration is a
+    rebuild or a fresh install. The repository password is the user's and is
+    not needed: the pair's read-write SFTP key lists `snapshots/` directly.
+    Any failure is reported, never guessed — the caller keeps the repository
+    and the rebuild marker when the fact cannot be read.
+    """
+    store_path = purge_module.store_of_record(ctx, slug)
+    if not store_path.is_file():
+        return {"state": "no_pair", "snapshots": None, "will_delete": False,
+                "repo": None, "store": str(store_path)}
+    try:
+        pair = purge_module.load_pair(store_path, slug)
+    except UsageError as error:
+        return {"state": "unreadable", "snapshots": None, "will_delete": False,
+                "repo": None, "error": str(error)[:300]}
+    repo = pair.repo_url
+    try:
+        with tempfile.TemporaryDirectory(prefix="odile-offboard-repo-") as directory:
+            transport = purge_module.transport_for(repo, pair, Path(directory))
+            relative = transport.path.strip("/")
+            top = purge_module.sftp_list(transport, relative)
+            snapshots = purge_module.sftp_list(transport, f"{relative}/snapshots")
+        if snapshots:
+            state = "kept"
+        elif top:
+            state = "empty"
+        else:
+            state = "absent"
+        return {
+            "state": state,
+            "snapshots": len(snapshots),
+            "will_delete": state == "empty",
+            "repo": repo,
+        }
+    except (OdileError, OSError, UsageError) as error:
+        return {"state": "unchecked", "snapshots": None, "will_delete": False,
+                "repo": repo, "error": str(error)[:300]}
+
+
+def _sftp_remove_tree(transport) -> dict[str, int]:
+    """Delete one restic repository directory through its read-write SFTP key.
+
+    The layout is restic's own (`config`, `keys/`, `snapshots/`, `index/`,
+    `locks/`, `data/<2 hex>/<file>`); `data/` is laid out in 256 empty
+    directories even before the first snapshot, so one batched session removes
+    files by pattern and `rmdir`s the known-empty directories from one listing
+    instead of opening an SFTP session per data directory. The root `rmdir`
+    proves the directory is gone so the next `backup.py init` starts clean
+    rather than meeting an old-keyed `config`.
+    """
+    repo = transport.path.strip("/")
+    top = purge_module.sftp_list(transport, repo)
+    commands: list[str] = []
+    files = 0
+    data_dirs: list[str] = []
+    for name in top:
+        if name in ("keys", "snapshots", "index", "locks"):
+            folder = f"{repo}/{name}"
+            for child in purge_module.sftp_list(transport, folder):
+                commands.append(f"-rm {folder}/{child}")
+                files += 1
+            commands.append(f"-rmdir {folder}")
+        elif name == "data":
+            folder = f"{repo}/data"
+            data_dirs = purge_module.sftp_list(transport, folder)
+            commands.append(f"-rm {folder}/*/*")
+            commands += [f"-rmdir {folder}/{child}" for child in data_dirs]
+            commands.append(f"-rmdir {folder}")
+        else:
+            commands.append(f"-rm {repo}/{name}")
+            files += 1
+    commands.append(f"-rmdir {repo}")
+    purge_module._sftp_run(transport, commands)
+    parent, _, leaf = repo.rpartition("/")
+    if parent and leaf in purge_module.sftp_list(transport, parent):
+        raise OdileError(f"the repository directory {repo} is still there after the delete")
+    return {"files": files, "entries": len(top), "data_dirs": len(data_dirs)}
+
+
+def delete_empty_repository(
+    ctx: Context, slug: str, plan: dict[str, Any]
+) -> dict[str, Any]:
+    """Delete a repository the survey proved has no snapshot (ODL-1124)."""
+    repo = str(plan.get("repo") or "")
+    try:
+        pair = purge_module.load_pair(purge_module.store_of_record(ctx, slug), slug)
+        with tempfile.TemporaryDirectory(prefix="odile-offboard-repo-") as directory:
+            transport = purge_module.transport_for(pair.repo_url, pair, Path(directory))
+            removed = _sftp_remove_tree(transport)
+    except (OdileError, OSError, UsageError, ProviderError) as error:
+        raise ProviderError(
+            f"destroy: the empty repository {repo or slug} was not deleted: {error}"
+        ) from None
+    return {
+        **plan,
+        "state": "empty_deleted",
+        "snapshots": 0,
+        "will_delete": False,
+        "deleted_files": removed["files"],
+        "deleted_at": _iso(int(CLOCK())),
+    }
+
+
+def _repository_line(repository: dict[str, Any]) -> str:
+    state = repository.get("state")
+    repo = repository.get("repo") or "-"
+    if state == "empty_deleted":
+        return (
+            f"  repository: deleted {repo} (0 snapshots, {repository.get('deleted_files', 0)} "
+            "file(s); the next registration initialises a fresh one)"
+        )
+    if state == "kept":
+        return (
+            f"  repository: kept {repo} ({repository.get('snapshots')} snapshot(s); "
+            "a rebuild restores from it)"
+        )
+    if state == "absent":
+        return f"  repository: none at {repo} (already absent)"
+    if state == "no_pair":
+        return "  repository: not inspected (no backup pair recorded)"
+    if state == "empty":
+        return f"  repository: {repo} has 0 snapshots; destroy deletes it"
+    return f"  repository: not inspected ({repository.get('error') or state})"
+
+
 def _survey(ctx: Context, args, bundle: Bundle | None) -> Survey:
     slug = args.slug
     skip_export = bool(getattr(args, "skip_export", False))
@@ -538,6 +675,7 @@ def _survey(ctx: Context, args, bundle: Bundle | None) -> Survey:
         copy_is_backup=copy_is_backup,
         key_record=key_record,
         key_account=keys_module.account_from_config(ctx.config),
+        repository=inspect_repository(ctx, slug),
     )
 
 
@@ -631,6 +769,35 @@ def _actions(survey: Survey, args) -> list[dict[str, Any]]:
             "detail": "bundle, grant, DNS, machine and retention",
         }
 
+    repository_state = survey.repository or {"state": "no_pair", "snapshots": None,
+                                             "will_delete": False, "repo": None}
+    repo_state = repository_state.get("state")
+    if repo_state == "empty":
+        repository_result = (
+            "delete: the repository has 0 snapshots; destroy deletes the old-keyed "
+            "directory so the next registration initialises a fresh one"
+        )
+    elif repo_state == "kept":
+        repository_result = (
+            f"keep: {repository_state.get('snapshots')} snapshot(s); a same-slug "
+            "rebuild restores from it"
+        )
+    elif repo_state == "empty_deleted":
+        repository_result = "deleted: the repository had 0 snapshots and is gone"
+    elif repo_state == "absent":
+        repository_result = "none: the repository directory is already absent"
+    elif repo_state == "no_pair":
+        repository_result = "not inspected: no backup pair recorded"
+    else:
+        repository_result = f"not inspected: {repository_state.get('error') or repo_state}"
+    repository_action = {
+        "action": "backup.repository",
+        "repo": repository_state.get("repo"),
+        "state": repo_state,
+        "snapshots": repository_state.get("snapshots"),
+        "will_delete": bool(repository_state.get("will_delete")),
+        "result": repository_result,
+    }
     purge_at = _iso(int(CLOCK()) + PURGE_DELAY_DAYS * 86400)
     backup = {
         "action": "backup.retain",
@@ -672,7 +839,8 @@ def _actions(survey: Survey, args) -> list[dict[str, Any]]:
             "resolve": "the list call's id where name and key_prefix both match",
             "then": "remove the waiting raw key from the seed handoff",
         }
-    return [export, grant, dns_action, key_action, state, release, pool, backup]
+    return [export, grant, dns_action, key_action, state, release, pool,
+            repository_action, backup]
 
 
 def _notes(survey: Survey, args) -> list[str]:
@@ -754,6 +922,8 @@ def _detail(survey: Survey, *, dns_result: str, reason: str,
             "purge_after": _iso(int(CLOCK()) + PURGE_DELAY_DAYS * 86400),
         },
     }
+    if survey.repository is not None:
+        detail["backup"]["repository"] = dict(survey.repository)
     if key_result is not None:
         detail["key"] = key_result
     if survey.bundle is not None:
@@ -894,6 +1064,7 @@ def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
             },
             "grant": survey.grant,
             "backup": survey.backup,
+            "repository": survey.repository,
             "backup_choice": survey.choice,
             "purge_after": _iso(int(CLOCK()) + PURGE_DELAY_DAYS * 86400),
         }
@@ -907,6 +1078,15 @@ def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
         raise UsageError(
             f"destroy: {slug} reports a live support grant ({survey.grant.get('line')}); "
             "revoke it on the guest with `odile-support revoke`, or pass --force"
+        )
+
+    # ODL-1124: a repository with no snapshot has nothing to keep or restore;
+    # its old-keyed directory is deleted before any other write so the next
+    # same-slug registration can initialise a fresh repository with its own
+    # key. A repository with a snapshot is left untouched for the rebuild.
+    if (survey.repository or {}).get("will_delete"):
+        survey.repository = delete_empty_repository(
+            ctx, slug, survey.repository or {}
         )
 
     lines: list[str] = []
@@ -1066,6 +1246,7 @@ def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
         # ODL-1035: no recorded backup means no copy and no deletion date to
         # print, even on a row whose `keep_until` was written by an early run.
         lines.append("  backup:     none recorded — nothing to keep")
+    lines.append(_repository_line(survey.repository or {"state": "no_pair"}))
 
     payload: dict[str, Any] = {
         "slug": slug,
@@ -1083,6 +1264,7 @@ def execute(ctx: Context, args, *, name: str = "destroy") -> Report:
         },
         "grant": survey.grant,
         "backup": survey.backup,
+        "repository": survey.repository,
         "key": key_result,
         "backup_choice": survey.choice,
         "purge_after": _iso(int(CLOCK()) + PURGE_DELAY_DAYS * 86400),

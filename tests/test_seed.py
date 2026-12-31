@@ -55,6 +55,7 @@ from service_harness import start_on_a_free_port  # noqa: E402
 from odilectl import claim as claim_module  # noqa: E402
 from odilectl import cli as odilectl_cli  # noqa: E402
 from odilectl import pool as pool_module  # noqa: E402
+from odilectl import state as state_module  # noqa: E402
 from odilectl.config import Config  # noqa: E402
 from odilectl.providers.base import Machine, Provider  # noqa: E402
 from odilectl.providers.servury import ServuryProvider  # noqa: E402
@@ -1947,19 +1948,31 @@ class ProvisionBinding(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out)["backup"]["state"], "adopted")
 
-        # The machine is gone. The slug reopens; the dead id is the marker.
+        # After the first visit the tenant is destroyed by release, the way
+        # `/admin/delete` leaves it: server_id NULL, dead id in
+        # detail.released.server_id (ODL-1124). No repository cleanup marker,
+        # so the repository is a rebuild with snapshots to restore.
         con = sqlite3.connect(self.db)
+        con.row_factory = sqlite3.Row
         try:
-            con.execute("UPDATE tenant_state SET state = 'destroyed', server_id = ?"
-                        " WHERE slug = ?", ("srv-old-0001", self.slug))
-            con.commit()
+            before = con.execute(
+                "SELECT server_id FROM tenant_state WHERE slug = ?", (self.slug,)
+            ).fetchone()[0]
         finally:
             con.close()
+        old_id = before or self.server_id
+        with state_module.StateStore.open(self.db) as store:
+            store.release(self.slug, reason="offboard: test")
+            released = store.get(self.slug)
+        self.assertEqual(released.state, "destroyed")
+        self.assertIsNone(released.server_id, "release leaves server_id NULL")
+        self.assertEqual(released.detail["released"]["server_id"], old_id)
+        self.assertEqual(released.detail.get("previous_instance"), "")
         code, out, err, _transport = self.provision()
         self.assertEqual(code, 0, out + err)
         backup = json.loads(out)["backup"]
         self.assertEqual(backup["state"], "same")
-        self.assertEqual(backup["previous_instance"], "srv-old-0001")
+        self.assertEqual(backup["previous_instance"], old_id)
 
         con = sqlite3.connect(self.db)
         try:
@@ -1968,18 +1981,101 @@ class ProvisionBinding(unittest.TestCase):
             ).fetchone()[0])
         finally:
             con.close()
-        self.assertEqual(detail["previous_instance"], "srv-old-0001")
+        self.assertEqual(detail["previous_instance"], old_id)
         entry = json.loads(self.pairs_path().read_text(encoding="utf-8"))[self.slug]
-        self.assertEqual(entry["previous_instance"], "srv-old-0001")
-        self.assertIn("BACKUP_PREVIOUS_INSTANCE=srv-old-0001",
+        self.assertEqual(entry["previous_instance"], old_id)
+        self.assertIn("BACKUP_PREVIOUS_INSTANCE=%s" % old_id,
                       self.store_path().read_text(encoding="utf-8"))
+        # The seed the rebuilt guest redeems names the dead machine, which is
+        # what makes `/first-visit` ask for the recovery code (ODL-937).
+        token = json.loads(out)["seed"]["token"]
+        status, seed = exchange(self.port, token, self.server_id)
+        self.assertEqual(status, 200, seed)
+        self.assertEqual(seed["backup"]["previous_instance"], old_id)
+        # The rebuild page is still chosen from that one field.
+        spec = importlib.util.spec_from_file_location(
+            "first_visit_odl1124_rebuild",
+            os.path.join(ROOT, "installer", "first_visit.py"))
+        fv = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fv)
+        self.assertTrue(fv.is_rebuild(
+            {"restore": {"previous_instance": seed["backup"]["previous_instance"]}}))
 
         # A third run with no dead machine keeps the recorded marker: the
         # read-back is idempotent, not a reset. The provider lists the machine
         # the reopen ordered, so this run records it rather than ordering again.
         code, out, err, _transport = self.provision(listed=True)
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(json.loads(out)["backup"]["previous_instance"], "srv-old-0001")
+        self.assertEqual(json.loads(out)["backup"]["previous_instance"], old_id)
+
+    def test_a_destroyed_repository_with_no_snapshot_re_registers_as_a_fresh_install(self):
+        """ODL-1124: no snapshot to restore means no rebuild marker.
+
+        Destroy deletes an empty repository and records
+        `detail.backup.repository.state = "empty_deleted"`. The next provision
+        under the same slug must clear every `previous_instance` (row detail,
+        pair store, seed pair) so the guest runs the fresh path: its own
+        repository key, `backup.py init`, and the normal sign-in form.
+        """
+        self.add_tenant()
+        box = self.box()
+        box.add_pair(self.slug)
+        keys = Path(self.tmp.name) / "keys" / self.slug
+        keys.mkdir(parents=True, exist_ok=True)
+        (keys / ("odile-%s-rw" % self.slug)).write_text(box_fixture.PRIVATE_KEY,
+                                                         encoding="utf-8")
+        (keys / ("odile-%s-ro" % self.slug)).write_text(box_fixture.PRIVATE_KEY,
+                                                         encoding="utf-8")
+        (keys / "known_hosts").write_text(box_fixture.HOST_LINE + "\n", encoding="utf-8")
+        code, out, err, _transport = self.provision()
+        self.assertEqual(code, 0, err)
+        with state_module.StateStore.open(self.db) as store:
+            old_id = store.get(self.slug).server_id or self.server_id
+            store.note(self.slug, detail={"backup": {
+                "repository": {"state": "empty_deleted", "snapshots": 0},
+            }})
+            store.release(self.slug, reason="offboard: test")
+            released = store.get(self.slug)
+        self.assertIsNone(released.server_id)
+        self.assertEqual(released.detail["released"]["server_id"], old_id)
+        # A marker from an earlier rebuild must be cleared too, not kept by
+        # the read-back path (`previous_instance or recorded.previous_instance`).
+        pairs = json.loads(self.pairs_path().read_text(encoding="utf-8"))
+        pairs[self.slug]["previous_instance"] = "srv-stale-marker"
+        self.pairs_path().write_text(json.dumps(pairs), encoding="utf-8")
+        store_text = self.store_path().read_text(encoding="utf-8")
+        self.store_path().write_text(
+            re.sub(r"^BACKUP_PREVIOUS_INSTANCE=.*$",
+                   "BACKUP_PREVIOUS_INSTANCE=srv-stale-marker",
+                   store_text, flags=re.M), encoding="utf-8")
+
+        code, out, err, _transport = self.provision()
+        self.assertEqual(code, 0, out + err)
+        backup = json.loads(out)["backup"]
+        self.assertEqual(backup["previous_instance"], "")
+        con = sqlite3.connect(self.db)
+        try:
+            detail = json.loads(con.execute(
+                "SELECT detail FROM tenant_state WHERE slug = ?", (self.slug,)
+            ).fetchone()[0])
+        finally:
+            con.close()
+        self.assertEqual(detail["previous_instance"], "")
+        entry = json.loads(self.pairs_path().read_text(encoding="utf-8"))[self.slug]
+        self.assertEqual(entry["previous_instance"], "")
+        self.assertIn("BACKUP_PREVIOUS_INSTANCE=\n",
+                      self.store_path().read_text(encoding="utf-8"))
+        token = json.loads(out)["seed"]["token"]
+        status, seed = exchange(self.port, token, self.server_id)
+        self.assertEqual(status, 200, seed)
+        self.assertEqual(seed["backup"]["previous_instance"], "")
+        # The installer reads this one field to choose the restore page.
+        spec = importlib.util.spec_from_file_location(
+            "first_visit_odl1124", os.path.join(ROOT, "installer", "first_visit.py"))
+        fv = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fv)
+        self.assertFalse(fv.is_rebuild(
+            {"restore": {"previous_instance": seed["backup"]["previous_instance"]}}))
 
     def test_at_the_ceiling_a_recorded_slug_still_reads_back_as_same(self):
         """Review 1, must 2: 50 pairs recorded, one of them this slug.
