@@ -30,6 +30,13 @@ panel-named pair stays byte-identical; below the wall nothing is deleted and
 the log says why; an empty pin set is refused. Those cases drive the committed
 script in its `--releases-only` mode through `RELEASES_ROOT`, `RELEASE_PINS`,
 `USED_PCT` and `WALL_PCT`.
+
+ODL-1125 follow-up adds the recycle guard: while `/var/lib/odile/recycle.lock`
+is held by a recycle (or any publish-in-flight writer), the sweeper skips the
+release-retention prune and logs why, because the freshly published pair is
+unpinned until the panel write at the end of the recycle. The fixture points
+`RECYCLE_LOCK_PATH` at a lock file inside its own scratch directory so the
+suite never probes or creates the host's real lock.
 """
 
 from __future__ import annotations
@@ -376,9 +383,41 @@ class ReleaseRetentionFixture(unittest.TestCase):
         (self.releases / "uki").mkdir()
         self.log = self.work / "sweeper.log"
         self.pins_path = self.work / "pins.tsv"
+        self.lock_path = self.work / "recycle.lock"
+        self.holders: list[subprocess.Popen[str]] = []
 
     def tearDown(self) -> None:
+        for holder in self.holders:
+            if holder.stdout is not None:
+                holder.stdout.close()
+            holder.terminate()
+            try:
+                holder.wait(timeout=10)
+            except subprocess.TimeoutExpired:  # pragma: no cover - a wedged child
+                holder.kill()
+                holder.wait()
         shutil.rmtree(self.work, ignore_errors=True)
+
+    def hold_recycle_lock(self, path: pathlib.Path) -> subprocess.Popen[str]:
+        """A child holding an exclusive flock on `path`, as odilectl/recycle.py does."""
+        holder = subprocess.Popen(
+            [
+                PYTHON,
+                "-c",
+                "import fcntl, os, sys, time\n"
+                "fd = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR, 0o600)\n"
+                "fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+                "print('locked', flush=True)\n"
+                "time.sleep(120)\n",
+                str(path),
+            ],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        self.holders.append(holder)
+        assert holder.stdout is not None
+        self.assertEqual(holder.stdout.readline().strip(), "locked")
+        return holder
 
     def image(self, directory: str, suffix: str, data: bytes) -> tuple[pathlib.Path, str]:
         digest = hashlib.sha256(data).hexdigest()
@@ -417,6 +456,7 @@ class ReleaseRetentionFixture(unittest.TestCase):
                 "REPO": str(ROOT),
                 "LOG": str(self.log),
                 "TMP_ROOT": str(self.work / "tmp"),
+                "RECYCLE_LOCK_PATH": str(self.lock_path),
             }
         )
         env.update({key: str(value) for key, value in overrides.items()})
@@ -525,6 +565,53 @@ class ReleaseRetentionTest(ReleaseRetentionFixture):
         self.assertIn(f"would     rm {stale_disk}", log)
         self.assertIn("nothing deleted", log)
         self.assertNotIn("release retention: apply", log)
+
+    def test_recycle_lock_held_skips_the_prune_and_keeps_everything(self) -> None:
+        keep_disk, keep_disk_digest, keep_uki, keep_uki_digest = self.kept_pair()
+        stale_disk, _ = self.image("disks", ".raw", b"stale-disk-image")
+        stale_uki, _ = self.image("uki", ".efi", b"stale-uki")
+        stale_disk_sidecar = stale_disk.with_name(stale_disk.name + ".sha256")
+        stale_uki_sidecar = stale_uki.with_name(stale_uki.name + ".sha256")
+        self.hold_recycle_lock(self.lock_path)
+
+        log = self.sweep(USED_PCT="91")
+
+        self.assertTrue(stale_disk.exists(), log)
+        self.assertTrue(stale_disk_sidecar.exists(), log)
+        self.assertTrue(stale_uki.exists(), log)
+        self.assertTrue(stale_uki_sidecar.exists(), log)
+        self.assertEqual(keep_disk.read_bytes(), b"keep-disk-image", log)
+        self.assertEqual(keep_uki.read_bytes(), b"keep-uki", log)
+        self.assertEqual(hashlib.sha256(keep_disk.read_bytes()).hexdigest(), keep_disk_digest)
+        self.assertEqual(hashlib.sha256(keep_uki.read_bytes()).hexdigest(), keep_uki_digest)
+        self.assertIn("release retention: skipped — a recycle is in flight", log)
+        self.assertNotIn("release retention: dry run", log)
+        self.assertNotIn("would     rm ", log)
+        self.assertNotIn("release retention: apply", log)
+
+    def test_a_stale_lock_file_with_no_holder_does_not_skip_the_prune(self) -> None:
+        keep_disk, _, keep_uki, _ = self.kept_pair()
+        stale_disk, _ = self.image("disks", ".raw", b"stale-disk-image")
+        self.lock_path.write_text("left behind by a finished recycle\n", encoding="utf-8")
+
+        log = self.sweep(USED_PCT="91")
+
+        self.assertFalse(stale_disk.exists(), log)
+        self.assertTrue(keep_disk.exists() and keep_uki.exists(), log)
+        self.assertIn("release retention: apply", log)
+        self.assertNotIn("a recycle is in flight", log)
+
+    def test_absent_recycle_lock_is_not_created_by_the_probe(self) -> None:
+        keep_disk, _, keep_uki, _ = self.kept_pair()
+        stale_disk, _ = self.image("disks", ".raw", b"stale-disk-image")
+        self.assertFalse(self.lock_path.exists())
+
+        log = self.sweep(USED_PCT="91")
+
+        self.assertFalse(self.lock_path.exists(), "the probe must be read-only and never create the lock")
+        self.assertFalse(stale_disk.exists(), log)
+        self.assertTrue(keep_disk.exists() and keep_uki.exists(), log)
+        self.assertIn("release retention: apply", log)
 
 
 if __name__ == "__main__":
