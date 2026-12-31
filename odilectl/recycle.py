@@ -59,9 +59,14 @@ DEFAULT_CHROOT = "/var/tmp/bb/chroot"
 DEFAULT_SOURCE = "/var/tmp/bb/src/blackbox-images"
 DEFAULT_FENCE = Path("/root/.odile/servury_uki_server_id")
 
-# The measured /verify wait was 16 m 04 s; 900 s bounds a stalled boot, not the
-# whole recycle (which already contains the 420 s panel wait).
-VERIFY_TIMEOUT_SECONDS = 900.0
+# Measured 2026-12-31 on the bench (`fleet-rowan-45`): the guest booted at
+# 04:12:12Z, `/verify` answered 200 at 04:27:31Z (990 s after the wait began),
+# and the installer ran 14m 49s to `tenant: provisioned` at 04:28:48Z. The old
+# 900 s bound raised at 04:26:05Z, 78 s before the installer ended; 1800 s
+# (30 min) outlives the measured boot and leaves the installer room. It bounds
+# a stalled boot, not the whole recycle (which already contains the 420 s panel
+# wait).
+VERIFY_TIMEOUT_SECONDS = 1800.0
 VERIFY_INTERVAL_SECONDS = 15.0
 
 RELEASES_BASE = "https://odile.fyi/releases"

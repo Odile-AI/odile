@@ -741,6 +741,101 @@ class RecycleOrderTests(unittest.TestCase):
         )
 
 
+class FakeVerifyClock:
+    """A monotonic clock whose only advance is the wait's own SLEEP."""
+
+    def __init__(self, answer_at: float | None) -> None:
+        self.now = 0.0
+        self.answer_at = answer_at
+        self.fetch_times: list[float] = []
+        self.sleeps: list[float] = []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+        if self.now > recycle.VERIFY_TIMEOUT_SECONDS:
+            raise AssertionError("SLEEP advanced past the deadline")
+
+    def fetch(self, url: str) -> int | None:
+        self.fetch_times.append(self.now)
+        if url != f"https://{SLUG}.test.odile.fyi/verify":
+            raise AssertionError(f"unexpected url {url}")
+        if self.answer_at is None:
+            return None
+        return 200 if self.now >= self.answer_at else None
+
+
+class VerifyWaitTests(unittest.TestCase):
+    """The `/verify` wait outlives the measured guest installer (ODL-1121).
+
+    Measured 2026-12-31 on the bench (`fleet-rowan-45`): the wait began
+    ~04:11:00Z, `/verify` answered 200 at 04:27:31Z — 990 s later — and the
+    guest installer ran 14m 49s to `tenant: provisioned` at 04:28:48Z. At the
+    old 900 s bound the wait raised at 04:26:05Z.
+    """
+
+    def test_the_bound_is_at_least_thirty_minutes_and_the_interval_stays_fifteen(self):
+        self.assertGreaterEqual(recycle.VERIFY_TIMEOUT_SECONDS, 1800.0)
+        self.assertEqual(recycle.VERIFY_INTERVAL_SECONDS, 15.0)
+
+    def wait(self, world: FakeVerifyClock) -> float:
+        with mock.patch.object(recycle.time, "monotonic", world.monotonic), \
+                mock.patch.object(recycle, "SLEEP", world.sleep), \
+                mock.patch.object(recycle, "VERIFY_FETCH", world.fetch):
+            return recycle._wait_verify(SLUG, "test.odile.fyi")
+
+    def patches(self, world: FakeVerifyClock):
+        return (
+            mock.patch.object(recycle.time, "monotonic", world.monotonic),
+            mock.patch.object(recycle, "SLEEP", world.sleep),
+            mock.patch.object(recycle, "VERIFY_FETCH", world.fetch),
+        )
+
+    def test_a_verify_that_answers_at_the_measured_990s_returns(self) -> None:
+        world = FakeVerifyClock(answer_at=990.0)
+        self.assertGreater(recycle.VERIFY_TIMEOUT_SECONDS, 990.0)
+        elapsed = self.wait(world)
+        self.assertEqual(elapsed, 990.0)
+        self.assertEqual(world.fetch_times[-1], 990.0)
+        self.assertEqual(world.sleeps, [15.0] * 66)
+
+    def test_verify_returns_when_200_answers_just_before_the_deadline(self) -> None:
+        just_before = (
+            recycle.VERIFY_TIMEOUT_SECONDS - recycle.VERIFY_INTERVAL_SECONDS
+        )
+        world = FakeVerifyClock(answer_at=just_before)
+        elapsed = self.wait(world)
+        self.assertEqual(elapsed, just_before)
+        self.assertLess(elapsed, recycle.VERIFY_TIMEOUT_SECONDS)
+        self.assertEqual(
+            world.fetch_times,
+            [15.0 * step for step in range(int(just_before // 15.0) + 1)],
+        )
+        self.assertEqual(world.sleeps, [15.0] * int(just_before // 15.0))
+
+    def test_verify_still_raises_at_the_deadline(self) -> None:
+        world = FakeVerifyClock(answer_at=None)
+        patcher_monotonic, patcher_sleep, patcher_fetch = self.patches(world)
+        with patcher_monotonic, patcher_sleep, patcher_fetch:
+            with self.assertRaises(recycle.RecycleError) as caught:
+                recycle._wait_verify(SLUG, "test.odile.fyi")
+        self.assertEqual(caught.exception.step, "verify")
+        self.assertEqual(
+            caught.exception.reason,
+            f"https://{SLUG}.test.odile.fyi/verify did not answer 200 within 1800s",
+        )
+        deadline_step = int(1800.0 // 15.0)
+        self.assertEqual(
+            world.fetch_times,
+            [15.0 * step for step in range(deadline_step + 1)],
+        )
+        self.assertEqual(world.sleeps, [15.0] * deadline_step)
+        self.assertEqual(world.now, 1800.0)
+
+
 class RedactSeamTests(unittest.TestCase):
     def test_redact_leaves_other_tokens_alone(self) -> None:
         text = "bb.key=AAAA odile.token=ff" + "00" * 31 + " seal_id=0123456789abcdef"
