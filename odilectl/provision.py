@@ -115,6 +115,7 @@ from .state import (
     StateStore,
     Tenant,
     UnknownTenant,
+    destroyed_repository_evidence,
 )
 
 NAME = "provision"
@@ -1312,7 +1313,8 @@ def _pair_keys(settings: BackupSettings, slug: str) -> tuple[str, str]:
     return (rw.read_text(encoding="utf-8"), ro.read_text(encoding="utf-8"))
 
 
-def _provision_backup(ctx: Context, slug: str, previous_instance: str) -> BackupResult:
+def _provision_backup(ctx: Context, slug: str, previous_instance: str,
+                      *, clear_previous_instance: bool = False) -> BackupResult:
     """Mint (or adopt, or read back) the tenant's pair. Idempotent by name.
 
     The order is the measured one: read the box, refuse the 51st, adopt a pair
@@ -1371,9 +1373,11 @@ def _provision_backup(ctx: Context, slug: str, previous_instance: str) -> Backup
         pinned = _seed_host_keys(settings.keys / slug / "known_hosts",
                                  [str(facts["rw"].get("server")),
                                   str(facts["ro"].get("server"))])
+        marker = previous_instance if (previous_instance or clear_previous_instance) \
+            else recorded.previous_instance
         reopened = replace(
             recorded,
-            previous_instance=previous_instance or recorded.previous_instance,
+            previous_instance=marker,
             known_hosts=pinned,
         )
         if reopened != recorded:
@@ -1765,7 +1769,7 @@ def _refuse_a_transfer_owned_elsewhere(
         store.close()
 
 
-def _reopen_destroyed(ctx: Context, slug: str) -> tuple[bool, Tenant | None]:
+def _reopen_destroyed(ctx: Context, slug: str) -> tuple[bool, Tenant | None, dict]:
     """Move a destroyed row to `claimed` before the order (ADR-007).
 
     The order must land on a row that can record it. A destroyed row is
@@ -1774,7 +1778,10 @@ def _reopen_destroyed(ctx: Context, slug: str) -> tuple[bool, Tenant | None]:
     URL and the repository keep their names.
 
     Returns the row as it now stands, read through the same store that wrote
-    it. `_refuse_an_unrecordable_order` uses that row, not the dry run's
+    it, and the destroyed row's detail before the reopen replaced it: the
+    marker (`detail.released.server_id`) and the backup's repository record
+    live there and must survive the reopen (ODL-1124).
+    `_refuse_an_unrecordable_order` uses that row, not the dry run's
     read-only peek: SQLite's `mode=ro` needs the WAL side files, so the peek
     can miss a row that exists, and the guard must not.
     """
@@ -1789,14 +1796,106 @@ def _reopen_destroyed(ctx: Context, slug: str) -> tuple[bool, Tenant | None]:
         try:
             tenant = store.get(slug)
         except UnknownTenant:
-            return (False, None)
+            return (False, None, {})
         if tenant.state != "destroyed":
-            return (False, tenant)
-        return (True, store.reopen(slug, reason=REPROVISION_REASON))
+            return (False, tenant, dict(tenant.detail))
+        destroyed_detail = dict(tenant.detail)
+        return (True, store.reopen(slug, reason=REPROVISION_REASON), destroyed_detail)
     except StateError as error:
         raise ProviderError(f"provision: {slug} could not be reopened: {error}") from None
     finally:
         store.close()
+
+
+def _settle_unknown_repository(
+    ctx: Context, slug: str, marker: str,
+) -> tuple[str, bool]:
+    """Read the old repository when the destroyed row records no snapshot fact.
+
+    A row destroyed before ODL-1124 (no `backup.repository`) or one whose
+    listing failed (`unchecked`/`unreadable`) says nothing about whether a
+    snapshot exists. Reading the repository is the only honest way to choose:
+    snapshots → keep the rebuild marker; 0 snapshots → delete the old-keyed
+    directory now so the fresh install's `backup.py init` starts clean, then
+    the fresh path; absent or no pair → the fresh path; unreadable → refuse
+    before any paid call rather than guess between a rebuild and a fresh
+    install.
+    """
+    from . import offboard as offboard_module  # offboard imports provision
+
+    result = offboard_module.inspect_repository(ctx, slug)
+    state = result.get("state")
+    if state == "kept":
+        return marker, False
+    if state == "empty":
+        offboard_module.delete_empty_repository(ctx, slug, result)
+        return "", True
+    if state in ("absent", "no_pair"):
+        return "", True
+    raise ProviderError(
+        f"provision: {slug}'s destroyed row records no repository snapshot fact "
+        f"and the old repository could not be inspected "
+        f"({result.get('error') or state}); refusing to guess between a rebuild "
+        "and a fresh install"
+    )
+
+
+def _previous_instance_for_reprovision(
+    ctx: Context, slug: str, destroyed_detail: dict,
+    row_before: tuple[str, str | None] | None,
+    tenant_before: Tenant | None,
+) -> tuple[str, bool]:
+    """(marker, clear_recorded) for a destroyed tenant being re-provisioned.
+
+    The marker is read from the row `release` leaves: `server_id` is NULL and
+    the dead machine's id is `detail.released.server_id` (ODL-1124). What the
+    old repository holds decides the path:
+
+    * `empty` → no marker and an explicit clear of any marker the pair store
+      kept from an earlier rebuild, so the guest takes the fresh-install path;
+    * `snapshots` → the dead machine's id, the rebuild path;
+    * `unknown` → read the repository now (`_settle_unknown_repository`).
+
+    A retry after `StateStore.reopen` (the row is `claimed` with the
+    `reprovision` stamp reopen wrote) reads the same two facts from that
+    stamp, so a crash between the reopen and the pair write cannot turn a
+    rebuild into a fresh install — or an empty-repository clear into a rebuild.
+    """
+    if not row_before:
+        return "", False
+    state_before = row_before[0]
+    reopened_retry = False
+    if state_before == "claimed":
+        stamp = destroyed_detail if isinstance(destroyed_detail, dict) else {}
+        if stamp.get("reprovision") is True and "previous_repository" in stamp:
+            reopened_retry = True
+    elif state_before != "destroyed":
+        return "", False
+    if reopened_retry:
+        evidence = str(destroyed_detail.get("previous_repository") or "unknown")
+        marker = destroyed_detail.get("previous_instance")
+        marker = marker if isinstance(marker, str) else ""
+    else:
+        evidence = destroyed_repository_evidence(destroyed_detail)
+        marker = ""
+        if tenant_before is not None and isinstance(tenant_before.detail, dict):
+            # `StateStore.reopen` carries `destroyed_previous_instance` into
+            # the new detail; the pre-reopen row's released id is the same.
+            marker = tenant_before.detail.get("previous_instance") or ""
+        if not marker:
+            released = destroyed_detail.get("released")
+            if isinstance(released, dict) and isinstance(released.get("server_id"), str):
+                marker = released["server_id"]
+        if not marker and row_before[1]:
+            marker = row_before[1]
+        if not marker:
+            recorded = destroyed_detail.get("previous_instance")
+            marker = recorded if isinstance(recorded, str) else ""
+    if evidence == "empty":
+        return "", True
+    if evidence == "snapshots":
+        return marker, False
+    return _settle_unknown_repository(ctx, slug, marker)
 
 
 def _has_table(connection: sqlite3.Connection, name: str) -> bool:
@@ -2357,7 +2456,7 @@ def run(ctx: Context, args) -> Report:
     # order this run places has a row that can record it (ADR-007). The row
     # this returns is the one the guard below reads: the store that writes it,
     # not the read-only peek the dry run uses.
-    reopened, tenant_before = _reopen_destroyed(ctx, spec.hostname)
+    reopened, tenant_before, destroyed_detail = _reopen_destroyed(ctx, spec.hostname)
     _ensure_invited_row(ctx, spec.hostname)
     state_now, machine_now = (
         (tenant_before.state, tenant_before.server_id) if tenant_before else (None, None)
@@ -2365,11 +2464,17 @@ def run(ctx: Context, args) -> Report:
 
     # The tenant's pair, before any paid call: the 51st refusal, a half pair or
     # a login HQ cannot match all leave no machine billed. `previous_instance`
-    # is the dead machine a rebuild replaces (the reopen kept the slug, not the
-    # id), and "" on a first install.
-    previous_instance = (row_before[1] or "") if (
-        row_before and row_before[0] == "destroyed") else ""
-    backup = _provision_backup(ctx, spec.hostname, previous_instance)
+    # is the dead machine a rebuild replaces — read from the row release
+    # leaves (`server_id` NULL, `detail.released.server_id` set; ODL-1124) —
+    # and "" on a fresh install, including a destroy that deleted an empty
+    # repository because there was no snapshot to restore.
+    previous_instance, clear_marker = _previous_instance_for_reprovision(
+        ctx, spec.hostname, destroyed_detail, row_before, tenant_before
+    )
+    backup = _provision_backup(
+        ctx, spec.hostname, previous_instance,
+        clear_previous_instance=clear_marker,
+    )
 
     machines = ctx.provider.list()
     existing = [machine for machine in machines if machine.hostname == spec.hostname]
@@ -2384,6 +2489,12 @@ def run(ctx: Context, args) -> Report:
     # operator tenant or a live one) is refused before the draw, the key mint
     # or any write — the one provider list above is the only call made.
     _refuse_a_transfer_owned_elsewhere(ctx, spec.hostname, machines)
+    # Write the pair's cache (and the marker) onto the row before the machine
+    # can boot: a drawn machine redeems its seed during the recycle, and a
+    # stale `previous_instance` on the row would outrank the pair entry the
+    # seed service reads (ODL-1124). `_record_machine` replaces detail, so
+    # `_remember_backup` runs again after it.
+    backup = _remember_backup(ctx, backup)
 
     # The draw (ADR-009 §4): one provider list, then the pool before the
     # hostname-reuse list, so a freed machine serves this account instead of a

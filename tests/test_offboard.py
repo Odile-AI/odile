@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from odilectl import cli, offboard, purge, state  # noqa: E402
+from odilectl import cli, offboard, provision, purge, state  # noqa: E402
 from odilectl.core import result  # noqa: E402
 from odilectl.errors import ProviderError  # noqa: E402
 from odilectl.health import HeartbeatStore  # noqa: E402
@@ -321,6 +321,9 @@ class PlanTest(OffboardTest):
                 # recycle pool records it before the backup's date.
                 "machine.release",
                 "pool.record",
+                # ODL-1124: the empty old-keyed repository is deleted; the
+                # action names the fact and the dry run deletes nothing.
+                "backup.repository",
                 "backup.retain",
             ],
         )
@@ -945,7 +948,7 @@ class ChoicePlanTest(OffboardTest):
         self.assertEqual([a["action"] for a in payload["actions"]],
                          ["export.verify", "support.check", "dns.delete",
                           "key.revoke", "state.destroy", "machine.release",
-                          "pool.record", "backup.retain"])
+                          "pool.record", "backup.repository", "backup.retain"])
         backup = payload["actions"][-1]
         self.assertEqual(backup["choice"], "keep30")
         self.assertEqual(backup["purge_after"], iso(NOW + 30 * 86400))
@@ -1192,6 +1195,174 @@ class PoolApplyTest(OffboardTest):
                          "the second delete moved the destroyed row")
         self.assertEqual(second.detail, first.detail)
         self.assertEqual(self.pool_rows(), pooled)
+
+
+# ------------------------------------------- ODL-1124: the empty repository
+
+
+FAKE_SFTP = (
+    "#!/usr/bin/python3\n"
+    "import glob, json, os, sys\n"
+    "from pathlib import Path\n"
+    "root = Path(os.environ['FAKE_SFTP_ROOT'])\n"
+    "commands = sys.stdin.read().splitlines()\n"
+    "with Path(os.environ['FAKE_SFTP_LOG']).open('a', encoding='utf-8') as handle:\n"
+    "    handle.write(json.dumps(commands) + '\\n')\n"
+    "for raw in commands:\n"
+    "    line = raw.strip()\n"
+    "    if not line:\n"
+    "        continue\n"
+    "    if line.startswith('-'):\n"
+    "        line = line[1:]\n"
+    "    verb, _, rest = line.partition(' ')\n"
+    "    rest = rest.strip()\n"
+    "    if verb == 'ls':\n"
+    "        target = rest.split()[-1]\n"
+    "        path = root / target.lstrip('/')\n"
+    "        if path.is_dir():\n"
+    "            for child in sorted(path.iterdir()):\n"
+    "                print('%s/%s' % (target.rstrip('/'), child.name))\n"
+    "        else:\n"
+    "            print(\"Can't ls: %r not found\" % ('/' + target))\n"
+    "    elif verb == 'rm':\n"
+    "        for name in glob.glob(str(root / rest.lstrip('/'))):\n"
+    "            path = Path(name)\n"
+    "            if path.is_file():\n"
+    "                path.unlink()\n"
+    "    elif verb == 'rmdir':\n"
+    "        try:\n"
+    "            (root / rest.lstrip('/')).rmdir()\n"
+    "        except OSError:\n"
+    "            pass\n"
+    "sys.exit(0)\n"
+)
+
+REPO_HOST = "u728180-sub51.your-storagebox.de"
+REPO_URL = "sftp:u728180-sub51@%s:data/restic" % REPO_HOST
+
+
+class RepositoryFixture(OffboardTest):
+    """ODL-1124: destroy inspects the repository and deletes it only if empty."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.store = self.directory / "hetzner"
+        self.store.mkdir(mode=0o700)
+        pair = provision.BackupPair(
+            slug=SLUG, box_id=709870, box_server="u728180.your-storagebox.de",
+            subaccount_id=452122, subaccount_username="u728180-sub51",
+            subaccount_server=REPO_HOST,
+            subaccount_home="tenants/%s" % SLUG,
+            readonly_subaccount_id=452125,
+            readonly_subaccount_username="u728180-sub2",
+            readonly_subaccount_server="u728180-sub2.your-storagebox.de",
+            readonly_subaccount_home="tenants/%s/data" % SLUG,
+            repo_url=REPO_URL,
+            readonly_repo_url="sftp:u728180-sub2@u728180-sub2.your-storagebox.de:restic",
+            known_hosts="%s ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureHostKey" % REPO_HOST,
+            rw_private_key="[REDACTED PRIVATE KEY]\n",
+            ro_private_key="[REDACTED PRIVATE KEY]\n",
+            previous_instance="", provisioned_at="2026-11-25T00:00:00Z",
+        )
+        env_path = self.store / ("odile-%s.env" % SLUG)
+        env_path.write_bytes(pair.to_env())
+        env_path.chmod(0o600)
+        self.bin = self.directory / "bin"
+        self.bin.mkdir()
+        sftp = self.bin / "sftp"
+        sftp.write_text(FAKE_SFTP, encoding="utf-8")
+        sftp.chmod(0o755)
+        self.log = self.directory / "sftp.jsonl"
+        self.sftp_root = self.directory / "box"
+        self.sftp_root.mkdir()
+        patcher = mock.patch.dict(os.environ, {
+            "PATH": "%s:%s" % (self.bin, os.environ.get("PATH", "")),
+            "FAKE_SFTP_ROOT": str(self.sftp_root),
+            "FAKE_SFTP_LOG": str(self.log),
+        })
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def make_repo(self, *, snapshots: int = 0) -> Path:
+        repo = self.sftp_root / "data" / "restic"
+        for name in ("keys", "snapshots", "index", "locks"):
+            (repo / name).mkdir(parents=True, exist_ok=True)
+        # restic lays out all 256 data/<2 hex>/ directories at init.
+        for index in range(256):
+            (repo / "data" / ("%02x" % index)).mkdir(parents=True, exist_ok=True)
+        (repo / "config").write_text("{}\n", encoding="utf-8")
+        (repo / "keys" / ("a" * 64)).write_text("key\n", encoding="utf-8")
+        (repo / "data" / "ab" / ("b" * 64)).write_text("pack\n", encoding="utf-8")
+        for index in range(snapshots):
+            (repo / "snapshots" / ("%064x" % (index + 1))).write_text(
+                "{}\n", encoding="utf-8")
+        return repo
+
+    def destroy_cli(self, *extra, apply: bool = True, routes=None, dns=None):
+        self.activate_row()
+        self.seed_machine()
+        self.seed_backup(repo=REPO_URL)
+        argv = ["destroy", SLUG, "--skip-export", "--json", *extra]
+        if apply:
+            argv.append("--apply")
+        return self.run_cli(
+            argv,
+            routes=routes or {("GET", "servers"): [(200, servers_response())]},
+            dns=dns if dns is not None else FakeDNS(RECORD),
+            hetzner_dir=str(self.store),
+        )
+
+    def commands(self) -> list[str]:
+        lines = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
+        return [command for line in lines for command in json.loads(line)]
+
+    def test_an_empty_repository_is_deleted_and_recorded(self):
+        repo = self.make_repo(snapshots=0)
+        code, out, err, _transport = self.destroy_cli()
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["repository"]["state"], "empty_deleted")
+        self.assertEqual(payload["repository"]["snapshots"], 0)
+        self.assertFalse(repo.exists(), "the old-keyed empty repository survived")
+        tenant = self.rows()[0][SLUG]
+        self.assertEqual(tenant.detail["backup"]["repository"]["state"], "empty_deleted")
+        self.assertEqual(tenant.detail["backup"]["repository"]["snapshots"], 0)
+        # The dead id is still in detail.released.server_id: the marker ODL-1124
+        # reads and the empty_deleted record above tell provision it is fresh.
+        self.assertIsNone(tenant.server_id)
+        self.assertEqual(tenant.detail["released"]["server_id"], SERVER_ID)
+        self.assertTrue(any(command.startswith("-rm ") for command in self.commands()))
+
+    def test_a_repository_with_a_snapshot_is_kept_for_the_rebuild(self):
+        repo = self.make_repo(snapshots=1)
+        code, out, err, _transport = self.destroy_cli()
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["repository"]["state"], "kept")
+        self.assertEqual(payload["repository"]["snapshots"], 1)
+        self.assertTrue((repo / "snapshots" / ("%064x" % 1)).is_file())
+        tenant = self.rows()[0][SLUG]
+        self.assertEqual(tenant.detail["backup"]["repository"]["state"], "kept")
+        self.assertEqual(tenant.detail["backup"]["repository"]["snapshots"], 1)
+        self.assertEqual(tenant.detail["released"]["server_id"], SERVER_ID)
+        self.assertFalse(any(command.startswith("-rm") for command in self.commands()),
+                         "a repository with a snapshot was modified")
+
+    def test_the_dry_run_names_the_delete_and_deletes_nothing(self):
+        repo = self.make_repo(snapshots=0)
+        code, out, err, _transport = self.destroy_cli(apply=False, dns=FakeDNS(RECORD))
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertTrue(payload["dry_run"])
+        self.assertEqual(payload["repository"]["state"], "empty")
+        self.assertTrue(payload["repository"]["will_delete"])
+        action = [a for a in payload["actions"] if a["action"] == "backup.repository"][0]
+        self.assertEqual(action["state"], "empty")
+        self.assertTrue(action["will_delete"])
+        self.assertTrue(repo.is_dir(), "the dry run deleted the repository")
+        self.assertFalse(any(command.startswith("-rm") for command in self.commands()),
+                         "the dry run issued a delete command")
+        self.assertEqual(self.rows()[0][SLUG].state, "invited")
 
 
 # --------------------------------------------------- the due purge (ODL-964)
