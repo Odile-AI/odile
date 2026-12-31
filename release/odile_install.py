@@ -5448,7 +5448,7 @@ def certificate_sha256(host: str, stores: Sequence[Path | str] = DEFAULT_STORES)
 # The first-visit service and its page are the reviewed files, byte for
 # byte, so the signed installer carries exactly the program and page it
 # writes to /usr/local/lib/odile/. --self-test fails on a one-byte edit.
-FIRST_VISIT_SHA256 = "93294e41e9c7d20c78826778b28dd9a5bcfeb1c1eb0124e4e1367e02aea686b7"
+FIRST_VISIT_SHA256 = "80e83f56e9e07e9322c90fec98fb55dc199992e155f1fb67d21199f2a86cf297"
 FIRST_VISIT_SOURCE = r'''#!/usr/bin/python3
 """odile first-visit service — sign in to the guest and show the recovery code.
 
@@ -5661,6 +5661,12 @@ DEFAULT_RELOAD = "systemctl restart odile-agent"
 # (ADR-backup §5, decision 4) and the rekey deletes it.
 DEFAULT_RECOVERY = "/etc/odile/recovery.txt"
 DEFAULT_KEY_FILE = "/etc/odile/repo-key"
+# The installer writes this beside the key file once its last step
+# (`ensure_backup_repo`) has returned and the machine is provisioned
+# (ODL-1123). Until it exists the tenant is still installing: `/first-visit`
+# answers a retryable still-finishing page instead of trying to re-key a key
+# file or repository that are not there yet.
+PROVISIONED_NAME = "provisioned.json"
 # The machine's own access report (ODL-473). The boot oneshot writes it 0644
 # from `verify_and_unlock.sh --mode access --out`; the support bundle reads it.
 # The tenant's /verify page is not this service's: it is `verify/verify.py`
@@ -6863,6 +6869,10 @@ class FirstVisit:
         # machine's own store (v3.13).
         self.recovery = recovery
         self.key_file = key_file
+        # The installer writes it beside repo-key at the end of the install;
+        # deriving it from the key file keeps a simulation's scratch root and
+        # the tenant's /etc/odile in agreement without another flag.
+        self.provisioned_file = self.key_file.with_name(PROVISIONED_NAME)
         self.backup = backup
         # The backup program's own paths: defaults are the tenant's /etc/odile
         # files, and the simulation passes its scratch root's copies.
@@ -7131,6 +7141,63 @@ class FirstVisit:
         return rc, detail
 
     # -- responses -------------------------------------------------------
+
+    def provisioned(self) -> bool:
+        """True once the installer has written its completion marker.
+
+        A fresh tenant answers `/verify` 200 as soon as Caddy has a
+        certificate, which can be 47 s or more before the installer writes
+        `/etc/odile/repo-key` and initialises the backup repository (measured
+        2026-12-31 on `fleet-rowan-45`). While this marker is absent the page
+        must not attempt a re-key: it serves a retryable still-finishing page.
+        """
+        return self.provisioned_file.is_file()
+
+    def still_finishing(self) -> bool:
+        """True in the fresh-tenant install window, before any key exists.
+
+        The installer writes `/etc/odile/backup-repo.txt` (from the seed) before
+        Caddy has a certificate, then `ensure_repo_key` and `ensure_backup_repo`
+        after `wait_for_acme`, and `/etc/odile/provisioned.json` last. So a
+        reachable fresh tenant can have the repo file configured and no key
+        file yet (measured 2026-12-31 on `fleet-rowan-45`: `/verify` 200 at
+        04:27:31Z, the POST 500 at 04:27:57Z, key and init 47 s later). A
+        fixture with no repo file (a backup stub) is not this window, and a
+        present key file means the re-key path has what it needs; the
+        completion marker covers a rebuild that skips the key write.
+        """
+        return (not self.provisioned() and not self.key_file.exists()
+                and self.repo_file.is_file())
+
+    def still_finishing_page(self) -> tuple[int, str]:
+        """503 with one retry control while the installer has not finished.
+
+        A standalone page, not a state of the reviewed template: the template
+        is pinned in the signed installer and has no still-finishing state,
+        and this is the one response a visitor can meet before the machine is
+        ready. It links only the component sheet and the retry route.
+        """
+        body = (
+            "<!doctype html>\n"
+            '<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+            "<title>Your machine is still finishing setup \u2014 Odile</title>\n"
+            '<meta name="robots" content="noindex">\n'
+            '<meta name="color-scheme" content="light">\n'
+            "<link rel='stylesheet' href='/odile.css'>\n"
+            "</head>\n<body>\n"
+            '<a class="skip" href="#main">Skip to content</a>\n'
+            '<main id="main" class="main report">\n'
+            '<div class="stack">\n'
+            '<header class="top"><span class="brand">Odile</span></header>\n'
+            "<h1>Your machine is still finishing setup.</h1>\n"
+            '<p class="lede">The installer has not finished yet. '
+            "Try again in a minute.</p>\n"
+            '<div class="act"><a class="primary" href="/first-visit">'
+            "Try again</a></div>\n"
+            "</div>\n</main>\n</body>\n</html>\n"
+        )
+        return 503, body
 
     def done(self, keep: str, title: str, code: str, username: str,
              heading: str = "") -> tuple[int, str]:
@@ -7403,14 +7470,17 @@ def build_handler(service: FirstVisit):
 
         def _send(self, code: int, body: str, head: bool = False,
                   ctype: str = "text/html; charset=utf-8", close: bool = False,
-                  filename: str = "", cookies: Sequence[str] = ()) -> None:
+                  filename: str = "", cookies: Sequence[str] = (),
+                  extra_headers: Sequence[tuple[str, str]] = ()) -> None:
             self._send_bytes(code, body.encode("utf-8"), head, ctype,
-                             close=close, filename=filename, cookies=cookies)
+                             close=close, filename=filename, cookies=cookies,
+                             extra_headers=extra_headers)
 
         def _send_bytes(self, code: int, data: bytes, head: bool = False,
                         ctype: str = "text/html; charset=utf-8", close: bool = False,
                         filename: str = "", cache: str = "no-store",
-                        cookies: Sequence[str] = ()) -> None:
+                        cookies: Sequence[str] = (),
+                        extra_headers: Sequence[tuple[str, str]] = ()) -> None:
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
@@ -7420,6 +7490,8 @@ def build_handler(service: FirstVisit):
             # next request presents.
             for cookie in cookies:
                 self.send_header("Set-Cookie", cookie)
+            for name, value in extra_headers:
+                self.send_header(name, value)
             if filename:
                 self.send_header("Content-Disposition",
                                  'attachment; filename="%s"' % filename)
@@ -7575,6 +7647,14 @@ def build_handler(service: FirstVisit):
                 code, body = service.restore_form()
                 return self._send(code, body, head)
             if path in ("/first-visit", "/first-visit/"):
+                # Before provisioned: the /verify page answers 200 once Caddy
+                # has a certificate, which precedes the installer's key file
+                # and backup repository (ODL-1123). Do not touch the state or
+                # mint a code in that window; show the retry page.
+                if service.still_finishing():
+                    code, body = service.still_finishing_page()
+                    return self._send(code, body, head,
+                                      extra_headers=(("Retry-After", "15"),))
                 # B-once (ODL-925): no first-visit link carries the setup
                 # token, and no page accepts one. Any `?t=`, valid, unknown or
                 # empty, is the stale A-era link: 410, the "already set"
@@ -7653,6 +7733,13 @@ def build_handler(service: FirstVisit):
                                   ctype="text/plain; charset=utf-8", close=True)
             raw = self.rfile.read(length).decode("utf-8", "replace")
             fields = parse_qs(raw, keep_blank_values=True)
+            if path == "/first-visit" and service.still_finishing():
+                # The body is already drained, so the next request on this
+                # connection starts cleanly (RFC 9112 §9.3). Nothing is
+                # written, and the re-key is not attempted.
+                code, body = service.still_finishing_page()
+                return self._send(code, body,
+                                  extra_headers=(("Retry-After", "15"),))
             if not allow(self.client_address[0]):
                 return self._too_many(path)
             if path == "/first-visit":
@@ -8818,7 +8905,7 @@ ICON_SET = (
 # audit, are the reviewed files, byte for byte, so the signed installer
 # carries exactly the surface it writes under /usr/local/. --self-test
 # fails on a one-byte edit.
-VERIFY_PROGRAM_SHA256 = "2ff5a73034588e18eed2afb7efafac53968651a32c4f3a50250ece574bb59b4a"
+VERIFY_PROGRAM_SHA256 = "516cbaa5f0a41aeda5c6bd02a82a2d5e81a138d20692d67a9de8452f1f5d5fea"
 VERIFY_PROGRAM = r'''#!/usr/bin/python3
 """The machine's own /verify page: every claim, with where it was checked.
 
@@ -8937,6 +9024,11 @@ SUPPORT_PROGRAM = "/usr/local/sbin/odile-support"
 #: OPEN while a support grant is live).
 ACCESS_REPORT = "/var/lib/odile/access-report.txt"
 ACCESS_REPORT_MAX = 64 * 1024
+#: The installer's completion marker (ODL-1123): on a fresh tenant `/verify`
+#: answers 503 until this exists, because a 200 is what the recycle wait and
+#: the account queue's guest probe read as "the installer finished" and it
+#: must not precede `ensure_repo_key`/`ensure_backup_repo`.
+PROVISIONED = "/etc/odile/provisioned.json"
 ACCESS_TAGS = ("usable keys", "boot key", "seal", "sign-in hash", "operator key")
 ACCESS_GRANT_TAG = "support grant"
 ACCESS_HEAD = "read from your machine, "
@@ -10092,6 +10184,9 @@ class Handler(BaseHTTPRequestHandler):
     audit_cache: AuditCache | None = None
     stamp: datetime | None = None
     template_path: Path = TEMPLATE_PATH
+    #: None disables the fresh-tenant gate (a mounted/built fixture root);
+    #: the live machine root and an explicit --provisioned-file enable it.
+    provisioned_file: Path | None = None
     server_version = "odile-verify"
     sys_version = ""
 
@@ -10108,12 +10203,15 @@ class Handler(BaseHTTPRequestHandler):
                        support_program=self.support_path,
                        access_report=self.access_report, cached_audit=cached)
 
-    def _send(self, status: int, body: bytes, content_type: str) -> None:
+    def _send(self, status: int, body: bytes, content_type: str,
+              extra_headers: tuple[tuple[str, str], ...] = ()) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        for name, value in extra_headers:
+            self.send_header(name, value)
         self.send_header(
             "Content-Security-Policy",
             # `style-src 'self'` beside `'unsafe-inline'`: the page links the one
@@ -10130,6 +10228,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if self.path.split("?")[0] in ("/", "/verify", "/verify/"):
+            # ODL-1123: on a fresh tenant a 200 here means the installer has
+            # finished, not merely that Caddy has a certificate. The marker is
+            # written after ensure_repo_key and ensure_backup_repo; until it
+            # exists answer 503 so neither the recycle wait nor the account
+            # queue's readiness probe can record provision_state = ready.
+            if self.provisioned_file is not None and not self.provisioned_file.is_file():
+                self._send(
+                    503,
+                    b"The machine is still finishing its install. "
+                    b"Try again in a minute.\n",
+                    "text/plain; charset=utf-8",
+                    extra_headers=(("Retry-After", "15"),),
+                )
+                return
             try:
                 page = render(collect(self._machine()), read_text(self.template_path))
             except PageError as exc:
@@ -10146,7 +10258,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(machine: Machine, template_path: Path, bind: str, port: int,
-          audit_ttl: float = AUDIT_TTL) -> int:
+          audit_ttl: float = AUDIT_TTL,
+          provisioned_file: Path | None = None) -> int:
     if not template_path.is_file():
         print("verify: no template at %s" % template_path, file=sys.stderr)
         return 2
@@ -10160,7 +10273,8 @@ def serve(machine: Machine, template_path: Path, bind: str, port: int,
         "audit_path": machine.audit_program, "support_path": machine.support_program,
         "access_report": machine.access_report, "audit_cache": cache,
         "stamp": machine.now if machine.now_pinned else None,
-        "template_path": template_path})
+        "template_path": template_path,
+        "provisioned_file": provisioned_file})
     with ThreadingHTTPServer((bind, port), handler) as server:
         host, chosen = server.server_address[:2]
         print("http://%s:%d/" % (host, chosen), flush=True)
@@ -10195,6 +10309,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                              "under --serve (default %g)" % AUDIT_TTL)
     parser.add_argument("--template", default=str(TEMPLATE_PATH),
                         help="the page template (default %s)" % TEMPLATE_PATH)
+    parser.add_argument("--provisioned-file",
+                        help="answer 503 until this installer completion marker "
+                             "exists (default %s on the live root; a built or "
+                             "mounted --root fixture has no gate unless named)"
+                             % PROVISIONED)
     parser.add_argument("--check-template", metavar="PAGE",
                         help="exit 0 when every slot PAGE carries is one this "
                              "program fills; install-stack.sh's guard")
@@ -10229,7 +10348,14 @@ def main(argv: list[str] | None = None) -> int:
     template_path = Path(args.template).resolve()
 
     if args.serve:
-        return serve(machine, template_path, args.bind, args.port, args.audit_ttl)
+        if args.provisioned_file:
+            provisioned = Path(args.provisioned_file).resolve()
+        elif root == Path("/"):
+            provisioned = Path(PROVISIONED)
+        else:
+            provisioned = None
+        return serve(machine, template_path, args.bind, args.port, args.audit_ttl,
+                     provisioned_file=provisioned)
     if not template_path.is_file():
         print("verify: no template at %s" % template_path, file=sys.stderr)
         return 2
@@ -19689,6 +19815,28 @@ def ensure_backup_repo(layout: Layout, seed: dict, dry: bool,
     return False
 
 
+def ensure_provisioned_record(layout: Layout, seed: dict, dry: bool) -> bool:
+    """Write the completion marker `/verify` and `/first-visit` gate on (ODL-1123).
+
+    A fresh tenant's `/verify` page is served once Caddy has a certificate,
+    which precedes `ensure_repo_key` and `ensure_backup_repo` (measured
+    2026-12-31 on `fleet-rowan-45`: `/verify` 200 at 04:27:31Z, the repo key
+    written and `backup.py init` run 47 s later, `tenant: provisioned` at
+    04:28:48Z). The marker is written last, after both steps returned: while it
+    is absent `/verify` answers 503 (so the recycle wait and the account queue's
+    readiness probe cannot promote the row to `ready` yet) and `/first-visit`
+    answers a retryable still-finishing page instead of trying to re-key.
+    """
+    body = (json.dumps({
+        "schema": "odile.provisioned.v1",
+        "slug": str(seed.get("slug") or ""),
+        "instance_id": str(seed.get("instance_id") or ""),
+    }, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    return ensure_file(layout.etc / "provisioned.json", body, 0o644,
+                       *current_ids(layout), dry,
+                       detail="(the tenant is provisioned)")
+
+
 def parse_recovery(text: str) -> dict[str, str]:
     """The file's fields; line-anchored, so a key block between them is fine.
 
@@ -22084,7 +22232,9 @@ def ensure_scratch_services(layout: Layout, dry: bool) -> bool:
                          "--serve", "--bind", "127.0.0.1",
                          "--port", str(layout.verify_port),
                          "--root", str(layout.root),
-                         "--template", str(layout.verify_page)],
+                         "--template", str(layout.verify_page),
+                         "--provisioned-file",
+                         str(layout.etc / "provisioned.json")],
                         stdout=handle, stderr=subprocess.STDOUT, start_new_session=True,
                         env=os.environ.copy(),
                     )
@@ -25132,6 +25282,9 @@ def tenant_main(args: argparse.Namespace) -> int:
     # install initialises it with the key just written.
     changed |= ensure_backup_repo(layout, seed, args.dry_run,
                                   previous_instance=previous_instance)
+    # The completion marker last: /verify answers 200 only after this write,
+    # and /first-visit serves its retryable page until it exists (ODL-1123).
+    changed |= ensure_provisioned_record(layout, seed, args.dry_run)
 
     elapsed = int(time.monotonic() - started)
     summary = {

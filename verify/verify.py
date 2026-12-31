@@ -116,6 +116,11 @@ SUPPORT_PROGRAM = "/usr/local/sbin/odile-support"
 #: OPEN while a support grant is live).
 ACCESS_REPORT = "/var/lib/odile/access-report.txt"
 ACCESS_REPORT_MAX = 64 * 1024
+#: The installer's completion marker (ODL-1123): on a fresh tenant `/verify`
+#: answers 503 until this exists, because a 200 is what the recycle wait and
+#: the account queue's guest probe read as "the installer finished" and it
+#: must not precede `ensure_repo_key`/`ensure_backup_repo`.
+PROVISIONED = "/etc/odile/provisioned.json"
 ACCESS_TAGS = ("usable keys", "boot key", "seal", "sign-in hash", "operator key")
 ACCESS_GRANT_TAG = "support grant"
 ACCESS_HEAD = "read from your machine, "
@@ -1271,6 +1276,9 @@ class Handler(BaseHTTPRequestHandler):
     audit_cache: AuditCache | None = None
     stamp: datetime | None = None
     template_path: Path = TEMPLATE_PATH
+    #: None disables the fresh-tenant gate (a mounted/built fixture root);
+    #: the live machine root and an explicit --provisioned-file enable it.
+    provisioned_file: Path | None = None
     server_version = "odile-verify"
     sys_version = ""
 
@@ -1287,12 +1295,15 @@ class Handler(BaseHTTPRequestHandler):
                        support_program=self.support_path,
                        access_report=self.access_report, cached_audit=cached)
 
-    def _send(self, status: int, body: bytes, content_type: str) -> None:
+    def _send(self, status: int, body: bytes, content_type: str,
+              extra_headers: tuple[tuple[str, str], ...] = ()) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        for name, value in extra_headers:
+            self.send_header(name, value)
         self.send_header(
             "Content-Security-Policy",
             # `style-src 'self'` beside `'unsafe-inline'`: the page links the one
@@ -1309,6 +1320,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if self.path.split("?")[0] in ("/", "/verify", "/verify/"):
+            # ODL-1123: on a fresh tenant a 200 here means the installer has
+            # finished, not merely that Caddy has a certificate. The marker is
+            # written after ensure_repo_key and ensure_backup_repo; until it
+            # exists answer 503 so neither the recycle wait nor the account
+            # queue's readiness probe can record provision_state = ready.
+            if self.provisioned_file is not None and not self.provisioned_file.is_file():
+                self._send(
+                    503,
+                    b"The machine is still finishing its install. "
+                    b"Try again in a minute.\n",
+                    "text/plain; charset=utf-8",
+                    extra_headers=(("Retry-After", "15"),),
+                )
+                return
             try:
                 page = render(collect(self._machine()), read_text(self.template_path))
             except PageError as exc:
@@ -1325,7 +1350,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(machine: Machine, template_path: Path, bind: str, port: int,
-          audit_ttl: float = AUDIT_TTL) -> int:
+          audit_ttl: float = AUDIT_TTL,
+          provisioned_file: Path | None = None) -> int:
     if not template_path.is_file():
         print("verify: no template at %s" % template_path, file=sys.stderr)
         return 2
@@ -1339,7 +1365,8 @@ def serve(machine: Machine, template_path: Path, bind: str, port: int,
         "audit_path": machine.audit_program, "support_path": machine.support_program,
         "access_report": machine.access_report, "audit_cache": cache,
         "stamp": machine.now if machine.now_pinned else None,
-        "template_path": template_path})
+        "template_path": template_path,
+        "provisioned_file": provisioned_file})
     with ThreadingHTTPServer((bind, port), handler) as server:
         host, chosen = server.server_address[:2]
         print("http://%s:%d/" % (host, chosen), flush=True)
@@ -1374,6 +1401,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                              "under --serve (default %g)" % AUDIT_TTL)
     parser.add_argument("--template", default=str(TEMPLATE_PATH),
                         help="the page template (default %s)" % TEMPLATE_PATH)
+    parser.add_argument("--provisioned-file",
+                        help="answer 503 until this installer completion marker "
+                             "exists (default %s on the live root; a built or "
+                             "mounted --root fixture has no gate unless named)"
+                             % PROVISIONED)
     parser.add_argument("--check-template", metavar="PAGE",
                         help="exit 0 when every slot PAGE carries is one this "
                              "program fills; install-stack.sh's guard")
@@ -1408,7 +1440,14 @@ def main(argv: list[str] | None = None) -> int:
     template_path = Path(args.template).resolve()
 
     if args.serve:
-        return serve(machine, template_path, args.bind, args.port, args.audit_ttl)
+        if args.provisioned_file:
+            provisioned = Path(args.provisioned_file).resolve()
+        elif root == Path("/"):
+            provisioned = Path(PROVISIONED)
+        else:
+            provisioned = None
+        return serve(machine, template_path, args.bind, args.port, args.audit_ttl,
+                     provisioned_file=provisioned)
     if not template_path.is_file():
         print("verify: no template at %s" % template_path, file=sys.stderr)
         return 2

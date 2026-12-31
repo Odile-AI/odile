@@ -16,18 +16,22 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import stat
 import subprocess
 import sys
 import tempfile
 import unittest
+import http.client
 from pathlib import Path
 from unittest import mock
 
 import odilectl
 from odilectl import dns, pool, recycle
 from odilectl.config import Config
+
+ROOT = Path(__file__).resolve().parent.parent
 
 RELEASE = "2026.12.04-3"
 SLUG = "odl-69f886"
@@ -834,6 +838,70 @@ class VerifyWaitTests(unittest.TestCase):
         )
         self.assertEqual(world.sleeps, [15.0] * deadline_step)
         self.assertEqual(world.now, 1800.0)
+
+
+class VerifyPageReadinessTests(unittest.TestCase):
+    """A fresh tenant's `/verify` 200 means the installer ended (ODL-1123).
+
+    The recycle wait (`recycle._wait_verify`) and the account queue's
+    readiness probe (`health.guest_answer` -> `provision_state = ready`) both
+    read a `/verify` 200 as the machine being ready. On 2026-12-31
+    `fleet-rowan-45` answered 200 at 04:27:31Z while the installer ran until
+    04:28:48Z (`tenant: provisioned`), so the page itself must stay non-200
+    until the installer writes `/etc/odile/provisioned.json` after
+    `ensure_repo_key` and `ensure_backup_repo`.
+    """
+
+    def get(self, port: int, path: str):
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+        try:
+            connection.request("GET", path)
+            response = connection.getresponse()
+            return response.status, dict(response.getheaders()), response.read().decode(
+                "utf-8", "replace")
+        finally:
+            connection.close()
+
+    def test_verify_answers_503_until_the_provisioned_marker_exists(self):
+        with tempfile.TemporaryDirectory(prefix="odl1123-") as tmp:
+            root = Path(tmp)
+            marker = root / "etc" / "odile" / "provisioned.json"
+            marker.parent.mkdir(parents=True)
+            process = subprocess.Popen(
+                [sys.executable, str(ROOT / "verify" / "verify.py"),
+                 "--serve", "--bind", "127.0.0.1", "--port", "0",
+                 "--root", str(root), "--provisioned-file", str(marker),
+                 "--template", str(ROOT / "templates" / "verify.html"),
+                 "--now", "2026-12-31T04:27:31Z"],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            try:
+                assert process.stdout is not None
+                line = process.stdout.readline().strip()
+                match = re.search(r"http://\S+:(\d+)/", line)
+                self.assertIsNotNone(match, "no server address printed: %r" % line)
+                port = int(match.group(1))
+
+                status, headers, body = self.get(port, "/verify")
+                self.assertEqual(status, 503, body)
+                self.assertEqual(headers.get("Retry-After"), "15")
+                self.assertIn("still finishing its install", body)
+                self.assertNotIn("state-pass", body)
+
+                marker.write_text(json.dumps({
+                    "schema": "odile.provisioned.v1", "slug": SLUG,
+                    "instance_id": "e444ed7d"}) + "\n", encoding="utf-8")
+                status, _headers, body = self.get(port, "/verify")
+                self.assertEqual(status, 200, body)
+                self.assertIn("<!doctype html>", body.lower())
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                if process.stdout is not None:
+                    process.stdout.close()
 
 
 class RedactSeamTests(unittest.TestCase):

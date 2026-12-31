@@ -799,7 +799,13 @@ def _bare(address) -> str:
 
 
 def _wait_verify(slug: str, zone: str) -> float:
-    """Poll the machine's own proof until 200 or the bound."""
+    """Poll the machine's own proof until 200 or the bound.
+
+    A fresh tenant's `/verify` answers 503 until the installer writes
+    `/etc/odile/provisioned.json` after `ensure_repo_key` and
+    `ensure_backup_repo` (ODL-1123), so a 200 here means the installer ended
+    and not merely that Caddy has a certificate.
+    """
     url = f"https://{slug}.{zone}/verify"
     started = time.monotonic()
     deadline = started + VERIFY_TIMEOUT_SECONDS
