@@ -1516,6 +1516,13 @@ class WorkerTests(unittest.TestCase):
         self.email = "worker@example.com"
         self.account_id = self.add_account()
         self.config_path = self.write_config()
+        # The recycle lock is a host path (/var/lib/odile/recycle.lock) and the
+        # worker's top-of-run reap reads it. A live recycle holding it makes
+        # the reap defer by design, so point it at this test's own directory:
+        # a fixture must not depend on host state (t_5320825b).
+        patcher = mock.patch.object(pool, "LOCK_PATH", self.dir / "recycle.lock")
+        patcher.start()
+        self.addCleanup(patcher.stop)
         # ODL-924: the queue runs the same `provision.run`, which now mints
         # the BX11 sub-account pair. Without these seams the suite read HQ's
         # real token and minted live sub-accounts on box 709870 (measured
@@ -1825,6 +1832,23 @@ class WorkerTests(unittest.TestCase):
                          [(pool_server, self.slug), (pool_server, "odl-old")],
                          "the failed draw kept the account's name on the machine")
 
+    def seed_expired_draw(self) -> None:
+        """One expired lease still named for the account's slug (srv-stale)."""
+        connection = sqlite3.connect(self.db)
+        try:
+            pool.ensure(connection)
+            connection.execute(
+                "INSERT INTO machine_pool (server_id, ipv4, hostname,"
+                " released_at, state, reserved_by, reserved_at, reserved_until,"
+                " failures, detail) VALUES ('srv-stale', '203.0.113.9',"
+                " 'odl-old', '2026-12-01T00:00:00Z', 'reserved', 'odl-dead',"
+                " '2026-12-01T00:00:00Z', '2026-12-01T01:00:00Z', 0, ?)",
+                (json.dumps({"previous_hostname": "odl-old"}),),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
     def test_the_worker_reap_puts_an_expired_draw_s_name_back(self):
         """The worker's top-of-run reap has a provider (t_1739c99d).
 
@@ -1841,20 +1865,7 @@ class WorkerTests(unittest.TestCase):
             Machine(server_id="srv-stale", hostname="odl-dead", state="active",
                     ipv4="203.0.113.9", plan_id=108, expires_at=1797000000)
         ]
-        connection = sqlite3.connect(self.db)
-        try:
-            pool.ensure(connection)
-            connection.execute(
-                "INSERT INTO machine_pool (server_id, ipv4, hostname,"
-                " released_at, state, reserved_by, reserved_at, reserved_until,"
-                " failures, detail) VALUES ('srv-stale', '203.0.113.9',"
-                " 'odl-old', '2026-12-01T00:00:00Z', 'reserved', 'odl-dead',"
-                " '2026-12-01T00:00:00Z', '2026-12-01T01:00:00Z', 0, ?)",
-                (json.dumps({"previous_hostname": "odl-old"}),),
-            )
-            connection.commit()
-        finally:
-            connection.close()
+        self.seed_expired_draw()
         with mock.patch.object(provision.keys, "issue", return_value=self.issued()), \
                 mock.patch.object(provision, "_ensure_dns", return_value="same"):
             results = provision.provision_queue(
@@ -1873,6 +1884,42 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual((stale["state"], stale["hostname"]),
                          ("available", "odl-old"))
         self.assertEqual(json.loads(stale["detail"])["previous_hostname"], "")
+
+    def test_the_worker_reap_keeps_the_lock_path_in_the_test_s_temp_dir(self):
+        """Regression guard (t_5320825b): no host recycle lock in the reap's path.
+
+        A live recycle holds `/var/lib/odile/recycle.lock` while a full
+        `make check` runs, and the worker's reap defers by design when that
+        lock is held (`pool: reap deferred — recycle in flight`) — three full
+        runs reded this class's reap case on 2026-12-31 for an unrelated diff.
+        The fixture therefore points `pool.LOCK_PATH` at a temp file; the reap
+        must see that temp path, and the expired draw's old name must still go
+        back.
+        """
+        provider = DrawingProvider("srv-stale")
+        provider.machines = [
+            Machine(server_id="srv-stale", hostname="odl-dead", state="active",
+                    ipv4="203.0.113.9", plan_id=108, expires_at=1797000000)
+        ]
+        self.seed_expired_draw()
+        seen: list[Path] = []
+
+        def factory(_config):
+            seen.append(pool.LOCK_PATH)
+            return provider
+
+        with mock.patch.object(provision.keys, "issue", return_value=self.issued()), \
+                mock.patch.object(provision, "_ensure_dns", return_value="same"):
+            results = provision.provision_queue(
+                self.load_config(), apply=True, provider_factory=factory,
+                guest_probe=no_answer)
+        self.assertTrue(seen, "the worker never built a provider")
+        for path in seen:
+            self.assertEqual(path, self.dir / "recycle.lock",
+                             "the reap read the host recycle lock, not the temp one")
+        self.assertEqual(len(results), 1, results)
+        self.assertEqual(provider.renamed, [("srv-stale", "odl-old")],
+                         "the worker's reap kept the account's slug on the machine")
 
     def test_a_retry_after_a_failure_orders_one_machine(self):
         failing = FakeProvider(fail_poll=True)
