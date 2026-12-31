@@ -210,6 +210,12 @@ DEFAULT_RELOAD = "systemctl restart odile-agent"
 # (ADR-backup §5, decision 4) and the rekey deletes it.
 DEFAULT_RECOVERY = "/etc/odile/recovery.txt"
 DEFAULT_KEY_FILE = "/etc/odile/repo-key"
+# The installer writes this beside the key file once its last step
+# (`ensure_backup_repo`) has returned and the machine is provisioned
+# (ODL-1123). Until it exists the tenant is still installing: `/first-visit`
+# answers a retryable still-finishing page instead of trying to re-key a key
+# file or repository that are not there yet.
+PROVISIONED_NAME = "provisioned.json"
 # The machine's own access report (ODL-473). The boot oneshot writes it 0644
 # from `verify_and_unlock.sh --mode access --out`; the support bundle reads it.
 # The tenant's /verify page is not this service's: it is `verify/verify.py`
@@ -1412,6 +1418,10 @@ class FirstVisit:
         # machine's own store (v3.13).
         self.recovery = recovery
         self.key_file = key_file
+        # The installer writes it beside repo-key at the end of the install;
+        # deriving it from the key file keeps a simulation's scratch root and
+        # the tenant's /etc/odile in agreement without another flag.
+        self.provisioned_file = self.key_file.with_name(PROVISIONED_NAME)
         self.backup = backup
         # The backup program's own paths: defaults are the tenant's /etc/odile
         # files, and the simulation passes its scratch root's copies.
@@ -1680,6 +1690,63 @@ class FirstVisit:
         return rc, detail
 
     # -- responses -------------------------------------------------------
+
+    def provisioned(self) -> bool:
+        """True once the installer has written its completion marker.
+
+        A fresh tenant answers `/verify` 200 as soon as Caddy has a
+        certificate, which can be 47 s or more before the installer writes
+        `/etc/odile/repo-key` and initialises the backup repository (measured
+        2026-12-31 on `fleet-rowan-45`). While this marker is absent the page
+        must not attempt a re-key: it serves a retryable still-finishing page.
+        """
+        return self.provisioned_file.is_file()
+
+    def still_finishing(self) -> bool:
+        """True in the fresh-tenant install window, before any key exists.
+
+        The installer writes `/etc/odile/backup-repo.txt` (from the seed) before
+        Caddy has a certificate, then `ensure_repo_key` and `ensure_backup_repo`
+        after `wait_for_acme`, and `/etc/odile/provisioned.json` last. So a
+        reachable fresh tenant can have the repo file configured and no key
+        file yet (measured 2026-12-31 on `fleet-rowan-45`: `/verify` 200 at
+        04:27:31Z, the POST 500 at 04:27:57Z, key and init 47 s later). A
+        fixture with no repo file (a backup stub) is not this window, and a
+        present key file means the re-key path has what it needs; the
+        completion marker covers a rebuild that skips the key write.
+        """
+        return (not self.provisioned() and not self.key_file.exists()
+                and self.repo_file.is_file())
+
+    def still_finishing_page(self) -> tuple[int, str]:
+        """503 with one retry control while the installer has not finished.
+
+        A standalone page, not a state of the reviewed template: the template
+        is pinned in the signed installer and has no still-finishing state,
+        and this is the one response a visitor can meet before the machine is
+        ready. It links only the component sheet and the retry route.
+        """
+        body = (
+            "<!doctype html>\n"
+            '<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+            "<title>Your machine is still finishing setup \u2014 Odile</title>\n"
+            '<meta name="robots" content="noindex">\n'
+            '<meta name="color-scheme" content="light">\n'
+            "<link rel='stylesheet' href='/odile.css'>\n"
+            "</head>\n<body>\n"
+            '<a class="skip" href="#main">Skip to content</a>\n'
+            '<main id="main" class="main report">\n'
+            '<div class="stack">\n'
+            '<header class="top"><span class="brand">Odile</span></header>\n'
+            "<h1>Your machine is still finishing setup.</h1>\n"
+            '<p class="lede">The installer has not finished yet. '
+            "Try again in a minute.</p>\n"
+            '<div class="act"><a class="primary" href="/first-visit">'
+            "Try again</a></div>\n"
+            "</div>\n</main>\n</body>\n</html>\n"
+        )
+        return 503, body
 
     def done(self, keep: str, title: str, code: str, username: str,
              heading: str = "") -> tuple[int, str]:
@@ -1952,14 +2019,17 @@ def build_handler(service: FirstVisit):
 
         def _send(self, code: int, body: str, head: bool = False,
                   ctype: str = "text/html; charset=utf-8", close: bool = False,
-                  filename: str = "", cookies: Sequence[str] = ()) -> None:
+                  filename: str = "", cookies: Sequence[str] = (),
+                  extra_headers: Sequence[tuple[str, str]] = ()) -> None:
             self._send_bytes(code, body.encode("utf-8"), head, ctype,
-                             close=close, filename=filename, cookies=cookies)
+                             close=close, filename=filename, cookies=cookies,
+                             extra_headers=extra_headers)
 
         def _send_bytes(self, code: int, data: bytes, head: bool = False,
                         ctype: str = "text/html; charset=utf-8", close: bool = False,
                         filename: str = "", cache: str = "no-store",
-                        cookies: Sequence[str] = ()) -> None:
+                        cookies: Sequence[str] = (),
+                        extra_headers: Sequence[tuple[str, str]] = ()) -> None:
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
@@ -1969,6 +2039,8 @@ def build_handler(service: FirstVisit):
             # next request presents.
             for cookie in cookies:
                 self.send_header("Set-Cookie", cookie)
+            for name, value in extra_headers:
+                self.send_header(name, value)
             if filename:
                 self.send_header("Content-Disposition",
                                  'attachment; filename="%s"' % filename)
@@ -2124,6 +2196,14 @@ def build_handler(service: FirstVisit):
                 code, body = service.restore_form()
                 return self._send(code, body, head)
             if path in ("/first-visit", "/first-visit/"):
+                # Before provisioned: the /verify page answers 200 once Caddy
+                # has a certificate, which precedes the installer's key file
+                # and backup repository (ODL-1123). Do not touch the state or
+                # mint a code in that window; show the retry page.
+                if service.still_finishing():
+                    code, body = service.still_finishing_page()
+                    return self._send(code, body, head,
+                                      extra_headers=(("Retry-After", "15"),))
                 # B-once (ODL-925): no first-visit link carries the setup
                 # token, and no page accepts one. Any `?t=`, valid, unknown or
                 # empty, is the stale A-era link: 410, the "already set"
@@ -2202,6 +2282,13 @@ def build_handler(service: FirstVisit):
                                   ctype="text/plain; charset=utf-8", close=True)
             raw = self.rfile.read(length).decode("utf-8", "replace")
             fields = parse_qs(raw, keep_blank_values=True)
+            if path == "/first-visit" and service.still_finishing():
+                # The body is already drained, so the next request on this
+                # connection starts cleanly (RFC 9112 §9.3). Nothing is
+                # written, and the re-key is not attempted.
+                code, body = service.still_finishing_page()
+                return self._send(code, body,
+                                  extra_headers=(("Retry-After", "15"),))
             if not allow(self.client_address[0]):
                 return self._too_many(path)
             if path == "/first-visit":

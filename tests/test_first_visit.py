@@ -282,7 +282,8 @@ class FirstVisitHarness:
     def __init__(self, reload_command: str = "", username: str = "odile",
                  recovery: str | None = None, caddy_stores: list[Path] | None = None,
                  seeded: bool = False, push_command: str = "",
-                 restore: dict | None = None, restore_command: str = ""):
+                 restore: dict | None = None, restore_command: str = "",
+                 provisioned: bool = True):
         self.tmp = tempfile.TemporaryDirectory(prefix="odl457-")
         self.root = Path(self.tmp.name)
         self.hermes = self.root / "home" / "odile" / ".hermes"
@@ -296,8 +297,21 @@ class FirstVisitHarness:
         self.state = self.root / "etc" / "first-visit.json"
         self.recovery = self.root / "etc" / "recovery.txt"
         self.key_file = self.root / "etc" / "repo-key"
+        self.repo_file = self.root / "etc" / "backup-repo.txt"
+        # The installer's completion marker the service reads beside the key
+        # file (ODL-1123). A harness is a provisioned machine unless a test
+        # removes the marker to reproduce the install window; the repo file is
+        # what a reachable fresh tenant has before its key is written.
+        self.provisioned_file = self.key_file.with_name("provisioned.json")
         self.token = secrets.token_hex(32)
         state = fv.initialise_state(self.state, self.token)
+        if provisioned:
+            self.provisioned_file.write_text(
+                json.dumps({"schema": "odile.provisioned.v1"}) + "\n",
+                encoding="utf-8")
+        else:
+            self.repo_file.write_text("sftp://backup.invalid/srv/tenant\n",
+                                      encoding="utf-8")
         if seeded:
             state["signin_set_at"] = state["created_at"]
         if restore is not None:
@@ -369,6 +383,7 @@ class FirstVisitHarness:
             "--state", str(self.state), "--env-file", str(self.env),
             "--page", str(PAGE), "--recovery-file", str(self.recovery),
             "--key-file", str(self.key_file), "--backup", str(self.backup),
+            "--repo-file", str(self.repo_file),
             "--icons", str(self.icons),
             "--css", str(self.css),
             "--reveal", str(self.reveal),
@@ -1036,6 +1051,86 @@ class SignInLoginTests(unittest.TestCase):
         self.assertEqual(
             re.findall(r'<a\b[^>]*href="(/[^"]*)"', page), ["/first-visit"])
         self.assertIn('<a class="primary" href="/first-visit">Sign in</a>', page)
+
+
+class StillFinishingTests(unittest.TestCase):
+    """The 2026-12-31 window (ODL-1123): `/verify` 200 before the installer ends.
+
+    Measured on `fleet-rowan-45`: `/verify` answered 200 at 04:27:31Z, the
+    first-visit POST at 04:27:57Z was 500 "The backup was not keyed. Try
+    again." 47 s before the installer wrote `/etc/odile/repo-key` and ran
+    `backup.py init`, `tenant: provisioned` came at 04:28:48Z, and the same
+    POST at ~04:29Z showed the code. The service gates on the installer's
+    completion marker beside the key file: absent -> 503 retryable page;
+    present -> the normal sign-in and code.
+    """
+
+    def test_the_2026_12_31_window_answers_a_retryable_page_then_the_code(self):
+        harness = FirstVisitHarness(seeded=True, provisioned=False)
+        self.addCleanup(harness.close)
+        marker = harness.provisioned_file
+        # What the fresh tenant's backup program answers before `backup.py
+        # init`: exit 3, the code the page used to turn into 500.
+        control = Path(str(harness.key_file) + ".test-rc")
+        control.parent.mkdir(parents=True, exist_ok=True)
+        control.write_text("3", encoding="utf-8")
+        self.assertFalse(harness.key_file.exists())
+
+        get_status, get_headers, get_page = harness.call("GET", "/first-visit")
+        post_status, post_headers, post_page = harness.signin()
+
+        # The POST is the measured 04:27:57Z request: never 500, never the
+        # sentence, and a retryable page with its retry control.
+        sentence = ("The backup was not keyed. Try again."
+                    if "The backup was not keyed. Try again." in post_page else "")
+        self.assertNotEqual(post_status, 500, sentence)
+        self.assertEqual(post_status, 503, post_page)
+        self.assertNotIn("The backup was not keyed. Try again.", post_page)
+        self.assertIn('href="/first-visit"', post_page)
+        self.assertIn("Try again", post_page)
+        self.assertEqual(post_headers.get("Retry-After"), "15")
+        self.assertEqual(get_status, 503, get_page)
+        self.assertNotEqual(get_status, 500, get_page)
+        self.assertNotIn("The backup was not keyed. Try again.", get_page)
+        self.assertIn('href="/first-visit"', get_page)
+        self.assertEqual(get_headers.get("Retry-After"), "15")
+        self.assertFalse(harness.key_file.exists(), "the window wrote a key file")
+        self.assertIsNone(harness.load_state().get("first_login_at"))
+
+        # The installer ends: key written, repository initialised, marker
+        # written. The same POST now returns the recovery code.
+        control.unlink()
+        harness.key_file.write_text(json.dumps({
+            "version": 1, "current": "install-key-0123456789abcdef",
+            "pending": None, "written": "2026-12-31T04:28:48Z",
+        }) + "\n", encoding="utf-8")
+        harness.key_file.chmod(0o600)
+        marker.write_text(json.dumps({"schema": "odile.provisioned.v1"}) + "\n",
+                          encoding="utf-8")
+        status, _, page = harness.signin()
+        self.assertEqual(status, 200, page)
+        self.assertIn("Save your recovery code", page)
+        self.assertIsNotNone(CODE_RE.search(page),
+                             "the ready page shows no recovery code")
+
+    def test_the_still_finishing_post_drains_its_body_on_one_connection(self):
+        harness = FirstVisitHarness(seeded=True, provisioned=False)
+        self.addCleanup(harness.close)
+        connection = http.client.HTTPConnection("127.0.0.1", harness.port, timeout=20)
+        try:
+            connection.request(
+                "POST", "/first-visit",
+                body="password=" + PASSWORD,
+                headers={"Content-Type": "application/x-www-form-urlencoded"})
+            first = connection.getresponse()
+            first.read()
+            self.assertEqual(first.status, 503)
+            connection.request("GET", "/health")
+            second = connection.getresponse()
+            self.assertEqual(second.status, 200)
+            self.assertEqual(second.read(), b"ok\n")
+        finally:
+            connection.close()
 
 
 class RefusedPageTests(unittest.TestCase):

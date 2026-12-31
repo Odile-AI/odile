@@ -15,7 +15,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=root
-ExecStart=/usr/bin/python3 /usr/local/lib/odile/verify.py --serve --bind 127.0.0.1 --port __VERIFY_PORT__ --template /usr/local/lib/odile/verify.html
+ExecStart=/usr/bin/python3 /usr/local/lib/odile/verify.py --serve --bind 127.0.0.1 --port __VERIFY_PORT__ --template /usr/local/lib/odile/verify.html --provisioned-file /etc/odile/provisioned.json
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true
