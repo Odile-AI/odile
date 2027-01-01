@@ -53,6 +53,12 @@ import time
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+try:
+    from tests import test_suite_isolation  # noqa: E402
+except ImportError:  # pragma: no cover - run as `python tests/test_disk_care.py`
+    import test_suite_isolation  # noqa: E402
+
 DEFAULT_SCRIPT = ROOT / "deploy" / "disk-care" / "hermes-disk-care.sh"
 SCRIPT = pathlib.Path(os.environ.get("DISK_CARE_SH") or DEFAULT_SCRIPT)
 GIB = 1024**3
@@ -612,6 +618,16 @@ class ReleaseRetentionTest(ReleaseRetentionFixture):
         self.assertFalse(stale_disk.exists(), log)
         self.assertTrue(keep_disk.exists() and keep_uki.exists(), log)
         self.assertIn("release retention: apply", log)
+
+
+class SuiteLockDefaultTests(unittest.TestCase):
+    """ODL-1126: importing this module installs the suite's temp lock default."""
+
+    def test_the_suite_default_lock_path_is_not_the_host_recycle_lock(self) -> None:
+        self.assertEqual(os.environ.get("RECYCLE_LOCK_PATH"),
+                         str(test_suite_isolation.ISOLATED_LOCK_PATH))
+        self.assertNotEqual(os.environ.get("RECYCLE_LOCK_PATH"),
+                            str(test_suite_isolation.LIVE_LOCK_PATH))
 
 
 if __name__ == "__main__":
