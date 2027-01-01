@@ -72,6 +72,11 @@ from odilectl.errors import ProviderError  # noqa: E402
 from odilectl.providers.base import Machine  # noqa: E402
 from tests import box_fixture  # noqa: E402
 
+try:
+    from tests import test_suite_isolation  # noqa: E402
+except ImportError:  # pragma: no cover - run as `python tests/test_register.py`
+    import test_suite_isolation  # noqa: E402
+
 INSTALLER = ROOT / "installer" / "odile_install.py"
 SIGN_IN = "a long enough password"
 
@@ -2112,6 +2117,16 @@ class PasswordTests(unittest.TestCase):
         self.assertTrue(app.verify_password(
             SIGN_IN, self.installer.hash_password(SIGN_IN)))
         self.assertNotIn(SIGN_IN, encoded)
+
+
+class SuiteLockDefaultTests(unittest.TestCase):
+    """ODL-1126: importing this module installs the suite's temp lock default."""
+
+    def test_the_suite_default_lock_path_is_not_the_host_recycle_lock(self) -> None:
+        self.assertEqual(pool.LOCK_PATH, test_suite_isolation.ISOLATED_LOCK_PATH)
+        self.assertNotEqual(pool.LOCK_PATH, test_suite_isolation.LIVE_LOCK_PATH)
+        self.assertEqual(os.environ.get("RECYCLE_LOCK_PATH"),
+                         str(test_suite_isolation.ISOLATED_LOCK_PATH))
 
 
 if __name__ == "__main__":

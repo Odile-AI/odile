@@ -59,6 +59,11 @@ from service_harness import start_on_a_free_port  # noqa: E402
 from test_web_pages import script_rule_problems  # noqa: E402
 
 import app  # noqa: E402
+try:
+    from tests import test_suite_isolation  # noqa: E402
+except ImportError:  # pragma: no cover - run as `python tests/test_account.py`
+    import test_suite_isolation  # noqa: E402
+
 from odilectl import claim  # noqa: E402
 
 SIGN_IN = "a long enough password"

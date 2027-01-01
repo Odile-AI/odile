@@ -45,6 +45,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import app  # noqa: E402
+try:
+    from tests import test_suite_isolation  # noqa: E402
+except ImportError:  # pragma: no cover - run as `python tests/test_ready_path.py`
+    import test_suite_isolation  # noqa: E402
+
 from odilectl import claim, pool, provision  # noqa: E402
 from odilectl.config import Config  # noqa: E402
 from odilectl.health import GuestAnswer, guest_answer  # noqa: E402

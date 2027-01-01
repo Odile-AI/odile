@@ -27,6 +27,11 @@ from unittest import mock
 from odilectl import pool
 from odilectl.providers.base import Machine, Provider
 
+try:
+    from tests import test_suite_isolation  # noqa: E402
+except ImportError:  # pragma: no cover - run as `python tests/test_pool.py`
+    import test_suite_isolation  # noqa: E402
+
 OLD_SCHEMA = """\
 CREATE TABLE IF NOT EXISTS machine_pool (
     server_id   TEXT    PRIMARY KEY,
@@ -731,6 +736,16 @@ class PoolProviderScanTests(unittest.TestCase):
         self.assertEqual([site for site, passes in calls if not passes], [])
         self.assertEqual(len(calls), 2,
                          "the dns client's settle is not the pool's")
+
+
+class SuiteLockDefaultTests(unittest.TestCase):
+    """ODL-1126: importing this module installs the suite's temp lock default."""
+
+    def test_the_suite_default_lock_path_is_not_the_host_recycle_lock(self) -> None:
+        self.assertEqual(pool.LOCK_PATH, test_suite_isolation.ISOLATED_LOCK_PATH)
+        self.assertNotEqual(pool.LOCK_PATH, test_suite_isolation.LIVE_LOCK_PATH)
+        self.assertEqual(os.environ.get("RECYCLE_LOCK_PATH"),
+                         str(test_suite_isolation.ISOLATED_LOCK_PATH))
 
 
 if __name__ == "__main__":

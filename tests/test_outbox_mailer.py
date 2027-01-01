@@ -49,6 +49,11 @@ from email.utils import formatdate, make_msgid
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+try:
+    from tests import test_suite_isolation  # noqa: E402
+except ImportError:  # pragma: no cover - run as `python tests/test_outbox_mailer.py`
+    import test_suite_isolation  # noqa: E402
+
 import odilectl.claim as claim  # noqa: E402
 
 TOOL = ROOT / "tools" / "outbox_mailer.py"

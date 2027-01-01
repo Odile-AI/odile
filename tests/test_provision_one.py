@@ -41,6 +41,11 @@ import shutil  # noqa: E402
 import sqlite3  # noqa: E402
 
 import app  # noqa: E402
+try:
+    from tests import test_suite_isolation  # noqa: E402
+except ImportError:  # pragma: no cover - run as `python tests/test_provision_one.py`
+    import test_suite_isolation  # noqa: E402
+
 from odilectl import claim, offboard, pool, provision, state  # noqa: E402
 from odilectl.config import Config  # noqa: E402
 from odilectl.core import Context  # noqa: E402
