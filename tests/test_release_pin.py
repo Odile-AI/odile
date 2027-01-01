@@ -47,6 +47,11 @@ for entry in (str(ROOT), str(ROOT / "tools"), str(ROOT / "scripts")):
 
 import recut_release  # noqa: E402  (tools/recut_release.py)
 import recovery_kit  # noqa: E402  (scripts/recovery_kit.py)
+try:
+    from tests import test_suite_isolation  # noqa: E402
+except ImportError:  # pragma: no cover - run as `python tests/test_release_pin.py`
+    import test_suite_isolation  # noqa: E402
+
 from odilectl import cli, provision, recycle  # noqa: E402
 from odilectl.config import Config  # noqa: E402
 from odilectl.state import RELEASE_ID_RE  # noqa: E402

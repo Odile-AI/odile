@@ -35,6 +35,11 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+try:
+    from tests import test_suite_isolation  # noqa: E402
+except ImportError:  # pragma: no cover - run as `python tests/test_state.py`
+    import test_suite_isolation  # noqa: E402
+
 from odilectl import cli, state  # noqa: E402
 from odilectl.providers import servury  # noqa: E402
 from odilectl.providers.base import Machine, Provider  # noqa: E402

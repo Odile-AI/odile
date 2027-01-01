@@ -52,6 +52,11 @@ if ROOT not in sys.path:
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 from service_harness import start_on_a_free_port  # noqa: E402
 
+try:
+    from tests import test_suite_isolation  # noqa: E402
+except ImportError:  # pragma: no cover - run as `python tests/test_seed.py`
+    import test_suite_isolation  # noqa: E402
+
 from odilectl import claim as claim_module  # noqa: E402
 from odilectl import cli as odilectl_cli  # noqa: E402
 from odilectl import offboard as offboard_module  # noqa: E402

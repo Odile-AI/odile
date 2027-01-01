@@ -27,6 +27,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import app  # noqa: E402
+try:
+    from tests import test_suite_isolation  # noqa: E402
+except ImportError:  # pragma: no cover - run as `python tests/test_tenant.py`
+    import test_suite_isolation  # noqa: E402
+
 from odilectl import claim, cli  # noqa: E402
 
 SLUG = "odl-7f3a2c"

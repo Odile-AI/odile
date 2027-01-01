@@ -28,6 +28,11 @@ import http.client
 from pathlib import Path
 from unittest import mock
 
+try:
+    from tests import test_suite_isolation  # noqa: E402
+except ImportError:  # pragma: no cover - run as `python tests/test_recycle.py`
+    import test_suite_isolation  # noqa: E402
+
 import odilectl
 from odilectl import dns, pool, recycle
 from odilectl.config import Config

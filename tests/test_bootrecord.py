@@ -28,6 +28,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import app  # noqa: E402
+try:
+    from tests import test_suite_isolation  # noqa: E402
+except ImportError:  # pragma: no cover - run as `python tests/test_bootrecord.py`
+    import test_suite_isolation  # noqa: E402
+
 from odilectl import bootrecord, cli, state  # noqa: E402
 from tests.test_odilectl import TempConfigMixin, run_cli  # noqa: E402
 

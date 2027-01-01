@@ -14,9 +14,14 @@ This module is the one guard:
   test in the process runs (`pool.LOCK_PATH` and `RECYCLE_LOCK_PATH`), and
   wraps `odilectl.pool` so a test that assigns the live path back gets a loud
   `AssertionError` naming it;
-* `LiveLockSettingsTests` scans every `tests/test*.py` module's AST and fails
+* `LiveLockGuardTests` scans every `tests/test*.py` module's AST and fails
   naming the test that sets either path to the host lock (including
   `mock.patch.object`, `setattr`, env dicts and `RECYCLE_LOCK_PATH=<live>`);
+* the same scan fails naming any test module that imports a lock-driving
+  `odilectl` module (`cli`, `provision`, `claim`, `recycle`, `pool`) or runs
+  `hermes-disk-care.sh` without importing this guard — so a new module cannot
+  reach the host default just by importing `odilectl.cli` (the `test_keys`
+  regression the first pass missed);
 * `SuiteDefaultsTests` proves the defaults are a fresh temp path per run and
   are in place at import time in every module that drives either lock.
 
@@ -297,6 +302,77 @@ def live_lock_violations(tests_dir: Path) -> list[str]:
     return findings
 
 
+LOCK_DRIVER_MODULES = frozenset({
+    "odilectl.cli",
+    "odilectl.provision",
+    "odilectl.claim",
+    "odilectl.recycle",
+    "odilectl.pool",
+})
+LOCK_DRIVER_NAMES = frozenset({"cli", "provision", "claim", "recycle", "pool"})
+DISK_CARE_SCRIPT = "hermes-disk-care.sh"
+GUARD_NAME = "test_suite_isolation"
+
+
+def _imports_guard(tree: ast.AST) -> bool:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            if any(alias.name == GUARD_NAME
+                   or alias.name.endswith("." + GUARD_NAME)
+                   for alias in node.names):
+                return True
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            if module == GUARD_NAME or module.endswith("." + GUARD_NAME):
+                return True
+            if module == "tests" and any(alias.name == GUARD_NAME
+                                         for alias in node.names):
+                return True
+    return False
+
+
+def _lock_drivers(tree: ast.AST, source: str) -> list[str]:
+    drivers: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name in LOCK_DRIVER_MODULES:
+                    drivers.add(alias.name)
+                elif alias.name == "odilectl":
+                    continue
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            if module in LOCK_DRIVER_MODULES:
+                drivers.add(module)
+            elif module == "odilectl":
+                for alias in node.names:
+                    if alias.name in LOCK_DRIVER_NAMES:
+                        drivers.add("odilectl." + alias.name)
+    if DISK_CARE_SCRIPT in source:
+        drivers.add(DISK_CARE_SCRIPT)
+    return sorted(drivers)
+
+
+def unwired_lock_driver_violations(tests_dir: Path) -> list[str]:
+    """Test modules that reach a recycle lock without importing the guard."""
+    own = Path(__file__).name
+    findings: list[str] = []
+    for path in sorted(Path(tests_dir).glob("test*.py")):
+        if path.name == own:
+            continue
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(path))
+        drivers = _lock_drivers(tree, source)
+        if drivers and not _imports_guard(tree):
+            findings.append(
+                f"{path.name} reaches the recycle lock via "
+                f"{', '.join(drivers)} but does not import {GUARD_NAME}; "
+                f"import the guard at module load so the per-run temp default "
+                f"is installed before its tests run"
+            )
+    return findings
+
+
 class SuiteDefaultsTests(unittest.TestCase):
     """The per-run defaults are installed before any test runs."""
 
@@ -333,7 +409,7 @@ class SuiteDefaultsTests(unittest.TestCase):
             "print(json.dumps({{'pool': str(pool.LOCK_PATH),"
             " 'disk_care': os.environ.get('RECYCLE_LOCK_PATH')}}))\n"
         )
-        for module in ("test_pool", "test_register", "test_disk_care"):
+        for module in ("test_pool", "test_register", "test_disk_care", "test_keys"):
             with self.subTest(module=module):
                 env = dict(os.environ)
                 env.pop("RECYCLE_LOCK_PATH", None)
@@ -359,6 +435,63 @@ class LiveLockGuardTests(unittest.TestCase):
             "a test module points a recycle lock back at the host path:\n  "
             + "\n  ".join(findings),
         )
+
+    def test_every_lock_driving_module_imports_the_guard(self) -> None:
+        findings = unwired_lock_driver_violations(ROOT / "tests")
+        self.assertEqual(
+            findings, [],
+            "a test module reaches the pool lock without the guard:\n  "
+            + "\n  ".join(findings),
+        )
+
+    def test_the_guard_names_a_module_that_imports_cli_without_the_guard(self) -> None:
+        source = (
+            "import unittest\n"
+            "from odilectl import cli\n"
+            "class MutantTests(unittest.TestCase):\n"
+            "    def test_runs_cli(self):\n"
+            "        pass\n"
+        )
+        findings = self.scan_unwired(source)
+        self.assertTrue(
+            any("test_mutant.py" in found and "odilectl.cli" in found
+                for found in findings),
+            findings,
+        )
+
+    def test_the_guard_names_a_module_that_runs_the_disk_care_script_unwired(self) -> None:
+        source = (
+            "import subprocess\n"
+            "SCRIPT = 'deploy/disk-care/hermes-disk-care.sh'\n"
+            "class MutantTests:\n"
+            "    def test_runs_the_sweeper(self):\n"
+            "        subprocess.run([SCRIPT])\n"
+        )
+        findings = self.scan_unwired(source)
+        self.assertTrue(
+            any("test_mutant.py" in found
+                and "hermes-disk-care.sh" in found
+                for found in findings),
+            findings,
+        )
+
+    def test_a_lock_driving_module_with_the_guard_is_accepted(self) -> None:
+        source = (
+            "from odilectl import cli\n"
+            "try:\n"
+            "    from tests import test_suite_isolation\n"
+            "except ImportError:\n"
+            "    import test_suite_isolation\n"
+            "class GoodTests:\n"
+            "    pass\n"
+        )
+        self.assertEqual(self.scan_unwired(source), [])
+
+    def scan_unwired(self, source: str, name: str = "test_mutant.py") -> list[str]:
+        directory = Path(tempfile.mkdtemp(prefix="odile-isolation-unwired-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(directory, ignore_errors=True))
+        (directory / name).write_text(source, encoding="utf-8")
+        return unwired_lock_driver_violations(directory)
 
     def scan(self, source: str, name: str = "test_mutant.py") -> list[str]:
         directory = Path(tempfile.mkdtemp(prefix="odile-isolation-scan-"))
