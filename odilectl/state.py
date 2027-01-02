@@ -1749,11 +1749,29 @@ class StateStore:
                     " state and detail move'); END")
 
             for table in ("heartbeat_keys", "heartbeats", "health_alerts",
-                          "upgrade_windows", "heartbeat_tls"):
+                          "upgrade_windows"):
                 if _table_exists(self._con, table):
                     moved[table] = self._con.execute(
                         f"UPDATE {table} SET slug = ? WHERE slug = ?",
                         (new_slug, old_slug)).rowcount
+
+            if _table_exists(self._con, "heartbeat_tls"):
+                # The certificate pin's `host` is the FQDN the machine
+                # reported; move its slug label with the row so the account
+                # page never shows the retired hostname between reslug and
+                # the new build's first beat.
+                moved["heartbeat_tls"] = 0
+                rows = self._con.execute(
+                    "SELECT slug, host FROM heartbeat_tls WHERE slug = ?",
+                    (old_slug,)).fetchall()
+                for row in rows:
+                    host = str(row[1] or "")
+                    if host == old_slug or host.startswith(old_slug + "."):
+                        host = new_slug + host[len(old_slug):]
+                    self._con.execute(
+                        "UPDATE heartbeat_tls SET slug = ?, host = ?"
+                        " WHERE slug = ?", (new_slug, host, old_slug))
+                    moved["heartbeat_tls"] += 1
 
             self._con.execute("DELETE FROM tenant_state WHERE slug = ?", (old_slug,))
             self._con.commit()

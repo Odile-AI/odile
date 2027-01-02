@@ -1709,6 +1709,13 @@ class ReslugTest(TempStoreMixin):
         self.assertTrue(state.slug_taken(con, self.NEW))
         self.assertEqual(state.find_reslugged(con, self.OLD), self.NEW)
 
+        # The certificate pin's host moves with the slug (never shows the old FQDN).
+        pin = con.execute(
+            "SELECT slug, host FROM heartbeat_tls WHERE slug = ?",
+            (self.NEW,)).fetchone()
+        self.assertIsNotNone(pin)
+        self.assertEqual(pin[1], self.NEW + ".test.odile.fyi")
+
     def test_a_live_tenant_is_refused_by_name_and_nothing_moves(self) -> None:
         self._full_schema()
         self.active_tenant("odl-live01", server_id=SERVER_ID)

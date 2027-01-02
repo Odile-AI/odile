@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 import urllib.parse
 from pathlib import Path
 from unittest import mock
@@ -3930,11 +3931,44 @@ class AcmeFailureReasonTests(TempConfigMixin):
         self.assertIn("did not answer 200 within 1800s", error.reason)
 
     def test_a_503_with_a_valid_certificate_is_not_a_certificate_failure(self):
-        def fetch(_url):
-            return 503
+        # `urlopen` raises HTTPError for a 503, so that is the shape production
+        # emits; the real fetcher returns the code and the wait counts it.
+        def fetch(url):
+            raise urllib.error.HTTPError(url, 503, "Service Unavailable", None, None)
 
         error = self._wait_error(fetch)
         self.assertFalse(error.no_certificate)
+
+    def test_the_real_fetcher_returns_a_503_code_as_an_http_answer(self):
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802 - http.server's name
+                self.send_response(503)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args):
+                return None
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            url = "http://127.0.0.1:%d/verify" % server.server_address[1]
+            self.assertEqual(recycle.VERIFY_FETCH(url), 503)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5.0)
+
+    def test_a_transport_failure_never_saw_http_and_is_a_missing_cert(self):
+        def fetch(url):
+            raise urllib.error.URLError("connection refused")
+
+        error = self._wait_error(fetch)
+        self.assertTrue(error.no_certificate)
 
     def test_the_failed_account_reason_names_the_hostname_and_the_ca(self):
         config_path = self.make_config()
