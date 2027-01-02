@@ -557,21 +557,21 @@ class TenantProviderRouteTest(TempRoot):
 
     def test_the_plugin_manifest_keeps_hermes_out_of_its_python_runtime(self) -> None:
         # Measured on the pinned Hermes (d654ed7c): python_dependencies alone
-        # makes PM workspace-solve nearai-inference-sdk==0.5.0 against
+        # makes PM workspace-solve nearai-inference-sdk==0.6.0 against
         # ruamel.yaml 0.18.16, disable the plugin and rebuild a venv without
         # the SDK (`Unknown provider 'near-e2ee'`). python_runtime: external
         # tells Hermes the signed installer owns this runtime (ADR-013 §4.4).
         text = (ROOT / "plugins" / "model-providers" / "near-e2ee" / "plugin.yaml").read_text(
             encoding="utf-8")
         self.assertIn("python_runtime: external\n", text)
-        self.assertIn("  - nearai-inference-sdk==0.5.0\n", text)
+        self.assertIn("  - nearai-inference-sdk==0.6.0\n", text)
         embedded = {name: body for name, _pin, body in self.mod.NEAR_E2EE_PLUGIN_FILES}
         self.assertIn("python_runtime: external\n", embedded["plugin.yaml"])
 
     def test_the_plugin_readme_gives_the_general_user_sdk_step(self) -> None:
         text = (ROOT / "plugins" / "model-providers" / "near-e2ee" / "README.md").read_text(
             encoding="utf-8")
-        self.assertIn('--python "$VENV/bin/python" nearai-inference-sdk==0.5.0', text)
+        self.assertIn('--python "$VENV/bin/python" nearai-inference-sdk==0.6.0', text)
         self.assertIn("hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee\n",
                       text)
         self.assertNotIn("--yes-deps", text)

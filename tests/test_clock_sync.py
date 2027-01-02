@@ -2,7 +2,7 @@
 """The clock guard: a tenant clock behind the reference breaks the NVIDIA JWT.
 
 ODL-1084 measured the demo tenant 3.86 s behind HQ; a fresh NVIDIA NRAS
-attestation JWT then fails ``nearai-inference-sdk`` 0.5.0's PyJWT check
+attestation JWT then fails ``nearai-inference-sdk`` 0.6.0's PyJWT check
 (``nbf``/``iat``, leeway 0) as ``not_yet_valid``. The installer checks the
 clock against a trusted reference before the smoke turn, steps a root install
 0.5 s ahead, and refuses an unprivileged install outside the tolerance naming

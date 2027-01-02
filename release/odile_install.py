@@ -440,11 +440,11 @@ E1_TENANT_KEYS = ("model", "agent", "dashboard", "webapp", "onboarding",
 # $HERMES_HOME/plugins/model-providers/near-e2ee/; its Python dependency is
 # installed into the Hermes dependency environment the gateway runs on. The
 # SDK version is the exact pin plugin.yaml declares and the plugin's runtime
-# gate requires: a crypto client measured at 0.5.0 does not run another
+# gate requires: a crypto client measured at 0.6.0 does not run another
 # silently.
 NEAR_E2EE_PLUGIN_REL = ("plugins", "model-providers", "near-e2ee")
 NEAR_SDK_PACKAGE = "nearai-inference-sdk"
-NEAR_SDK_VERSION = "0.5.0"
+NEAR_SDK_VERSION = "0.6.0"
 NEAR_SDK_REQUIREMENT = f"{NEAR_SDK_PACKAGE}=={NEAR_SDK_VERSION}"
 # The vision model the auxiliary lane pins (ODL-341-F1). It is inside NEAR
 # AI's Private TEE tier (text + image, 16K context, $0.15/$0.55 per 1M tokens),
@@ -15237,7 +15237,7 @@ Brief emails go out through our own mail server at mail.odile.fyi; it carries th
 NEAR_E2EE_PLUGIN_FILES: tuple[tuple[str, str, str], ...] = (
     (
         "plugin.yaml",
-        "598b4d1b3bf44f335f05d6f1cd0bb52f33b6857ead69e7901c36ecae3d2c3c47",
+        "ce1aa32800f943d7dfbe16a86a84e25dabba89de2aec5603fc754052e7fdd4ff",
         r'''name: near-e2ee
 kind: model-provider
 python_runtime: external
@@ -15245,15 +15245,15 @@ version: 1.0.0
 description: NEAR AI — E2EE v4 chat completions encrypted to the TEE-attested model enclave
 author: Odile
 python_dependencies:
-  - nearai-inference-sdk==0.5.0
+  - nearai-inference-sdk==0.6.0
 ''',
     ),
     (
         "__init__.py",
-        "99ac2951e3005dd53512599519f220bdb2ad6c29a217d77f3fa0583d64b0a3e5",
+        "8f0ec288f86dabfecfce2d64620f92846978e62e85a19a17d20dbc2696840c65",
         r'''"""`near-e2ee` — Hermes model-provider plugin for NEAR AI E2EE v4 inference.
 
-Every chat completion goes through ``nearai-inference-sdk`` v0.5.0's async
+Every chat completion goes through ``nearai-inference-sdk`` v0.6.0's async
 ``InferenceClient(e2ee=True, e2ee_version=4, signing_algo="ed25519",
 max_retries=0)``: the SDK verifies the gateway and model TEE attestations
 before sending, encrypts the whole request body to the model enclave, decrypts
@@ -15288,7 +15288,7 @@ log.addHandler(logging.NullHandler())
 PROVIDER_NAME = "near-e2ee"
 BASE_URL = "https://cloud-api.near.ai/v1"
 SDK_PACKAGE = "nearai-inference-sdk"
-SDK_VERSION = "0.5.0"
+SDK_VERSION = "0.6.0"
 
 #: NEAR AI's public E2EE model catalog — no key, no prompt, the same host the
 #: gateway already talks to. `fetch_models` reads it and the miss path in
@@ -16103,12 +16103,12 @@ register_provider(PROFILE)
     ),
     (
         "README.md",
-        "aa2bc8be499f2df49945c807092fed37a66161bba45202cb83a3621e03e49e68",
+        "85bf2ea5e877837a103daaa4f2e04dfb556d6ca036f0834de580c9895d2e59a3",
         r'''# near-e2ee — NEAR AI E2EE v4 inference provider for Hermes
 
 `near-e2ee` is a Hermes **model-provider plugin** (`kind: model-provider`). It
 sends every chat completion through NEAR AI's E2EE v4 protocol using the
-official `nearai-inference-sdk` (`nearai-inference-sdk==0.5.0`): the SDK verifies
+official `nearai-inference-sdk` (`nearai-inference-sdk==0.6.0`): the SDK verifies
 the gateway and model TEE attestations before sending, encrypts the whole
 request body to the model enclave, decrypts the reply and authenticates the
 stream end. The adapter returns nothing to Hermes — no assistant text, no
@@ -16132,11 +16132,11 @@ first, then install the plugin from this repository's plugin subdirectory:
 # `Runtime venv staged (...)`):
 VENV="$(hermes doctor | sed -n 's/.*Runtime venv staged (\([^)]*\)).*/\1/p')"
 "$HERMES_HOME/tools/uv-0.13.5-linux-x64/uv" pip install --no-config --no-cache \
-    --python "$VENV/bin/python" nearai-inference-sdk==0.5.0
+    --python "$VENV/bin/python" nearai-inference-sdk==0.6.0
 hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee
 ```
 
-- `nearai-inference-sdk==0.5.0` is the exact pin in `plugin.yaml`
+- `nearai-inference-sdk==0.6.0` is the exact pin in `plugin.yaml`
   (`python_dependencies`) and the version the plugin's runtime gate requires.
   The wheel requires Python ≥ 3.12 and pulls a wide dependency set
   (`cryptography`, `pyhpke`, `dcap-qvl`, `sigstore`, `wasmtime`, `eth-account`,
@@ -16150,7 +16150,7 @@ hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee
   `python_runtime: external`, Hermes installs nothing and asks no dependency
   question; the SDK step above is the only package install.
 - The plugin refuses to run against any installed SDK version other than
-  `0.5.0`, both at `create_client()` and at request time.
+  `0.6.0`, both at `create_client()` and at request time.
 
 ## Configure
 
@@ -16201,7 +16201,7 @@ no key to disk, and never logs it.
   11 ids; it excludes the 5 non-chat endpoints (FLUX image-out, whisper
   audio-in, embedding, reranker, privacy-filter) and the 2 third-party ids
   (`moonshotai/kimi-k3` on chutes, `z-ai/glm-5.3` on tinfoil — the SDK's E2EE
-  gate is `providerType == vllm` in 0.5.0 and 0.6.0). Any catalog or parse
+  gate is `providerType == vllm` in 0.6.0). Any catalog or parse
   failure returns `None` so Hermes merges with `fallback_models` (the seed).
   Hermes's own provider-catalog disk cache is the cache; the plugin writes no
   new disk file and keeps a last-known-good set in process memory only.
@@ -17818,7 +17818,7 @@ def utc_now() -> str:
 # --------------------------------------------------------------------------
 # the clock: a tenant behind the reference breaks the NVIDIA attestation JWT
 
-# nearai-inference-sdk 0.5.0 verifies NVIDIA NRAS's overall-attestation JWT
+# nearai-inference-sdk 0.6.0 verifies NVIDIA NRAS's overall-attestation JWT
 # with PyJWT's default leeway of 0: `nbf > now` and `iat > now` both raise
 # ImmatureSignatureError, which the plugin surfaces as `not_yet_valid`
 # (measured 2026-12-27 on the live demo tenant, 3.86 s behind HQ). The
@@ -18002,7 +18002,7 @@ def ensure_clock(layout: Layout, seed_url: str, dry: bool,
             f"error: the clock is {relation} the reference {label} "
             f"(local {local_iso}, reference {reference_iso}); the tolerance is {window}.\n"
             "       A clock behind the reference makes the NVIDIA attestation JWT fail "
-            "`not_yet_valid` (nearai-inference-sdk 0.5.0, PyJWT nbf/iat, leeway 0).\n"
+            "`not_yet_valid` (nearai-inference-sdk 0.6.0, PyJWT nbf/iat, leeway 0).\n"
             f"       The installer cannot set the system clock here ({exc}); set it "
             "(for example timedatectl set-time, or enable systemd-timesyncd) and re-run; "
             "refused before the smoke turn."

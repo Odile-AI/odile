@@ -32,7 +32,7 @@ plugin and rebuilds a clean venv without the SDK (`Unknown provider
 'near-e2ee'`); with it `venv_is_current` is True and a `hermes chat` turn
 returns `provider_tee`. §4.1, §4.4 and §7.1 are re-cut; the old §4.4
 consent-gate paragraph is marked superseded, and the plugin's SDK version gate
-(§4.2 rule 1) still refuses any installed version but `0.5.0`.
+(§4.2 rule 1) still refuses any installed version but `0.6.0`.
 **Correction, 29 December 2026 (ODL-1106, recording the Product Lead's decision
 `t_a9c6055b`, option A — `docs/product/DECISION-near-e2ee-model-set.md`).**
 The provider label becomes **`NEAR AI (E2EE)`** (provider id `near-e2ee`
@@ -122,10 +122,10 @@ claim:
    `deepseek-ai/DeepSeek-V4.1-Flash-1214` and is the documented option, not
    chosen here (§3.4). The manifest declares `python_runtime: external` so
    Hermes installs no package for the plugin and leaves the runtime venv alone
-   (§4.1); the SDK is pinned at **`nearai-inference-sdk==0.5.0`** and installed
+   (§4.1); the SDK is pinned at **`nearai-inference-sdk==0.6.0`** and installed
    into the Hermes runtime environment by the signed tenant installer (tenant)
    or by the general Hermes user before the first turn (§4.4). The plugin's own
-   version gate still refuses any installed version but `0.5.0`.
+   version gate still refuses any installed version but `0.6.0`.
 5. **The model set is a measured 11-id seed plus catalog-derived eligibility,
    with no aliasing.** The seed (`SEED_MODELS`, the offline floor and
    `fallback_models`, §4.3) holds the 11 canonical NEAR E2EE chat ids measured
@@ -328,7 +328,7 @@ byte-identical at that commit and at the branch ref
 | `plugins.isolation` | `hermes_cli/config_defaults.py:1672` (`"in_process"`) | default is in-process |
 | host isolation refuses a `create_client` override | `hermes_cli/plugin_host_child.py:704` `_host_unsupported_reason`, message at `:708` | under `isolation: host` the profile is refused; the main lane raises `Unknown provider 'near-e2ee'` (`hermes_cli/auth.py:1596`) — fail closed on the main lane; the vision lane's walk is §6.2 |
 | install by subdirectory | `hermes_cli/plugins_cmd.py:320` `_resolve_git_url` | `hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee` clones the subdirectory **flat** into `$HERMES_HOME/plugins/near-e2ee/` |
-| Python dependency consent gate | `hermes_cli/plugins_transaction.py:29-43` `publish_plugin(require_consent=True)`; `hermes_cli/plugins_cmd.py:920` `_default_on`; `plugins_cmd_install.py:135` `_install_plugin_python_deps`, `:588-598`; `pm/plugin_declarations.py:97` `PythonDeclaration.external`, `:148` `read_python_declaration` (`:196` reads `python_dependencies`) | the hook exists, but the shipped manifest declares `python_runtime: external`: `PythonDeclaration.external` makes `install_requirements == ()` and `installs_packages` False, so `hermes plugins install` asks no dependency question and installs nothing (measured at the pin `d654ed7c`, ODL-1084); the plugin's own SDK gate (§4.2 rule 1) refuses any version but `0.5.0`. **Without the flag** (pre-ODL-1084), a default-on `kind: model-provider` plugin ran the consent gate before publication and honoured `python_dependencies`; a decline (or a headless run without `--yes-deps`) raised `PluginOperationError("Install declined: … Nothing was installed.")`, `--no-deps` was refused, and at the pin `d654ed7c` the planner workspace-solved `nearai-inference-sdk==0.5.0` against `ruamel.yaml==0.18.16`, disabled the plugin and rebuilt a clean venv without the SDK (`Unknown provider 'near-e2ee'`) |
+| Python dependency consent gate | `hermes_cli/plugins_transaction.py:29-43` `publish_plugin(require_consent=True)`; `hermes_cli/plugins_cmd.py:920` `_default_on`; `plugins_cmd_install.py:135` `_install_plugin_python_deps`, `:588-598`; `pm/plugin_declarations.py:97` `PythonDeclaration.external`, `:148` `read_python_declaration` (`:196` reads `python_dependencies`) | the hook exists, but the shipped manifest declares `python_runtime: external`: `PythonDeclaration.external` makes `install_requirements == ()` and `installs_packages` False, so `hermes plugins install` asks no dependency question and installs nothing (measured at the pin `d654ed7c`, ODL-1084); the plugin's own SDK gate (§4.2 rule 1) refuses any version but `0.6.0`. **Without the flag** (pre-ODL-1084), a default-on `kind: model-provider` plugin ran the consent gate before publication and honoured `python_dependencies`; a decline (or a headless run without `--yes-deps`) raised `PluginOperationError("Install declined: … Nothing was installed.")`, `--no-deps` was refused, and at the pin `d654ed7c` the planner workspace-solved `nearai-inference-sdk==0.5.0` against `ruamel.yaml==0.18.16`, disabled the plugin and rebuilt a clean venv without the SDK (`Unknown provider 'near-e2ee'`) |
 | async wrapper | `agent/auxiliary_client.py:4456` `_to_async_client`, `:4699` `_route_client`, `:1824` `_maybe_wrap_anthropic` | a sync client **without** `HERMES_SKIP_TRANSPORT_WRAP` / `HERMES_ASYNC_CLIENT` is rebuilt into a plain `AsyncOpenAI` on an `async_mode=True` auxiliary route — a plaintext leak path (§4.6) |
 | fallback chains | `agent/auxiliary_client.py:4378` `_try_discovery_chain`, `:4402` `_resolve_auto_route`, `:5250` `_VISION_AUTO_PROVIDER_ORDER`, `:5379` `_vision_auto_route`; `hermes_cli/runtime_provider.py:1353` `_openrouter_fallback` | an un-pinned `auto` auxiliary route can walk to OpenRouter / Nous / DeepInfra — which is why §6.1 pins every task |
 | **vision auto-walk (the hole §6.2 closes)** | `agent/auxiliary_client.py:7109` `_resolve_call_client`, vision branch `:7118-7131`; `:5037-5040` the no-key return; `:5114-5118` the unknown-provider return; `:5293` `_resolve_strict_vision_backend` | when the pinned vision provider yields no client (plugin absent / `plugins.disabled` / `isolation: host`, **or** no NEAR key), the branch calls `resolve_vision_provider_client(provider="auto", …)` and walks main → OpenRouter → Nous → DeepInfra; the text branch raises instead (`:7139-7155`). Measured on the pin: with the §6.1 keys and `OPENROUTER_API_KEY` set, the route is `openrouter` (§6.2) |
@@ -359,7 +359,7 @@ machine  →  Hermes acts on text / tool calls
 ### 3.2 After (with `near-e2ee`)
 
 ```
-machine (Hermes gateway, near-e2ee sync adapter over the SDK 0.5.0)
+machine (Hermes gateway, near-e2ee sync adapter over the SDK 0.6.0)
    │  1. verify gateway + model attestations (UpToDate) before sending
    │  2. encrypt the whole inner request into a Padme-padded v4 envelope
    │  HTTPS POST /v1/chat/completions — outer body exactly:
@@ -461,7 +461,7 @@ wire protocol specification `docs/e2ee.md` in `nearai/inference-proxy`.
 
 `plugins/model-providers/near-e2ee/` — `plugin.yaml` declares `name: near-e2ee`,
 `kind: model-provider`, `python_runtime: external`, `version`, `description`,
-and `python_dependencies: ["nearai-inference-sdk==0.5.0"]` (an exact pin; no
+and `python_dependencies: ["nearai-inference-sdk==0.6.0"]` (an exact pin; no
 `pyproject.toml` beside it, so `plugin.yaml` is the one declaration
 `read_python_declaration` reads). **`python_runtime: external` is
 load-bearing:** `pm/plugin_declarations.py:97` (`PythonDeclaration.external`)
@@ -470,7 +470,7 @@ installs nothing for the plugin, leaves the Hermes runtime venv alone, and runs
 no Python-dependency consent prompt on `hermes plugins install`. The
 `python_dependencies` pin remains the manifest's statement of what the plugin
 needs; the plugin's own SDK version gate (§4.2 rule 1) still refuses any
-installed version but `0.5.0`, both at `create_client()` and at request time.
+installed version but `0.6.0`, both at `create_client()` and at request time.
 Measured on the pinned Hermes `d654ed7c` (2026-12-27, ODL-1084): without the
 flag the plugin manager workspace-solved `nearai-inference-sdk==0.5.0` against
 `ruamel.yaml==0.18.16`, disabled the plugin and rebuilt a clean venv without the
@@ -533,7 +533,7 @@ return `None`, on any failure — with `strict_client = True` the error
 propagates.
 
 1. **SDK version gate.** `importlib.metadata.version("nearai-inference-sdk")`
-   must equal `0.5.0`; any other version raises before a client is built. A
+   must equal `0.6.0`; any other version raises before a client is built. A
    crypto client whose compatibility was measured at one version does not run
    another silently.
 2. **One dedicated event-loop thread per process.** A daemon thread named
@@ -740,7 +740,7 @@ SEED_MODELS = (
 
 ### 4.4 The SDK pin and where it is installed
 
-- **Pin:** `nearai-inference-sdk==0.5.0` — exact, because the crypto client's
+- **Pin:** `nearai-inference-sdk==0.6.0` — exact, because the crypto client's
   behaviour was measured at that version. `plugin.yaml` declares it under
   `python_dependencies` beside `python_runtime: external`; the plugin's version
   gate (§4.2 rule 1) refuses any other installed version.
@@ -764,7 +764,7 @@ SEED_MODELS = (
   # `Runtime venv staged (...)`):
   VENV="$(hermes doctor | sed -n 's/.*Runtime venv staged (\([^)]*\)).*/\1/p')"
   "$HERMES_HOME/tools/uv-0.13.5-linux-x64/uv" pip install --no-config --no-cache \
-      --python "$VENV/bin/python" nearai-inference-sdk==0.5.0
+      --python "$VENV/bin/python" nearai-inference-sdk==0.6.0
   hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee
   ```
 
@@ -775,7 +775,7 @@ SEED_MODELS = (
   the in-process note (§4.6), and a plain warning never to set
   `auxiliary.vision.base_url` (it downgrades the provider to `custom`, §6.2).
   The plugin refuses to run against any installed SDK version other than
-  `0.5.0`, at `create_client()` and at request time.
+  `0.6.0`, at `create_client()` and at request time.
 
   **Superseded 2026-12-27 (ODL-1095):** the paragraph below recorded the
   pre-ODL-1084 contract, when the manifest carried `python_dependencies` without
@@ -805,7 +805,7 @@ SEED_MODELS = (
   sha256 pins (parity checked by `--self-test`), writes them to
   `$HERMES_HOME/plugins/model-providers/near-e2ee/` (both destinations are
   discovered; this is the installer's own write), and installs
-  `nearai-inference-sdk==0.5.0` into the Hermes dependency venv the pinned
+  `nearai-inference-sdk==0.6.0` into the Hermes dependency venv the pinned
   Hermes launcher activates — the environment `installs/<key>/facts.json`
   names — using the pinned `uv` under `$HERMES_HOME/tools` and verifying the
   installed version after (ODL-1084's evidence records the path and `pip show`
@@ -879,7 +879,7 @@ the enclave ran.**
 | R3 | No plaintext fallback | `strict_client is True`; `create_client` errors propagate; the adapter builds no OpenAI/httpx client; the async view is the plugin's, not `AsyncOpenAI` | profile field assert; mirror `test_provider_client_seam.py` through `create_openai_client` and `_api_key_profile_supplied_client`; assert `_to_async_client(client, model)[0]` is `NearE2eeAsyncClient`; assert no `openai.AsyncOpenAI` / `openai.OpenAI` instantiated (patch) |
 | F1 | In-process only | under `plugins.isolation: host` the profile is refused; the main/text lane then raises `AuthError` (`Unknown provider 'near-e2ee'`) and the tenant config has no fallback chain; the vision lane in that state is V1b — on a tenant the walk finds no aggregator credential and ends in `AuxiliaryClientUnavailable`, and the guard makes it raise by code | assert `_host_unsupported_reason(profile)` is the non-None string; a config with `model.provider: near-e2ee` and no fallback raises `AuthError` (`Unknown provider 'near-e2ee'`) rather than building a client on the main lane; V1b covers the vision lane |
 | U1 | Audio transcription and image edits refused | the client has explicit refusal methods on `audio.transcriptions.create`, `images.edits.create`, `images.generations.create`, `embeddings.create`, `completions.create` raising a clear error naming the endpoint and "E2EE v4 does not cover audio transcription or image edits" (v4 rejects multipart uploads with 400); no request is attempted | assert each raises before any SDK call; the message names the endpoint and the reason |
-| S1 | SDK version and base URL | `create_client` raises when the installed SDK is not `0.5.0`, when `api_key` is empty, or when `base_url` is not `https://cloud-api.near.ai/v1` | patch `importlib.metadata.version` / pass a wrong `base_url` / empty key: raises |
+| S1 | SDK version and base URL | `create_client` raises when the installed SDK is not `0.6.0`, when `api_key` is empty, or when `base_url` is not `https://cloud-api.near.ai/v1` | patch `importlib.metadata.version` / pass a wrong `base_url` / empty key: raises |
 | E1 | `reasoning_effort` never reaches NEAR's vLLM | top-level and `extra_body` keys removed before the SDK call | fake SDK captures kwargs: no `reasoning_effort`; Hermes-style kwargs with `reasoning_effort="high"` produce 200-shaped call |
 | V1a | All lanes pinned and the tenant env carries no aggregator credential (ODL-1084) | config keys in §6.1; an un-pinned `auto` route or an aggregator credential in the tenant env is a failure of the card | render `TENANT_CONFIG_TEMPLATE` / read `templates/config.yaml` and assert the keys: no `custom_providers` Near AI entry, no `fallback_providers`, no `auxiliary.vision.base_url`, `model.provider == "near-e2ee"`, `auxiliary.<task>.provider == "near-e2ee"` for every task in the list; and the tenant env the installer writes/updates carries no `OPENROUTER_API_KEY`, no `DEEPINFRA_API_KEY` and no Nous auth (`$HERMES_HOME/auth.json`) |
 | V1b | An explicit vision provider never walks the aggregator order (the guard card; **red today**) | with `OPENROUTER_API_KEY` set in the env and `near-e2ee` unavailable (plugin absent from a scratch `HERMES_HOME`, or no NEAR key), `call_llm(task="vision")` / `_resolve_call_client` **raises** `AuxiliaryClientUnavailable` — no OpenRouter client, no request | `tests/test_vision_no_auto_fallback.py` against the pinned checkout, the `tests/test_cron_resume_after_restart.py` pattern (skip when the checkout is absent): scratch `HERMES_HOME` with the §6.1 keys, plugin absent, `OPENROUTER_API_KEY` set — **red on the pin** `8c27bbbb…` (returns `openai.OpenAI` at `https://openrouter.ai/api/v1/`, measured §13), **green once the guard card's re-pin lands**; also `auxiliary.vision.provider: auto` still walks and a configured `auxiliary.vision.fallback_chain` is honoured |
@@ -1125,7 +1125,7 @@ the general-user caveat above described the previous pin.
   `README.md`, including the README's general-user external-runtime SDK step)
   with sha256 pins, writes it to
   `$HERMES_HOME/plugins/model-providers/near-e2ee/`, and installs
-  `nearai-inference-sdk==0.5.0` into the Hermes dependency venv named by
+  `nearai-inference-sdk==0.6.0` into the Hermes dependency venv named by
   `installs/<key>/facts.json`; `--self-test` checks parity and the pin.
 - The installer writes no aggregator credential and `--self-test` asserts the
   Hermes env it writes carries no `OPENROUTER_API_KEY`, `DEEPINFRA_API_KEY` or
@@ -1156,8 +1156,7 @@ the general-user caveat above described the previous pin.
   `tools/recut_release.py`, `installer/odile_install.py.sig`, `release/`,
   `release/manifest.json` and `odile-verify.pin`.
 - The plugin README (shipped in ODL-1084's re-cut) carries the general-user
-  contract: `python_runtime: external` and the exact SDK install step (the
-  `uv pip install … nearai-inference-sdk==0.5.0` command into the Hermes
+  contract: `python_runtime: external` and the exact SDK install step (the `uv pip install … nearai-inference-sdk==0.6.0` command into the Hermes
   runtime venv, then `hermes plugins install
   Odile-AI/odile/plugins/model-providers/near-e2ee`), the §6.2 vision caveat,
   the in-process note (§4.6), and "never set `auxiliary.vision.base_url`"; it
@@ -1270,8 +1269,8 @@ contract:
 | a model not eligible (§4.3) is requested (config, picker, aux route, switch document) — an unknown id, an alias, a 3P id, a non-chat catalog id, or an id outside the seed when the catalog fetch fails | `ValueError` before any SDK call; error names the eligible set; a seed miss may cost one public catalog GET before the refusal | A1 gate on every `create` and async-view call; seed ∪ last-known-good catalog-eligible |
 | catalog fetch failure or timeout (`GET https://cloud-api.near.ai/v1/model/list`) | the last-known-good set, else the seed — never an empty picker, never an unseeded id; an id outside the seed is refused before the SDK | Hermes provider-catalog path (`fallback_models` on failure, 1 h TTL, stale-while-revalidate); plugin in-memory last-known-good only (no disk file); `_validate_model` refreshes once, bounded, then refuses an unseeded id; `fetch_models` returns `None` on any error |
 | an ineligible id is requested (unknown, alias, 3P, non-chat, or outside the seed during a catalog outage) | refusal before the SDK; no request sent | A1; exact canonical string equality; `x-no-aliasing: true` |
-| a catalog-listed model is refused by the SDK (attestation missing, stale, or not `providerType == vllm`) | no request sent, nothing emitted; `policy.model_attestation_required` or the stale-attestation error surfaces | SDK 0.5.0 `e2ee=True` gate (`supports_near_model_attestation` requires `providerType == vllm` and `attestationSupported`); the catalog only pre-filters; default TCB policy `UpToDate`; no retry, no plaintext fallback |
-| attestation stale or failing (gateway or model not `UpToDate`) | the SDK raises before sending; nothing sent, nothing emitted | SDK 0.5.0 default policy; no custom `accepted_tcb_statuses`, no verifier override |
+| a catalog-listed model is refused by the SDK (attestation missing, stale, or not `providerType == vllm`) | no request sent, nothing emitted; `policy.model_attestation_required` or the stale-attestation error surfaces | SDK 0.6.0 `e2ee=True` gate (`supports_near_model_attestation` requires `providerType == vllm` and `attestationSupported`); the catalog only pre-filters; default TCB policy `UpToDate`; no retry, no plaintext fallback |
+| attestation stale or failing (gateway or model not `UpToDate`) | the SDK raises before sending; nothing sent, nothing emitted | SDK 0.6.0 default policy; no custom `accepted_tcb_statuses`, no verifier override |
 | a non-TEE model is requested (`anthropic/claude-opus-4-8`, `openai/gpt-5.4`) | SDK `policy.model_attestation_required`; the plugin surfaces it; no plaintext retry | the eligibility gate refuses ids not in the seed or catalog-eligible before any SDK call; the SDK is the second lock |
 | receipt missing, `verify_response` raises, or `signature_kind == "gateway"` | buffer discarded; raise; zero chunks, zero text, zero tool-call deltas | R1: verify before return/yield; `signature_kind == "provider_tee"` and `id` match |
 | stream truncated / `encrypted_end` missing / `chunk_count` mismatch / `encrypted_abort` | SDK raises; the adapter discards the buffer; zero chunks | R2: drain-then-verify, no partial emission |
@@ -1367,7 +1366,7 @@ ODL-1085, and the landing follows that answer.
   gateway can read. The decision is therefore cheap to withdraw *before* the
   first E1 tenant and a deliberate product change after it (a release re-cut
   and a re-sign either way).
-- **The SDK pin is the sharpest edge:** `nearai-inference-sdk==0.5.0` and the
+- **The SDK pin is the sharpest edge:** `nearai-inference-sdk==0.6.0` and the
   exact-version gate mean an SDK upgrade is a code change with a new
   measurement, not a dependency bump.
 
@@ -1432,7 +1431,7 @@ ODL-1085, and the landing follows that answer.
   `3ed57075cda8a8301b3f39347852db0dbaad6fdd9c2f3c92c8719fd7b93cb084` (74,213 B).
   Evidence: `docs/ops/evidence/ODL-1084/README.md`,
   `docs/ops/evidence/ODL-1095/README.md`.
-- `nearai-inference-sdk` 0.5.0 `METADATA`, `nearai_inference_sdk/core/inference_client.py`
+- `nearai-inference-sdk` 0.6.0 `METADATA`, `nearai_inference_sdk/core/inference_client.py`
   (`InferenceClient`, `verify_response`, `_send_completion`), `core/e2ee_request.py`
   (`x-no-aliasing: true`, the v4 headers), `core/e2ee_v4.py` (`encrypted_end`,
   `chunk_count`, `encrypted_abort`), `types/inference_client.py`

@@ -1,7 +1,7 @@
 {
   "audit_sha256": "6d3f7be0e7137613b5ef480cf70b44683a111423de61c39f563ea76029781c9d",
   "backup_sha256": "209a7700dfd6b0e2b2171caea843f1629f9be3d259cc12d5078f40f486a2e526",
-  "generated_at": "2026-12-29T07:10:00Z",
+  "generated_at": "2027-01-02T18:39:30Z",
   "hermes": {
     "commit": "397119fc446731dd373fb509db932a5ddfdfc4c1",
     "commit_source": "git",
@@ -1265,7 +1265,7 @@
       "anthropic==0.125.0",
       "anyio==4.15.1",
       "attrs==26.1.0",
-      "bitarray==3.13.0",
+      "bitarray==3.13.1",
       "brotli==1.2.1",
       "browser-harness==0.1.13",
       "cdp-use==1.4.5",
@@ -1324,7 +1324,7 @@
       "mcp==2.3.0",
       "mdurl==0.1.2",
       "multidict==6.9.1",
-      "nearai-inference-sdk==0.5.0",
+      "nearai-inference-sdk==0.6.0",
       "nemo-relay==0.11.0",
       "oauthlib==4.0.1",
       "openai==2.54.0",
@@ -1359,7 +1359,7 @@
       "python-multipart==0.0.32",
       "qrcode==7.4.2",
       "referencing==0.37.0",
-      "regex==2026.12.31",
+      "regex==2027.1.1",
       "requests-oauthlib==2.0.0",
       "requests==2.34.2",
       "resvg-py==0.5.0",
@@ -1407,7 +1407,7 @@
       "source_sha256": "20a20b87f7635eaf62ded2f2574e1eaa7af3d0384fa24686047fad84b5d20578"
     }
   },
-  "installer_sha256": "ea98b8c8bf79b13e374ffbc08c350027131d8f6a29d482b6c6eb5029884f3baa",
+  "installer_sha256": "a3706251412f29a9858c0e44ce6af0a1c795c72ea7a2b309067636ac5e9efa5d",
   "mode": "scratch",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
   "packages": {

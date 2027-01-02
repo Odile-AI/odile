@@ -2,7 +2,7 @@
 
 `near-e2ee` is a Hermes **model-provider plugin** (`kind: model-provider`). It
 sends every chat completion through NEAR AI's E2EE v4 protocol using the
-official `nearai-inference-sdk` (`nearai-inference-sdk==0.5.0`): the SDK verifies
+official `nearai-inference-sdk` (`nearai-inference-sdk==0.6.0`): the SDK verifies
 the gateway and model TEE attestations before sending, encrypts the whole
 request body to the model enclave, decrypts the reply and authenticates the
 stream end. The adapter returns nothing to Hermes — no assistant text, no
@@ -26,11 +26,11 @@ first, then install the plugin from this repository's plugin subdirectory:
 # `Runtime venv staged (...)`):
 VENV="$(hermes doctor | sed -n 's/.*Runtime venv staged (\([^)]*\)).*/\1/p')"
 "$HERMES_HOME/tools/uv-0.13.5-linux-x64/uv" pip install --no-config --no-cache \
-    --python "$VENV/bin/python" nearai-inference-sdk==0.5.0
+    --python "$VENV/bin/python" nearai-inference-sdk==0.6.0
 hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee
 ```
 
-- `nearai-inference-sdk==0.5.0` is the exact pin in `plugin.yaml`
+- `nearai-inference-sdk==0.6.0` is the exact pin in `plugin.yaml`
   (`python_dependencies`) and the version the plugin's runtime gate requires.
   The wheel requires Python ≥ 3.12 and pulls a wide dependency set
   (`cryptography`, `pyhpke`, `dcap-qvl`, `sigstore`, `wasmtime`, `eth-account`,
@@ -44,7 +44,7 @@ hermes plugins install Odile-AI/odile/plugins/model-providers/near-e2ee
   `python_runtime: external`, Hermes installs nothing and asks no dependency
   question; the SDK step above is the only package install.
 - The plugin refuses to run against any installed SDK version other than
-  `0.5.0`, both at `create_client()` and at request time.
+  `0.6.0`, both at `create_client()` and at request time.
 
 ## Configure
 
@@ -95,7 +95,7 @@ no key to disk, and never logs it.
   11 ids; it excludes the 5 non-chat endpoints (FLUX image-out, whisper
   audio-in, embedding, reranker, privacy-filter) and the 2 third-party ids
   (`moonshotai/kimi-k3` on chutes, `z-ai/glm-5.3` on tinfoil — the SDK's E2EE
-  gate is `providerType == vllm` in 0.5.0 and 0.6.0). Any catalog or parse
+  gate is `providerType == vllm` in 0.6.0). Any catalog or parse
   failure returns `None` so Hermes merges with `fallback_models` (the seed).
   Hermes's own provider-catalog disk cache is the cache; the plugin writes no
   new disk file and keeps a last-known-good set in process memory only.
