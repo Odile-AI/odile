@@ -280,6 +280,16 @@ the backup repository key was written at 04:28:48Z, so a first-visit POST at
 04:27:57Z answered 500 `The backup was not keyed. Try again.`) — that is the
 installer still running, not the verify wait.
 
+When the wait ends without ever receiving an HTTP answer, the raised
+`RecycleError` carries `no_certificate=True` and the account's
+`provision_reason` names it: `…; the CA did not issue a certificate for
+<host> — the CA's certificate limit for this hostname may be used up`. The
+account page keeps the ordinary failed/retry state. The recovery for a
+hostname that has used Let's Encrypt's 5-per-7-days duplicate-certificate
+limit is `odilectl reslug <slug> --reason TEXT --apply` — recorded in
+`docs/runbooks/test-bench.md` §13 (ODL-1128). No ACME or CA behaviour is
+worked around in code.
+
 ## 3. The empty-`.cmdline` shape, measured
 
 The spike left this shape unmeasured (§10). Measured 2026-11-19 on

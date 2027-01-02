@@ -44,6 +44,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 from odilectl import claim
 from odilectl.dns import new_slug
+from odilectl.state import slug_taken
 from status import status as status_page
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -1090,17 +1091,17 @@ def normalise_recovery_code(raw: str) -> str:
 
 
 def _slug_taken(con: sqlite3.Connection, slug: str) -> bool:
-    """Does either table's unique slug already name ``slug``?
+    """Does any tenant row name ``slug``, or was it retired by a reslug?
 
-    ODL-1021: the draw happens inside the registration transaction, so this
-    predicate sees both `accounts.slug` and `tenants.slug`. It is a redraw
-    hint, not the guard — the two UNIQUE constraints and the surrounding
-    IntegrityError retry still decide a race between two registrations.
+    ODL-1021: the draw happens inside the registration transaction, so the
+    predicate sees the rows the transaction can see. ODL-1128: a reslugged
+    tenant's old slug moves out of every table and stays recorded only in
+    `tenant_state.detail.previous_slugs`, so the predicate consults that too
+    and the old hostname is never handed out again. It is a redraw hint, not
+    the guard — the UNIQUE constraints and the surrounding IntegrityError
+    retry still decide a race between two registrations.
     """
-    return con.execute(
-        "SELECT 1 FROM accounts WHERE slug = ?"
-        " UNION ALL SELECT 1 FROM tenants WHERE slug = ? LIMIT 1",
-        (slug, slug)).fetchone() is not None
+    return slug_taken(con, slug)
 
 
 # ------------------------------------------------------- the recovery code

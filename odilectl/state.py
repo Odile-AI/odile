@@ -524,6 +524,69 @@ def _table_exists(connection: sqlite3.Connection, name: str) -> bool:
     ).fetchone() is not None
 
 
+# Every table whose rows carry the tenant's slug (ODL-1128). A reslug moves
+# all of them in one transaction; `tenants` and `accounts` are keyed by their
+# own id and carry the slug as a column, the rest are keyed by slug or hold it
+# as the join key. The order is the order the report names them, and
+# `tenant_state` is inserted under the new slug before its children move and
+# removed from the old one after (its events hold a foreign key to it).
+RESLUG_SLUG_TABLES = (
+    "tenants",
+    "tenant_state",
+    "tenant_state_events",
+    "tenant_keys",
+    "heartbeat_keys",
+    "heartbeats",
+    "health_alerts",
+    "upgrade_windows",
+    "heartbeat_tls",
+    "accounts",
+)
+
+
+def slug_taken(connection: sqlite3.Connection, slug: str) -> bool:
+    """True when ``slug`` names any tenant row or was retired by a reslug.
+
+    ODL-1128: the old slug of a reslugged tenant moves out of every table, so
+    the unique constraints no longer see it. The row detail records it in
+    `previous_slug` / `previous_slugs`, and this predicate makes both the
+    registration draw and the reslug draw refuse to hand it out again.
+    """
+    for table in RESLUG_SLUG_TABLES:
+        if not _table_exists(connection, table):
+            continue
+        if connection.execute(
+                f"SELECT 1 FROM {table} WHERE slug = ? LIMIT 1", (slug,)
+        ).fetchone() is not None:
+            return True
+    if _table_exists(connection, "tenant_state"):
+        for row in connection.execute("SELECT detail FROM tenant_state"):
+            detail = _detail(row[0])
+            if detail.get("previous_slug") == slug:
+                return True
+            previous = detail.get("previous_slugs")
+            if isinstance(previous, list) and slug in previous:
+                return True
+    return False
+
+
+def find_reslugged(connection: sqlite3.Connection, old_slug: str) -> str | None:
+    """The current slug of the tenant whose old slug was ``old_slug``, or None.
+
+    A retried `odilectl reslug <old>` then names the row that already moved
+    instead of refusing an unknown slug.
+    """
+    if not _table_exists(connection, "tenant_state"):
+        return None
+    for row in connection.execute("SELECT slug, detail FROM tenant_state ORDER BY slug"):
+        detail = _detail(row[1])
+        previous = detail.get("previous_slugs")
+        if (detail.get("previous_slug") == old_slug
+                or isinstance(previous, list) and old_slug in previous):
+            return str(row[0])
+    return None
+
+
 def _iso(epoch: int) -> str:
     return datetime.fromtimestamp(epoch, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -1562,6 +1625,148 @@ class StateStore:
             # `detail.released`. Carry its id into the new detail too.
             detail["previous_instance"] = dead
         return self.transition(slug, "claimed", detail=detail)
+
+    # --------------------------------------------------------------- reslug
+
+    def reslug(self, old_slug: str, new_slug: str, *, reason: str = "",
+               old_pair: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Move a destroyed tenant to ``new_slug`` in one transaction (ODL-1128).
+
+        Every slug-keyed row moves together: the web `tenants` and `accounts`
+        rows, `tenant_state` (with its detail), its append-only events, the
+        inference-key records and the heartbeat/health rows. The old slug stays
+        recorded in `tenant_state.detail` (`previous_slug`, `previous_slugs`,
+        `reslug` — reason and the retired backup pair), so a later draw sees it
+        as taken and `odilectl reslug <old>` can answer "already moved".
+
+        The append-only triggers on `tenant_state_events` and `tenant_keys`
+        are dropped and recreated inside the same transaction: the rows move
+        to the new slug without rewriting their contents, and a crash rolls
+        the DDL back with the data. A live tenant is refused by name, and the
+        new slug must be unused everywhere and not a retired slug.
+        """
+        try:
+            self._con.commit()
+            self._con.execute("BEGIN IMMEDIATE")
+            row = self._con.execute(
+                "SELECT * FROM tenant_state WHERE slug = ?", (old_slug,)
+            ).fetchone()
+            if row is None:
+                raise UnknownTenant(f"no tenant named {old_slug!r}")
+            if row["state"] != "destroyed":
+                raise InvalidTransition(
+                    f"{old_slug} is {row['state']}; only a destroyed tenant can be "
+                    "reslugged (destroy it first)")
+            if _table_exists(self._con, "accounts"):
+                account = self._con.execute(
+                    "SELECT provision_state FROM accounts WHERE slug = ?", (old_slug,)
+                ).fetchone()
+                if account is not None and account["provision_state"] in (
+                        "building", "ready"):
+                    raise InvalidTransition(
+                        f"{old_slug} still has a live account "
+                        f"({account['provision_state']}); destroy it first")
+            if not new_slug or new_slug == old_slug:
+                raise StateError("reslug needs a new slug different from the old one")
+            if slug_taken(self._con, new_slug):
+                raise StateError(
+                    f"the slug {new_slug} is already in use or retired; draw again")
+
+            stamp = _iso(self.now())
+            detail = _detail(row["detail"])
+            previous = detail.get("previous_slugs")
+            previous_list = list(previous) if isinstance(previous, list) else []
+            if detail.get("previous_slug") and detail["previous_slug"] not in previous_list:
+                previous_list.append(detail["previous_slug"])
+            if old_slug not in previous_list:
+                previous_list.append(old_slug)
+            detail["previous_slug"] = old_slug
+            detail["previous_slugs"] = previous_list
+            detail["reslug"] = {
+                "at": stamp,
+                "from": old_slug,
+                "to": new_slug,
+                "reason": reason,
+                "previous_slug": old_slug,
+                "old_pair": old_pair,
+            }
+
+            moved = {table: 0 for table in RESLUG_SLUG_TABLES}
+            for table in ("tenants", "accounts"):
+                if _table_exists(self._con, table):
+                    moved[table] = self._con.execute(
+                        f"UPDATE {table} SET slug = ? WHERE slug = ?",
+                        (new_slug, old_slug)).rowcount
+
+            # The new tenant_state row first: the events' foreign key names it.
+            columns = [info[1] for info in self._con.execute(
+                "PRAGMA table_info(tenant_state)")]
+            expressions: list[str] = []
+            values: list[Any] = []
+            for column in columns:
+                if column == "slug":
+                    expressions.append("?")
+                    values.append(new_slug)
+                elif column == "detail":
+                    expressions.append("?")
+                    values.append(json.dumps(detail, sort_keys=True))
+                elif column == "updated_at":
+                    expressions.append("?")
+                    values.append(stamp)
+                else:
+                    expressions.append(column)
+            self._con.execute(
+                f"INSERT INTO tenant_state ({', '.join(columns)})"
+                f" SELECT {', '.join(expressions)} FROM tenant_state WHERE slug = ?",
+                (*values, old_slug))
+            moved["tenant_state"] = 1
+
+            if _table_exists(self._con, "tenant_state_events"):
+                self._con.execute("DROP TRIGGER IF EXISTS tenant_state_events_no_update")
+                self._con.execute("DROP TRIGGER IF EXISTS tenant_state_events_no_delete")
+                moved["tenant_state_events"] = self._con.execute(
+                    "UPDATE tenant_state_events SET slug = ? WHERE slug = ?",
+                    (new_slug, old_slug)).rowcount
+                self._con.execute(
+                    "CREATE TRIGGER tenant_state_events_no_update"
+                    " BEFORE UPDATE ON tenant_state_events BEGIN"
+                    " SELECT RAISE(ABORT, 'tenant state events are append-only'); END")
+                self._con.execute(
+                    "CREATE TRIGGER tenant_state_events_no_delete"
+                    " BEFORE DELETE ON tenant_state_events BEGIN"
+                    " SELECT RAISE(ABORT, 'tenant state events are append-only'); END")
+
+            if _table_exists(self._con, "tenant_keys"):
+                self._con.execute("DROP TRIGGER IF EXISTS tenant_keys_written_once")
+                moved["tenant_keys"] = self._con.execute(
+                    "UPDATE tenant_keys SET slug = ? WHERE slug = ?",
+                    (new_slug, old_slug)).rowcount
+                self._con.execute(
+                    "CREATE TRIGGER tenant_keys_written_once"
+                    " BEFORE UPDATE OF key_id, slug, label, key_prefix, workspace_id,"
+                    " issued_at ON tenant_keys BEGIN"
+                    " SELECT RAISE(ABORT, 'a key record is written once; only its"
+                    " state and detail move'); END")
+
+            for table in ("heartbeat_keys", "heartbeats", "health_alerts",
+                          "upgrade_windows", "heartbeat_tls"):
+                if _table_exists(self._con, table):
+                    moved[table] = self._con.execute(
+                        f"UPDATE {table} SET slug = ? WHERE slug = ?",
+                        (new_slug, old_slug)).rowcount
+
+            self._con.execute("DELETE FROM tenant_state WHERE slug = ?", (old_slug,))
+            self._con.commit()
+        except Exception:
+            self._con.rollback()
+            raise
+        return {
+            "old_slug": old_slug,
+            "new_slug": new_slug,
+            "moved": moved,
+            "detail": detail,
+            "stamp": stamp,
+        }
 
     # ------------------------------------------------------- heartbeat
 
