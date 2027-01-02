@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "installer": {
-      "sha256": "ea98b8c8bf79b13e374ffbc08c350027131d8f6a29d482b6c6eb5029884f3baa",
-      "size": 2012338,
+      "sha256": "a3706251412f29a9858c0e44ce6af0a1c795c72ea7a2b309067636ac5e9efa5d",
+      "size": 2012328,
       "url": "odile_install.py"
     },
     "skills": {
@@ -19,13 +19,13 @@
   "boot": {
     "kernel": "6.12.115+deb13.1-amd64"
   },
-  "generated_at": "2026-12-31T07:16:00Z",
+  "generated_at": "2027-01-02T18:45:00Z",
   "manifest": {
-    "sha256": "3e8d5fd717694c9b252085aa0a6d5186f195deaff12c3a9c7a0437355ea0eb63",
+    "sha256": "00bfb6d44dcd30498c9088434efc712c4c77d6a13c99557ddc1ffda40090ef1b",
     "signature_url": "manifest.json.sig",
     "url": "manifest.json"
   },
-  "notes": "Release 2026.12.29-1 re-cut at 2026-12-31T07:16:00Z for ODL-1123 (card t_c66f2f51, round 2) - a fresh tenant that opens /first-visit while the installer is still running gets a retryable 503 still-finishing page with a Try again link instead of HTTP 500 The backup was not keyed. Try again., and /verify answers 503 until the installer ends so provision_state is not recorded ready early: installer/odile_install.py writes /etc/odile/provisioned.json after ensure_repo_key and ensure_backup_repo; installer/first_visit.py treats a reachable fresh tenant with /etc/odile/backup-repo.txt configured, no repo-key and no completion marker as the install window and serves GET and POST /first-visit the 503 retry page (with Retry-After 15) without touching the key or repository, while a present key or marker proceeds; verify/verify.py gates / and /verify on --provisioned-file (opt-in), and the tenant odile-verify.service unit in VERIFY_UNIT_TEMPLATE and deploy/image/odile-verify.service passes /etc/odile/provisioned.json, so a host without the flag (the demo host) keeps 200; odilectl/recycle.py documents that a 200 now means the installer ended. installer/embed_first_visit.py re-embedded installer/first_visit.py (sha256 80e83f56e9e07e9322c90fec98fb55dc199992e155f1fb67d21199f2a86cf297, 139811 bytes) and installer/embed_verify.py re-embedded verify/verify.py (sha256 ec73e7bb9f3a6e51a1fd8e1adfd0e5b63bd4412bf85f0c0ea62c7e0a550eae27, 69107 bytes). Artifacts now: installer sha256 ea98b8c8bf79b13e374ffbc08c350027131d8f6a29d482b6c6eb5029884f3baa (2012338 bytes), manifest sha256 3e8d5fd717694c9b252085aa0a6d5186f195deaff12c3a9c7a0437355ea0eb63 (52787 bytes; rows differ from the 12:53:17Z cut only in installer_sha256), skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875921 bytes, unchanged), webapp.tar.gz sha256 5fb7337ccca01156262c4fe990012b7d748e707784974e3f0070a2033c518499 (18404194 bytes, unchanged). No approved sentence, price, access model, provider or release id moved; web/ and templates/ are untouched.",
+  "notes": "Release 2026.12.29-1 re-cut at 2027-01-02T18:45:00Z for ODL-1131 (card t_31671142): the near-e2ee Hermes model-provider plugin moves to nearai-inference-sdk==0.6.0 \u2014 the plugin's version gate is SDK_VERSION 0.6.0, plugin.yaml declares nearai-inference-sdk==0.6.0, the signed installer's NEAR_SDK_VERSION is 0.6.0 and its NEAR_E2EE_PLUGIN_FILES carry the plugin tree byte-for-byte with sha256 pins, deploy/image/install-stack.sh ensure_near_sdk installs 0.6.0, and the SDK is still constructed with signing_algo ed25519 and no pq extra (no PQC opt-in). Fresh-root sim installer/sim_tenant.py --reset --apply passed 30/30 at the pin (run 2 tenant: same, 0 writes; launcher Hermes Agent v1.0.6+50.g397119f, Hermes commit 397119fc446731dd373fb509db932a5ddfdfc4c1 unchanged); the manifest rebuilt from that fresh root names nearai-inference-sdk==0.6.0 in hermes.python_packages; a real streaming chat turn through near-e2ee on 0.6.0 returned a provider_tee receipt with outer request JSON keys exactly encrypted_request, model and stream, and a refused non-allowlisted model returned no assistant text with zero HTTP requests. Artifacts: installer sha256 a3706251412f29a9858c0e44ce6af0a1c795c72ea7a2b309067636ac5e9efa5d (2,012,328 bytes), manifest sha256 00bfb6d44dcd30498c9088434efc712c4c77d6a13c99557ddc1ffda40090ef1b (52,785 bytes), skills.tar.gz sha256 3baac82a9c1c079db302e3acc92b859dc8781ebb7b1337324699a7ace230e63f (875,921 bytes, unchanged), webapp.tar.gz sha256 5fb7337ccca01156262c4fe990012b7d748e707784974e3f0070a2033c518499 (18,404,194 bytes, unchanged); tools/recut_release.py --check is rc=0 and the four signatures verify. No approved sentence, price, access model, provider or web/ byte moved.",
   "product": "odile",
   "release": "2026.12.29-1",
   "schema": 1

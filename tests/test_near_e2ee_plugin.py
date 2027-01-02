@@ -371,7 +371,7 @@ def sample_chunks(completion_id="chatcmpl-1"):
 class PluginTestCase(unittest.TestCase):
     def setUp(self):
         self._orig_version = PLUGIN._installed_sdk_version
-        PLUGIN._installed_sdk_version = lambda: "0.5.0"
+        PLUGIN._installed_sdk_version = lambda: "0.6.0"
         self._saved_last_known_good = PLUGIN._LAST_KNOWN_GOOD
         PLUGIN._LAST_KNOWN_GOOD = ()
         self._saved_modules = {
@@ -552,7 +552,7 @@ class ClientCreationTests(PluginTestCase):
         PLUGIN._installed_sdk_version = lambda: "0.4.9"
         with self.assertRaises(PLUGIN.NearE2eeError) as raised:
             PLUGIN.create_client(api_key=FAKE_KEY)
-        self.assertIn("0.5.0", str(raised.exception))
+        self.assertIn("0.6.0", str(raised.exception))
         self.assertIn("0.4.9", str(raised.exception))
 
         def missing():
@@ -562,16 +562,24 @@ class ClientCreationTests(PluginTestCase):
         with self.assertRaises(PLUGIN.NearE2eeError) as raised:
             PLUGIN.create_client(api_key=FAKE_KEY)
         self.assertIn("nearai-inference-sdk", str(raised.exception))
-        self.assertIn("0.5.0", str(raised.exception))
+        self.assertIn("0.6.0", str(raised.exception))
         self.assertEqual(harness.constructed, [])
 
     def test_the_real_version_probe_names_the_pinned_distribution(self):
         PLUGIN._installed_sdk_version = self._orig_version
         with mock.patch.object(
-            PLUGIN.importlib.metadata, "version", return_value="0.5.0"
+            PLUGIN.importlib.metadata, "version", return_value="0.6.0"
         ) as called:
-            self.assertEqual(PLUGIN._installed_sdk_version(), "0.5.0")
+            self.assertEqual(PLUGIN._installed_sdk_version(), "0.6.0")
         called.assert_called_once_with("nearai-inference-sdk")
+
+    def test_the_gate_and_manifest_pin_sdk_version_0_6_0(self):
+        self.assertEqual(PLUGIN.SDK_VERSION, "0.6.0")
+        manifest = (PLUGIN_DIR / "plugin.yaml").read_text(encoding="utf-8")
+        self.assertIn("  - nearai-inference-sdk==0.6.0\n", manifest)
+        # PQC opt-in (the `pq` extra / ml-dsa) is not enabled by this card.
+        self.assertNotIn("pq", manifest)
+        self.assertNotIn("ml-dsa", manifest)
 
     def test_refuses_invalid_timeout(self):
         self.install_sdk(completion=make_completion())
@@ -1413,7 +1421,7 @@ class NoPlaintextClientTests(unittest.TestCase):
             sys.modules["openai"] = None
             sys.modules["httpx"] = None
             harness = FakeSDK(completion=make_completion()).install()
-            module._installed_sdk_version = lambda: "0.5.0"
+            module._installed_sdk_version = lambda: "0.6.0"
             client = module.create_client(api_key=FAKE_KEY)
             result = client.chat.completions.create(
                 model=SEED_MODELS_LITERAL[0],
@@ -1483,7 +1491,7 @@ import providers
 profile = providers.get_provider_profile("near-e2ee")
 profiles = [p for p in providers.list_providers() if p.name == "near-e2ee"]
 plugin_module = sys.modules[type(profile).__module__]
-plugin_module._installed_sdk_version = lambda: "0.5.0"
+plugin_module._installed_sdk_version = lambda: "0.6.0"
 # No network in the probe: the catalog fetch degrades to None -> fallback_models.
 plugin_module._fetch_catalog_ids = lambda *args, **kwargs: None
 
