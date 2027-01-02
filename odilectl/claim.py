@@ -114,6 +114,7 @@ from .state import (
     UnknownTenant,
     machine_transfer_conflict,
     retire_machine_for,
+    slug_taken,
 )
 
 # `open_db` imports app.py, and `odilectl` may be invoked from any directory:
@@ -570,11 +571,17 @@ def _insert_tenant(
     plan: str | None,
     stamp: str,
 ) -> tuple[str, int]:
-    """Insert one invited tenant; a slug collision is retried, not guessed."""
+    """Insert one invited tenant; a slug collision is retried, not guessed.
+
+    A drawn slug also skips every slug a reslug retired (`state.slug_taken`
+    reads `previous_slugs`), so an invite never re-creates a tenant under a
+    hostname whose CA certificate history is exhausted (ODL-1128).
+    """
     attempts = 5 if chosen_slug is None else 1
     last: Exception | None = None
     for _ in range(attempts):
-        candidate = chosen_slug or dns_module.new_slug()
+        candidate = chosen_slug or dns_module.new_slug(
+            lambda drawn: slug_taken(con, drawn))
         try:
             cur = con.execute(
                 "INSERT INTO tenants (slug, email, state, plan, created_at)"
