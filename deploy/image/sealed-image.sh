@@ -19,6 +19,17 @@
 # cmdline,uname,os-release}; sealed-initrd.sh produces the first two. This
 # script produces the disk and the sealed blob.
 #
+# --rootfs-cache DIR (ODL-1129): the debootstrapped + install-stack.sh tree is
+# built once per release and stored on disk under a key of the release id, the
+# release document's sha256 and every image input copied into the rootfs. A hit
+# restores the cached tree into the fresh LUKS volume (rsync, preserving
+# ownership, modes, symlinks, hard links and setuid bits) and skips debootstrap
+# and both install-stack.sh runs. The per-machine state — the cmdline, boot
+# key, seal_id, sealed blob and the UKI — is still written every build, after
+# the cached tree is in place. The cache directory is 0700 root and must be on
+# disk, never tmpfs. --cache-only runs just that hit/miss stage into --rootfs
+# (no disk, no LUKS): it warms the cache and is the loop-free test seam.
+#
 #   ./deploy/image/sealed-image.sh --dry-run
 #   sudo ./deploy/image/sealed-image.sh --out deploy/image/out-sealed
 #   sudo ./deploy/image/sealed-image.sh --out deploy/image/out-sealed \
@@ -106,6 +117,14 @@ FIRSTBOOT_SEAL=${ODILE_FIRSTBOOT_SEAL:-0}
 TENANT_DNS=${ODILE_TENANT_DNS:-1.1.1.1 9.9.9.9}
 TENANT_IP=${ODILE_TENANT_IP:-10.0.2.15}
 MNT=${ODILE_SEALED_ROOTFS:-/var/tmp/odile-sealed-rootfs}
+# ODL-1129: the release-keyed rootfs cache (see the header). Empty means no
+# cache: every build debootstraps as before.
+ROOTFS_CACHE=${ODILE_ROOTFS_CACHE:-}
+CACHE_ONLY=0
+CACHE_KEY=""
+# The disk's package set is the debootstrap --include list (one definition,
+# used by the cache key and by build_rootfs).
+INCLUDE=ca-certificates,cryptsetup-bin,curl,dbus,git,iproute2,libatomic1,libstdc++6,openssl,passwd,procps,python3,systemd-sysv,systemd-timesyncd,udev,util-linux,xz-utils,sudo,openssh-server
 # The host-wide per-device loop lock (ODL-1012 follow-up). Named here because
 # the dry run's plan names it; the claim below explains the lock.
 LOOPLOCK_DIR=${ODILE_LOOP_LOCK_DIR:-/var/lock}
@@ -117,7 +136,8 @@ LOOP_WAIT=${ODILE_LOOP_CLAIM_WAIT:-900}
 usage() {
     cat <<'EOF'
 usage: sealed-image.sh [--out DIR] [--size SIZE] [--suite SUITE] [--mirror URL]
-                       [--rootfs DIR] [--password PW] [--seal-id TOKEN]
+                       [--rootfs DIR] [--rootfs-cache DIR] [--cache-only]
+                       [--password PW] [--seal-id TOKEN]
                        [--cmdline-file FILE] [--production] [--first-boot-seal]
                        [--no-guest-smoke] [--force] [--dry-run]
 
@@ -130,6 +150,14 @@ usage: sealed-image.sh [--out DIR] [--size SIZE] [--suite SUITE] [--mirror URL]
                   and a disk built from it fails the first boot's OS pins)
   --rootfs DIR    chroot build tree, outside the repo (default:
                   /var/tmp/odile-sealed-rootfs, $ODILE_SEALED_ROOTFS)
+  --rootfs-cache DIR
+                  on-disk cache of the debootstrapped + install-stack rootfs,
+                  keyed by the release id + release/release.json sha256 + the
+                  image inputs copied into the tree; a hit copies it into the
+                  fresh LUKS volume and skips debootstrap and install-stack.sh.
+                  Default: $ODILE_ROOTFS_CACHE (empty: no cache)
+  --cache-only    with --rootfs-cache: populate or restore the rootfs cache
+                  into --rootfs and exit (no disk, no LUKS, no boot files)
   --password PW   bench Webapp password baked as a scrypt hash
   --seal-id TOK   the per-tenant token placed in the measured command line
                   (default: odl454-bench-v1); cannot be combined with
@@ -173,6 +201,8 @@ while [ $# -gt 0 ]; do
         --suite) SUITE=$2; shift 2 ;;
         --mirror) MIRROR=$2; shift 2 ;;
         --rootfs) MNT=$2; shift 2 ;;
+        --rootfs-cache) ROOTFS_CACHE=$2; shift 2 ;;
+        --cache-only) CACHE_ONLY=1; shift ;;
         --password) PASSWORD=$2; shift 2 ;;
         --seal-id) SEAL_ID=$2; SEAL_ID_SET=1; shift 2 ;;
         --cmdline-file) CMDLINE_IN=$2; shift 2 ;;
@@ -224,6 +254,463 @@ if [ -n "${ODILE_BB_RELEASE:-}" ] && [ "$ODILE_BB_RELEASE" != "$RELEASE_ID" ]; t
 fi
 BB_RELEASE=$RELEASE_ID
 
+# --- the release-keyed rootfs cache (ODL-1129) ------------------------------
+#
+# The cache key binds the release id, release/release.json's sha256, every
+# artifact the release document names, and the bytes and mode of every image
+# input whose content lands in the rootfs (the copy lists below). A change to
+# any of them misses the old entry and builds a new one.
+CACHE_INPUT_FILES=(
+    deploy/image/install-stack.sh
+    deploy/image/bench-heartbeat.sh
+    deploy/image/bench.py
+    deploy/image/smoke.sh
+    deploy/image/odile-firstboot.py
+    deploy/image/bench-attest.py
+    deploy/image/odile-webapp-brand.py
+    deploy/image/config.yaml
+    deploy/image/tenant.service
+    deploy/image/odile-bench-smoke.service
+    deploy/image/odile-bench-proxy.service
+    deploy/image/odile-bench-proxy.socket
+    deploy/image/odile-bench-proxy-firstvisit.service
+    deploy/image/odile-bench-proxy-firstvisit.socket
+    deploy/image/odile-bench-proxy-verify.service
+    deploy/image/odile-bench-proxy-verify.socket
+    deploy/image/odile-verify.service
+    deploy/image/odile-bench-attest.service
+    deploy/image/odile-attest-boot.service
+    deploy/image/odile-access-report.service
+    deploy/image/odile-bench-proxy-manifest.service
+    deploy/image/odile-bench-proxy-manifest.socket
+    deploy/image/odile-firstboot.service
+    deploy/image/odile-first-visit.service
+    deploy/image/odile-restore.service
+    deploy/image/odile-webapp-brand.service
+    deploy/image/odile-webapp-brand.path
+    deploy/image/odile-webapp-brand.conf
+    deploy/image/webapp-brand.js
+    deploy/image/webapp-chrome.css
+    deploy/image/webapp-chrome.js
+    deploy/image/odile-access-report-user.conf
+    deploy/image/odile-manifest.py
+    deploy/image/odile-manifest.service
+    deploy/image/bb-sealed-provision
+    deploy/image/odile-seal-provision.service
+    deploy/image/odile-release-setup.sh
+    deploy/image/odile-release-setup.service
+    deploy/image/timesyncd.conf
+    installer/first_visit.py
+    web/first-visit.html
+    templates/verify.html
+    verify/verify.py
+    installer/access_report.sh
+    scripts/verify_and_unlock.sh
+    scripts/backup.py
+    scripts/recovery_key.py
+    scripts/repo_key.py
+    scripts/tls_cert.py
+    attest.py
+    installer/odile-signing-key.pub
+    installer/odile-signing-key.prev.pub
+    release/odile_install.py
+    release/odile_install.py.sig
+    release/manifest.json
+    release/manifest.json.sig
+    release/release.json
+    release/release.json.sig
+    scripts/manifest.py
+    spike/sealed-unlock/initramfs/bb-sealed-unlock
+    spike/sealed-unlock/initramfs/check-sealed-boot.sh
+)
+
+rootfs_cache_key() {
+    local p mode digest
+    {
+        printf 'release=%s\n' "$RELEASE_ID"
+        printf 'release_document_sha256=%s\n' "$(sha256sum "$RELEASE_JSON" | cut -d' ' -f1)"
+        printf 'suite=%s\n' "$SUITE"
+        printf 'mirror=%s\n' "$MIRROR"
+        printf 'include=%s\n' "$INCLUDE"
+        printf 'production=%s\n' "$PRODUCTION"
+        printf 'first_boot_seal=%s\n' "$FIRSTBOOT_SEAL"
+        printf 'guest_smoke=%s\n' "$GUEST_SMOKE"
+        printf 'guest_name=%s\n' "$GUEST_NAME"
+        printf 'tenant_dns=%s\n' "$TENANT_DNS"
+        printf 'tenant_ip=%s\n' "$TENANT_IP"
+        printf 'password_sha256=%s\n' "$(printf '%s' "$PASSWORD" | sha256sum | cut -d' ' -f1)"
+        printf 'env_tenant_user=%s\n' "${ODILE_TENANT_USER:-}"
+        printf 'env_hermes_version=%s\n' "${ODILE_HERMES_VERSION:-}"
+        printf 'env_hermes_commit=%s\n' "${ODILE_HERMES_COMMIT:-}"
+        printf 'env_hermes_branch=%s\n' "${ODILE_HERMES_BRANCH:-}"
+        printf 'env_installer_url=%s\n' "${ODILE_INSTALLER_URL:-}"
+        /usr/bin/python3 - "$RELEASE_JSON" <<'PY'
+import json, sys
+doc = json.load(open(sys.argv[1], encoding="utf-8"))
+for name, entry in sorted((doc.get("artifacts") or {}).items()):
+    if isinstance(entry, dict):
+        print("release_artifact %s sha256=%s size=%s"
+              % (name, entry.get("sha256", ""), entry.get("size", "")))
+manifest = doc.get("manifest")
+if isinstance(manifest, dict):
+    print("release_manifest sha256=%s" % (manifest.get("sha256", ""),))
+PY
+        for p in "${CACHE_INPUT_FILES[@]}"; do
+            if [ -f "$REPO/$p" ]; then
+                mode=$(stat -c %a "$REPO/$p")
+                digest=$(sha256sum "$REPO/$p" | cut -d' ' -f1)
+                printf 'input %s %s %s\n' "$p" "$mode" "$digest"
+            elif [ -L "$REPO/$p" ]; then
+                printf 'input %s symlink %s\n' "$p" "$(readlink "$REPO/$p")"
+            else
+                printf 'input %s absent\n' "$p"
+            fi
+        done
+    } | sha256sum | cut -d' ' -f1
+}
+
+cache_entry_dir() {
+    printf '%s/%s' "$ROOTFS_CACHE" "$CACHE_KEY"
+}
+
+cache_available() {
+    [ -n "$ROOTFS_CACHE" ] || return 1
+    [ -f "$(cache_entry_dir)/complete" ] && [ -d "$(cache_entry_dir)/rootfs" ]
+}
+
+prepare_rootfs_cache() {
+    [ -n "$ROOTFS_CACHE" ] || return 0
+    # Refuse tmpfs before creating anything: the cache is a multi-GB tree on
+    # disk, never the host's /tmp.
+    local probe="$ROOTFS_CACHE" fstype owner
+    while [ ! -e "$probe" ]; do
+        probe=$(dirname "$probe")
+    done
+    fstype=$(stat -f -c %T "$probe" 2>/dev/null || echo unknown)
+    case "$fstype" in
+        tmpfs|ramfs)
+            echo "sealed-image: rootfs cache $ROOTFS_CACHE is on $fstype; the cache must live on disk" >&2
+            exit 2 ;;
+    esac
+    if [ -e "$ROOTFS_CACHE" ] && [ ! -d "$ROOTFS_CACHE" ]; then
+        echo "sealed-image: rootfs cache $ROOTFS_CACHE exists and is not a directory" >&2
+        exit 2
+    fi
+    install -d -m 0700 "$ROOTFS_CACHE"
+    owner=$(stat -c %u "$ROOTFS_CACHE")
+    [ "$owner" = 0 ] || {
+        echo "sealed-image: rootfs cache $ROOTFS_CACHE is not root-owned (uid $owner)" >&2
+        exit 2
+    }
+    chmod 0700 "$ROOTFS_CACHE"
+}
+
+restore_cached_rootfs() {
+    local src=$1 dest=$2
+    # -a preserves ownership (numeric), modes, setuid/setgid, symlinks, device
+    # nodes and times; -H hard links. --numeric-ids keeps the image's uids.
+    rsync -aHa --numeric-ids "$src/" "$dest/"
+}
+
+store_cached_rootfs() {
+    local src=$1 entry tmp
+    [ -n "$ROOTFS_CACHE" ] || return 0
+    entry=$(cache_entry_dir)
+    if [ -e "$entry" ]; then
+        say cache "another build stored $CACHE_KEY first; keeping it"
+        return 0
+    fi
+    tmp="$ROOTFS_CACHE/.tmp-$CACHE_KEY-$$"
+    rm -rf "$tmp"
+    install -d -m 0700 "$tmp"
+    rsync -aHa --numeric-ids "$src/" "$tmp/rootfs/"
+    {
+        printf 'key=%s\n' "$CACHE_KEY"
+        printf 'release=%s\n' "$RELEASE_ID"
+        printf 'release_document_sha256=%s\n' "$(sha256sum "$RELEASE_JSON" | cut -d' ' -f1)"
+        printf 'created_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    } > "$tmp/manifest.txt"
+    : > "$tmp/complete"
+    if mv -T "$tmp" "$entry" 2>/dev/null; then
+        say cache "stored $CACHE_KEY ($entry)"
+    else
+        rm -rf "$tmp"
+        say cache "another build stored $CACHE_KEY first; keeping it"
+    fi
+}
+
+detach_chroot_mounts() {
+    local MNT=$1 mount_point
+    local -a targets=()
+    mapfile -t targets < <(mounts_under "$MNT")
+    for mount_point in "${targets[@]}"; do
+        [ "$mount_point" = "$MNT" ] && continue
+        umount "$mount_point" 2>/dev/null || umount -l "$mount_point" 2>/dev/null || true
+    done
+    command -v udevadm >/dev/null 2>&1 && udevadm settle --timeout=15 >/dev/null 2>&1 || true
+}
+
+# Build the cacheable rootfs into $1: debootstrap, the image copies, the
+# release verification, and install-stack.sh twice under chroot. No per-machine
+# state (seal_id, boot key, authorized_keys) and no out-specific binaries: those
+# are written by write_per_build_overlay after the cache branch.
+build_rootfs() {
+    local MNT=$1
+    local f pair src rest dst mode
+    local -a KEYRING=() chroot_env install_args second_args
+    [ -x "$HERE/install-stack.sh" ] || { echo "sealed-image: install-stack.sh is not executable" >&2; exit 2; }
+    for tool in debootstrap chroot mount umount; do
+        command -v "$tool" >/dev/null 2>&1 || { echo "sealed-image: missing $tool" >&2; exit 2; }
+    done
+    if [ -f /usr/share/keyrings/debian-archive-keyring.gpg ]; then
+        KEYRING=(--keyring=/usr/share/keyrings/debian-archive-keyring.gpg)
+    fi
+    say_mirror
+    say debootstrap "$SUITE ($INCLUDE)"
+    debootstrap --variant=minbase --arch=amd64 --components=main \
+        "${KEYRING[@]}" --include="$INCLUDE" "$SUITE" "$MNT" "$MIRROR"
+
+    install -d "$MNT/usr/local/lib/odile-image"
+    for f in install-stack.sh bench-heartbeat.sh bench.py smoke.sh odile-firstboot.py bench-attest.py odile-webapp-brand.py; do
+        install -m 0755 "$HERE/$f" "$MNT/usr/local/lib/odile-image/$f"
+    done
+    for f in config.yaml tenant.service odile-bench-smoke.service \
+             odile-bench-proxy.service odile-bench-proxy.socket \
+             odile-bench-proxy-firstvisit.service odile-bench-proxy-firstvisit.socket \
+             odile-bench-proxy-verify.service odile-bench-proxy-verify.socket \
+             odile-verify.service \
+             odile-bench-attest.service odile-attest-boot.service odile-access-report.service \
+             odile-bench-proxy-manifest.service odile-bench-proxy-manifest.socket \
+             odile-firstboot.service odile-first-visit.service odile-restore.service \
+             odile-webapp-brand.service odile-webapp-brand.path \
+             odile-webapp-brand.conf webapp-brand.js \
+             webapp-chrome.css webapp-chrome.js \
+             odile-access-report-user.conf; do
+        install -m 0644 "$HERE/$f" "$MNT/usr/local/lib/odile-image/$f"
+    done
+    # The first-visit page and service (ODL-457), the /verify page and the two
+    # programs that write and read its report (ODL-473), and the boot-report
+    # transformer (ODL-397). They are installed only into the image root; the
+    # first boot installs them to /usr/local/lib/odile/ with the seed, so a
+    # machine that never seeds never exposes a page. Absent on a tree where the
+    # card has not merged: the image still builds, the first boot skips it.
+    for pair in "installer/first_visit.py:first_visit.py:0755" \
+                "web/first-visit.html:first-visit.html:0644" \
+                "templates/verify.html:verify.html:0644" \
+                "verify/verify.py:verify.py:0755" \
+                "installer/access_report.sh:access_report.sh:0755" \
+                "scripts/verify_and_unlock.sh:verify_and_unlock.sh:0755" \
+                "scripts/backup.py:backup.py:0755" \
+                "scripts/recovery_key.py:recovery_key.py:0755" \
+                "scripts/repo_key.py:repo_key.py:0755" \
+                "scripts/tls_cert.py:tls_cert.py:0755" \
+                "attest.py:attest.py:0755"; do
+        src=${pair%%:*}; rest=${pair#*:}; dst=${rest%%:*}; mode=${rest##*:}
+        if [ -f "$REPO/$src" ]; then
+            install -m "$mode" "$REPO/$src" "$MNT/usr/local/lib/odile-image/$dst"
+            say first-visit "$src -> /usr/local/lib/odile-image/$dst"
+        else
+            say first-visit "$src absent (the first boot will not install a page)"
+        fi
+    done
+    # The seed response is signed by the seed key, which the release key certifies
+    # (ODL-514). The image bakes the release public key, and the key being retired
+    # beside it for one release, so a certificate cut by either verifies.
+    install -d "$MNT/etc/odile"
+    install -m 0644 "$REPO/installer/odile-signing-key.pub" "$MNT/etc/odile/odile-signing-key.pub"
+    say signing-key "$(sha256sum "$MNT/etc/odile/odile-signing-key.pub" | cut -d' ' -f1)"
+    if [ -f "$REPO/installer/odile-signing-key.prev.pub" ]; then
+        install -m 0644 "$REPO/installer/odile-signing-key.prev.pub" \
+            "$MNT/etc/odile/odile-signing-key.prev.pub"
+        say signing-key "previous key $(sha256sum "$MNT/etc/odile/odile-signing-key.prev.pub" | cut -d' ' -f1)"
+    fi
+
+    # The release the image carries (ODL-472): the exact installer, the signed
+    # manifest pair, the signed release document and the listener, copied from
+    # release/ so the first boot has the release's own bytes to place at
+    # /usr/local/bin/odile-install.sh and /etc/odile/manifest.json. Four relations
+    # are proved before the copy: the manifest's signature verifies with the
+    # published key, the manifest names this installer's bytes, the release
+    # document's signature verifies and it names the same installer bytes, and the
+    # installer's own detached signature verifies. Without them the image would
+    # ship a manifest, or a release id, that describes another program.
+    RELEASE=$REPO/release
+    for name in odile_install.py odile_install.py.sig manifest.json manifest.json.sig \
+                release.json release.json.sig; do
+        [ -s "$RELEASE/$name" ] || { echo "sealed-image: release/$name is missing (ODL-472)" >&2; exit 2; }
+    done
+    "$REPO/scripts/manifest.py" verify --manifest "$RELEASE/manifest.json" \
+        --signature "$RELEASE/manifest.json.sig" \
+        --pubkey "$REPO/installer/odile-signing-key.pub" >/dev/null || {
+        echo "sealed-image: the release manifest pair does not verify" >&2; exit 2; }
+    RELEASE_INSTALLER_SHA=$(sha256sum "$RELEASE/odile_install.py" | cut -d' ' -f1)
+    MANIFEST_INSTALLER_SHA=$(/usr/bin/python3 -c \
+        'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["installer_sha256"])' \
+        "$RELEASE/manifest.json")
+    [ "$RELEASE_INSTALLER_SHA" = "$MANIFEST_INSTALLER_SHA" ] || {
+        echo "sealed-image: the release manifest names installer $MANIFEST_INSTALLER_SHA," \
+             "not the release's $RELEASE_INSTALLER_SHA" >&2; exit 2; }
+    openssl dgst -verify "$REPO/installer/odile-signing-key.pub" \
+        -signature <(base64 -d "$RELEASE/odile_install.py.sig") \
+        "$RELEASE/odile_install.py" >/dev/null || {
+        echo "sealed-image: the release installer's signature does not verify" >&2; exit 2; }
+    openssl dgst -verify "$REPO/installer/odile-signing-key.pub" \
+        -signature <(base64 -d "$RELEASE/release.json.sig") \
+        "$RELEASE/release.json" >/dev/null || {
+        echo "sealed-image: the release document's signature does not verify" >&2; exit 2; }
+    RELEASE_DOC_ID=$(/usr/bin/python3 -c \
+        'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["release"])' \
+        "$RELEASE/release.json" 2>/dev/null) || {
+        echo "sealed-image: cannot read the release id in $RELEASE/release.json" >&2; exit 2; }
+    RELEASE_DOC_INSTALLER=$(/usr/bin/python3 -c \
+        'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["artifacts"]["installer"]["sha256"])' \
+        "$RELEASE/release.json" 2>/dev/null) || RELEASE_DOC_INSTALLER=""
+    [ "$RELEASE_DOC_ID" = "$RELEASE_ID" ] || {
+        echo "sealed-image: release/release.json names release '$RELEASE_DOC_ID', not $RELEASE_ID" >&2
+        exit 2; }
+    [ "$RELEASE_DOC_INSTALLER" = "$RELEASE_INSTALLER_SHA" ] || {
+        echo "sealed-image: release/release.json names installer $RELEASE_DOC_INSTALLER," \
+             "not the release's $RELEASE_INSTALLER_SHA" >&2; exit 2; }
+    install -d "$MNT/usr/local/lib/odile-image"
+    install -m 0755 "$RELEASE/odile_install.py" "$MNT/usr/local/lib/odile-image/odile_install.py"
+    install -m 0644 "$RELEASE/odile_install.py.sig" "$MNT/usr/local/lib/odile-image/odile_install.py.sig"
+    install -m 0644 "$RELEASE/manifest.json" "$MNT/usr/local/lib/odile-image/manifest.json"
+    install -m 0644 "$RELEASE/manifest.json.sig" "$MNT/usr/local/lib/odile-image/manifest.json.sig"
+    install -m 0644 "$RELEASE/release.json" "$MNT/usr/local/lib/odile-image/release.json"
+    install -m 0644 "$RELEASE/release.json.sig" "$MNT/usr/local/lib/odile-image/release.json.sig"
+    install -m 0755 "$REPO/scripts/manifest.py" "$MNT/usr/local/lib/odile-image/manifest.py"
+    install -m 0755 "$HERE/odile-manifest.py" "$MNT/usr/local/lib/odile-image/odile-manifest.py"
+    install -m 0644 "$HERE/odile-manifest.service" "$MNT/usr/local/lib/odile-image/odile-manifest.service"
+    say release "$RELEASE_ID, installer $(printf '%s' "$RELEASE_INSTALLER_SHA" | cut -c1-12)…, manifest $(sha256sum "$RELEASE/manifest.json" | cut -c1-12)…, listener manifest.py, unit odile-manifest.service"
+    # The booted system's own copy of the pieces that explain the seal.
+    install -m 0755 "$HERE/../../spike/sealed-unlock/initramfs/bb-sealed-unlock" \
+        "$MNT/usr/local/lib/odile-image/bb-sealed-unlock"
+    install -m 0755 "$HERE/../../spike/sealed-unlock/initramfs/check-sealed-boot.sh" \
+        "$MNT/usr/local/sbin/check-sealed-boot.sh"
+    # ODL-332: the booted system's own seal. bb-sealed-provision is the spike's
+    # script (proved against Servury's real snpreport on an SNP guest); the binary
+    # it calls is Servury's release snpreport, installed only when the initrd was
+    # built in production mode. The unit is enabled always: without the binary its
+    # ConditionPathExists is false and it never runs, so a bench image is unchanged.
+    install -m 0755 "$HERE/bb-sealed-provision" "$MNT/usr/local/lib/odile-image/bb-sealed-provision"
+    install -m 0644 "$HERE/odile-seal-provision.service" \
+        "$MNT/etc/systemd/system/odile-seal-provision.service"
+    # ODL-332: the production image's second install half. The image's installer
+    # brings the page up; the release installer (placed by the first boot) then
+    # converges Caddy/ACME, /verify and the manifest. The unit is enabled only in
+    # production and conditions on the marker this block writes.
+    if [ "$PRODUCTION" = 1 ]; then
+        install -m 0755 "$HERE/odile-release-setup.sh" \
+            "$MNT/usr/local/lib/odile-image/odile-release-setup.sh"
+        install -m 0644 "$HERE/odile-release-setup.service" \
+            "$MNT/etc/systemd/system/odile-release-setup.service"
+        install -d "$MNT/etc/odile"
+        printf 'production image; the tenant install runs the release installer\n' \
+            > "$MNT/etc/odile/production"
+        chroot "$MNT" systemctl enable odile-release-setup.service >/dev/null
+        say unit "odile-release-setup.service (release installer: Caddy, /verify, manifest)"
+    fi
+    # The NTP client (ODL-1084 follow-up): systemd-timesyncd from the pinned
+    # snapshot, with explicit servers.
+    install -d "$MNT/etc/systemd"
+    install -m 0644 "$HERE/timesyncd.conf" "$MNT/etc/systemd/timesyncd.conf"
+
+    if [ "$PRODUCTION" != 1 ]; then
+        install -d "$MNT/etc/systemd/system/serial-getty@ttyS0.service.d"
+        cat > "$MNT/etc/systemd/system/serial-getty@ttyS0.service.d/autologin.conf" <<'EOF'
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --autologin tenant --keep-baud 115200,38400,9600 %I $TERM
+EOF
+        say console "ttyS0 autologin tenant (bench drill shell)"
+    else
+        say console "ttyS0 login: prompt (production: no autologin)"
+    fi
+    mount --bind /proc "$MNT/proc"
+    mount --rbind /dev "$MNT/dev"
+    mount --make-rslave "$MNT/dev"
+    mount --rbind /sys "$MNT/sys"
+    mount --make-rslave "$MNT/sys"
+    cp /etc/resolv.conf "$MNT/etc/resolv.conf"
+
+    install -m 0644 "$HERE/odile-firstboot.service" "$MNT/etc/systemd/system/odile-firstboot.service"
+    say unit "odile-firstboot.service (oneshot, before the tenant gateway)"
+    for unit in systemd-networkd.service systemd-network-generator.service \
+                systemd-timesyncd.service serial-getty@ttyS0.service \
+                odile-firstboot.service odile-seal-provision.service; do
+        chroot "$MNT" systemctl enable "$unit" >/dev/null
+    done
+
+    say chroot "install-stack.sh ($([ "$GUEST_SMOKE" = 1 ] && echo 'with guest smoke' || echo 'no guest smoke'))"
+    chroot_env=(env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root TERM=dumb)
+    install_args=(--password "$PASSWORD")
+    second_args=(--password "$PASSWORD")
+    # The guest smoke and its bench proxy sockets are the QEMU stand-ins; a
+    # production image has Caddy and the real boot report, so it takes neither.
+    if [ "$GUEST_SMOKE" = 1 ] && [ "$PRODUCTION" != 1 ]; then
+        install_args+=(--guest-smoke)
+        second_args+=(--guest-smoke)
+    fi
+    "${chroot_env[@]}" chroot "$MNT" /usr/local/lib/odile-image/install-stack.sh "${install_args[@]}"
+    say idempotent "second install-stack run (must print same)"
+    "${chroot_env[@]}" chroot "$MNT" /usr/local/lib/odile-image/install-stack.sh "${second_args[@]}"
+    detach_chroot_mounts "$MNT"
+}
+
+# Everything written per build (or per machine) after the cached rootfs is in
+# place: the line's seal_id and boot key, the machine's authorized key, the
+# network/hostname files and the out-specific snpreport binaries. None of this
+# is cached.
+write_per_build_overlay() {
+    local MNT=$1
+    {
+        printf '/dev/mapper/root_crypt / ext4 defaults 0 1\n'
+    } > "$MNT/etc/fstab"
+    printf 'root_crypt /dev/sda3 none luks\n' > "$MNT/etc/crypttab"
+    printf '%s\n' "$GUEST_NAME" > "$MNT/etc/hostname"
+    printf '127.0.0.1 localhost %s tenant.odile.test\n%s %s tenant.odile.test\n' \
+        "$GUEST_NAME" "$TENANT_IP" "$GUEST_NAME" > "$MNT/etc/hosts"
+    if [ "$PRODUCTION" = 1 ]; then
+        : > "$MNT/etc/resolv.conf"
+        for ns in $TENANT_DNS; do printf 'nameserver %s\n' "$ns" >> "$MNT/etc/resolv.conf"; done
+    else
+        printf 'nameserver 10.0.2.3\n' > "$MNT/etc/resolv.conf"
+    fi
+    if [ "$PRODUCTION" = 1 ]; then
+        say net "no baked network unit; the measured ip= line configures the interface"
+    else
+        install -d "$MNT/etc/systemd/network"
+        cat > "$MNT/etc/systemd/network/20-odile.network" <<'EOF'
+[Match]
+Name=en*
+
+[Network]
+Address=10.0.2.15/24
+Gateway=10.0.2.2
+DNS=10.0.2.3
+EOF
+    fi
+    install -d "$MNT/etc/odile"
+    printf '%s\n' "$SEAL_ID" > "$MNT/etc/odile/seal-id"
+    install -m 0644 "$BOOT/thrownaway-key.pub" "$MNT/etc/odile/boot-key.pub"
+    install -d -m 0700 "$MNT/root/.ssh"
+    install -m 0600 "$BOOT/thrownaway-key.pub" "$MNT/root/.ssh/authorized_keys"
+    install -m 0755 "$SNP" "$MNT/usr/local/lib/odile-image/bench-snpreport"
+    if [ -f "$OUT/real-snpreport" ] && [ "$FIRSTBOOT_SEAL" = 0 ]; then
+        install -m 0755 "$OUT/real-snpreport" "$MNT/usr/local/lib/odile-image/snpreport"
+        say snpreport "Servury's release binary -> /usr/local/lib/odile-image/snpreport (first-boot seal)"
+    elif [ "$FIRSTBOOT_SEAL" = 1 ]; then
+        install -m 0755 "$SNP" "$MNT/usr/local/lib/odile-image/snpreport"
+        say snpreport "the bench stand-in -> /usr/local/lib/odile-image/snpreport (first-boot re-key)"
+    else
+        say snpreport "no $OUT/real-snpreport (bench build; the first-boot seal unit stays inert)"
+    fi
+}
+
+if [ -n "$ROOTFS_CACHE" ]; then
+    CACHE_KEY=$(rootfs_cache_key)
+fi
+
 RAW=$OUT/odile-tenant-sealed.raw
 BOOT=$OUT/boot
 SEALD=$OUT/sealed
@@ -274,11 +761,28 @@ if [ "$DRY_RUN" = 1 ]; then
     fi
     say_mirror
     say release "$RELEASE_ID (the measured line's bb.release, from release/release.json)"
+    if [ -n "$ROOTFS_CACHE" ]; then
+        if cache_available; then
+            say cache "key=$CACHE_KEY hit $ROOTFS_CACHE"
+            say would "rootfs cache hit: copy the cached tree into the fresh volume, skip debootstrap and install-stack.sh"
+        else
+            say cache "key=$CACHE_KEY miss $ROOTFS_CACHE"
+            say would "rootfs cache miss: debootstrap $SUITE, run install-stack.sh twice, then store the tree under $CACHE_KEY"
+        fi
+    fi
     say would "truncate $SIZE $RAW and write GPT: bios-boot, 512 MiB ext4 boot, LUKS2 root"
     say would "claim one loop device under the host lock $LOOPLOCK_DIR/odile-loop-<name>.lock and hold it until the disk is built"
-    say would "cryptsetup luksFormat the root with a random 64-byte V, then debootstrap $SUITE from that mirror"
+    if [ -n "$ROOTFS_CACHE" ] && cache_available; then
+        say would "cryptsetup luksFormat the root with a random 64-byte V, then restore the cached rootfs into it (debootstrap skipped)"
+    else
+        say would "cryptsetup luksFormat the root with a random 64-byte V, then debootstrap $SUITE from that mirror"
+    fi
     say clock "systemd-timesyncd (NTP: time.cloudflare.com, 0/1.debian.pool.ntp.org)"
-    say would "run install-stack.sh twice under chroot ($([ "$GUEST_SMOKE" = 1 ] && echo 'with guest smoke' || echo 'no guest smoke'))"
+    if [ -n "$ROOTFS_CACHE" ] && cache_available; then
+        say would "skip install-stack.sh twice: the cached rootfs already ran them"
+    else
+        say would "run install-stack.sh twice under chroot ($([ "$GUEST_SMOKE" = 1 ] && echo 'with guest smoke' || echo 'no guest smoke'))"
+    fi
     if [ "$PRODUCTION" = 1 ]; then
         say would "serial console: ttyS0 login: prompt (production: no autologin)"
     else
@@ -300,19 +804,26 @@ if [ "$DRY_RUN" = 1 ]; then
     exit 0
 fi
 
-[ -s "$BOOT/vmlinuz" ] && [ -s "$BOOT/initrd.img" ] || {
-    echo "sealed-image: $BOOT/{vmlinuz,initrd.img} missing (run sealed-initrd.sh first)" >&2
-    exit 2
-}
-[ -x "$SNP" ] || {
-    echo "sealed-image: $SNP missing (run sealed-initrd.sh first)" >&2
-    exit 2
-}
-[ -x "$HERE/install-stack.sh" ] || { echo "sealed-image: install-stack.sh is not executable" >&2; exit 2; }
-for tool in debootstrap sfdisk losetup flock mkfs.ext4 mount chroot cryptsetup blkid \
-            ssh-keygen base64 shred rsync; do
-    command -v "$tool" >/dev/null 2>&1 || { echo "sealed-image: missing $tool" >&2; exit 2; }
-done
+if [ "$CACHE_ONLY" = 1 ]; then
+    [ -n "$ROOTFS_CACHE" ] || {
+        echo "sealed-image: --cache-only needs --rootfs-cache DIR" >&2
+        exit 2
+    }
+    command -v rsync >/dev/null 2>&1 || { echo "sealed-image: missing rsync" >&2; exit 2; }
+else
+    [ -s "$BOOT/vmlinuz" ] && [ -s "$BOOT/initrd.img" ] || {
+        echo "sealed-image: $BOOT/{vmlinuz,initrd.img} missing (run sealed-initrd.sh first)" >&2
+        exit 2
+    }
+    [ -x "$SNP" ] || {
+        echo "sealed-image: $SNP missing (run sealed-initrd.sh first)" >&2
+        exit 2
+    }
+    for tool in sfdisk losetup flock mkfs.ext4 mount chroot cryptsetup blkid \
+                ssh-keygen base64 shred rsync; do
+        command -v "$tool" >/dev/null 2>&1 || { echo "sealed-image: missing $tool" >&2; exit 2; }
+    done
+fi
 [ "$(id -u)" -eq 0 ] || { echo "sealed-image: must run as root (loop mounts and chroot)" >&2; exit 2; }
 
 # The host's / is a shared mount (the systemd default). A mount made under a
@@ -342,67 +853,6 @@ say ns "private mount namespace (unshare -m --propagation private)"
 # Belt to the namespace brace: already private here, repeated so a caller that
 # reuses the namespace still gets no propagation.
 mount --make-rprivate / 2>/dev/null || true
-
-if [ -e "$RAW" ] && [ "$FORCE" != 1 ]; then
-    echo "sealed-image: $RAW exists; pass --force to rebuild it" >&2
-    exit 2
-fi
-mkdir -p "$OUT" "$BOOT" "$SEALD"
-
-# 0. The boot key. Either generated and shredded here, or — with
-#    --cmdline-file — the public half already named by the measured line.
-KEY=$BOOT/thrownaway-key
-rm -f "$KEY" "$KEY.pub"
-if [ -n "$CMDLINE_IN" ]; then
-    BB_KEY=$(printf '%s\n' "$GIVEN_CMDLINE" | tr ' ' '\n' | sed -n 's/^bb.key=//p')
-    printf '%s\n' "$BB_KEY" | base64 -d > "$KEY.pub" 2>/dev/null || {
-        echo "sealed-image: bb.key= in $CMDLINE_IN is not base64" >&2; exit 2; }
-    PUBFP=$(ssh-keygen -lf "$KEY.pub" 2>/dev/null | awk '{print $2}') || {
-        echo "sealed-image: bb.key= in $CMDLINE_IN is not an SSH public key" >&2; exit 2; }
-    CMDLINE=$GIVEN_CMDLINE
-    SEAL_ID=$(printf '%s\n' "$CMDLINE" | tr ' ' '\n' | sed -n 's/^seal_id=//p')
-    say key "$PUBFP (reused from the measured line; zero usable user keys)"
-else
-    say keygen "throwaway Ed25519 boot key (private half shredded)"
-    ssh-keygen -q -t ed25519 -N '' -C 'odile-bench throwaway boot key' -f "$KEY"
-    PUBFP=$(ssh-keygen -lf "$KEY.pub" | awk '{print $2}')
-    BB_KEY=$(base64 -w0 < "$KEY.pub")
-    shred -u "$KEY"
-    [ ! -e "$KEY" ] || { echo "sealed-image: the throwaway private key survived shred" >&2; exit 1; }
-    say key "$PUBFP (private half shredded; zero usable user keys)"
-    # The measured line. Every token here is inside the UKI's .cmdline and is
-    # the only per-tenant input the bench stand-in derives its key from.
-    CMDLINE="root=/dev/mapper/root_crypt ro console=tty0 console=ttyS0,115200 consoleblank=0 systemd.show_status=1 $IP_TOKEN bb.release=$BB_RELEASE bb.host=$GUEST_NAME bb.iid=$IID bb.key=$BB_KEY seal_id=$SEAL_ID"
-    # The first-boot channel (ODL-456): the instance id is already bb.iid; the
-    # one-time setup token and the seed endpoint are measured alongside it when
-    # the caller supplies them. A real tenant's line is composed at provision
-    # and the disk sealed to it (--cmdline-file); the bench passes them here.
-    if [ -n "${ODILE_SEED_TOKEN:-}" ]; then
-        printf '%s' "$ODILE_SEED_TOKEN" | grep -Eq '^[0-9a-f]{64}$' || {
-            echo "sealed-image: ODILE_SEED_TOKEN must be 64 lowercase hex" >&2; exit 2; }
-        CMDLINE="$CMDLINE odile.token=$ODILE_SEED_TOKEN"
-    fi
-    if [ -n "${ODILE_SEED_URL:-}" ]; then
-        printf '%s' "$ODILE_SEED_URL" | grep -Eq '^https?://[^ ]+$' || {
-            echo "sealed-image: ODILE_SEED_URL is not an http(s) URL" >&2; exit 2; }
-        CMDLINE="$CMDLINE odile.seed_url=$ODILE_SEED_URL"
-    fi
-fi
-printf '%s\n' "$CMDLINE" > "$CMDLINE_FILE"
-say cmdline "seal_id=$SEAL_ID, bb.host=$GUEST_NAME, bb.key=$PUBFP, bb.release=$BB_RELEASE"
-
-# 1. The disk: a 1 MiB BIOS-boot placeholder keeps the kernel's /dev/sda2 and
-#    /dev/sda3 names identical to a Blackbox, so the hook's defaults are the
-#    paths the boot actually uses.
-say create "$RAW ($SIZE)"
-rm -f "$RAW"
-truncate -s "$SIZE" "$RAW"
-sfdisk --quiet "$RAW" <<'EOF'
-label: gpt
-start=2048, size=2048, type=21686148-6449-6E6F-744E-656564454649, name="bios-boot"
-start=4096, size=1048576, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="odile-boot"
-start=1052672, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="odile-root"
-EOF
 
 LOOP=""
 MAPPER=""
@@ -586,8 +1036,109 @@ cleanup() {
         exit 3
     fi
 }
-trap cleanup EXIT
 
+# The rootfs cache is validated before anything is written to --out in either
+# mode: the tmpfs refusal and the --cache-only hit/miss branch touch only
+# --rootfs-cache and --rootfs, never the raw disk, the boot key or cmdline.
+if [ -n "$ROOTFS_CACHE" ]; then
+    prepare_rootfs_cache
+fi
+
+# --cache-only (ODL-1129): the same hit/miss branch into a plain directory, no
+# disk, no LUKS, no boot files. Warms the cache on the build host and is the
+# loop-free test seam. Nothing under --out is created or checked here.
+if [ "$CACHE_ONLY" = 1 ]; then
+    # The cleanup trap is installed after the non-empty guard: a refusal that
+    # tells the caller to pass --force must not let cleanup `rm -rf` the
+    # directory it refused to discard.
+    if [ -d "$MNT" ] && [ -n "$(ls -A "$MNT" 2>/dev/null)" ]; then
+        if [ "$FORCE" = 1 ]; then
+            rm -rf "$MNT"
+        else
+            echo "sealed-image: $MNT is not empty; pass --force to discard it" >&2
+            exit 2
+        fi
+    fi
+    trap cleanup EXIT
+    mkdir -p "$MNT"
+    if cache_available; then
+        say cache "key=$CACHE_KEY hit $ROOTFS_CACHE"
+        say cache "hit: restoring $(cache_entry_dir)/rootfs into $MNT; skip debootstrap and install-stack.sh"
+        restore_cached_rootfs "$(cache_entry_dir)/rootfs" "$MNT"
+    else
+        say cache "key=$CACHE_KEY miss $ROOTFS_CACHE"
+        say cache "miss: debootstrap + install-stack.sh twice, then store under $CACHE_KEY"
+        build_rootfs "$MNT"
+        store_cached_rootfs "$MNT"
+    fi
+    say cache-only "rootfs ready at $MNT"
+    trap - EXIT
+    exit 0
+fi
+
+if [ -e "$RAW" ] && [ "$FORCE" != 1 ]; then
+    echo "sealed-image: $RAW exists; pass --force to rebuild it" >&2
+    exit 2
+fi
+mkdir -p "$OUT" "$BOOT" "$SEALD"
+
+# 0. The boot key. Either generated and shredded here, or — with
+#    --cmdline-file — the public half already named by the measured line.
+KEY=$BOOT/thrownaway-key
+rm -f "$KEY" "$KEY.pub"
+if [ -n "$CMDLINE_IN" ]; then
+    BB_KEY=$(printf '%s\n' "$GIVEN_CMDLINE" | tr ' ' '\n' | sed -n 's/^bb.key=//p')
+    printf '%s\n' "$BB_KEY" | base64 -d > "$KEY.pub" 2>/dev/null || {
+        echo "sealed-image: bb.key= in $CMDLINE_IN is not base64" >&2; exit 2; }
+    PUBFP=$(ssh-keygen -lf "$KEY.pub" 2>/dev/null | awk '{print $2}') || {
+        echo "sealed-image: bb.key= in $CMDLINE_IN is not an SSH public key" >&2; exit 2; }
+    CMDLINE=$GIVEN_CMDLINE
+    SEAL_ID=$(printf '%s\n' "$CMDLINE" | tr ' ' '\n' | sed -n 's/^seal_id=//p')
+    say key "$PUBFP (reused from the measured line; zero usable user keys)"
+else
+    say keygen "throwaway Ed25519 boot key (private half shredded)"
+    ssh-keygen -q -t ed25519 -N '' -C 'odile-bench throwaway boot key' -f "$KEY"
+    PUBFP=$(ssh-keygen -lf "$KEY.pub" | awk '{print $2}')
+    BB_KEY=$(base64 -w0 < "$KEY.pub")
+    shred -u "$KEY"
+    [ ! -e "$KEY" ] || { echo "sealed-image: the throwaway private key survived shred" >&2; exit 1; }
+    say key "$PUBFP (private half shredded; zero usable user keys)"
+    # The measured line. Every token here is inside the UKI's .cmdline and is
+    # the only per-tenant input the bench stand-in derives its key from.
+    CMDLINE="root=/dev/mapper/root_crypt ro console=tty0 console=ttyS0,115200 consoleblank=0 systemd.show_status=1 $IP_TOKEN bb.release=$BB_RELEASE bb.host=$GUEST_NAME bb.iid=$IID bb.key=$BB_KEY seal_id=$SEAL_ID"
+    # The first-boot channel (ODL-456): the instance id is already bb.iid; the
+    # one-time setup token and the seed endpoint are measured alongside it when
+    # the caller supplies them. A real tenant's line is composed at provision
+    # and the disk sealed to it (--cmdline-file); the bench passes them here.
+    if [ -n "${ODILE_SEED_TOKEN:-}" ]; then
+        printf '%s' "$ODILE_SEED_TOKEN" | grep -Eq '^[0-9a-f]{64}$' || {
+            echo "sealed-image: ODILE_SEED_TOKEN must be 64 lowercase hex" >&2; exit 2; }
+        CMDLINE="$CMDLINE odile.token=$ODILE_SEED_TOKEN"
+    fi
+    if [ -n "${ODILE_SEED_URL:-}" ]; then
+        printf '%s' "$ODILE_SEED_URL" | grep -Eq '^https?://[^ ]+$' || {
+            echo "sealed-image: ODILE_SEED_URL is not an http(s) URL" >&2; exit 2; }
+        CMDLINE="$CMDLINE odile.seed_url=$ODILE_SEED_URL"
+    fi
+fi
+printf '%s\n' "$CMDLINE" > "$CMDLINE_FILE"
+say cmdline "seal_id=$SEAL_ID, bb.host=$GUEST_NAME, bb.key=$PUBFP, bb.release=$BB_RELEASE"
+
+# 1. The disk: a 1 MiB BIOS-boot placeholder keeps the kernel's /dev/sda2 and
+#    /dev/sda3 names identical to a Blackbox, so the hook's defaults are the
+#    paths the boot actually uses.
+say create "$RAW ($SIZE)"
+rm -f "$RAW"
+truncate -s "$SIZE" "$RAW"
+sfdisk --quiet "$RAW" <<'EOF'
+label: gpt
+start=2048, size=2048, type=21686148-6449-6E6F-744E-656564454649, name="bios-boot"
+start=4096, size=1048576, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="odile-boot"
+start=1052672, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="odile-root"
+EOF
+
+# Same order as the --cache-only branch: the non-empty refusal exits before
+# the cleanup trap exists, so it leaves --rootfs untouched.
 if [ -d "$MNT" ] && [ -n "$(ls -A "$MNT" 2>/dev/null)" ]; then
     if [ "$FORCE" = 1 ]; then
         rm -rf "$MNT"
@@ -596,6 +1147,7 @@ if [ -d "$MNT" ] && [ -n "$(ls -A "$MNT" 2>/dev/null)" ]; then
         exit 2
     fi
 fi
+trap cleanup EXIT
 
 LOOP=""
 # One device, claimed under a host-wide per-device flock.
@@ -701,285 +1253,24 @@ mkdir -p "$MNT"
 mount "$MAPPER" "$MNT"
 say mount "$MAPPER -> $MNT"
 
-# udev is not decoration. debootstrap's minbase does not install it, and
-# without systemd-udevd the first boot's `cryptsetup reencrypt` blocks forever
-# in libdevmapper's udev wait (the dm table swap never gets its completion
-# event), so the volume is never re-keyed. The same absence costs the image its
-# serial getty: /dev/ttyS0 never becomes a systemd device unit, so no drill
-# shell on the console. Found on the ODL-454 follow-up bench, 2026-11-13.
-INCLUDE=ca-certificates,cryptsetup-bin,curl,dbus,git,iproute2,libatomic1,libstdc++6,openssl,passwd,procps,python3,systemd-sysv,systemd-timesyncd,udev,util-linux,xz-utils,sudo,openssh-server
-KEYRING=()
-if [ -f /usr/share/keyrings/debian-archive-keyring.gpg ]; then
-    KEYRING=(--keyring=/usr/share/keyrings/debian-archive-keyring.gpg)
-fi
-say_mirror
-say debootstrap "$SUITE ($INCLUDE)"
-debootstrap --variant=minbase --arch=amd64 --components=main \
-    "${KEYRING[@]}" --include="$INCLUDE" "$SUITE" "$MNT" "$MIRROR"
-
-install -d "$MNT/usr/local/lib/odile-image"
-for f in install-stack.sh bench-heartbeat.sh bench.py smoke.sh odile-firstboot.py bench-attest.py odile-webapp-brand.py; do
-    install -m 0755 "$HERE/$f" "$MNT/usr/local/lib/odile-image/$f"
-done
-for f in config.yaml tenant.service odile-bench-smoke.service \
-         odile-bench-proxy.service odile-bench-proxy.socket \
-         odile-bench-proxy-firstvisit.service odile-bench-proxy-firstvisit.socket \
-         odile-bench-proxy-verify.service odile-bench-proxy-verify.socket \
-         odile-verify.service \
-         odile-bench-attest.service odile-attest-boot.service odile-access-report.service \
-         odile-bench-proxy-manifest.service odile-bench-proxy-manifest.socket \
-         odile-firstboot.service odile-first-visit.service odile-restore.service \
-         odile-webapp-brand.service odile-webapp-brand.path \
-         odile-webapp-brand.conf webapp-brand.js \
-         webapp-chrome.css webapp-chrome.js \
-         odile-access-report-user.conf; do
-    install -m 0644 "$HERE/$f" "$MNT/usr/local/lib/odile-image/$f"
-done
-# The first-visit page and service (ODL-457), the /verify page and the two
-# programs that write and read its report (ODL-473), and the boot-report
-# transformer (ODL-397). They are installed only into the image root; the
-# first boot installs them to /usr/local/lib/odile/ with the seed, so a
-# machine that never seeds never exposes a page. Absent on a tree where the
-# card has not merged: the image still builds, the first boot skips it.
-for pair in "installer/first_visit.py:first_visit.py:0755" \
-            "web/first-visit.html:first-visit.html:0644" \
-            "templates/verify.html:verify.html:0644" \
-            "verify/verify.py:verify.py:0755" \
-            "installer/access_report.sh:access_report.sh:0755" \
-            "scripts/verify_and_unlock.sh:verify_and_unlock.sh:0755" \
-            "scripts/backup.py:backup.py:0755" \
-            "scripts/recovery_key.py:recovery_key.py:0755" \
-            "scripts/repo_key.py:repo_key.py:0755" \
-            "scripts/tls_cert.py:tls_cert.py:0755" \
-            "attest.py:attest.py:0755"; do
-    src=${pair%%:*}; rest=${pair#*:}; dst=${rest%%:*}; mode=${rest##*:}
-    if [ -f "$REPO/$src" ]; then
-        install -m "$mode" "$REPO/$src" "$MNT/usr/local/lib/odile-image/$dst"
-        say first-visit "$src -> /usr/local/lib/odile-image/$dst"
+# The rootfs: a cache hit restores the release's tree into this fresh LUKS
+# volume; a miss builds it (debootstrap + install-stack.sh twice) and stores
+# it under the key. The per-machine state is written after either path.
+if [ -n "$ROOTFS_CACHE" ]; then
+    if cache_available; then
+        say cache "key=$CACHE_KEY hit $ROOTFS_CACHE"
+        say cache "hit: restoring $(cache_entry_dir)/rootfs into $MNT; skip debootstrap and install-stack.sh"
+        restore_cached_rootfs "$(cache_entry_dir)/rootfs" "$MNT"
     else
-        say first-visit "$src absent (the first boot will not install a page)"
+        say cache "key=$CACHE_KEY miss $ROOTFS_CACHE"
+        say cache "miss: debootstrap + install-stack.sh twice, then store under $CACHE_KEY"
+        build_rootfs "$MNT"
+        store_cached_rootfs "$MNT"
     fi
-done
-# The seed response is signed by the seed key, which the release key certifies
-# (ODL-514). The image bakes the release public key, and the key being retired
-# beside it for one release, so a certificate cut by either verifies.
-install -d "$MNT/etc/odile"
-install -m 0644 "$REPO/installer/odile-signing-key.pub" "$MNT/etc/odile/odile-signing-key.pub"
-say signing-key "$(sha256sum "$MNT/etc/odile/odile-signing-key.pub" | cut -d' ' -f1)"
-if [ -f "$REPO/installer/odile-signing-key.prev.pub" ]; then
-    install -m 0644 "$REPO/installer/odile-signing-key.prev.pub" \
-        "$MNT/etc/odile/odile-signing-key.prev.pub"
-    say signing-key "previous key $(sha256sum "$MNT/etc/odile/odile-signing-key.prev.pub" | cut -d' ' -f1)"
-fi
-
-# The release the image carries (ODL-472): the exact installer, the signed
-# manifest pair, the signed release document and the listener, copied from
-# release/ so the first boot has the release's own bytes to place at
-# /usr/local/bin/odile-install.sh and /etc/odile/manifest.json. Four relations
-# are proved before the copy: the manifest's signature verifies with the
-# published key, the manifest names this installer's bytes, the release
-# document's signature verifies and it names the same installer bytes, and the
-# installer's own detached signature verifies. Without them the image would
-# ship a manifest, or a release id, that describes another program.
-RELEASE=$REPO/release
-for name in odile_install.py odile_install.py.sig manifest.json manifest.json.sig \
-            release.json release.json.sig; do
-    [ -s "$RELEASE/$name" ] || { echo "sealed-image: release/$name is missing (ODL-472)" >&2; exit 2; }
-done
-"$REPO/scripts/manifest.py" verify --manifest "$RELEASE/manifest.json" \
-    --signature "$RELEASE/manifest.json.sig" \
-    --pubkey "$REPO/installer/odile-signing-key.pub" >/dev/null || {
-    echo "sealed-image: the release manifest pair does not verify" >&2; exit 2; }
-RELEASE_INSTALLER_SHA=$(sha256sum "$RELEASE/odile_install.py" | cut -d' ' -f1)
-MANIFEST_INSTALLER_SHA=$(/usr/bin/python3 -c \
-    'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["installer_sha256"])' \
-    "$RELEASE/manifest.json")
-[ "$RELEASE_INSTALLER_SHA" = "$MANIFEST_INSTALLER_SHA" ] || {
-    echo "sealed-image: the release manifest names installer $MANIFEST_INSTALLER_SHA," \
-         "not the release's $RELEASE_INSTALLER_SHA" >&2; exit 2; }
-openssl dgst -verify "$REPO/installer/odile-signing-key.pub" \
-    -signature <(base64 -d "$RELEASE/odile_install.py.sig") \
-    "$RELEASE/odile_install.py" >/dev/null || {
-    echo "sealed-image: the release installer's signature does not verify" >&2; exit 2; }
-openssl dgst -verify "$REPO/installer/odile-signing-key.pub" \
-    -signature <(base64 -d "$RELEASE/release.json.sig") \
-    "$RELEASE/release.json" >/dev/null || {
-    echo "sealed-image: the release document's signature does not verify" >&2; exit 2; }
-RELEASE_DOC_ID=$(/usr/bin/python3 -c \
-    'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["release"])' \
-    "$RELEASE/release.json" 2>/dev/null) || {
-    echo "sealed-image: cannot read the release id in $RELEASE/release.json" >&2; exit 2; }
-RELEASE_DOC_INSTALLER=$(/usr/bin/python3 -c \
-    'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["artifacts"]["installer"]["sha256"])' \
-    "$RELEASE/release.json" 2>/dev/null) || RELEASE_DOC_INSTALLER=""
-[ "$RELEASE_DOC_ID" = "$RELEASE_ID" ] || {
-    echo "sealed-image: release/release.json names release '$RELEASE_DOC_ID', not $RELEASE_ID" >&2
-    exit 2; }
-[ "$RELEASE_DOC_INSTALLER" = "$RELEASE_INSTALLER_SHA" ] || {
-    echo "sealed-image: release/release.json names installer $RELEASE_DOC_INSTALLER," \
-         "not the release's $RELEASE_INSTALLER_SHA" >&2; exit 2; }
-install -d "$MNT/usr/local/lib/odile-image"
-install -m 0755 "$RELEASE/odile_install.py" "$MNT/usr/local/lib/odile-image/odile_install.py"
-install -m 0644 "$RELEASE/odile_install.py.sig" "$MNT/usr/local/lib/odile-image/odile_install.py.sig"
-install -m 0644 "$RELEASE/manifest.json" "$MNT/usr/local/lib/odile-image/manifest.json"
-install -m 0644 "$RELEASE/manifest.json.sig" "$MNT/usr/local/lib/odile-image/manifest.json.sig"
-install -m 0644 "$RELEASE/release.json" "$MNT/usr/local/lib/odile-image/release.json"
-install -m 0644 "$RELEASE/release.json.sig" "$MNT/usr/local/lib/odile-image/release.json.sig"
-install -m 0755 "$REPO/scripts/manifest.py" "$MNT/usr/local/lib/odile-image/manifest.py"
-install -m 0755 "$HERE/odile-manifest.py" "$MNT/usr/local/lib/odile-image/odile-manifest.py"
-install -m 0644 "$HERE/odile-manifest.service" "$MNT/usr/local/lib/odile-image/odile-manifest.service"
-say release "$RELEASE_ID, installer $(printf '%s' "$RELEASE_INSTALLER_SHA" | cut -c1-12)…, manifest $(sha256sum "$RELEASE/manifest.json" | cut -c1-12)…, listener manifest.py, unit odile-manifest.service"
-# The booted system's own copy of the pieces that explain the seal.
-install -m 0755 "$HERE/../../spike/sealed-unlock/initramfs/bb-sealed-unlock" \
-    "$MNT/usr/local/lib/odile-image/bb-sealed-unlock"
-install -m 0755 "$HERE/../../spike/sealed-unlock/initramfs/check-sealed-boot.sh" \
-    "$MNT/usr/local/sbin/check-sealed-boot.sh"
-install -m 0755 "$SNP" "$MNT/usr/local/lib/odile-image/bench-snpreport"
-# ODL-332: the booted system's own seal. bb-sealed-provision is the spike's
-# script (proved against Servury's real snpreport on an SNP guest); the binary
-# it calls is Servury's release snpreport, installed only when the initrd was
-# built in production mode. The unit is enabled always: without the binary its
-# ConditionPathExists is false and it never runs, so a bench image is unchanged.
-install -m 0755 "$HERE/bb-sealed-provision" "$MNT/usr/local/lib/odile-image/bb-sealed-provision"
-install -m 0644 "$HERE/odile-seal-provision.service" \
-    "$MNT/etc/systemd/system/odile-seal-provision.service"
-# ODL-332: the production image's second install half. The image's installer
-# brings the page up; the release installer (placed by the first boot) then
-# converges Caddy/ACME, /verify and the manifest. The unit is enabled only in
-# production and conditions on the marker this block writes.
-if [ "$PRODUCTION" = 1 ]; then
-    install -m 0755 "$HERE/odile-release-setup.sh" \
-        "$MNT/usr/local/lib/odile-image/odile-release-setup.sh"
-    install -m 0644 "$HERE/odile-release-setup.service" \
-        "$MNT/etc/systemd/system/odile-release-setup.service"
-    install -d "$MNT/etc/odile"
-    printf 'production image; the tenant install runs the release installer\n' \
-        > "$MNT/etc/odile/production"
-    chroot "$MNT" systemctl enable odile-release-setup.service >/dev/null
-    say unit "odile-release-setup.service (release installer: Caddy, /verify, manifest)"
-fi
-if [ -f "$OUT/real-snpreport" ] && [ "$FIRSTBOOT_SEAL" = 0 ]; then
-    install -m 0755 "$OUT/real-snpreport" "$MNT/usr/local/lib/odile-image/snpreport"
-    say snpreport "Servury's release binary -> /usr/local/lib/odile-image/snpreport (first-boot seal)"
-elif [ "$FIRSTBOOT_SEAL" = 1 ]; then
-    # The bench has no AMD PSP: the booted system's seal must use the stand-in
-    # (it derives from the measured command line, ODL-454 §1), or the unit is
-    # inert and the re-key never runs. A tenant image installs the real binary.
-    install -m 0755 "$SNP" "$MNT/usr/local/lib/odile-image/snpreport"
-    say snpreport "the bench stand-in -> /usr/local/lib/odile-image/snpreport (first-boot re-key)"
 else
-    say snpreport "no $OUT/real-snpreport (bench build; the first-boot seal unit stays inert)"
+    build_rootfs "$MNT"
 fi
-install -d "$MNT/etc/odile"
-printf '%s\n' "$SEAL_ID" > "$MNT/etc/odile/seal-id"
-install -m 0644 "$BOOT/thrownaway-key.pub" "$MNT/etc/odile/boot-key.pub"
-# The NTP client (ODL-1084 follow-up): systemd-timesyncd from the pinned
-# snapshot, with explicit servers. timedatectl then reports `NTP service:
-# active`, and the release installer's clock guard before the smoke turn is
-# the second line of defence for a machine whose time already drifted.
-install -d "$MNT/etc/systemd"
-install -m 0644 "$HERE/timesyncd.conf" "$MNT/etc/systemd/timesyncd.conf"
-# The strict bar's access report expects exactly one authorized key: this
-# throwaway boot key, whose private half was shredded above. Root's
-# authorized_keys is where the report and sshd both look.
-install -d -m 0700 "$MNT/root/.ssh"
-install -m 0600 "$BOOT/thrownaway-key.pub" "$MNT/root/.ssh/authorized_keys"
-
-# The image's own boot and network configuration. The root is the mapper; the
-# boot partition is deliberately not mounted at runtime, as on a Blackbox (the
-# hook mounts it read-only, on demand, to read the blob).
-{
-    printf '/dev/mapper/root_crypt / ext4 defaults 0 1\n'
-} > "$MNT/etc/fstab"
-printf 'root_crypt /dev/sda3 none luks\n' > "$MNT/etc/crypttab"
-printf '%s\n' "$GUEST_NAME" > "$MNT/etc/hostname"
-printf '127.0.0.1 localhost %s tenant.odile.test\n%s %s tenant.odile.test\n' \
-    "$GUEST_NAME" "$TENANT_IP" "$GUEST_NAME" > "$MNT/etc/hosts"
-if [ "$PRODUCTION" = 1 ]; then
-    # The tenant's resolver, not QEMU's 10.0.2.3. The line is baked because the
-    # image has no systemd-resolved (a static file is the whole DNS setup), and
-    # the interface itself comes from the measured cmdline's ip= through
-    # systemd-network-generator.service (enabled below).
-    : > "$MNT/etc/resolv.conf"
-    for ns in $TENANT_DNS; do printf 'nameserver %s\n' "$ns" >> "$MNT/etc/resolv.conf"; done
-else
-    printf 'nameserver 10.0.2.3\n' > "$MNT/etc/resolv.conf"
-fi
-
-if [ "$PRODUCTION" = 1 ]; then
-    # No baked 10.0.2.15/24: the kernel ip= line (measured) and the panel's
-    # per-tenant line decide the address, so the same image boots on a Blackbox
-    # and in QEMU (ip=dhcp there). A baked Name=en* static unit would win over
-    # the generated one and give a tenant no network at all.
-    say net "no baked network unit; the measured ip= line configures the interface"
-else
-    install -d "$MNT/etc/systemd/network"
-    cat > "$MNT/etc/systemd/network/20-odile.network" <<'EOF'
-[Match]
-Name=en*
-
-[Network]
-Address=10.0.2.15/24
-Gateway=10.0.2.2
-DNS=10.0.2.3
-EOF
-fi
-
-# The serial console. The bench image autologins `tenant` on ttyS0: that
-# shell is the drill bench's whole point (docs/runbooks/image.md §5.1). A
-# production image must not: the Servury panel's "interactive console" is a
-# shell on this same port, so an autologin would hand a panel holder a
-# root-capable session with no user credential, against docs/MVP-V0.1.md §6.8
-# ("console only, can watch"; ODL-914). The getty unit is enabled either way,
-# so a production console still ends at a `login:` prompt.
-if [ "$PRODUCTION" != 1 ]; then
-    install -d "$MNT/etc/systemd/system/serial-getty@ttyS0.service.d"
-    cat > "$MNT/etc/systemd/system/serial-getty@ttyS0.service.d/autologin.conf" <<'EOF'
-[Service]
-ExecStart=
-ExecStart=-/sbin/agetty --autologin tenant --keep-baud 115200,38400,9600 %I $TERM
-EOF
-    say console "ttyS0 autologin tenant (bench drill shell)"
-else
-    say console "ttyS0 login: prompt (production: no autologin)"
-fi
-
-mount --bind /proc "$MNT/proc"
-mount --rbind /dev "$MNT/dev"
-mount --make-rslave "$MNT/dev"
-mount --rbind /sys "$MNT/sys"
-mount --make-rslave "$MNT/sys"
-cp /etc/resolv.conf "$MNT/etc/resolv.conf"
-
-install -m 0644 "$HERE/odile-firstboot.service" "$MNT/etc/systemd/system/odile-firstboot.service"
-say unit "odile-firstboot.service (oneshot, before the tenant gateway)"
-for unit in systemd-networkd.service systemd-network-generator.service \
-            systemd-timesyncd.service serial-getty@ttyS0.service \
-            odile-firstboot.service odile-seal-provision.service; do
-    chroot "$MNT" systemctl enable "$unit" >/dev/null
-done
-
-say chroot "install-stack.sh ($([ "$GUEST_SMOKE" = 1 ] && echo 'with guest smoke' || echo 'no guest smoke'))"
-chroot_env=(env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root TERM=dumb)
-install_args=(--password "$PASSWORD")
-second_args=(--password "$PASSWORD")
-# The guest smoke and its bench proxy sockets are the QEMU stand-ins; a
-# production image has Caddy and the real boot report, so it takes neither.
-if [ "$GUEST_SMOKE" = 1 ] && [ "$PRODUCTION" != 1 ]; then
-    install_args+=(--guest-smoke)
-    second_args+=(--guest-smoke)
-fi
-"${chroot_env[@]}" chroot "$MNT" /usr/local/lib/odile-image/install-stack.sh "${install_args[@]}"
-say idempotent "second install-stack run (must print same)"
-"${chroot_env[@]}" chroot "$MNT" /usr/local/lib/odile-image/install-stack.sh "${second_args[@]}"
-
-# The bench resolver is QEMU's, not this builder's. The tenant's is not.
-if [ "$PRODUCTION" = 1 ]; then
-    : > "$MNT/etc/resolv.conf"
-    for ns in $TENANT_DNS; do printf 'nameserver %s\n' "$ns" >> "$MNT/etc/resolv.conf"; done
-else
-    printf 'nameserver 10.0.2.3\n' > "$MNT/etc/resolv.conf"
-fi
+write_per_build_overlay "$MNT"
 
 # 2. Seal V to the command line and write the blob on the boot partition.
 KEY_ID=$("$SNP" --cmdline-file "$CMDLINE_FILE" --key-id)

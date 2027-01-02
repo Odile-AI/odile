@@ -201,9 +201,11 @@ class BuildFixture(unittest.TestCase):
         self.addCleanup(lambda: __import__("shutil").rmtree(self.source, True))
         self.out = Path(tempfile.mkdtemp(prefix="odile-out-"))
         self.addCleanup(lambda: __import__("shutil").rmtree(self.out, True))
+        self.cache = self.root / "rootfs-cache"
         self.config = Config(
             Path("/nonexistent/config.yaml"),
-            {"pool_recycle_root": str(self.root), "reseller_key": "k"},
+            {"pool_recycle_root": str(self.root), "reseller_key": "k",
+             "rootfs_cache": str(self.cache)},
         )
         self.calls: list[list[str]] = []
 
@@ -256,7 +258,100 @@ class BuildPairTests(BuildFixture):
         self.assertTrue(image[0].endswith("deploy/image/sealed-image.sh"))
         self.assertIn("--production", image)
         self.assertIn("--cmdline-file", image)
+        self.assertEqual(image[image.index("--rootfs-cache") + 1], str(self.cache))
         self.assertTrue(self.calls[2][0].endswith("deploy/image/uki.sh"))
+
+    def test_the_default_rootfs_cache_is_the_disk_backed_recycle_cache(self) -> None:
+        config = Config(Path("/nonexistent/config.yaml"),
+                        {"pool_recycle_root": str(self.root), "reseller_key": "k"})
+        line = self.out / "line.txt"
+        line.write_text(compose(), encoding="utf-8")
+        with mock.patch.object(recycle, "SNPRREPORT_SHA256", self.snp_sha), \
+                mock.patch.object(recycle, "RUN", self.recording_run):
+            recycle.build_pair(config, line=line, release=RELEASE, out=self.out)
+        image = self.calls[1]
+        cache = Path(image[image.index("--rootfs-cache") + 1])
+        self.assertEqual(cache, recycle.DEFAULT_ROOTFS_CACHE)
+        # Not the per-run build dir: the cache outlives one recycle.
+        self.assertNotIn(str(self.out), str(cache))
+
+    def test_the_digests_are_streamed_not_read_into_memory(self) -> None:
+        disk_bytes = b"d" * (2 * 1024 * 1024 + 17)
+        uki_bytes = b"u" * (1024 * 1024 + 3)
+
+        def recording(argv, env=None):
+            self.calls.append([str(item) for item in argv])
+            name = Path(str(argv[0])).name
+            out = Path(str(argv[argv.index("--out") + 1])) if "--out" in argv else self.out
+            if name == "sealed-image.sh":
+                (out / "odile-tenant-sealed.raw").write_bytes(disk_bytes)
+            elif name == "uki.sh":
+                (out / "odile-tenant.efi").write_bytes(uki_bytes)
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        original = Path.read_bytes
+
+        def guarded(path):
+            if path.suffix in (".raw", ".efi"):
+                raise AssertionError(f"read_bytes() loaded {path} into memory")
+            return original(path)
+
+        with mock.patch.object(recycle, "SNPRREPORT_SHA256", self.snp_sha), \
+                mock.patch.object(recycle, "RUN", recording), \
+                mock.patch.object(Path, "read_bytes", guarded):
+            pair = self.build()
+        self.assertEqual(pair.disk_sha, hashlib.sha256(disk_bytes).hexdigest())
+        self.assertEqual(pair.uki_sha, hashlib.sha256(uki_bytes).hexdigest())
+
+    def test_two_lines_share_the_cache_but_keep_per_machine_outputs_distinct(self) -> None:
+        def recording(argv, env=None):
+            self.calls.append([str(item) for item in argv])
+            name = Path(str(argv[0])).name
+            out = Path(str(argv[argv.index("--out") + 1])) if "--out" in argv else self.out
+            if name == "sealed-image.sh":
+                line_path = Path(str(argv[argv.index("--cmdline-file") + 1]))
+                line = line_path.read_text(encoding="utf-8")
+                (out / "odile-tenant-sealed.raw").write_bytes(
+                    b"disk:" + hashlib.sha256(line.encode()).digest())
+                (out / "boot").mkdir(parents=True, exist_ok=True)
+                (out / "boot" / "cmdline").write_text(line, encoding="utf-8")
+                (out / "boot" / "luks-vol.key.sealed").write_bytes(
+                    b"blob:" + hashlib.sha256(b"seal:" + line.encode()).digest())
+            elif name == "uki.sh":
+                target = Path(str(argv[argv.index("--in") + 1]))
+                cmdline = (target / "boot" / "cmdline").read_bytes()
+                blob = (target / "boot" / "luks-vol.key.sealed").read_bytes()
+                (target / "odile-tenant.efi").write_bytes(
+                    b"uki:" + hashlib.sha256(cmdline + blob).digest())
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        first = self.out
+        second = Path(tempfile.mkdtemp(prefix="odile-out2-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(second, True))
+        line_one = self.out / "line-one.txt"
+        line_two = second / "line-two.txt"
+        line_one.write_text(compose(), encoding="utf-8")
+        other_key = KEY.replace("LineFixtureKeyBytesForTheCar",
+                                "SecondFixtureKeyBytesForThe")
+        line_two.write_text(compose(public_key=other_key), encoding="utf-8")
+        with mock.patch.object(recycle, "SNPRREPORT_SHA256", self.snp_sha), \
+                mock.patch.object(recycle, "RUN", recording):
+            pair_one = recycle.build_pair(
+                self.config, line=line_one, release=RELEASE, out=first)
+            pair_two = recycle.build_pair(
+                self.config, line=line_two, release=RELEASE, out=second)
+        caches = [
+            argv[argv.index("--rootfs-cache") + 1] for argv in self.calls
+            if Path(argv[0]).name == "sealed-image.sh"
+        ]
+        self.assertEqual(caches, [str(self.cache), str(self.cache)])
+        self.assertNotEqual(pair_one.disk_sha, pair_two.disk_sha)
+        self.assertNotEqual(pair_one.uki_sha, pair_two.uki_sha)
+        blob_one = (first / "boot" / "luks-vol.key.sealed").read_bytes()
+        blob_two = (second / "boot" / "luks-vol.key.sealed").read_bytes()
+        self.assertNotEqual(blob_one, blob_two)
+        self.assertNotEqual((first / "boot" / "cmdline").read_text(),
+                            (second / "boot" / "cmdline").read_text())
 
     def test_a_stand_in_snpreport_is_refused(self) -> None:
         # The real pin, the fixture's bytes: the exact first measured recycle.
@@ -496,6 +591,7 @@ class RecycleOrderTests(unittest.TestCase):
         # Every composed line this run handed to the panel or the builder.
         self.cmdlines: list[str] = []
         self.dns_calls: list[tuple[str, str]] = []
+        self.events: list[str] = []
         RecordingFence.instances = []
         self.seed_row()
 
@@ -526,6 +622,7 @@ class RecycleOrderTests(unittest.TestCase):
         self.calls.append([str(item) for item in argv])
         self.envs.append(env)
         name = Path(str(argv[0])).name
+        self.events.append("build:" + name)
         if "--cmdline-file" in argv:
             try:
                 self.cmdlines.append(
@@ -541,7 +638,7 @@ class RecycleOrderTests(unittest.TestCase):
             (target / "odile-tenant.efi").write_bytes(b"uki bytes")
         return mock.Mock(returncode=0, stdout="", stderr="")
 
-    def run_recycle(self, provider=None, config=None):
+    def run_recycle(self, provider=None, config=None, dns_handler=None):
         patches = [
             mock.patch.object(pool, "LOCK_PATH", self.lock),
             mock.patch.object(dns, "DEFAULT_TOKEN_FILE", self.directory / "token"),
@@ -561,7 +658,10 @@ class RecycleOrderTests(unittest.TestCase):
             mock.patch.object(recycle, "Fence", RecordingFence),
             mock.patch.object(
                 recycle, "ensure_dns",
-                lambda config, *, slug, ipv4: self.dns_calls.append((slug, ipv4)),
+                dns_handler or (lambda config, *, slug, ipv4: (
+                    self.dns_calls.append((slug, ipv4)),
+                    self.events.append("dns"),
+                )[-1]),
             ),
         ]
         for patcher in patches:
@@ -646,7 +746,48 @@ class RecycleOrderTests(unittest.TestCase):
         self.assertIn(SERVER, next(
             line for line in self.lines if "FAILED at line:" in line
         ))
+        self.assertEqual(self.dns_calls, [], "a refused line must write no DNS record")
         self.assertFalse(any("--recycle" in argv for argv in self.calls))
+
+    def test_the_dns_record_is_written_at_the_top_before_build_and_panel(self) -> None:
+        self.run_recycle()
+        self.assertEqual(self.dns_calls, [(SLUG, IPV4)])
+        self.assertEqual(self.events.count("dns"), 1)
+        dns_at = self.events.index("dns")
+        build_at = next(
+            index for index, event in enumerate(self.events)
+            if event in ("build:sealed-initrd.sh", "build:sealed-image.sh",
+                         "build:uki.sh")
+        )
+        panel_at = self.events.index("build:servury_panel.py")
+        self.assertLess(dns_at, build_at)
+        self.assertLess(dns_at, panel_at)
+        # The A record is also written before the build's first RUN call.
+        first_build_call = next(
+            index for index, argv in enumerate(self.calls)
+            if Path(argv[0]).name in ("sealed-initrd.sh", "sealed-image.sh",
+                                      "uki.sh")
+        )
+        self.assertEqual(first_build_call, 0, "the build is the first RUN call")
+        # And it is written once: no second ensure_dns after the panel.
+        self.assertEqual(self.events.count("dns"), 1)
+
+    def test_a_dns_failure_stops_before_any_build_or_panel_call(self) -> None:
+        def refuse_dns(config, *, slug, ipv4):
+            self.dns_calls.append((slug, ipv4))
+            self.events.append("dns")
+            raise recycle.RecycleError("verify", "dns: token refused")
+
+        with self.assertRaises(recycle.RecycleError) as caught:
+            self.run_recycle(dns_handler=refuse_dns)
+        self.assertEqual(caught.exception.step, "verify")
+        self.assertFalse(
+            any(Path(argv[0]).name in ("sealed-initrd.sh", "sealed-image.sh",
+                                       "uki.sh") or "--recycle" in argv
+                for argv in self.calls)
+        )
+        self.assertEqual(self.state()["state"], "available")
+        self.assertEqual(self.state()["failures"], 1)
 
     def test_the_provider_s_boot_image_payload_is_read_under_boot_image(self) -> None:
         """Measured 2026-12-09T04:22:04Z: `line: no network facts: ipv4 is missing`.
