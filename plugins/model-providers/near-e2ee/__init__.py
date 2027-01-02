@@ -1,6 +1,6 @@
 """`near-e2ee` — Hermes model-provider plugin for NEAR AI E2EE v4 inference.
 
-Every chat completion goes through ``nearai-inference-sdk`` v0.5.0's async
+Every chat completion goes through ``nearai-inference-sdk`` v0.6.0's async
 ``InferenceClient(e2ee=True, e2ee_version=4, signing_algo="ed25519",
 max_retries=0)``: the SDK verifies the gateway and model TEE attestations
 before sending, encrypts the whole request body to the model enclave, decrypts
@@ -35,7 +35,7 @@ log.addHandler(logging.NullHandler())
 PROVIDER_NAME = "near-e2ee"
 BASE_URL = "https://cloud-api.near.ai/v1"
 SDK_PACKAGE = "nearai-inference-sdk"
-SDK_VERSION = "0.5.0"
+SDK_VERSION = "0.6.0"
 
 #: NEAR AI's public E2EE model catalog — no key, no prompt, the same host the
 #: gateway already talks to. `fetch_models` reads it and the miss path in

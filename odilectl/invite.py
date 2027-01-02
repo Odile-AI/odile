@@ -39,6 +39,12 @@ def run(ctx: Context, args) -> Report:
         raise UsageError(f"invite: {args.email!r} is not an email address")
     if args.ttl_hours <= 0:
         raise UsageError("invite: --ttl-hours must be positive")
+    # Plan-only draw: this command has no store handle, so it cannot consult
+    # `state.slug_taken` and the named slug may be one a reslug retired. It
+    # writes nothing (`--apply` raises NotWired below); whoever wires `--apply`
+    # must open the store and draw with
+    # `new_slug(lambda candidate: slug_taken(con, candidate))` as
+    # `odilectl claim invite` (`claim._insert_tenant`) does.
     slug = new_slug()
     actions = [
         {"action": "tenant.create", "email": email, "slug": slug, "state": "invited"},

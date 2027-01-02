@@ -268,7 +268,7 @@ ensure_near_sdk() {
     state="$HERMES_HOME/installs/$(printf '%s' "$checkout" | sha256sum | cut -d' ' -f1 | cut -c1-16)"
     facts="$state/facts.json"
     [ -s "$facts" ] || {
-        echo "install-stack: no Hermes dependency record at $facts; cannot install nearai-inference-sdk==0.5.0" >&2
+        echo "install-stack: no Hermes dependency record at $facts; cannot install nearai-inference-sdk==0.6.0" >&2
         exit 1
     }
     env=$(/usr/bin/python3 - "$facts" <<'PYFACTS'
@@ -285,24 +285,24 @@ PYFACTS
         exit 1
     }
     version=$(as_tenant "$env/bin/python" -c 'import importlib.metadata as m; print(m.version("nearai-inference-sdk"))' 2>/dev/null || true)
-    if [ "$version" = "0.5.0" ]; then
-        say same "$env (nearai-inference-sdk 0.5.0)"
+    if [ "$version" = "0.6.0" ]; then
+        say same "$env (nearai-inference-sdk 0.6.0)"
         return 0
     fi
     uv=$(find "$HERMES_HOME/tools" -maxdepth 2 -path "*/uv-*/uv" -type f -perm -u+x -print 2>/dev/null | sort | tail -n 1)
     [ -n "$uv" ] || { echo "install-stack: no pinned uv under $HERMES_HOME/tools" >&2; exit 1; }
-    say install "nearai-inference-sdk==0.5.0 into $env (the Hermes dependency environment)"
+    say install "nearai-inference-sdk==0.6.0 into $env (the Hermes dependency environment)"
     as_tenant env UV_NO_CONFIG=1 UV_NO_PROGRESS=1 "$uv" pip install --no-config --no-cache \
-        --python "$env/bin/python" nearai-inference-sdk==0.5.0 || {
-        echo "install-stack: installing nearai-inference-sdk==0.5.0 failed" >&2
+        --python "$env/bin/python" nearai-inference-sdk==0.6.0 || {
+        echo "install-stack: installing nearai-inference-sdk==0.6.0 failed" >&2
         exit 1
     }
     version=$(as_tenant "$env/bin/python" -c 'import importlib.metadata as m; print(m.version("nearai-inference-sdk"))')
-    [ "$version" = "0.5.0" ] || {
-        echo "install-stack: nearai-inference-sdk $version is not 0.5.0" >&2
+    [ "$version" = "0.6.0" ] || {
+        echo "install-stack: nearai-inference-sdk $version is not 0.6.0" >&2
         exit 1
     }
-    say installed "nearai-inference-sdk 0.5.0 in $env"
+    say installed "nearai-inference-sdk 0.6.0 in $env"
 }
 ensure_near_sdk
 
