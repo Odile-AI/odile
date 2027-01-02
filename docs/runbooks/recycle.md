@@ -290,6 +290,68 @@ limit is `odilectl reslug <slug> --reason TEXT --apply` — recorded in
 `docs/runbooks/test-bench.md` §13 (ODL-1128). No ACME or CA behaviour is
 worked around in code.
 
+### 2.6 The release rootfs cache and the A record at draw (ODL-1129, 2 January 2027)
+
+A second build at the same release no longer debootstraps or runs
+`install-stack.sh` twice. `sealed-image.sh --rootfs-cache DIR` stores the
+debootstrapped + installed tree under a release key and copies it into each
+build's fresh LUKS volume.
+
+* **Path.** `odilectl/recycle.py` `build_pair` passes `--rootfs-cache`:
+  `config["rootfs_cache"]`, else `$ODILE_ROOTFS_CACHE`, else
+  `/var/lib/odile/recycle/rootfs-cache` (the disk-backed scratch the claim and
+  bench units bind at `/var/tmp/odile-build`). The cache must be on disk: a
+  path whose filesystem is `tmpfs`/`ramfs` is refused with exit 2 before
+  anything is created. The directory is created/forced 0700 root; an entry is
+  `<cache>/<key>/{rootfs/,manifest.txt,complete}`. `--cache-only --rootfs DIR`
+  runs the same hit/miss branch into a plain directory (no disk, no LUKS, no
+  boot files) to warm or inspect the cache.
+* **Key.** sha256 of the release id, `release/release.json`'s sha256, the
+  artifact/manifest sha256 the release document names, the bytes and modes of
+  every image input copied into the rootfs (`deploy/image` copy lists, repo
+  pages and helpers, release files, the seal hook), and the flags that change
+  the install (`--production`, `--first-boot-seal`, `--no-guest-smoke`,
+  `--suite`, `--mirror`, the password hash, and the Hermes pins). The plan and
+  every build print `key=<64-hex> hit|miss`; measured entry key at
+  `2026.12.29-1` on 2 January 2027:
+  `2bc02634865819d01c6af61fe5b11436f3501b85e1e1507e2fcda8e966af8e5d`.
+* **What is cached, what is not.** The tree after the two `install-stack.sh`
+  runs — but no per-machine state: `/etc/odile/seal-id`,
+  `/etc/odile/boot-key.pub`, `/root/.ssh/authorized_keys`, `boot/cmdline`, the
+  sealed blob and the UKI are written per build after the cached tree is in
+  place, and the out-specific `snpreport` binaries plus the
+  fstab/crypttab/hosts/network/resolver files are written per build too.
+* **Invalidation.** Any change to an input above changes the key: the old
+  entry is not read, a miss rebuilds the rootfs and stores a second entry, and
+  the old entry is not deleted automatically. Delete one with
+  `rm -rf /var/lib/odile/recycle/rootfs-cache/<old-key>` (or the whole
+  `/var/lib/odile/recycle/rootfs-cache`); the next build misses and re-stores.
+  The tests drive the key with a changed release id and a re-cut document
+  under the same id (`tests/test_sealed_image.py::RootfsCacheTests`).
+* **Measured before/after (2 January 2027, this host, release `2026.12.29-1`).**
+  Baseline from
+  `docs/ops/evidence/2026-12-31-fleet-rowan-45-test/README.md`: `golden-arrow-69`
+  line composed 05:32:48Z → snpreport 05:43:05Z = **10m17s** (617 s), published
+  05:43:40Z; `fleet-rowan-45` 03:54:23Z → 04:04:11Z = **9m48s** (588 s), published
+  04:04:43Z; worker journal 13m08s CPU / 26m34s wall, 9.6 GB peak.
+  `build_pair` in the card worktree: cold (cache miss, built and stored the
+  4.3 GB cache) **13m29s** (808.93 s, beside another install-stack and a gate
+  on the host); warm same line/release (cache hit) **5m01s** (301.2 s); warm
+  second line/key **4m33s** (272.75 s) with a different cmdline, blob, disk
+  and UKI and the same cache key. The ≤ 2 min target was **not** met on this
+  host: the warm build's own timeline (second run) is 1m26s `sealed-initrd.sh`
+  (rebuilt every build; outside this card's cache), 1m07s `sealed-image.sh`
+  (the 278,109-file/4.3 GB tree copy through dm-crypt + overlay + seal), 1m23s
+  `uki.sh` (downloads OVMF, builds and signs), and 27 s to stream-hash the
+  8 GB disk. The rootfs cache removed ~8 min of debootstrap +
+  install-stack; caching the initrd/kernel and OVMF under the same release key
+  is the remaining lever (`sealed-initrd.sh`/`uki.sh`, outside this card).
+* **The A record at draw.** `ensure_dns(config, slug=slug, ipv4=lease.ipv4 or
+  the network fact)` now runs at the top of `recycle()`, right after the line
+  is composed and before `build_pair`, and once: the call after the panel step
+  is removed. The record exists while the pair builds (~15 minutes before the
+  guest boots), so `wait_for_dns` is not a new wait.
+
 ## 3. The empty-`.cmdline` shape, measured
 
 The spike left this shape unmeasured (§10). Measured 2026-11-19 on

@@ -697,6 +697,258 @@ class ScriptTests(unittest.TestCase):
             self.assertIn("mutually exclusive", result.stderr)
 
 
+class RootfsCacheTests(unittest.TestCase):
+    """ODL-1129: the rootfs is built once per release and reused from disk.
+
+    The cache key binds the release id, the release document's sha256 and the
+    bytes of every image input copied into the rootfs; a hit restores the
+    cached tree into the fresh volume without running debootstrap or
+    install-stack.sh. `--cache-only` is the loop-free seam: it exercises the
+    same hit/miss branch against a plain directory instead of a LUKS disk.
+    """
+
+    MIRROR = "http://127.0.0.1:9/debian"
+
+    def temp_tree(self, release_document: dict | None = None,
+                  base: pathlib.Path | None = None,
+                  booby_install_stack: bool = False) -> pathlib.Path:
+        if base is None:
+            base = pathlib.Path(tempfile.mkdtemp(prefix="odl1129-"))
+            self.addCleanup(shutil.rmtree, base, True)
+        tree = base / "tree"
+        (tree / "deploy" / "image").mkdir(parents=True)
+        (tree / "release").mkdir()
+        shutil.copy2(IMAGE / "sealed-image.sh",
+                     tree / "deploy" / "image" / "sealed-image.sh")
+        document = release_document or {"release": "2026.12.29-1"}
+        (tree / "release" / "release.json").write_text(
+            json.dumps(document), encoding="utf-8")
+        if booby_install_stack:
+            for entry in IMAGE.iterdir():
+                if entry.is_file() and entry.name not in (
+                        "sealed-image.sh", "install-stack.sh"):
+                    shutil.copy2(entry, tree / "deploy" / "image" / entry.name)
+            stub = tree / "deploy" / "image" / "install-stack.sh"
+            stub.write_text(
+                "#!/bin/sh\necho ran > /install-stack-ran\nexit 42\n",
+                encoding="utf-8")
+            stub.chmod(0o755)
+        return tree
+
+    def dry_run(self, tree: pathlib.Path, cache: pathlib.Path) -> str:
+        out = tree.parent / "out"
+        result = subprocess.run(
+            ["bash", str(tree / "deploy" / "image" / "sealed-image.sh"),
+             "--dry-run", "--out", str(out), "--rootfs-cache", str(cache),
+             "--mirror", self.MIRROR],
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout
+
+    def key_of(self, tree: pathlib.Path, cache: pathlib.Path) -> str:
+        match = re.search(r"key=([0-9a-f]{64})", self.dry_run(tree, cache))
+        self.assertIsNotNone(match, "the dry run did not name the cache key")
+        return match.group(1)
+
+    def disk_base(self) -> pathlib.Path:
+        for candidate in ("/var/tmp", "/root", "/opt"):
+            path = pathlib.Path(candidate)
+            if not path.is_dir():
+                continue
+            fstype = subprocess.run(
+                ["stat", "-f", "-c", "%T", str(path)],
+                capture_output=True, text=True, check=True).stdout.strip()
+            if fstype not in ("tmpfs", "ramfs"):
+                return pathlib.Path(tempfile.mkdtemp(
+                    prefix="odl1129-", dir=str(path)))
+        self.skipTest("no disk-backed scratch directory for the rootfs cache")
+        raise AssertionError("unreachable")
+
+    def test_the_key_changes_when_the_release_id_or_document_sha_changes(self) -> None:
+        base = pathlib.Path(tempfile.mkdtemp(prefix="odl1129-key-"))
+        self.addCleanup(shutil.rmtree, base, True)
+        cache = base / "cache"
+        original = self.temp_tree(base=base / "one")
+        same_id_other_doc = self.temp_tree(
+            {"release": "2026.12.29-1", "notes": "a re-cut of the same id"},
+            base=base / "two")
+        other_id = self.temp_tree({"release": "2026.12.30-1"}, base=base / "three")
+        same_again = self.temp_tree(base=base / "four")
+        first = self.key_of(original, cache)
+        self.assertEqual(first, self.key_of(same_again, cache))
+        self.assertNotEqual(first, self.key_of(same_id_other_doc, cache),
+                            "a re-cut document under the same id must move the key")
+        self.assertNotEqual(first, self.key_of(other_id, cache),
+                            "a new release id must move the key")
+
+    def test_a_hit_plan_skips_debootstrap_and_install_stack(self) -> None:
+        base = pathlib.Path(tempfile.mkdtemp(prefix="odl1129-plan-"))
+        self.addCleanup(shutil.rmtree, base, True)
+        tree = self.temp_tree(base=base)
+        cache = base / "cache"
+        key = self.key_of(tree, cache)
+        miss = self.dry_run(tree, cache)
+        self.assertIn(f"key={key} miss", miss)
+        self.assertIn("debootstrap", miss)
+        entry = cache / key
+        (entry / "rootfs").mkdir(parents=True)
+        (entry / "complete").write_text("", encoding="utf-8")
+        hit = self.dry_run(tree, cache)
+        self.assertIn(f"key={key} hit", hit)
+        self.assertIn("skip debootstrap and install-stack.sh", hit)
+        self.assertNotIn("would run debootstrap", hit)
+
+    @unittest.skipUnless(os.geteuid() == 0, "sealed-image.sh runs as root")
+    @unittest.skipUnless(shutil.which("unshare"), "the build re-execs through unshare")
+    def test_a_hit_restores_the_tree_with_modes_ownership_and_setuid_bits(self) -> None:
+        base = self.disk_base()
+        self.addCleanup(shutil.rmtree, base, True)
+        tree = self.temp_tree(base=base, booby_install_stack=True)
+        cache = base / "cache"
+        cache.mkdir(mode=0o755)
+        os.chmod(cache, 0o755)
+        key = self.key_of(tree, cache)
+        rootfs = cache / key / "rootfs"
+        (rootfs / "etc" / "odile").mkdir(parents=True)
+        (rootfs / "usr" / "bin").mkdir(parents=True)
+        secret = rootfs / "etc" / "odile" / "secret"
+        secret.write_text("root-only secret\n", encoding="utf-8")
+        secret.chmod(0o600)
+        os.chmod(rootfs / "etc" / "odile", 0o700)
+        owned = rootfs / "etc" / "odile" / "owned"
+        owned.write_text("tenant uid\n", encoding="utf-8")
+        owned.chmod(0o640)
+        os.chown(owned, 1234, 2345)
+        suid = rootfs / "usr" / "bin" / "suid-tool"
+        suid.write_bytes(b"#!/bin/sh\n")
+        suid.chmod(0o4755)
+        link = rootfs / "usr" / "bin" / "suid-link"
+        os.symlink("suid-tool", link)
+        first = rootfs / "etc" / "hard-a"
+        second = rootfs / "etc" / "hard-b"
+        first.write_text("hardlink\n", encoding="utf-8")
+        os.link(first, second)
+        (cache / key / "manifest.txt").write_text(
+            f"key={key}\n", encoding="utf-8")
+        (cache / key / "complete").write_text("", encoding="utf-8")
+
+        target = base / "target"
+        out = base / "out"
+        env = {"PATH": os.environ.get("PATH", "/usr/sbin:/usr/bin:/sbin:/bin"),
+               "HOME": "/root", "LANG": "C"}
+        result = subprocess.run(
+            ["bash", str(tree / "deploy" / "image" / "sealed-image.sh"),
+             "--out", str(out),
+             "--rootfs-cache", str(cache), "--cache-only",
+             "--rootfs", str(target), "--force", "--mirror", self.MIRROR],
+            capture_output=True, text=True, timeout=120, env=env,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(f"key={key} hit", result.stdout)
+        self.assertIn("skip debootstrap and install-stack.sh", result.stdout)
+        self.assertFalse(out.exists(),
+                         "--cache-only must not create --out, the raw disk or boot files")
+        # A second --cache-only run into a fresh target needs no --force: the
+        # only per-out state a cache-only run rejects is the raw disk, and it
+        # never writes one.
+        second = subprocess.run(
+            ["bash", str(tree / "deploy" / "image" / "sealed-image.sh"),
+             "--out", str(out),
+             "--rootfs-cache", str(cache), "--cache-only",
+             "--rootfs", str(base / "target2"), "--mirror", self.MIRROR],
+            capture_output=True, text=True, timeout=120, env=env,
+        )
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        self.assertIn(f"key={key} hit", second.stdout)
+        self.assertFalse(out.exists(), "--cache-only wrote under --out")
+        self.assertEqual(stat.S_IMODE(cache.stat().st_mode), 0o700)
+        restored_secret = target / "etc" / "odile" / "secret"
+        self.assertEqual(restored_secret.read_text(), "root-only secret\n")
+        self.assertEqual(stat.S_IMODE(restored_secret.stat().st_mode), 0o600)
+        self.assertEqual(restored_secret.stat().st_uid, 0)
+        self.assertEqual(restored_secret.stat().st_gid, 0)
+        self.assertEqual(
+            stat.S_IMODE((target / "etc" / "odile").stat().st_mode), 0o700)
+        restored_owned = target / "etc" / "odile" / "owned"
+        self.assertEqual(restored_owned.stat().st_uid, 1234)
+        self.assertEqual(restored_owned.stat().st_gid, 2345)
+        self.assertEqual(stat.S_IMODE(restored_owned.stat().st_mode), 0o640)
+        restored_suid = target / "usr" / "bin" / "suid-tool"
+        self.assertTrue(stat.S_IMODE(restored_suid.stat().st_mode) & 0o4000,
+                        "the setuid bit must survive the copy")
+        restored_link = target / "usr" / "bin" / "suid-link"
+        self.assertTrue(restored_link.is_symlink())
+        self.assertEqual(os.readlink(restored_link), "suid-tool")
+        self.assertTrue(os.path.samefile(target / "etc" / "hard-a",
+                                         target / "etc" / "hard-b"),
+                        "hard links must survive the copy")
+        self.assertFalse((target / "install-stack-ran").exists(),
+                         "a cache hit must not invoke install-stack.sh")
+
+    @unittest.skipUnless(os.geteuid() == 0, "sealed-image.sh runs as root")
+    @unittest.skipUnless(shutil.which("unshare"), "the build re-execs through unshare")
+    def test_a_changed_release_misses_and_does_not_restore_the_stale_tree(self) -> None:
+        base = self.disk_base()
+        self.addCleanup(shutil.rmtree, base, True)
+        old_tree = self.temp_tree(base=base / "old")
+        cache = base / "cache"
+        old_key = self.key_of(old_tree, cache)
+        rootfs = cache / old_key / "rootfs"
+        rootfs.mkdir(parents=True)
+        (rootfs / "STALE").write_text("old release\n", encoding="utf-8")
+        (cache / old_key / "complete").write_text("", encoding="utf-8")
+        new_tree = self.temp_tree({"release": "2026.12.30-1"},
+                                  base=base / "new", booby_install_stack=True)
+        target = base / "target"
+        env = {"PATH": os.environ.get("PATH", "/usr/sbin:/usr/bin:/sbin:/bin"),
+               "HOME": "/root", "LANG": "C"}
+        result = subprocess.run(
+            ["bash", str(new_tree / "deploy" / "image" / "sealed-image.sh"),
+             "--rootfs-cache", str(cache), "--cache-only",
+             "--rootfs", str(target), "--force", "--mirror", self.MIRROR],
+            capture_output=True, text=True, timeout=120, env=env,
+        )
+        self.assertNotEqual(result.returncode, 0,
+                            "a new release key must not hit the old entry")
+        self.assertIn("miss", result.stdout + result.stderr)
+        self.assertFalse((target / "STALE").exists(),
+                         "the stale cached tree must not be restored")
+
+    @unittest.skipUnless(os.geteuid() == 0, "sealed-image.sh runs as root")
+    @unittest.skipUnless(shutil.which("unshare"), "the build re-execs through unshare")
+    def test_a_cache_on_tmpfs_is_refused_before_anything_is_built(self) -> None:
+        if not pathlib.Path("/dev/shm").is_dir():
+            self.skipTest("/dev/shm is absent")
+        fstype = subprocess.run(
+            ["stat", "-f", "-c", "%T", "/dev/shm"],
+            capture_output=True, text=True, check=True).stdout.strip()
+        if fstype not in ("tmpfs", "ramfs"):
+            self.skipTest("/dev/shm is not tmpfs on this host")
+        base = self.disk_base()
+        self.addCleanup(shutil.rmtree, base, True)
+        tree = self.temp_tree(base=base)
+        cache = pathlib.Path(f"/dev/shm/odl1129-cache-{os.getpid()}")
+        self.addCleanup(shutil.rmtree, cache, True)
+        env = {"PATH": os.environ.get("PATH", "/usr/sbin:/usr/bin:/sbin:/bin"),
+               "HOME": "/root", "LANG": "C"}
+        out = base / "out"
+        result = subprocess.run(
+            ["bash", str(tree / "deploy" / "image" / "sealed-image.sh"),
+             "--out", str(out),
+             "--rootfs-cache", str(cache), "--cache-only",
+             "--rootfs", str(base / "target"), "--force", "--mirror", self.MIRROR],
+            capture_output=True, text=True, timeout=120, env=env,
+        )
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("must live on disk", result.stderr)
+        self.assertFalse(cache.exists(), "the refused tmpfs cache was created")
+        self.assertFalse(out.exists(),
+                         "the tmpfs refusal must precede any file under --out")
+        self.assertEqual(list(base.glob("**/*.raw")), [],
+                         "the refused cache run created a raw disk")
+
+
 # ---------------------------------------------------------------------------
 # The builders' copy lists, derived from the installer they feed
 #

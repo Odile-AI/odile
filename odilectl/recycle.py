@@ -59,6 +59,11 @@ SNPRREPORT_PIN_SHOWN = "1e2a6c07…"
 DEFAULT_CHROOT = "/var/tmp/bb/chroot"
 DEFAULT_SOURCE = "/var/tmp/bb/src/blackbox-images"
 DEFAULT_FENCE = Path("/root/.odile/servury_uki_server_id")
+# The release-keyed rootfs cache (ODL-1129): a disk-backed tree that outlives
+# one recycle, beside the worker's build scratch under /var/lib/odile/recycle
+# (the claim and bench units bind it at /var/tmp/odile-build and allow writes
+# there). Never under the per-run build dir or /tmp's tmpfs.
+DEFAULT_ROOTFS_CACHE = Path("/var/lib/odile/recycle/rootfs-cache")
 
 # Measured 2026-12-31 on the bench (`fleet-rowan-45`): the guest booted at
 # 04:12:12Z, `/verify` answered 200 at 04:27:31Z (990 s after the wait began),
@@ -663,6 +668,30 @@ def require_baked_release(config, release: str,
     return root, stated
 
 
+def _sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
+    """sha256 of a file in chunks: the 8 GB disk never enters memory."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        while True:
+            chunk = handle.read(chunk_size)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def rootfs_cache_dir(config, env=None) -> Path:
+    """The rootfs cache directory: config, then env, then the disk-backed default."""
+    configured = config.get("rootfs_cache")
+    if configured:
+        return Path(str(configured)).expanduser()
+    environ = env if env is not None else os.environ
+    from_env = environ.get("ODILE_ROOTFS_CACHE")
+    if from_env:
+        return Path(str(from_env)).expanduser()
+    return DEFAULT_ROOTFS_CACHE
+
+
 def _snpreport() -> Path:
     """The real chip-derived binary, pinned to the release's hash."""
     chroot = Path(os.environ.get("ODILE_BLACKBOX_CHROOT") or DEFAULT_CHROOT)
@@ -698,6 +727,7 @@ def build_pair(config, *, line, release, out, env=None,
     chroot = Path(os.environ.get("ODILE_BLACKBOX_CHROOT") or DEFAULT_CHROOT)
     source = Path(os.environ.get("ODILE_BLACKBOX_SOURCE") or DEFAULT_SOURCE)
     snp = _snpreport()
+    cache = rootfs_cache_dir(config, env)
 
     out = Path(out)
     _step_run(
@@ -712,6 +742,7 @@ def build_pair(config, *, line, release, out, env=None,
         _argv(
             root / "deploy/image/sealed-image.sh", "--out", out, "--production",
             "--cmdline-file", line, "--force",
+            "--rootfs-cache", cache,
         ),
         "build",
         env=env,
@@ -734,8 +765,8 @@ def build_pair(config, *, line, release, out, env=None,
         root=root,
         disk=disk,
         uki=uki,
-        disk_sha=hashlib.sha256(disk.read_bytes()).hexdigest(),
-        uki_sha=hashlib.sha256(uki.read_bytes()).hexdigest(),
+        disk_sha=_sha256_file(disk),
+        uki_sha=_sha256_file(uki),
     )
 
 
@@ -923,6 +954,14 @@ def recycle(config, *, lease, public_key, token, release, out=print,
                 seed_url=seed_url,
                 public_url=public_url,
             )
+            # ODL-1129: the A record is written at draw, before the minutes the
+            # build takes — not after the panel, minutes before the guest boots
+            # and asks for its certificate. One call, at the top.
+            ensure_dns(
+                config,
+                slug=slug,
+                ipv4=lease.ipv4 or _bare(network.get("ipv4")),
+            )
             out(
                 redact(
                     "recycle %s: line composed (bb.iid=%s, bb.key=%s, odile.token=%s)"
@@ -1027,11 +1066,6 @@ def recycle(config, *, lease, public_key, token, release, out=print,
                         )
 
             lease = pool.touch(connection, lease, now=None)
-            ensure_dns(
-                config,
-                slug=slug,
-                ipv4=lease.ipv4 or _bare(network.get("ipv4")),
-            )
             verify_seconds = _wait_verify(slug, zone)
             out(
                 redact(
