@@ -51,10 +51,30 @@ from .providers.base import Provider
 
 __version__ = "0.1.0"
 
+
+class _ReslugCommand:
+    """The `reslug` verb (ODL-1128), implemented beside `provision`."""
+
+    NAME = provision.RESLUG_VERB
+    HELP = provision.RESLUG_HELP
+    EXAMPLE = provision.RESLUG_EXAMPLE
+
+    @staticmethod
+    def add_arguments(parser: argparse.ArgumentParser) -> None:
+        provision.reslug_add_arguments(parser)
+
+    @staticmethod
+    def run(ctx: Context, args):
+        return provision.reslug_run(ctx, args)
+
+
+RESLUG = _ReslugCommand()
+
 # The order is the order in `docs/MVP-V0.1.md` and the card; help follows it.
 MODULES = (
     invite,
     provision,
+    RESLUG,
     pool,
     keys,
     status,

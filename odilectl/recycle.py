@@ -41,6 +41,7 @@ import sqlite3
 import subprocess
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -77,12 +78,18 @@ _TOKEN_RE = re.compile(r"odile\.token=[^\s)]+")
 class RecycleError(Exception):
     """A refusal that names its phase, so the caller can log and release."""
 
-    def __init__(self, step: str, reason: str) -> None:
+    def __init__(self, step: str, reason: str, *, no_certificate: bool = False) -> None:
         # A tool's stderr can echo the measured line, and this reason travels
         # into the caller's log, the pool row and the failure alert: mask the
         # token here, once, rather than trusting every sink to do it.
         self.step = step
         self.reason = redact(reason)
+        # ODL-1128: a `/verify` wait that ended without any HTTP answer never
+        # saw a certificate for the hostname (the measured 2026-12-31 failure
+        # was a TLS handshake alert while Let's Encrypt refused a sixth
+        # certificate). The caller turns this flag into the account's reason;
+        # the reason sentence itself stays stable for the existing wait tests.
+        self.no_certificate = bool(no_certificate)
         super().__init__(f"{step}: {self.reason}")
 
 
@@ -189,9 +196,19 @@ def PROVIDER_GET(config, action, server_id):
 
 
 def VERIFY_FETCH(url):
-    """GET one /verify URL and return its status; anything else raises."""
-    with urllib.request.urlopen(url, timeout=10) as answer:
-        return answer.status
+    """GET one /verify URL and return its HTTP status; transport errors raise.
+
+    `urlopen` raises `HTTPError` for every non-2xx answer, so that error is
+    caught here and its code returned: a 503 from an installer that has not
+    finished yet is an HTTP answer (the TLS handshake succeeded, the hostname
+    has its certificate), distinct from a certificate or transport failure,
+    which stays an exception (`URLError`, `ssl.SSLError`, timeout).
+    """
+    try:
+        with urllib.request.urlopen(url, timeout=10) as answer:
+            return answer.status
+    except urllib.error.HTTPError as error:
+        return error.code
 
 
 def SLEEP(seconds):
@@ -805,21 +822,32 @@ def _wait_verify(slug: str, zone: str) -> float:
     `/etc/odile/provisioned.json` after `ensure_repo_key` and
     `ensure_backup_repo` (ODL-1123), so a 200 here means the installer ended
     and not merely that Caddy has a certificate.
+
+    A timeout that never saw an HTTP status never had a certificate for the
+    hostname (ODL-1128: the file's `no_certificate` flag), distinct from a
+    503 from a page that does have one. An `HTTPError` is itself an HTTP
+    answer: its code counts, so a 503 is never mistaken for a missing cert.
     """
     url = f"https://{slug}.{zone}/verify"
     started = time.monotonic()
     deadline = started + VERIFY_TIMEOUT_SECONDS
+    saw_http_answer = False
     while True:
         try:
             status = VERIFY_FETCH(url)
+        except urllib.error.HTTPError as error:
+            status = error.code
         except Exception:
             status = None
+        if status is not None:
+            saw_http_answer = True
         if status == 200:
             return time.monotonic() - started
         if time.monotonic() >= deadline:
             raise RecycleError(
                 "verify",
                 f"{url} did not answer 200 within {VERIFY_TIMEOUT_SECONDS:.0f}s",
+                no_certificate=not saw_http_answer,
             )
         SLEEP(VERIFY_INTERVAL_SECONDS)
 

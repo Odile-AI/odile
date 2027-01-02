@@ -22,11 +22,13 @@ import os
 import re
 import shutil
 import sqlite3
+import ssl
 import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 import urllib.parse
 from pathlib import Path
 from unittest import mock
@@ -3685,6 +3687,339 @@ class RestoreTest(TempConfigMixin):
         )
         self.assertEqual(code, 2)
         self.assertIn("no 'Backup password:' line", json.loads(out)["error"])
+
+
+RESLUG_TABLES = (
+    "tenants", "tenant_state", "tenant_state_events", "tenant_keys",
+    "heartbeat_keys", "heartbeats", "health_alerts", "upgrade_windows",
+    "heartbeat_tls", "accounts",
+)
+
+
+def _reslug_fixture_pair(slug: str) -> provision.BackupPair:
+    key = box_fixture.HOST_LINE.split(" ", 1)[1]
+    known = "\n".join(
+        "%s %s" % (host, key) for host in (
+            "u728180-sub1.your-storagebox.de",
+            "u728180-sub2.your-storagebox.de",
+        ))
+    return provision.BackupPair(
+        slug=slug, box_id=709870, box_server="u728180.your-storagebox.de",
+        subaccount_id=392550, subaccount_username="u728180-sub1",
+        subaccount_server="u728180-sub1.your-storagebox.de",
+        subaccount_home="tenants/%s" % slug,
+        readonly_subaccount_id=392556, readonly_subaccount_username="u728180-sub2",
+        readonly_subaccount_server="u728180-sub2.your-storagebox.de",
+        readonly_subaccount_home="tenants/%s/data" % slug,
+        repo_url="sftp:u728180-sub1@u728180-sub1.your-storagebox.de:data/restic",
+        readonly_repo_url="sftp:u728180-sub2@u728180-sub2.your-storagebox.de:restic",
+        known_hosts=known,
+        rw_private_key=box_fixture.PRIVATE_KEY,
+        ro_private_key=box_fixture.PRIVATE_KEY,
+        previous_instance="", provisioned_at="2026-12-31T00:00:00Z",
+    )
+
+
+class ReslugCommandTests(TempConfigMixin):
+    """ODL-1128: `odilectl reslug` — dry run names every write; apply moves all rows."""
+
+    OLD = "easy-salmon-54"
+    NEW = "safe-cabin-01"
+    EMAIL = "reslug@example.invalid"
+
+    def _build(self, *, destroyed: bool = True):
+        config_path = self.make_config()
+        db = Path(config_path).parent / "waitlist.db"
+        con = sqlite3.connect(str(db))
+        con.row_factory = sqlite3.Row
+        app.migrate(con)
+        claim.ensure_schema(con)
+        con.executescript(health.HEARTBEAT_SCHEMA)
+        con.commit()
+        store = state.StateStore(con)
+        old = self.OLD
+        store.invite(old)
+        store.claim(old)
+        store.provision(
+            old, server_id="srv-rs0001", hostname=old,
+            ipv4="203.0.113.120", plan_id=113, expires_at=1799999999)
+        store.await_boot(old)
+        store.start_first_visit(old)
+        store.ready(old)
+        if destroyed:
+            store.release(old, reason="offboard")
+        stamp = "2026-12-31T00:00:00Z"
+        con.execute(
+            "INSERT INTO tenants (slug, email, ssh_public_key, state, plan, created_at)"
+            " VALUES (?, ?, ?, ?, 'alpha', ?)",
+            (old, self.EMAIL, KEY_TEXT, "active" if destroyed else "installed", stamp))
+        con.execute(
+            "INSERT INTO accounts (slug, email, password_hash, confirm_token_hash,"
+            " confirm_expires_at, email_verified_at, trial_started_at, trial_ends_at,"
+            " provision_state, provision_finished_at, created_at)"
+            " VALUES (?, ?, 'scrypt$16384$8$1$AA$BB', 'hash1', ?, ?, ?, ?, ?, ?, ?)",
+            (old, self.EMAIL, stamp, stamp, stamp, stamp,
+             "failed" if destroyed else "ready", stamp, stamp))
+        con.execute(
+            "INSERT INTO tenant_keys (key_id, slug, label, key_prefix, workspace_id,"
+            " state, issued_at) VALUES ('key-1', ?, 'odile-old', 'sk-abc****',"
+            " 'ws-1', 'issued', ?)", (old, stamp))
+        con.execute(
+            "INSERT INTO heartbeat_keys (slug, public_key, registered_at)"
+            " VALUES (?, 'ed25519:key', ?)", (old, stamp))
+        con.execute(
+            "INSERT INTO heartbeats (slug, at, received_at, body, signature)"
+            " VALUES (?, 1799000000, ?, '{}', 'sig')", (old, stamp))
+        con.execute(
+            "INSERT INTO health_alerts (slug, kind, tenant, symptom, first_command,"
+            " first_seen_at, last_seen_at) VALUES (?, 'down', 'odile', 'no beat',"
+            " 'odilectl status', 1799000000, 1799000000)", (old,))
+        con.execute(
+            "INSERT INTO upgrade_windows (slug, request_id, release, window, origin,"
+            " state, created_at, updated_at) VALUES (?, 'req-1', '2026.12.29-1', ?,"
+            " 'click', 'booked', ?, ?)", (old, stamp, stamp, stamp))
+        con.execute(
+            "INSERT INTO heartbeat_tls (slug, host, sha256, at, received_at)"
+            " VALUES (?, ?, 'sha256:abc', 1799000000, ?)",
+            (old, old + ".test.odile.fyi", stamp))
+        con.commit()
+        store.close()
+
+        ctx = Context(config=config.Config.load(config_path))
+        settings = provision._backup_settings(ctx)
+        pair = _reslug_fixture_pair(old)
+        provision._write_store(settings.store / ("odile-%s.env" % old), pair)
+        provision._seed_service().set_backup_pair(
+            str(settings.pairs), old, pair.to_entry())
+        return config_path, db, settings
+
+    def _snapshot(self, db: Path) -> dict:
+        con = sqlite3.connect(str(db))
+        con.row_factory = sqlite3.Row
+        try:
+            out = {
+                table: [tuple(row) for row in con.execute(
+                    f"SELECT slug FROM {table} ORDER BY slug")]
+                for table in RESLUG_TABLES
+            }
+            out["tenants"] = [tuple(row) for row in con.execute(
+                "SELECT id, slug, email FROM tenants ORDER BY id")]
+            return out
+        finally:
+            con.close()
+
+    def test_dry_run_names_every_write_and_changes_nothing(self):
+        config_path, db, settings = self._build()
+        before = self._snapshot(db)
+        pairs_before = settings.pairs.read_text()
+        store_before = (settings.store / ("odile-%s.env" % self.OLD)).read_text()
+        with mock.patch("odilectl.dns.new_slug", return_value=self.NEW):
+            code, out, err = run_cli(
+                ["reslug", self.OLD, "--reason", "ACME certificate limit",
+                 "--json"], config_path)
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertTrue(payload["dry_run"])
+        self.assertEqual(payload["new_slug"], self.NEW)
+        actions = json.dumps(payload["actions"])
+        for table in RESLUG_TABLES:
+            self.assertIn(table, actions)
+        self.assertIn("backup_pair.retire", actions)
+        self.assertIn("seed_pair.retire", actions)
+        self.assertIn("retired-safe-cabin-01", actions)
+        self.assertEqual(self._snapshot(db), before)
+        self.assertEqual(settings.pairs.read_text(), pairs_before)
+        self.assertEqual(
+            (settings.store / ("odile-%s.env" % self.OLD)).read_text(), store_before)
+
+    def test_apply_moves_every_row_and_retires_the_old_pair(self):
+        config_path, db, settings = self._build()
+        with mock.patch("odilectl.dns.new_slug", return_value=self.NEW):
+            code, out, err = run_cli(
+                ["reslug", self.OLD, "--reason", "ACME certificate limit",
+                 "--apply", "--json"], config_path)
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["old_slug"], self.OLD)
+        self.assertEqual(payload["new_slug"], self.NEW)
+        self.assertEqual(payload["moved"]["tenants"], 1)
+        self.assertEqual(payload["moved"]["accounts"], 1)
+        self.assertEqual(payload["moved"]["tenant_state"], 1)
+        self.assertGreater(payload["moved"]["tenant_state_events"], 0)
+        con = sqlite3.connect(str(db))
+        con.row_factory = sqlite3.Row
+        try:
+            for table in RESLUG_TABLES:
+                self.assertEqual(con.execute(
+                    f"SELECT count(*) FROM {table} WHERE slug = ?",
+                    (self.OLD,)).fetchone()[0], 0, table)
+                self.assertGreater(con.execute(
+                    f"SELECT count(*) FROM {table} WHERE slug = ?",
+                    (self.NEW,)).fetchone()[0], 0, table)
+            detail = json.loads(con.execute(
+                "SELECT detail FROM tenant_state WHERE slug = ?",
+                (self.NEW,)).fetchone()[0])
+            self.assertEqual(detail["previous_slug"], self.OLD)
+            self.assertEqual(detail["reslug"]["reason"], "ACME certificate limit")
+            self.assertEqual(
+                detail["reslug"]["old_pair"]["subaccount_username"], "u728180-sub1")
+            retired = settings.store / (
+                "odile-%s.retired-%s.env" % (self.OLD, self.NEW))
+            self.assertEqual(
+                detail["reslug"]["old_pair"]["retired_to"], str(retired))
+            self.assertTrue(app._slug_taken(con, self.OLD))
+            self.assertTrue(app._slug_taken(con, self.NEW))
+            self.assertFalse(app._slug_taken(con, "brand-new-42"))
+        finally:
+            con.close()
+        self.assertFalse((settings.store / ("odile-%s.env" % self.OLD)).exists())
+        retired = settings.store / ("odile-%s.retired-%s.env" % (self.OLD, self.NEW))
+        self.assertTrue(retired.is_file())
+        self.assertIn("BACKUP_SLUG=%s" % self.OLD,
+                      retired.read_text(encoding="utf-8"))
+        self.assertNotIn(self.OLD, json.loads(settings.pairs.read_text()))
+
+        # A second reslug of the old slug is a harmless read: already moved.
+        code2, out2, err2 = run_cli(
+            ["reslug", self.OLD, "--apply", "--json"], config_path)
+        self.assertEqual(code2, 0, err2)
+        again = json.loads(out2)
+        self.assertTrue(again["already_reslugged"])
+        self.assertEqual(again["new_slug"], self.NEW)
+
+    def test_a_live_tenant_is_refused_by_name(self):
+        config_path, db, settings = self._build(destroyed=False)
+        before = self._snapshot(db)
+        code, out, err = run_cli(
+            ["reslug", self.OLD, "--apply"], config_path)
+        self.assertEqual(code, 4, out)
+        self.assertIn(self.OLD, err)
+        self.assertIn("ready", err)
+        self.assertEqual(self._snapshot(db), before)
+        self.assertTrue((settings.store / ("odile-%s.env" % self.OLD)).is_file())
+        self.assertIn(self.OLD, json.loads(settings.pairs.read_text()))
+
+
+class AcmeFailureReasonTests(TempConfigMixin):
+    """ODL-1128: a `/verify` wait that ends without a certificate is named."""
+
+    def _wait_error(self, fetch):
+        clock = {"now": 0.0}
+
+        def monotonic() -> float:
+            return clock["now"]
+
+        def sleep(seconds: float) -> None:
+            clock["now"] += seconds
+            if clock["now"] > recycle.VERIFY_TIMEOUT_SECONDS:
+                raise AssertionError("slept past the deadline")
+
+        with mock.patch.object(recycle.time, "monotonic", monotonic), \
+                mock.patch.object(recycle, "SLEEP", sleep), \
+                mock.patch.object(recycle, "VERIFY_FETCH", fetch):
+            with self.assertRaises(recycle.RecycleError) as caught:
+                recycle._wait_verify("easy-salmon-54", "test.odile.fyi")
+        return caught.exception
+
+    def test_a_tls_handshake_failure_names_the_certificate_as_missing(self):
+        def fetch(_url):
+            raise ssl.SSLError("TLSV1_ALERT_INTERNAL_ERROR")
+
+        error = self._wait_error(fetch)
+        self.assertEqual(error.step, "verify")
+        self.assertTrue(error.no_certificate)
+        self.assertIn("did not answer 200 within 1800s", error.reason)
+
+    def test_a_503_with_a_valid_certificate_is_not_a_certificate_failure(self):
+        # `urlopen` raises HTTPError for a 503, so that is the shape production
+        # emits; the real fetcher returns the code and the wait counts it.
+        def fetch(url):
+            raise urllib.error.HTTPError(url, 503, "Service Unavailable", None, None)
+
+        error = self._wait_error(fetch)
+        self.assertFalse(error.no_certificate)
+
+    def test_the_real_fetcher_returns_a_503_code_as_an_http_answer(self):
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802 - http.server's name
+                self.send_response(503)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args):
+                return None
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            url = "http://127.0.0.1:%d/verify" % server.server_address[1]
+            self.assertEqual(recycle.VERIFY_FETCH(url), 503)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5.0)
+
+    def test_a_transport_failure_never_saw_http_and_is_a_missing_cert(self):
+        def fetch(url):
+            raise urllib.error.URLError("connection refused")
+
+        error = self._wait_error(fetch)
+        self.assertTrue(error.no_certificate)
+
+    def test_the_failed_account_reason_names_the_hostname_and_the_ca(self):
+        config_path = self.make_config()
+        db = Path(config_path).parent / "waitlist.db"
+        con = sqlite3.connect(str(db))
+        con.row_factory = sqlite3.Row
+        app.migrate(con)
+        claim.ensure_schema(con)
+        stamp = "2026-12-31T00:00:00Z"
+        con.execute(
+            "INSERT INTO tenants (slug, email, ssh_public_key, state, plan, created_at)"
+            " VALUES (?, ?, ?, 'invited', 'alpha', ?)",
+            (self.OLD, self.EMAIL, KEY_TEXT, stamp))
+        con.execute(
+            "INSERT INTO accounts (slug, email, password_hash, confirm_token_hash,"
+            " confirm_expires_at, email_verified_at, trial_started_at, trial_ends_at,"
+            " provision_state, provision_queued_at, created_at)"
+            " VALUES (?, ?, 'scrypt$16384$8$1$AA$BB', 'hash1', ?, ?, ?, ?,"
+            " 'queued', ?, ?)",
+            (self.OLD, self.EMAIL, stamp, stamp, stamp, stamp, stamp, stamp))
+        con.commit()
+        row = con.execute(
+            "SELECT id, slug, email FROM accounts WHERE slug = ?",
+            (self.OLD,)).fetchone()
+        error = recycle.RecycleError(
+            "verify",
+            "https://%s.odile.fyi/verify did not answer 200 within 1800s" % self.OLD,
+            no_certificate=True)
+        with mock.patch.object(provision, "run", side_effect=error):
+            result = provision._provision_one(
+                con, config.Config.load(config_path), row,
+                timeout=0.0, interval=0.0)
+        self.assertFalse(result["ok"])
+        account = con.execute(
+            "SELECT * FROM accounts WHERE id = ?", (row["id"],)).fetchone()
+        self.assertEqual(account["provision_state"], "failed")
+        reason = account["provision_reason"]
+        self.assertIn("did not answer 200 within 1800s", reason)
+        self.assertIn(
+            "the CA did not issue a certificate for %s.odile.fyi" % self.OLD,
+            reason)
+        self.assertEqual(app.failure_case(reason), "build")
+        tenant = con.execute(
+            "SELECT * FROM tenants WHERE slug = ?", (self.OLD,)).fetchone()
+        page = app.render_account_page(account, tenant)
+        self.assertIn("Try again", page)
+        self.assertIn("the CA did not issue a certificate for", page)
+        con.close()
+
+    OLD = "easy-salmon-54"
+    EMAIL = "acme@example.invalid"
 
 
 if __name__ == "__main__":

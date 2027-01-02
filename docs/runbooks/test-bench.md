@@ -426,3 +426,65 @@ destroyed row's `previous_repository` stamp (written by `reopen`) is what a
 retry reads; a legacy or `unchecked` row is read over SFTP at provision time
 and an unreadable repository refuses the provision before a machine is
 ordered.
+
+## 13. A hostname that used the CA's certificate limit — `odilectl reslug` (ODL-1128)
+
+Let's Encrypt's **Duplicate Certificate** limit is **5 certificates per exact
+hostname set per 7 days**. Each rebuild of the same slug gets a new boot and
+a new certificate, so five rebuilds inside a week exhaust the hostname's
+allowance; every later ACME issuance is refused (`TLSV1_ALERT_INTERNAL_ERROR`
+in the installer's console, the installer ending `error: no valid certificate
+for <slug>.<zone> within 15 minutes`) until the oldest certificate leaves the
+7-day window.
+
+Measured on the bench 2026-12-31 (`easy-salmon-54.test.odile.fyi`;
+`docs/ops/evidence/2026-12-31-fleet-rowan-45-test/README.md` §8 and
+`docs/ops/evidence/ODL-1124/README.md` §7.1): Certificate Transparency listed
+exactly 5 certificates for the hostname — 2026-12-30T09:50:37Z,
+2026-12-30T12:19:53Z, 2026-12-31T08:33:48Z, 2026-12-31T08:34:58Z,
+2026-12-31T10:58:51Z — from five rebuilds in 25 h. Three later builds over
+3.5 h failed ACME (90 attempts, all `TLSV1_ALERT_INTERNAL_ERROR`), the worker
+recorded only `verify: https://easy-salmon-54.test.odile.fyi/verify did not
+answer 200 within 1800s`, and the account went `failed` with the ordinary
+retry form. Fresh hostnames built the same day got a certificate in ~2 min
+(`fleet-rowan-45` 04:27Z, `quick-salmon-54` 16:49Z). The oldest certificate
+leaves the window on 2027-01-06T09:50:37Z; a fresh slug has no certificate
+history.
+
+When to use it: a destroyed tenant whose same-slug rebuilds keep failing
+`/verify` with no certificate (the account reason now also says *the CA did
+not issue a certificate for <host>*), and CT shows the hostname's 5
+certificates in the last 7 days. Destroy the tenant first (`odilectl destroy`
+or `/admin/delete`): `reslug` refuses a live tenant by name.
+
+```sh
+odilectl reslug easy-salmon-54 --reason 'ACME certificate limit'          # dry run: names every write
+odilectl reslug easy-salmon-54 --reason 'ACME certificate limit' --apply  # one transaction
+```
+
+What it does, in one SQLite transaction: draws a fresh unused slug with
+`dns.new_slug` (never a current or retired slug) and moves every slug-keyed
+row — `tenants`, `tenant_state`, `tenant_state_events`, `tenant_keys`,
+`heartbeat_keys`, `heartbeats`, `health_alerts`, `upgrade_windows`,
+`heartbeat_tls`, and any `accounts` row. The old slug stays recorded in
+`tenant_state.detail` as `previous_slug` / `previous_slugs` and under
+`reslug` (reason, old pair); the append-only triggers on
+`tenant_state_events` and `tenant_keys` are dropped and recreated inside the
+same transaction, so a crash rolls both back. The old backup pair is retired
+by name (`odile-<old>.env` → `odile-<old>.retired-<new>.env`, seed handoff
+entry removed) and its sub-account ids/usernames are recorded in the detail
+without copying any private key; the next provision for the new slug mints a
+fresh pair. The old DNS record was already removed by the destroy step.
+
+Re-registering the same address then reads `tenants` by email (the new slug)
+and the next provision builds on the fresh hostname; the old slug is never
+handed out again because `app._slug_taken` / `dns.new_slug` refuse a slug
+recorded in `previous_slugs`. A second `reslug <old>` is a harmless read that
+prints `already reslugged to <new>`.
+
+The certificate-quota failure is **named**, not auto-reslugged: the card
+implements the naming path (the account's `provision_reason` says the CA did
+not issue for the hostname and the page keeps failed/retry); a re-provision
+does not silently pick a new slug when a hostname has 5 certificates in 7
+days. No ACME or CA behaviour is changed: no third-party CA, no certificate
+reuse change, no wildcard.

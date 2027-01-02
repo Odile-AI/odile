@@ -2636,6 +2636,129 @@ def transcript() -> None:
         shutil.rmtree(directory, ignore_errors=True)
 
 
+class ReslugRegisterTests(unittest.TestCase):
+    """ODL-1128: after `odilectl reslug`, the same address registers on the new slug."""
+
+    OLD = "easy-salmon-54"
+    NEW = "safe-cabin-01"
+    EMAIL = "test.rpl9j@example.invalid"
+    SIGN_IN = "a long enough password"
+
+    def test_re_registration_uses_the_new_slug_and_the_old_one_stays_retired(self):
+        import app  # local import: the rest of this module starts only the seed service
+
+        tmp = tempfile.TemporaryDirectory(prefix="odl1128-register-")
+        self.addCleanup(tmp.cleanup)
+        d = Path(tmp.name)
+        db = d / "waitlist.db"
+        con = sqlite3.connect(str(db))
+        con.row_factory = sqlite3.Row
+        app.migrate(con)
+        claim_module.ensure_schema(con)
+        stamp = "2026-12-31T00:00:00Z"
+        store = state_module.StateStore(con)
+        store.invite(self.OLD)
+        store.destroy(self.OLD, reason="offboard: ACME certificate limit")
+        con.execute(
+            "INSERT INTO tenants (slug, email, ssh_public_key, state, plan, created_at)"
+            " VALUES (?, ?, ?, 'invited', 'alpha', ?)",
+            (self.OLD, self.EMAIL, BOOT_KEY_TEXT, stamp))
+        con.commit()
+        store.close()
+        con.close()
+
+        config = d / "config.yaml"
+        config.write_text(
+            "provider: servury\n"
+            "reseller_key: test-ignored\n"
+            "default_plan_id: 138\n"
+            "default_days: 31\n"
+            f"state_db: {db}\n"
+            f"hetzner_box_id: 709870\n"
+            f"hetzner_dir: {d / 'hetzner'}\n"
+            f"hetzner_keys: {d / 'keys'}\n"
+            f"seed_backup_pairs: {d / 'seed-backup-pairs.json'}\n",
+            encoding="utf-8")
+        os.chmod(config, 0o600)
+        output = io.StringIO()
+        with mock.patch("odilectl.dns.new_slug", return_value=self.NEW):
+            code = odilectl_cli.main(
+                ["reslug", self.OLD, "--reason", "ACME certificate limit",
+                 "--apply", "--config", str(config)],
+                stdout=output, stderr=output)
+        self.assertEqual(code, 0, output.getvalue())
+
+        env = dict(
+            os.environ,
+            ODILE_BIND="127.0.0.1",
+            ODILE_RATE_LIMIT="1000",
+            ODILE_DB=str(db),
+            ODILE_OUTBOX=str(d / "outbox"),
+            ODILE_SESSION_KEY_FILE=str(d / "session.key"),
+            ODILE_ATTEST=str(d / "attestation.json"),
+            ODILE_ROADMAP=str(d / "roadmap.html"),
+            ODILE_ACCOUNT_HOST="https://test.odile.fyi",
+            ODILE_TENANT_DOMAIN="test.odile.fyi",
+            ODILE_REGISTER="open",
+        )
+        proc, port = start_on_a_free_port(
+            lambda port: [sys.executable, os.path.join(ROOT, "app.py")],
+            env=lambda port: dict(env, ODILE_PORT=str(port)),
+            label="app.py", timeout=20.0, text=False,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+        try:
+            con = sqlite3.connect(str(db))
+            con.row_factory = sqlite3.Row
+            plain, code_hash, prefix = app.new_invitation_code()
+            start = datetime.now(timezone.utc)
+            con.execute(
+                "INSERT INTO invitation_codes (code_hash, code_prefix, generated_at,"
+                " expires_at, days, created_by) VALUES (?, ?, ?, ?, ?, ?)",
+                (code_hash, prefix, app.iso_stamp(start),
+                 app.iso_stamp(start + timedelta(days=14)), 14,
+                 "tests@example.invalid"))
+            con.commit()
+            body = urllib.parse.urlencode({
+                "email": self.EMAIL, "code": plain,
+                "password": self.SIGN_IN, "password2": self.SIGN_IN,
+                "consent": "yes",
+            })
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+            connection.request(
+                "POST", "/register", body=body,
+                headers={"Content-Type": "application/x-www-form-urlencoded",
+                         "Connection": "close"})
+            response = connection.getresponse()
+            page = response.read().decode("utf-8", "replace")
+            connection.close()
+            self.assertEqual(response.status, 200, page[:400])
+            self.assertIn("Check your email", page)
+            account = con.execute(
+                "SELECT * FROM accounts WHERE email = ?", (self.EMAIL,)).fetchone()
+            self.assertIsNotNone(account)
+            self.assertEqual(account["slug"], self.NEW)
+            rows = con.execute(
+                "SELECT slug FROM tenants WHERE email = ?", (self.EMAIL,)).fetchall()
+            self.assertEqual([row["slug"] for row in rows], [self.NEW])
+            for table in ("tenants", "accounts", "tenant_state"):
+                self.assertEqual(con.execute(
+                    f"SELECT count(*) FROM {table} WHERE slug = ?",
+                    (self.OLD,)).fetchone()[0], 0, table)
+            self.assertTrue(app._slug_taken(con, self.OLD))
+            self.assertEqual(con.execute(
+                "SELECT count(*) FROM tenant_state WHERE slug = ?",
+                (self.NEW,)).fetchone()[0], 1)
+            con.close()
+        finally:
+            proc.terminate()
+            try:
+                proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--transcript"]:
         transcript()

@@ -1576,5 +1576,193 @@ class TransferRetireTest(TempStoreMixin):
         self.assertEqual(summary["cleared_web"], 1)
 
 
+class ReslugTest(TempStoreMixin):
+    """ODL-1128: a destroyed tenant moves to a fresh slug in one transaction.
+
+    The 2026-12-31 bench incident: `easy-salmon-54.test.odile.fyi` used up
+    Let's Encrypt's 5-per-7-days duplicate-certificate limit, so recovery had
+    to move the tenant to a slug with no certificate history. Every
+    slug-keyed table moves together, the old slug is recorded in the row
+    detail and never handed out again, and a live tenant is refused by name.
+    """
+
+    OLD = "easy-salmon-54"
+    NEW = "safe-cabin-01"
+    EMAIL = "reslug@example.invalid"
+    SLUG_TABLES = (
+        "tenants", "accounts", "tenant_state", "tenant_state_events",
+        "tenant_keys", "heartbeat_keys", "heartbeats", "health_alerts",
+        "upgrade_windows", "heartbeat_tls",
+    )
+
+    def _full_schema(self) -> None:
+        import app
+        from odilectl import health
+
+        con = self.store.connection
+        con.executescript(app.SCHEMA)
+        con.executescript(health.HEARTBEAT_SCHEMA)
+        con.commit()
+
+    def _counts(self, slug: str) -> dict[str, int]:
+        con = self.store.connection
+        return {
+            table: int(con.execute(
+                f"SELECT count(*) FROM {table} WHERE slug = ?", (slug,)).fetchone()[0])
+            for table in self.SLUG_TABLES
+        }
+
+    def _seed_destroyed(self, old: str = OLD, *, email: str = EMAIL) -> dict[str, int]:
+        self._full_schema()
+        self.store.invite(old)
+        self.store.claim(old)
+        self.store.provision(
+            old, server_id="srv-reslug1", hostname=old,
+            ipv4="203.0.113.120", plan_id=113, expires_at=NOW + 10 * DAY,
+        )
+        self.store.await_boot(old)
+        self.store.start_first_visit(old)
+        self.store.ready(old)
+        self.store.release(old, reason="offboard")
+        con = self.store.connection
+        stamp = "2026-12-31T00:00:00Z"
+        con.execute(
+            "INSERT INTO tenants (slug, email, ssh_public_key, state, plan, created_at)"
+            " VALUES (?, ?, 'ssh-ed25519 AAAA fixture', 'active', 'alpha', ?)",
+            (old, email, stamp))
+        con.execute(
+            "INSERT INTO accounts (slug, email, password_hash, confirm_token_hash,"
+            " confirm_expires_at, email_verified_at, trial_started_at, trial_ends_at,"
+            " provision_state, provision_finished_at, created_at)"
+            " VALUES (?, ?, 'scrypt$16384$8$1$AA$BB', 'hash1', ?, ?, ?, ?,"
+            " 'failed', ?, ?)",
+            (old, email, stamp, stamp, stamp, stamp, stamp, stamp))
+        con.execute(
+            "INSERT INTO tenant_keys (key_id, slug, label, key_prefix, workspace_id,"
+            " state, issued_at) VALUES ('key-1', ?, 'odile-old', 'sk-abc****',"
+            " 'ws-1', 'issued', ?)", (old, stamp))
+        con.execute(
+            "INSERT INTO heartbeat_keys (slug, public_key, registered_at)"
+            " VALUES (?, 'ed25519:key', ?)", (old, stamp))
+        con.execute(
+            "INSERT INTO heartbeats (slug, at, received_at, body, signature)"
+            " VALUES (?, ?, ?, '{}', 'sig')", (old, NOW, stamp))
+        con.execute(
+            "INSERT INTO health_alerts (slug, kind, tenant, symptom, first_command,"
+            " first_seen_at, last_seen_at) VALUES (?, 'down', 'odile', 'no beat',"
+            " 'odilectl status', ?, ?)", (old, NOW, NOW))
+        con.execute(
+            "INSERT INTO upgrade_windows (slug, request_id, release, window, origin,"
+            " state, created_at, updated_at) VALUES (?, 'req-1', '2026.12.29-1', ?,"
+            " 'click', 'booked', ?, ?)", (old, stamp, stamp, stamp))
+        con.execute(
+            "INSERT INTO heartbeat_tls (slug, host, sha256, at, received_at)"
+            " VALUES (?, ?, 'sha256:abc', ?, ?)",
+            (old, old + ".test.odile.fyi", NOW, stamp))
+        con.commit()
+        return self._counts(old)
+
+    def test_every_slug_keyed_row_moves_in_one_transaction(self) -> None:
+        before = self._seed_destroyed()
+        self.assertGreater(before["tenant_state_events"], 0)
+        events_before = self.store.events(self.OLD)
+        old_pair = {"slug": self.OLD, "subaccount_username": "u728180-sub31"}
+
+        report = self.store.reslug(
+            self.OLD, self.NEW, reason="ACME certificate limit", old_pair=old_pair)
+
+        self.assertEqual(report["moved"], before)
+        after_old = self._counts(self.OLD)
+        after_new = self._counts(self.NEW)
+        for table, count in before.items():
+            self.assertEqual(after_old[table], 0, table)
+            self.assertEqual(after_new[table], count, table)
+
+        tenant = self.store.get(self.NEW)
+        self.assertEqual(tenant.state, "destroyed")
+        self.assertEqual(tenant.detail["previous_slug"], self.OLD)
+        self.assertIn(self.OLD, tenant.detail["previous_slugs"])
+        self.assertEqual(tenant.detail["reslug"]["reason"], "ACME certificate limit")
+        self.assertEqual(tenant.detail["reslug"]["previous_slug"], self.OLD)
+        self.assertEqual(
+            tenant.detail["reslug"]["old_pair"]["subaccount_username"], "u728180-sub31")
+        # The destroyed row's release evidence survives the reslug.
+        self.assertEqual(tenant.detail["released"]["server_id"], "srv-reslug1")
+
+        events_after = self.store.events(self.NEW)
+        self.assertEqual([event.id for event in events_after],
+                         [event.id for event in events_before])
+        self.assertEqual([event.kind for event in events_after],
+                         [event.kind for event in events_before])
+
+        # The append-only guards still bite after the move.
+        con = self.store.connection
+        with self.assertRaises(sqlite3.DatabaseError):
+            con.execute(
+                "UPDATE tenant_state_events SET kind = kind WHERE slug = ?", (self.NEW,))
+        con.rollback()
+        with self.assertRaises(sqlite3.DatabaseError):
+            con.execute("UPDATE tenant_keys SET slug = slug WHERE slug = ?", (self.NEW,))
+        con.rollback()
+
+        self.assertTrue(state.slug_taken(con, self.OLD))
+        self.assertTrue(state.slug_taken(con, self.NEW))
+        self.assertEqual(state.find_reslugged(con, self.OLD), self.NEW)
+
+        # The certificate pin's host moves with the slug (never shows the old FQDN).
+        pin = con.execute(
+            "SELECT slug, host FROM heartbeat_tls WHERE slug = ?",
+            (self.NEW,)).fetchone()
+        self.assertIsNotNone(pin)
+        self.assertEqual(pin[1], self.NEW + ".test.odile.fyi")
+
+    def test_a_live_tenant_is_refused_by_name_and_nothing_moves(self) -> None:
+        self._full_schema()
+        self.active_tenant("odl-live01", server_id=SERVER_ID)
+        with self.assertRaises(state.StateError) as raised:
+            self.store.reslug("odl-live01", "safe-cabin-02", reason="not destroyed")
+        text = str(raised.exception)
+        self.assertIn("odl-live01", text)
+        self.assertIn("ready", text)
+        self.assertEqual(self.store.get("odl-live01").state, "ready")
+        self.assertIsNone(state.find_reslugged(self.store.connection, "odl-live01"))
+        self.assertFalse(state.slug_taken(self.store.connection, "safe-cabin-02"))
+
+    def test_a_failure_midway_rolls_every_table_back(self) -> None:
+        before = self._seed_destroyed()
+        con = self.store.connection
+        con.execute(
+            "CREATE TRIGGER test_block_heartbeat_tls BEFORE UPDATE ON heartbeat_tls"
+            " BEGIN SELECT RAISE(ABORT, 'injected'); END")
+        con.commit()
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.store.reslug(self.OLD, self.NEW, reason="x")
+        self.assertEqual(self._counts(self.OLD), before)
+        self.assertFalse(any(self._counts(self.NEW).values()))
+        self.assertEqual(self.store.get(self.OLD).state, "destroyed")
+        names = {row[0] for row in con.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger'")}
+        self.assertIn("tenant_state_events_no_update", names)
+        self.assertIn("tenant_state_events_no_delete", names)
+        self.assertIn("tenant_keys_written_once", names)
+        con.execute("DROP TRIGGER test_block_heartbeat_tls")
+        con.commit()
+
+    def test_a_second_reslug_keeps_every_retired_slug_recorded(self) -> None:
+        self._seed_destroyed()
+        self.store.reslug(self.OLD, self.NEW, reason="first")
+        second = "brave-otter-77"
+        self.store.reslug(self.NEW, second, reason="second")
+        tenant = self.store.get(second)
+        self.assertEqual(tenant.detail["previous_slug"], self.NEW)
+        self.assertEqual(set(tenant.detail["previous_slugs"]), {self.OLD, self.NEW})
+        con = self.store.connection
+        self.assertEqual(state.find_reslugged(con, self.OLD), second)
+        self.assertEqual(state.find_reslugged(con, self.NEW), second)
+        self.assertTrue(state.slug_taken(con, self.OLD))
+        self.assertTrue(state.slug_taken(con, self.NEW))
+        self.assertTrue(state.slug_taken(con, second))
+
+
 if __name__ == "__main__":
     unittest.main()

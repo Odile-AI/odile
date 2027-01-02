@@ -100,6 +100,7 @@ from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
 
+from . import dns as dns_module
 from . import keys
 from . import pool
 from .config import Config
@@ -111,11 +112,14 @@ from .state import (
     DEFAULT_STATE_DB,
     MACHINE_STATES,
     RELEASE_ID_RE,
+    RESLUG_SLUG_TABLES,
     StateError,
     StateStore,
     Tenant,
     UnknownTenant,
     destroyed_repository_evidence,
+    find_reslugged,
+    slug_taken,
 )
 
 NAME = "provision"
@@ -2948,7 +2952,18 @@ def _provision_one(connection: sqlite3.Connection, config, row: sqlite3.Row, *,
         # exited 1, and the row stayed `building` with no server id until an
         # operator reset it (measured 2026-12-09T04:22:04Z, 04:27:53Z,
         # 04:39:39Z). `str(error)` names the phase ("build: …").
-        reason = str(error).strip()[:MAX_REASON] or error.__class__.__name__
+        reason = str(error).strip() or error.__class__.__name__
+        if isinstance(error, RecycleError) and getattr(error, "no_certificate", False):
+            # ODL-1128: the `/verify` wait never saw an HTTP answer, so no
+            # certificate exists for the hostname (measured 2026-12-31: five
+            # certificates in 25 h used Let's Encrypt's duplicate-certificate
+            # limit and every later ACME attempt failed the TLS handshake).
+            host = _dns_name(config, slug)
+            reason = (
+                f"{reason}; the CA did not issue a certificate for {host}"
+                " \u2014 the CA's certificate limit for this hostname may be used up"
+            )
+        reason = reason[:MAX_REASON]
         terminated = False
         for machine in recorder.created:
             try:
@@ -3185,6 +3200,312 @@ def provision_queue(config, *, apply: bool = True, slug: str | None = None,
         return results
     finally:
         connection.close()
+
+
+# ------------------------------------------------------------------- reslug
+#
+# ODL-1128. Measured 2026-12-31 on the bench: `easy-salmon-54.test.odile.fyi`
+# got five certificates in 25 h, so Let's Encrypt's Duplicate Certificate limit
+# (5 per exact hostname set per 7 days) refused every later ACME issuance and
+# every rebuild died on the `/verify` wait. Recovery was hand SQL, which left
+# the old `tenant_state` row orphaned and the pair store stranded. `reslug` is
+# the supported form: one transaction moves every slug-keyed row to a fresh
+# `dns.new_slug` name, and the old pair is retired by name with its identity
+# and the reason recorded in the row detail. Dry run by default; `--apply`
+# writes.
+
+RESLUG_VERB = "reslug"
+RESLUG_HELP = (
+    "Move a destroyed tenant to a fresh unused slug (dry run by default; --apply "
+    "writes): every slug-keyed row moves in one transaction and the old backup "
+    "pair is retired by name."
+)
+RESLUG_EXAMPLE = (
+    "odilectl reslug easy-salmon-54 --reason 'ACME certificate limit' --apply"
+)
+
+
+class ReslugRefused(ProviderError):
+    """A refused reslug: exit 4, nothing written."""
+
+
+def reslug_add_arguments(parser: ArgumentParser) -> None:
+    parser.add_argument("slug", help="the destroyed tenant's current slug")
+    parser.add_argument(
+        "--reason",
+        metavar="TEXT",
+        default="",
+        help="why the tenant moves to a new hostname; recorded in the row detail",
+    )
+    parser.add_argument(
+        "--db",
+        metavar="PATH",
+        help="tenant state database (default: the config's state_db)",
+    )
+
+
+def _reslug_db_path(ctx: Context, args) -> Path:
+    explicit = getattr(args, "db", None)
+    if explicit:
+        return Path(explicit).expanduser()
+    return Path(ctx.config.path_value("state_db", DEFAULT_STATE_DB) or DEFAULT_STATE_DB)
+
+
+def _reslug_table(connection: sqlite3.Connection, name: str) -> bool:
+    return connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)
+    ).fetchone() is not None
+
+
+def _reslug_counts(connection: sqlite3.Connection, slug: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for table in RESLUG_SLUG_TABLES:
+        if _reslug_table(connection, table):
+            counts[table] = int(connection.execute(
+                f"SELECT count(*) FROM {table} WHERE slug = ?", (slug,)
+            ).fetchone()[0])
+        else:
+            counts[table] = 0
+    return counts
+
+
+def _reslug_pair_facts(settings: BackupSettings, old_slug: str, new_slug: str):
+    """The old pair's non-secret identity and where its store file is retired.
+
+    The sub-account names on the box (`odile-<old>-rw/-ro`) cannot be renamed
+    through the storage-box API, so the pair is retired by name in the store
+    of record instead of re-keyed: the next provision for the new slug mints
+    a fresh pair, and the detail names the old one without copying any private
+    key into SQLite.
+    """
+    store_path = settings.store / f"odile-{old_slug}.env"
+    retired_path = settings.store / f"odile-{old_slug}.retired-{new_slug}.env"
+    suffix = 2
+    while retired_path.exists():
+        retired_path = settings.store / (
+            f"odile-{old_slug}.retired-{new_slug}-{suffix}.env")
+        suffix += 1
+    if not store_path.is_file():
+        return None, store_path, retired_path
+    facts: dict[str, object] = {
+        "slug": old_slug,
+        "store": str(store_path),
+        "retired_to": str(retired_path),
+    }
+    try:
+        pair = BackupPair.from_env(store_path.read_text(encoding="utf-8"))
+        facts.update({
+            "slug": pair.slug,
+            "subaccount_id": pair.subaccount_id,
+            "subaccount_username": pair.subaccount_username,
+            "readonly_subaccount_id": pair.readonly_subaccount_id,
+            "readonly_subaccount_username": pair.readonly_subaccount_username,
+            "repository": pair.repo_url,
+        })
+    except (ProviderError, OSError) as error:
+        facts["note"] = (
+            "store is not a pair file; retired by name only: %s" % str(error)[:120])
+    return facts, store_path, retired_path
+
+
+def _reslug_seed_pair(settings: BackupSettings, old_slug: str):
+    """The seed handoff entry to retire, or None; never prints a key."""
+    path = Path(settings.pairs)
+    if not path.is_file():
+        return None
+    seed = _seed_service()
+    try:
+        pairs = seed.load_backup_pairs(str(path))
+    except Exception as error:
+        raise ReslugRefused(
+            f"reslug: cannot read the seed pair file {path}: {error}") from None
+    entry = pairs.get(old_slug)
+    if entry is None:
+        return None
+    return seed, path, entry
+
+
+def _reslug_already(ctx: Context, old_slug: str, moved_to: str) -> Report:
+    return Report(
+        {
+            "ok": True,
+            "command": RESLUG_VERB,
+            "dry_run": not ctx.mutate,
+            "already_reslugged": True,
+            "old_slug": old_slug,
+            "new_slug": moved_to,
+            "moved": {},
+        },
+        [f"reslug: {old_slug} was already reslugged to {moved_to} (no write)"],
+    )
+
+
+def _reslug_checks(connection: sqlite3.Connection, old_slug: str):
+    """Return (row, moved_to): row is the destroyed tenant_state row, or None
+    with moved_to naming where an earlier reslug moved that slug."""
+    if not _reslug_table(connection, "tenant_state"):
+        raise ReslugRefused("reslug: the state database has no tenant_state table")
+    row = connection.execute(
+        "SELECT * FROM tenant_state WHERE slug = ?", (old_slug,)).fetchone()
+    if row is None:
+        moved_to = find_reslugged(connection, old_slug)
+        if moved_to is not None:
+            return None, moved_to
+        raise ReslugRefused(f"reslug: no tenant named {old_slug!r}")
+    if row["state"] != "destroyed":
+        raise ReslugRefused(
+            f"reslug: {old_slug} is {row['state']}; only a destroyed tenant can "
+            "be reslugged (destroy it first)")
+    if _reslug_table(connection, "accounts"):
+        account = connection.execute(
+            "SELECT provision_state FROM accounts WHERE slug = ?", (old_slug,)
+        ).fetchone()
+        if account is not None and account["provision_state"] in ("building", "ready"):
+            raise ReslugRefused(
+                f"reslug: {old_slug} still has a live account "
+                f"({account['provision_state']}); destroy it first")
+    return row, None
+
+
+def reslug_run(ctx: Context, args) -> Report:
+    """`odilectl reslug <slug>` — dry run names every write, `--apply` moves."""
+    old_slug = (getattr(args, "slug", "") or "").strip()
+    if not old_slug:
+        raise UsageError("reslug: a slug is required")
+    reason = (getattr(args, "reason", "") or "").strip()
+    path = _reslug_db_path(ctx, args)
+    settings = _backup_settings(ctx)
+
+    if not ctx.mutate:
+        if not Path(path).is_file():
+            raise ReslugRefused(f"reslug: no state database at {path}")
+        try:
+            con = sqlite3.connect(
+                "file:%s?mode=ro" % path, uri=True, timeout=5.0)
+        except sqlite3.Error as error:
+            raise ReslugRefused(f"reslug: cannot open {path}: {error}") from None
+        con.row_factory = sqlite3.Row
+        try:
+            row, moved_to = _reslug_checks(con, old_slug)
+            if row is None:
+                return _reslug_already(ctx, old_slug, moved_to)
+            counts = _reslug_counts(con, old_slug)
+            new_slug = dns_module.new_slug(lambda candidate: slug_taken(con, candidate))
+            pair_facts, store_path, retired_path = _reslug_pair_facts(
+                settings, old_slug, new_slug)
+            seed_facts = _reslug_seed_pair(settings, old_slug)
+        finally:
+            con.close()
+        actions: list[dict[str, object]] = [{
+            "action": "slug.choose", "from": old_slug, "to": new_slug,
+            "drawn_by": "dns.new_slug",
+        }]
+        for table in RESLUG_SLUG_TABLES:
+            actions.append({
+                "action": "row.move", "table": table, "from": old_slug,
+                "to": new_slug, "rows": counts[table],
+            })
+        actions.append({
+            "action": "tenant_state.detail", "slug": new_slug,
+            "added": ["previous_slug", "previous_slugs", "reslug"],
+            "reason": reason,
+        })
+        notes: list[str] = []
+        if pair_facts is not None:
+            actions.append({
+                "action": "backup_pair.retire", "old_slug": old_slug,
+                "store": str(store_path), "retired_to": str(retired_path),
+                "old_pair": pair_facts,
+            })
+        else:
+            notes.append(
+                f"no backup pair store at {store_path}; the row detail records old_pair null")
+        if seed_facts is not None:
+            actions.append({
+                "action": "seed_pair.retire", "file": str(seed_facts[1]),
+                "slug": old_slug,
+            })
+        return plan(
+            RESLUG_VERB, ctx, actions, notes,
+            old_slug=old_slug, new_slug=new_slug, moved=counts,
+            previous_slug=old_slug, old_pair=pair_facts,
+        )
+
+    if not Path(path).is_file():
+        raise ReslugRefused(f"reslug: no state database at {path}")
+    store = StateStore.open(path)
+    try:
+        con = store.connection
+        try:
+            row, moved_to = _reslug_checks(con, old_slug)
+        except sqlite3.Error as error:
+            raise ReslugRefused(f"reslug: cannot read {path}: {error}") from None
+        if row is None:
+            return _reslug_already(ctx, old_slug, moved_to)
+        report = None
+        pair_facts = None
+        retired_path = None
+        store_path = None
+        seed_facts = None
+        for attempt in range(3):
+            new_slug = dns_module.new_slug(lambda candidate: slug_taken(con, candidate))
+            pair_facts, store_path, retired_path = _reslug_pair_facts(
+                settings, old_slug, new_slug)
+            seed_facts = _reslug_seed_pair(settings, old_slug)
+            undo: list[tuple] = []
+            try:
+                if pair_facts is not None and store_path.is_file():
+                    os.replace(store_path, retired_path)
+                    undo.append(("rename", store_path, retired_path))
+                if seed_facts is not None:
+                    seed_mod, seed_path, entry = seed_facts
+                    seed_mod.set_backup_pair(str(seed_path), old_slug, None)
+                    undo.append(("seed", seed_mod, seed_path, entry))
+                report = store.reslug(
+                    old_slug, new_slug, reason=reason, old_pair=pair_facts)
+                break
+            except StateError as error:
+                for item in reversed(undo):
+                    if item[0] == "rename":
+                        os.replace(item[2], item[1])
+                    else:
+                        item[1].set_backup_pair(str(item[2]), old_slug, item[3])
+                if "already in use" in str(error) and attempt < 2:
+                    continue
+                raise ReslugRefused(f"reslug: {error}") from None
+            except Exception:
+                for item in reversed(undo):
+                    if item[0] == "rename":
+                        os.replace(item[2], item[1])
+                    else:
+                        item[1].set_backup_pair(str(item[2]), old_slug, item[3])
+                raise
+        if report is None:
+            raise ReslugRefused("reslug: three drawn slugs were all taken")
+        moved = report["moved"]
+        lines = [
+            f"  old_slug: {old_slug}",
+            f"  new_slug: {new_slug} (drawn by dns.new_slug)",
+            *(f"  {table}: {moved[table]} row(s) moved" for table in RESLUG_SLUG_TABLES),
+            "  detail: previous_slug=%s; previous_slugs=%s"
+            % (old_slug, report["detail"]["previous_slugs"]),
+        ]
+        if pair_facts is not None:
+            lines.append(f"  backup pair: retired {store_path} -> {retired_path}")
+        else:
+            lines.append(f"  backup pair: none at {store_path}")
+        if seed_facts is not None:
+            lines.append(f"  seed pair: removed {old_slug} from {seed_facts[1]}")
+        return applied(
+            RESLUG_VERB, ctx, lines,
+            head=f"reslug: {old_slug} -> {new_slug}",
+            old_slug=old_slug, new_slug=new_slug, moved=moved,
+            previous_slug=old_slug, old_pair=pair_facts,
+            seed_pair_retired=seed_facts is not None,
+            detail=report["detail"],
+        )
+    finally:
+        store.close()
 
 
 def main(argv: list[str] | None = None) -> int:
