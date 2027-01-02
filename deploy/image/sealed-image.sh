@@ -1048,7 +1048,9 @@ fi
 # disk, no LUKS, no boot files. Warms the cache on the build host and is the
 # loop-free test seam. Nothing under --out is created or checked here.
 if [ "$CACHE_ONLY" = 1 ]; then
-    trap cleanup EXIT
+    # The cleanup trap is installed after the non-empty guard: a refusal that
+    # tells the caller to pass --force must not let cleanup `rm -rf` the
+    # directory it refused to discard.
     if [ -d "$MNT" ] && [ -n "$(ls -A "$MNT" 2>/dev/null)" ]; then
         if [ "$FORCE" = 1 ]; then
             rm -rf "$MNT"
@@ -1057,6 +1059,7 @@ if [ "$CACHE_ONLY" = 1 ]; then
             exit 2
         fi
     fi
+    trap cleanup EXIT
     mkdir -p "$MNT"
     if cache_available; then
         say cache "key=$CACHE_KEY hit $ROOTFS_CACHE"
@@ -1133,8 +1136,9 @@ start=2048, size=2048, type=21686148-6449-6E6F-744E-656564454649, name="bios-boo
 start=4096, size=1048576, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="odile-boot"
 start=1052672, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="odile-root"
 EOF
-trap cleanup EXIT
 
+# Same order as the --cache-only branch: the non-empty refusal exits before
+# the cleanup trap exists, so it leaves --rootfs untouched.
 if [ -d "$MNT" ] && [ -n "$(ls -A "$MNT" 2>/dev/null)" ]; then
     if [ "$FORCE" = 1 ]; then
         rm -rf "$MNT"
@@ -1143,6 +1147,7 @@ if [ -d "$MNT" ] && [ -n "$(ls -A "$MNT" 2>/dev/null)" ]; then
         exit 2
     fi
 fi
+trap cleanup EXIT
 
 LOOP=""
 # One device, claimed under a host-wide per-device flock.

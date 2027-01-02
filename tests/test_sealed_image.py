@@ -948,6 +948,38 @@ class RootfsCacheTests(unittest.TestCase):
         self.assertEqual(list(base.glob("**/*.raw")), [],
                          "the refused cache run created a raw disk")
 
+    @unittest.skipUnless(os.geteuid() == 0, "sealed-image.sh runs as root")
+    @unittest.skipUnless(shutil.which("unshare"), "the build re-execs through unshare")
+    def test_a_non_empty_target_refusal_leaves_the_directory_untouched(self) -> None:
+        base = self.disk_base()
+        self.addCleanup(shutil.rmtree, base, True)
+        tree = self.temp_tree(base=base)
+        cache = base / "cache"
+        key = self.key_of(tree, cache)
+        (cache / key / "rootfs").mkdir(parents=True)
+        (cache / key / "complete").write_text("", encoding="utf-8")
+        target = base / "target"
+        target.mkdir()
+        precious = target / "precious.txt"
+        precious.write_text("keep\n", encoding="utf-8")
+        hidden = target / ".hidden"
+        hidden.write_text("", encoding="utf-8")
+        env = {"PATH": os.environ.get("PATH", "/usr/sbin:/usr/bin:/sbin:/bin"),
+               "HOME": "/root", "LANG": "C"}
+        result = subprocess.run(
+            ["bash", str(tree / "deploy" / "image" / "sealed-image.sh"),
+             "--rootfs-cache", str(cache), "--cache-only",
+             "--rootfs", str(target), "--mirror", self.MIRROR],
+            capture_output=True, text=True, timeout=120, env=env,
+        )
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("is not empty; pass --force to discard it", result.stderr)
+        self.assertTrue(target.is_dir(),
+                        "the refusal deleted the directory it refused to discard")
+        self.assertEqual(precious.read_text(), "keep\n",
+                         "the refusal discarded a file in --rootfs")
+        self.assertTrue(hidden.exists())
+
 
 # ---------------------------------------------------------------------------
 # The builders' copy lists, derived from the installer they feed

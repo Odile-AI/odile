@@ -305,7 +305,9 @@ build's fresh LUKS volume.
   anything is created. The directory is created/forced 0700 root; an entry is
   `<cache>/<key>/{rootfs/,manifest.txt,complete}`. `--cache-only --rootfs DIR`
   runs the same hit/miss branch into a plain directory (no disk, no LUKS, no
-  boot files) to warm or inspect the cache.
+  boot files) to warm or inspect the cache. A non-empty `--rootfs` is refused
+  with exit 2 and left untouched unless `--force` is passed; the cleanup trap
+  is installed only after that guard, so the refusal cannot delete it.
 * **Key.** sha256 of the release id, `release/release.json`'s sha256, the
   artifact/manifest sha256 the release document names, the bytes and modes of
   every image input copied into the rootfs (`deploy/image` copy lists, repo
