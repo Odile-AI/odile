@@ -138,6 +138,44 @@ def at(epoch: int) -> datetime:
     return datetime.fromtimestamp(epoch, timezone.utc)
 
 
+def draw_sequence(*slugs: str):
+    """A stand-in for ``dns.secrets``: each ``new_slug`` call draws one slug.
+
+    ``new_slug`` asks ``secrets.choice`` for an adjective and a noun and
+    ``secrets.randbelow`` for the two-digit suffix, in that order per draw. The
+    real function still runs, including its ``taken`` predicate, so a caller
+    that omits the predicate returns the first (unwanted) slug.
+    """
+    fake = mock.Mock()
+    fake.choice.side_effect = [
+        word for slug in slugs for word in slug.rsplit("-", 1)[0].split("-")
+    ]
+    fake.randbelow.side_effect = [int(slug.rsplit("-", 1)[1]) for slug in slugs]
+    return fake
+
+
+def seed_retired_slug(con: sqlite3.Connection, retired: str, kept: str) -> None:
+    """One reslugged tenant: its ``tenant_state.detail`` records ``retired``."""
+    detail = {
+        "previous_slug": retired,
+        "previous_slugs": [retired],
+        "reslug": {
+            "at": "2026-12-31T10:00:00Z",
+            "from": retired,
+            "to": kept,
+            "reason": "ACME certificate limit",
+            "previous_slug": retired,
+            "old_pair": None,
+        },
+    }
+    con.execute(
+        "INSERT INTO tenant_state (slug, state, detail, created_at, updated_at)"
+        " VALUES (?, 'destroyed', ?, ?, ?)",
+        (kept, json.dumps(detail), "2026-12-31T10:00:00Z", "2026-12-31T10:00:00Z"),
+    )
+    con.commit()
+
+
 # --------------------------------------------------------------------- fixtures
 
 
@@ -538,6 +576,57 @@ class InviteTests(ClaimBase):
         with self.assertRaises(claim.ClaimRefused) as refused:
             self.issue()
         self.assertEqual(refused.exception.reason, "already_settled")
+
+
+class RetiredSlugDrawTests(ClaimBase):
+    """ODL-1128 follow-up: an invite draw never reuses a reslug-retired slug.
+
+    `StateStore.reslug` moves every row off the old hostname and records it in
+    `tenant_state.detail.previous_slugs`; `state.slug_taken` is what refuses
+    it. A draw that forgets the predicate inserts a fresh tenant under the old
+    hostname, which carries the exhausted CA certificate history.
+    """
+
+    RETIRED = "easy-salmon-54"
+    KEPT = "brave-otter-77"
+    FRESH = "safe-cabin-02"
+
+    def test_a_drawn_invite_skips_a_reslug_retired_slug(self) -> None:
+        seed_retired_slug(self.con, self.RETIRED, self.KEPT)
+        with mock.patch.object(dns, "secrets", draw_sequence(self.RETIRED, self.FRESH)):
+            issued = claim.issue_claim(
+                self.con, "ada@example.com", plan="Blackbox Plus", now=at(NOW)
+            )
+        self.assertEqual(issued.slug, self.FRESH)
+        tenants = self.con.execute(
+            "SELECT slug FROM tenants WHERE email = ?", ("ada@example.com",)
+        ).fetchall()
+        self.assertEqual([row[0] for row in tenants], [self.FRESH])
+        state_row = self.con.execute(
+            "SELECT state FROM tenant_state WHERE slug = ?", (self.FRESH,)
+        ).fetchone()
+        self.assertIsNotNone(state_row)
+        self.assertEqual(state_row[0], "invited")
+        # Nothing was written under the retired hostname, in any slug-keyed
+        # table or in the tenant-keyed ledgers.
+        for table in ("tenants", "tenant_state", "tenant_state_events"):
+            self.assertEqual(
+                self.con.execute(
+                    f"SELECT count(*) FROM {table} WHERE slug = ?", (self.RETIRED,)
+                ).fetchone()[0],
+                0,
+                table,
+            )
+        for joined in ("claims", "events"):
+            self.assertEqual(
+                self.con.execute(
+                    f"SELECT count(*) FROM {joined} AS x"
+                    " JOIN tenants AS t ON t.id = x.tenant_id WHERE t.slug = ?",
+                    (self.RETIRED,),
+                ).fetchone()[0],
+                0,
+                joined,
+            )
 
 
 # --------------------------------------------------------------------- accept
@@ -1960,6 +2049,26 @@ class CliTests(ClaimBase):
         self.assertEqual(code, 0, err)
         self.assertTrue(json.loads(out)["dry_run"])
         self.assertEqual(self.con.execute("SELECT count(*) FROM tenants").fetchone()[0], 0)
+
+    def test_the_cli_invite_apply_draws_around_a_retired_slug(self) -> None:
+        seed_retired_slug(self.con, "easy-salmon-54", "brave-otter-77")
+        with mock.patch.object(
+                dns, "secrets", draw_sequence("easy-salmon-54", "safe-cabin-02")):
+            code, out, err = self.run_cli([
+                "invite", "ada@example.com", "--plan", "Blackbox Plus",
+                "--apply", "--json",
+            ])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["slug"], "safe-cabin-02")
+        slugs = [row[0] for row in self.con.execute(
+            "SELECT slug FROM tenants ORDER BY slug")]
+        self.assertEqual(slugs, ["safe-cabin-02"])
+        self.assertEqual(
+            self.con.execute(
+                "SELECT count(*) FROM tenant_state WHERE slug = 'easy-salmon-54'"
+            ).fetchone()[0],
+            0,
+        )
 
     def test_mark_paid_without_a_plan_records_the_nano(self) -> None:
         """The unflagged label is the tier the config orders — a Nano, not a Plus."""
